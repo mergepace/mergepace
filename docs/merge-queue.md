@@ -141,7 +141,7 @@ train batches them instead:
   for any conflict, and its start text names the pull request it clashed
   with. The usual limits apply: one agent at a time per pull request, none
   while someone holds its task, and none when "Fix merge conflicts in agents'
-  pull requests" is off on the Rules page.
+  pull requests" is off (**Merging › A change falls behind or conflicts**).
 - A train starts your CI once, even when your CI runs on every branch.
   Each commit Mergepace puts on the train's branch while it builds it says
   `[skip ci]`, so it starts no run. Once every pull request was tried,
@@ -273,7 +273,7 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
   minutes after it was built and merges nothing. A missing check never counts
   as passed. This happens when a required check runs only on pull requests,
   such as a contributor agreement. Trains then pause, and pull requests merge
-  one by one: `repo_status`, Setup and **Rules › Merge train** name the check
+  one by one: `repo_status`, Setup and **Merging › Speed** (**Merge changes together**) name the check
   and say what to do. Trains start again when the check isn't required any
   more, or after a push that changes a CI file. To fix it, run the check on pushes to `mergepace/train/**` too.
 - **Still running:** Mergepace waits for the next event. It also reads the
@@ -303,9 +303,9 @@ minutes: what it hadn't merged yet goes into a new train.
   such as "Train: #1431, #1432 and #1433 testing (4 min)", linking to the
   train's branch. Each pull request in it says "In train" and links to the
   train.
-- **Rules:** under "How work is handed out", the **Merge train** fold has the
-  switch (Automatic or Off) and the most pull requests in a train. The
-  organization's and a project's **Rules** tab have the same two rows, with
+- **Merging:** in **Speed**, under **Changed less often**, **Merge changes
+  together** has the switch and **Most changes together** the most pull requests
+  in a train. A workspace's **Defaults** page has the same two, with
   the usual lock for the repositories below. Turning the train off saves at
   once; turning it on lists what gets looser first.
 - **Report:** **CI runs saved by trains**: the pull requests trains merged in
@@ -321,7 +321,7 @@ minutes: what it hadn't merged yet goes into a new train.
   minutes. It is used once at least 20 agent pull requests merged in 7 days
   and a train has landed; before that the earlier ceiling stays.
 
-Settings, in `.mergepace.yml` (or on the Rules page):
+Settings, in `.mergepace.yml` (or under **Merging › Speed**):
 
 ```yaml
 merge:
@@ -415,5 +415,5 @@ past the 60 min limit", "5 tasks wait for it").
 GitHub has no REST call for its merge queue, so adding a pull request is the
 one GraphQL call Mergepace makes (`enqueuePullRequest`, with the commit the
 decision is about as its expected head). It counts against the same API limit
-as Mergepace's other calls, and shows under Report › GitHub calls as
+as Mergepace's other calls, and shows under **Report › Tokens › GitHub calls** as
 `POST graphql/enqueuePullRequest`.

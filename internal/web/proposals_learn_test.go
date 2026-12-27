@@ -173,7 +173,7 @@ func TestProposalTriedOnlyOnPress(t *testing.T) {
 	t.Parallel()
 	x, tl := textSite(t)
 	p := proposeText(t, x.app, "builder", "Run the tests.\n\nRun go vet before you push.")
-	code, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	code, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	body = html.UnescapeString(body)
 	if code != http.StatusOK || !strings.Contains(body, "Try it") || !strings.Contains(body, "Run go vet before you push.") {
 		t.Fatalf("Rules answered %d without Try it", code)
@@ -208,7 +208,7 @@ func TestProposalTryRefusals(t *testing.T) {
 	x, tl := textSite(t)
 	edit := proposeText(t, x.app, "builder", "Run only the tests you touched.")
 	review := proposeText(t, x.app, "reviewer", "Approve small changes.")
-	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	if strings.Contains(body, "/proposals/"+strconv.FormatInt(edit.ID, 10)+"/try") || strings.Contains(body, "/proposals/"+strconv.FormatInt(review.ID, 10)+"/try") {
 		t.Fatal("Try it offered for a change that doesn't only add text for builders")
 	}
@@ -253,7 +253,7 @@ func TestHelperAddOnlyTriedByItself(t *testing.T) {
 	if err != nil || len(left) != 3 {
 		t.Fatalf("waiting %+v %v", left, err)
 	}
-	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	if got := strings.Count(html.UnescapeString(body), promptTried); got != 1 {
 		t.Fatalf("%d suggestions marked as being tried, want 1 (#%d)", got, kept[2].ID)
 	}

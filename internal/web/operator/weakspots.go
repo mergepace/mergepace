@@ -74,7 +74,7 @@ func (h *handler) weak(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) showWeak(ctx context.Context, w http.ResponseWriter, r *http.Request, status int, notice, problem string) {
-	v := &View{Page: PageWeak, Notice: notice, Problem: problem,
+	v := &View{Page: PageWeak, At: weakPath, Notice: notice, Problem: problem,
 		Head: ui.PageHead{Title: "Weak spots", Line: "Where Mergepace itself got in the way, and whether each fix helped."}}
 	db, weak := h.Store(), h.Weak()
 	switch {
@@ -153,7 +153,7 @@ func (h *handler) weakView(weak Weak, days []weakspot.Day, watches []weakspot.Wa
 			continue // else it is under Would
 		}
 		if weak.To != nil {
-			row.Action = &ui.Action{Label: "Make it a Mergepace task", Post: weakPath + "/task", Target: "#operator", Swap: "outerHTML",
+			row.Action = &ui.Action{Label: "Make it a Mergepace task", Post: weakPath + "/task", Target: "#panel",
 				Aria: "Make it a Mergepace task: " + row.Title, Fields: []ui.Field{{Name: "kind", Value: string(f.Spot.Kind)}, {Name: "what", Value: f.Spot.What}}}
 		}
 		v.NeedsYou = append(v.NeedsYou, row)

@@ -466,11 +466,11 @@ func (l ruleSentence) row(repo string) uiRow {
 	case l.Unreadable != "":
 		r.Line = "This pattern can't be read: a file pattern in this rule has a typo."
 		r.Pill.Tone = toneWarn
-		r.Action = &uiAction{Label: "Fix it", Href: repoPath(repo) + "/rules/customize#line-" + strconv.Itoa(l.Line)}
+		r.Action = &uiAction{Label: "Fix it", Href: repoPath(repo) + "/merging/rules#line-" + strconv.Itoa(l.Line)}
 	case l.CantMeet:
 		r.Line = "Can't be met now."
 		r.Pill.Tone = toneWarn
-		r.Action = &uiAction{Label: "Fix it", Href: cmp.Or(l.FixHref, repoPath(repo)+"/rules/customize")}
+		r.Action = &uiAction{Label: "Fix it", Href: cmp.Or(l.FixHref, repoPath(repo)+"/merging/rules")}
 	}
 	return r
 }

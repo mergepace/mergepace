@@ -25,13 +25,13 @@ out. Press **Stop using Mergepace** there and confirm. In this order, it:
    kept, and so is one still in use: the page says which, and lists it
    below.
 5. **Removes its launchers** and their saved secrets, and drops a waiting
-   request from **Team › Add an agent › Your CI** to add the launcher once its file is merged.
+   request from **Agents › Add an agent › Your CI** to add the launcher once its file is merged.
 6. **Cancels the access keys** for this repository. Agents still using
    them are refused from their next call.
 
 Its integration connections (task sources, notifiers) are not removed, and
 their saved secrets stay with them. To remove one, open the repository's
-**Rules › Customize › More › Where tasks come from** and remove it there.
+**Work › Where tasks come from** and remove it there.
 
 If a step fails, the page says why and tries nothing after it. Fix it and
 press the button again: what is done stays done.
@@ -85,7 +85,7 @@ saved since). If your server has no database, there's nothing to remove:
 restart the server and what Mergepace keeps about the account goes, and
 its agents' claims when they expire. Otherwise ask whoever runs the server to
 remove it. If a deletion started without knowing the account's GitHub
-server, its projects and its repositories' settings wait: on a server
+server, its groups and its repositories' settings wait: on a server
 connected to GitHub, press **Delete this account's data** (or
 **Remove**) again to delete them too; on one that isn't, they stay until it
 is. While it deletes, the page says when a batch didn't go through:

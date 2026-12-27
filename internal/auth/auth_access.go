@@ -403,6 +403,30 @@ func (s *Sessions) Repos(ctx context.Context, r *http.Request) ([]string, error)
 	return repos, err
 }
 
+// ReposChanged has the next Repos of everybody with a repository of owner
+// read the list again: the code host said that somebody's access there
+// changed. Only the lists this copy keeps.
+func (s *Sessions) ReposChanged(owner string) {
+	s.mu.Lock()
+	var lists []*listcache.Cache
+	for _, sess := range s.sessions {
+		if sess.repoList != nil {
+			lists = append(lists, sess.repoList)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range lists {
+		c.ResetIf(func(list []string) bool { return hasRepoOf(list, owner) })
+	}
+}
+
+func hasRepoOf(list []string, owner string) bool {
+	return slices.ContainsFunc(list, func(repo string) bool {
+		o, _, _ := strings.Cut(repo, "/")
+		return strings.EqualFold(o, owner)
+	})
+}
+
 // CanWrite reports whether the repository list last read from GitHub for
 // the person signed in on r (Repos) said they may push to repo (write
 // access or more), and that list is younger than accessTTL. It never asks

@@ -69,7 +69,7 @@ func TestStarterTestsOpensOnePullRequest(t *testing.T) {
 	site, app, browser := starterApp(t, "admin")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) || !strings.Contains(body, starterButton) || strings.Contains(body, "Show me how") {
 		t.Fatalf("the row's action:\n%s", body)
 	}
@@ -123,7 +123,7 @@ func TestStarterTestsAccessAndRefusal(t *testing.T) {
 	site, app, browser := starterApp(t, "write")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) {
 		t.Fatalf("a writer is offered the button:\n%s", body)
 	}
@@ -150,7 +150,7 @@ func TestStarterTestsWithoutWorkflowsPermission(t *testing.T) {
 	site, app, browser := starterAppNoWorkflows(t, "admin")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) || strings.Contains(body, "Show me how") {
 		t.Fatalf("a button or the guide without the permission:\n%s", body)
 	}
@@ -192,7 +192,7 @@ func TestStarterOfferReadsNothingWhenTestsPass(t *testing.T) {
 	}}
 	f := &headCounter{fakeChanges: newFakeChanges(map[string]string{})}
 	app.ChangeHost = f
-	get(t, browser, site.URL+"/r/acme/app/setup")
+	get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if f.heads.Load() != 0 {
 		t.Errorf("%d default-branch reads", f.heads.Load())
 	}
@@ -215,7 +215,7 @@ func (h *headCounter) DefaultHead(ctx context.Context, owner, name string) (stri
 func TestPressedPullBodyFormat(t *testing.T) {
 	t.Parallel()
 	body := starterTestsChange(".github/workflows/tests.yml", "x", "octo").Body
-	for _, want := range []string{"octo pressed **" + starterButton + "** on Mergepace's Set up page.", "**Next:** Merge it to start running tests. Mergepace never merges this pull request itself.", "<details><summary>For engineers</summary>", "- `.github/workflows/tests.yml`"} {
+	for _, want := range []string{"octo pressed **" + starterButton + "** on Mergepace's Setup page.", "**Next:** Merge it to start running tests. Mergepace never merges this pull request itself.", "<details><summary>For engineers</summary>", "- `.github/workflows/tests.yml`"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}

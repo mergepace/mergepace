@@ -44,7 +44,7 @@ func emailChoiceSite(t *testing.T) (*httptest.Server, *Server, *http.Client, *em
 func TestEmailMe(t *testing.T) {
 	t.Parallel()
 	srv, _, c, fake := emailChoiceSite(t)
-	page := func() string { _, b := get(t, c, srv.URL+"/notifications"); return b }
+	page := func() string { _, b := get(t, c, srv.URL+"/settings?open=told"); return b }
 	if b := page(); !strings.Contains(b, `name="choice" value="nothing" checked`) || strings.Contains(b, "Check your inbox") {
 		t.Fatalf("the default:\n%s", b)
 	}
@@ -103,7 +103,7 @@ func TestEmailMeExpiredLink(t *testing.T) {
 	if err := st.AskEmailAddress(t.Context(), 1, "me@example.com", "x", app.Now().Add(-48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, b := get(t, c, srv.URL+"/notifications"); !strings.Contains(b, "has expired") || strings.Contains(b, "Check your inbox") {
+	if _, b := get(t, c, srv.URL+"/settings?open=told"); !strings.Contains(b, "has expired") || strings.Contains(b, "Check your inbox") {
 		t.Fatalf("expired:\n%s", b)
 	}
 	if _, b := hxPost(t, c, srv.URL, "/notifications/email", url.Values{"again": {"1"}}); !strings.Contains(b, "Check your inbox") {
@@ -120,7 +120,7 @@ func TestEmailMeOff(t *testing.T) {
 	t.Parallel()
 	srv, app, c, _ := emailChoiceSite(t)
 	app.AlertEmail = nil
-	_, b := get(t, c, srv.URL+"/notifications")
+	_, b := get(t, c, srv.URL+"/settings?open=told")
 	if !strings.Contains(b, "Email isn&#39;t set up on this server.") && !strings.Contains(b, "Email isn't set up on this server.") || strings.Contains(b, `name="choice"`) {
 		t.Fatalf("off:\n%s", b)
 	}

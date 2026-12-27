@@ -68,7 +68,7 @@ func (f *apiLevels) level(ref levels.Ref) *store.StoredLevel {
 // put stores e for s at ref, as a save made elsewhere does.
 func (f *apiLevels) put(ref levels.Ref, s levels.Setting, e levels.Entry) {
 	if ref.Kind == levels.Group {
-		panic("a project holds no settings (#327): put the value on the repository's workspace entry (putWorkspace)")
+		panic("a group holds no settings (#327): put the value on the repository's workspace entry (putWorkspace)")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

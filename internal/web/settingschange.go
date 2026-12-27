@@ -105,10 +105,13 @@ func (c settingsChange) change(who string) repoChange {
 // settingsBack is where to send the person when nothing was opened: only
 // the repository's own pages, or the home page.
 func settingsBack(repo, back string) string {
+	if q := strings.TrimPrefix(back, settingsAt(repo, "")); q != back && !strings.ContainsAny(q, "\\\r\n/?") {
+		return back // one of its panels in Settings
+	}
 	if back == "/" || strings.HasPrefix(back, repoPath(repo)+"/") && !strings.ContainsAny(back, "\\\r\n") && !strings.HasPrefix(back, repoPath(repo)+"//") {
 		return back
 	}
-	return repoPath(repo) + "/setup"
+	return setupAt(repo)
 }
 
 // settingsChangePress is the button: it opens the pull request and sends

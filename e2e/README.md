@@ -1,7 +1,7 @@
 # Browser tests
 
 `phone.mjs` opens every app page (Today, Work, a task page, First run, Team,
-Rules, Report, Settings, the Going away dialog and `/dev/parts`) in light and
+Rules, Report, Settings, the panel Go away and `/dev/parts`) in light and
 dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 ("Accessibility") asks:
 
@@ -15,12 +15,24 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
 
+On a phone in light and a computer in dark it also opens every row of each page with Enter alone and checks the panel the
+same way: the keyboard goes in, Tab stays in, Escape closes it back onto the
+row, and nothing in it is cut off.
+
 The pages come from `internal/web`'s test site: `TestPhonePassBrowser`
 (`internal/web/phone_test.go`) starts it and runs this script. The page list
 is `phonePages` there; add a new app page to it. `TestFilledPagesBrowser`
 (`internal/web/filled_browser_test.go`) runs the same checks on a busy
 repository, with long names and many tasks: text that runs out of its box
-only shows there.
+only shows there. `TestStatesBrowser` (`internal/web/leanstates_test.go`) runs
+them on the states of the design's rule 10: a reader, the code host down,
+values locked by the workspace, paused, away, a new repository, and Needs you
+with items on it.
+
+`rows.mjs` (`TestEveryRowBrowser`, `internal/web/leanstates_test.go`) opens each
+row of Work, Agents, Knowledge and Merging, at 390 and 1280 px, picks another
+choice, saves it (saying yes to "Looser:"), undoes it, saves it again and opens
+it again: the panel always shows what is saved.
 
 `refresh.mjs` (`TestRefreshKeepsStateBrowser`, `internal/web/refresh_browser_test.go`)
 opens Today signed in, at 390 and 1280 px, and checks that a refresh keeps
@@ -43,7 +55,28 @@ isn't cut off; and that Customize's Save stays above a phone's tabs.
 saves values far down Team, at 390 and 1280 px, and checks that the page stays
 where the person is and that what was saved, or is asked, is on screen; and that
 Rules keeps its contents when a small part of it answers before the page's own
-refresh.
+refresh. It opens a side panel too: the keyboard goes in, stays in and comes
+back to the row; Escape, Back and a press beside it close it; its address, its
+size on a phone and 44 px targets; and a save, its question and its Undo.
+
+`taskpanel.mjs` (`TestTaskPanelBrowser`, `internal/web/taskpanel_browser_test.go`)
+opens Work, at 390 and 1280 px in light and dark, and checks that a task opens
+in a side panel from there, from Today, the Report and Needs you: its address,
+the keyboard in and back, Back, Stop this run's question, and the task's own
+page when the panel can't be loaded. It opens where tasks come from too.
+
+`panelsaid.mjs` (`TestPanelSaysItBrowser`, `internal/web/panelsaid_browser_test.go`)
+presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a
+press that failed, a session that ended and a save are said in the panel with
+the focus on them; Today's Pause and Go away open their panels and change the
+page behind; the shade behind a panel is darker than the page; and a phone's
+five tabs fit.
+
+`find.mjs` (`TestFindBrowser`, `internal/web/findbox_test.go`) uses Find, the
+box in the app bar's menu, at 390 and 1280 px, in light and dark: what it lists
+empty, typed and with nothing found; the arrows, Enter and Escape; 44 px
+targets and the accessibility scan; a server that doesn't answer; and the page
+it is without script.
 
 `press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
 presses every button, fold and choice on every page, at phone width, in each

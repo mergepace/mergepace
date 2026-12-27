@@ -81,7 +81,7 @@ func keepAndCookie(t *testing.T, app *Server, tok string) *http.Cookie {
 
 // takeWith takes the key waiting under cookie on app's Agents tab.
 func takeWith(app *Server, cookie *http.Cookie) (k newKey, ok, gone bool, w *httptest.ResponseRecorder, err error) {
-	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 	r.AddCookie(cookie)
 	w = httptest.NewRecorder()
 	k, ok, gone, err = app.takeNewKey(w, r, "acme/app")
@@ -192,8 +192,8 @@ func TestAgentsTabSaysNewKeyCantBeOpened(t *testing.T) {
 	db := &memNewKeys{keys: map[string]store.NewKey{h: {ID: h, Token: other.Seal(newKeySealID(h), "mp_key"),
 		Repo: "acme/app", Login: "octo", UserID: 1, Made: app.Now()}}}
 	app.SignIns = func() SignInStore { return db }
-	u, _ := url.Parse(site.URL + "/r/acme/app/team")
-	c.Jar.SetCookies(u, []*http.Cookie{{Name: newKeyCookie, Value: "waiting", Path: "/r/acme/app/team"}})
+	u, _ := url.Parse(site.URL + "/r/acme/app/agents")
+	c.Jar.SetCookies(u, []*http.Cookie{{Name: newKeyCookie, Value: "waiting", Path: "/r/acme/app/agents"}})
 	_, page := get(t, c, u.String())
 	if strings.Contains(page, "mp_key") {
 		t.Fatal("a key that can't be opened was shown")

@@ -197,7 +197,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, secret string, re
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: detail}, errors.New(detail)
 	}
 	if secret == "" {
-		return fail("This connection has no signing secret; make a new one on the Team tab.")
+		return fail("This connection has no signing secret; make a new one on the Agents tab.")
 	}
 	if err := k.CheckURL(l.URL); err != nil {
 		return fail(err.Error())

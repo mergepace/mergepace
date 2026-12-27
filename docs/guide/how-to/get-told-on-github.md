@@ -14,8 +14,7 @@ status issue on GitHub". GitHub
 tells whoever watches the repository, as for any issue. It needs no sign-in
 and no database.
 
-1. Open the repository's **Setup** tab. When setup is done the tab goes
-   away: open it from the account menu › **Set up**.
+1. On the repository's page, open **Settings**, then **Setup**.
 2. Under **Optional**, find "Tell me on GitHub when something needs me" and
    press **Turn it on ↗**.
 3. GitHub opens `.mergepace.yml` already filled in. Commit it.

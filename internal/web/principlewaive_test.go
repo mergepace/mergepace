@@ -224,8 +224,8 @@ func TestLetMergeByAnAdmin(t *testing.T) {
 		rc[0].Change != "“Outside calls through internal/integration” on #42 at commit abc123" || rc[0].At.IsZero() {
 		t.Errorf("Recent changes %+v, want the waiver", rc)
 	}
-	if p := undoPathOf("Let it merge: “x” on #42 at commit abc123"); p != "/rules#principles" {
-		t.Errorf("Recent changes leads to %q, want Rules › Principles (nothing to undo)", p)
+	if p := undoPathOf("Let it merge: “x” on #42 at commit abc123"); p != "/knowledge#section-house-rules" {
+		t.Errorf("Recent changes leads to %q, want Knowledge › House rules (nothing to undo)", p)
 	}
 }
 

@@ -634,7 +634,7 @@ func usageTabs(server, repo, docs string) []usageTab {
 	return []usageTab{
 		{Title: "Claude Code, option A: send directly", Steps: []template.HTML{
 			usageStep("Set the environment's network access to Custom and add " + host + " to its allowed domains."),
-			usageStep("Make an access key for this repository (Team › Advanced › Access keys) and add it as a network secret for " + host + ". The session never sees it."),
+			usageStep("Make an access key for this repository (Agents › Access keys) and add it as a network secret for " + host + ". The session never sees it."),
 			usageStep("Copy the hook into .claude/hooks/mergepace-usage.sh in your repository."),
 			usageStep("Merge the settings snippet into .claude/settings.json, then commit both files. The snippet already holds this server's address."),
 		}, Snippets: []usageSnippet{
@@ -1172,7 +1172,7 @@ func usageReportChange(server string, agent bool, who string) repoChange {
 	if !agent {
 		how = "The hook sends each report to " + server + ", which your runs already reach with an access key."
 	}
-	body := openedPullBody("This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report).", who, "Add the usage report", "Set up",
+	body := openedPullBody("This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report).", who, "Add the usage report", "Setup",
 		"Merge it to turn the usage report on.",
 		"`"+usageHookPath+"`: the hook. It reads token numbers from the run's transcript and sends numbers only, never message text.",
 		"`"+usageSettingsPath+"`: runs the hook. Everything already in the file stays; the hook is added once.",

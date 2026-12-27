@@ -40,7 +40,7 @@ func (m *Memory) AddItems(_ context.Context, items []Item) (int, error) {
 		}
 		if fam, _, ok := looserKey(KindSettingsLooser, it.Key); ok && it.Kind == KindSettingsLooser {
 			// A new looser-change notice replaces the person's older
-			// one for the same setting (#3771).
+			// one for the same setting by the same maker (#3771).
 			list = slices.DeleteFunc(list, func(o Item) bool {
 				ofam, _, ook := looserKey(KindSettingsLooser, o.Key)
 				return o.Kind == KindSettingsLooser && ook && ofam == fam && sameRepo(o.Repo, it.Repo) && !o.At.After(it.At)

@@ -113,7 +113,7 @@ func (s *Server) starterHandLink(ctx context.Context, repo, path, content string
 // A file already there is kept as it is, so a person's edits on an open
 // pull request survive pressing the button again.
 func starterTestsChange(path, content, who string) repoChange {
-	body := pressedBody("Mergepace saw no tests run on this repository's recent pull requests, so this adds a test run.", who, starterButton, "Set up",
+	body := pressedBody("Mergepace saw no tests run on this repository's recent pull requests, so this adds a test run.", who, starterButton, "Setup",
 		"`"+path+"`: runs the tests on every pull request. It picks how from the files in the repository; if yours isn't covered, put your own test command in its \"Run the tests\" step.",
 		"Merge it to start running tests.")
 	return newFileChange(starterChangeName, "Add a test run for pull requests", body, path, content)

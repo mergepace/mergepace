@@ -46,7 +46,7 @@ func TestReportShowsSavedFactsWhileTheGitHostIsSlow(t *testing.T) {
 		}
 		return reportFacts{}, false
 	})
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body = html.UnescapeString(body)
 	if !strings.Contains(body, "are from 15 minutes ago · updating.") {
 		t.Errorf("the Report doesn't say how old the saved facts are:\n%s", body)
@@ -71,7 +71,7 @@ func TestReportFirstVisitDoesNotWaitForTheGitHost(t *testing.T) {
 		}
 		return reportFacts{}, false
 	})
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	if !strings.Contains(body, `id="numbers"`) {
 		t.Errorf("the first visit has no numbers:\n%s", body)
 	}
@@ -172,7 +172,7 @@ func TestReportShowsOpenTasksAndEmptyStartsAdviceFromSavedData(t *testing.T) {
 	}
 	app.Usage = prevented
 
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body = html.UnescapeString(body)
 	for _, want := range []string{
 		"5 tasks are file splits in internal/web",

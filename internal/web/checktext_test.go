@@ -186,7 +186,7 @@ func TestCheckTextOrder(t *testing.T) {
 		"Rule: “Everything else”, from this repository. Commit `abc123d`.",
 		"Decided: No rule matches",
 		"</details>",
-		"[Why it waits](https://merge.example/r/acme/app/pr/42) · [See the rules](https://merge.example/r/acme/app/rules?pr=42)",
+		"[Why it waits](https://merge.example/r/acme/app/pr/42) · [See the rules](https://merge.example/r/acme/app/merging)",
 	}
 	at := 0
 	for _, part := range order {

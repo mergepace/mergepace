@@ -25,7 +25,7 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 	t.Parallel()
 
 	why := "https://merge.example/r/acme/app/pr/42"
-	rules := "https://merge.example/r/acme/app/rules?pr=42"
+	rules := "https://merge.example/r/acme/app/merging"
 	app, _ := checkSite(t, "", "")
 	undecided := &undecidedError{head: "abc123"}
 

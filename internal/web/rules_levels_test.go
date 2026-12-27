@@ -533,7 +533,7 @@ func TestCustomizeUnderOnlyStricter(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save: %d\n%s", resp.StatusCode, b)
 	}
-	_, saved := get(t, c, srv.URL+"/r/acme/app/rules/customize?saved=1")
+	_, saved := get(t, c, srv.URL+"/r/acme/app/merging/rules?saved=1")
 	if !strings.Contains(saved, "Saved. Where these rules are looser, workspace acme&#39;s rules decide.") || !strings.Contains(saved, "(may be looser).") {
 		t.Fatalf("saved page lacks the floor's notes:\n%s", saved)
 	}

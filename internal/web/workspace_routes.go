@@ -12,12 +12,12 @@ import (
 // address under /o/{owner} redirects to its page there.
 
 // workspaceTabPath is the part of a workspace's (or its project's) address
-// that shows tab: the tabs keep their names inside, and two of them have
-// new addresses (How much is Team; Linked is the workspace's settings).
+// that shows tab. The old Rules and How much are both Defaults; Linked is
+// the page Workspace.
 func workspaceTabPath(tab string) string {
 	switch tab {
-	case orgTabHowMuch:
-		return "team"
+	case orgTabHowMuch, orgTabRules:
+		return orgTabDefaults
 	case orgTabLinked:
 		return "settings"
 	}

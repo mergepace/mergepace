@@ -155,6 +155,14 @@ func (db *DB) SecurityFindings(ctx context.Context, repo string) ([]SecurityFind
 	return out, rows.Err()
 }
 
+// CountSecurityFindings is how many findings SecurityFindings returns for
+// repo, without reading them.
+func (db *DB) CountSecurityFindings(ctx context.Context, repo string) (n int, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM security_findings WHERE repo = $1 LIMIT $2) f`,
+		strings.ToLower(repo), securityFindingsReadMax).Scan(&n)
+	return n, err
+}
+
 // DismissSecurityFinding is Dismiss on the Security page: repo's finding
 // id is gone for everyone, its sealed title and details with it (#5352).
 // It returns the finding's severity, for the Recent changes line; found is

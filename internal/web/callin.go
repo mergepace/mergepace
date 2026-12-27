@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Limits of the call-in matching.
@@ -780,7 +781,7 @@ func (s *Server) testAllowed(w http.ResponseWriter, repo string) bool {
 	case st.ModeNow() == settings.ModeWatch:
 		writeErr(w, http.StatusConflict, watchWords(repo)+" "+modeTurnOn+" So Test started nothing.")
 	case st.StartsPaused:
-		writeErr(w, http.StatusConflict, "Starting agents is paused for "+repo+", so Test started nothing. Press Resume starts on its Rules page, then test again.")
+		writeErr(w, http.StatusConflict, "Starting agents is paused for "+repo+", so Test started nothing. "+stuck.ResumeStartsFix+" Then test again.")
 	default:
 		return true
 	}
@@ -827,7 +828,7 @@ func (s *Server) testLauncher(w http.ResponseWriter, r *http.Request) {
 			for _, sr := range l.Serves() {
 				names = append(names, string(sr))
 			}
-			writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("This launcher doesn't start a %q agent. Send one of its roles as \"role\": %s, or leave it out to test its first.", string(req.Role), strings.Join(names, ", ")))
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("This connection doesn't start a %q agent. Send one of its roles as \"role\": %s, or leave it out to test its first.", string(req.Role), strings.Join(names, ", ")))
 			return
 		}
 		role = req.Role
@@ -854,7 +855,7 @@ func (s *Server) testLauncher(w http.ResponseWriter, r *http.Request) {
 // error, answered as storeErr does.
 // launchersCantOpenNow answers a Test whose launcher's secret can't be
 // opened because its organization's key can't be read now (#983).
-const launchersCantOpenNow = "Couldn't read this workspace's key from the database, so the launcher's secret can't be opened now. Try again in a minute."
+const launchersCantOpenNow = "Couldn't read this workspace's key from the database, so the connection's secret can't be opened now. Try again in a minute."
 
 type testErr struct {
 	status     int
@@ -891,7 +892,7 @@ func (e *testErr) answer(s *Server, w http.ResponseWriter) {
 func (s *Server) startTest(ctx context.Context, l launcher.Launcher, role launcher.Role) (launcher.Start, launcher.Outcome, *testErr) {
 	kind, ok := s.Launch.kindFor(l.Kind)
 	if !ok {
-		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusUnprocessableEntity, msg: fmt.Sprintf("This server has no launcher kind %q, so it can't start this launcher. Check that it was built with it, or remove the launcher.", l.Kind)}
+		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusUnprocessableEntity, msg: fmt.Sprintf("This server has no connection kind %q, so it can't start this connection. Check that it was built with it, or remove the connection.", l.Kind)}
 	}
 	if s.Launch.Sealer == nil {
 		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusServiceUnavailable, msg: launchersNoKey}
@@ -922,7 +923,7 @@ func (s *Server) startTest(ctx context.Context, l launcher.Launcher, role launch
 			return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusServiceUnavailable, retryAfter: 60, msg: launchersCantOpenNow}
 		}
 		s.Log.Error("launchers: opening a secret", "launcher", l.ID, "repo", l.Repo)
-		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusInternalServerError, msg: "Couldn't open this launcher's secret. If MERGEPACE_TOKEN_KEY changed, remove the launcher and add it again."}
+		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusInternalServerError, msg: "Couldn't open this connection's secret. If MERGEPACE_TOKEN_KEY changed, remove the connection and add it again."}
 	}
 	st := launcher.Start{Repo: l.Repo, LauncherID: l.ID, Role: role, Rule: testRule, Reason: testReason, At: now, Result: launcher.ResultPending}
 	for tries := 0; ; tries++ {
@@ -988,7 +989,7 @@ func hourlyLimit(kind launcher.Kind, id string, recent []launcher.Start) (msg st
 	}
 	if lim := kind.HourlyLimit(); lim > 0 && n >= lim {
 		at := oldest.Add(time.Hour)
-		return fmt.Sprintf("This launcher made %d starts in the last hour, its platform's limit. Try again after %s.", n, at.UTC().Format("15:04 UTC")), at, true
+		return fmt.Sprintf("This connection made %d starts in the last hour, its platform's limit. Try again after %s.", n, at.UTC().Format("15:04 UTC")), at, true
 	}
 	return "", time.Time{}, false
 }

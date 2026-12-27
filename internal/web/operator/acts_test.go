@@ -119,7 +119,7 @@ func TestSignOutEverywhereNeedsAReasonAndLogsIt(t *testing.T) {
 	if code, _, body := post("5", ""); code != http.StatusBadRequest || !strings.Contains(body, "Pick why") {
 		t.Fatalf("no reason: %d %s", code, body)
 	}
-	if code, _, body := post("9", "they_asked"); code != http.StatusConflict || !strings.Contains(body, "Settings › Account") {
+	if code, _, body := post("9", "they_asked"); code != http.StatusConflict || !strings.Contains(body, "Settings › How you sign in") {
 		t.Fatalf("own account: %d %s", code, body)
 	}
 	if code, _, body := post("6", "they_asked"); code != http.StatusConflict || !strings.Contains(body, "only through a company") {
@@ -190,7 +190,7 @@ func TestDeleteAccountNeedsAFreshSignInAndAReason(t *testing.T) {
 	if code, _, body := post("5", "", false); code != http.StatusBadRequest || !strings.Contains(body, "Pick why") {
 		t.Fatalf("no reason: %d %s", code, body)
 	}
-	if code, _, body := post("9", "they_asked", false); code != http.StatusConflict || !strings.Contains(body, "Settings › Account") {
+	if code, _, body := post("9", "they_asked", false); code != http.StatusConflict || !strings.Contains(body, "Settings › How you sign in") {
 		t.Fatalf("own account: %d %s", code, body)
 	}
 	g.set(func() { g.failWith = "Mergepace couldn't remove their connections just now." })

@@ -40,7 +40,7 @@ func TestOrgLinksUseTheSlug(t *testing.T) {
 	// Another organization holds "acme", the login of FABRIKAM's code account
 	// (as it may once FABRIKAM's own slug has been renamed away from it).
 	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Acme", Slug: "acme"})
-	code, page := o.get("/w/fabrikam/projects")
+	code, page := o.get("/w/fabrikam?open=group")
 	if code != http.StatusOK {
 		t.Fatalf("/w/fabrikam/projects: %d %s", code, page)
 	}
@@ -61,18 +61,18 @@ func TestOrgLinksUseTheSlug(t *testing.T) {
 func TestMarkerLinksUseTheSlug(t *testing.T) {
 	t.Parallel()
 	org := levels.Ref{Kind: levels.Org, ID: "github.com:50", Name: "acme"}
-	if got := markerLinkAt("fabrikam", "acme/app", org, orgTabRules); got != "/w/fabrikam/rules" {
+	if got := markerLinkAt("fabrikam", "acme/app", org, orgTabRules); got != "/w/fabrikam/defaults" {
 		t.Errorf("organization with a slug: %q", got)
 	}
-	if got := markerLinkAt("", "acme/app", org, orgTabRules); got != "/w/acme/rules" {
+	if got := markerLinkAt("", "acme/app", org, orgTabRules); got != "/w/acme/defaults" {
 		t.Errorf("no organization: %q", got)
 	}
 	proj := levels.Ref{Kind: levels.Group, ID: "0190a1b2-0000-7000-8000-0000000000d0", Name: "Mobile"}
-	if got := markerLinkAt("fabrikam", "acme/app", proj, orgTabHowMuch); got != "/w/fabrikam/team" {
+	if got := markerLinkAt("fabrikam", "acme/app", proj, orgTabHowMuch); got != "/w/fabrikam/defaults" {
 		t.Errorf("project: %q", got)
 	}
 	m := repoMarkerAt("fabrikam", "acme/app", orgTabRules, levels.Ref{}, &org)
-	if m.Link != "/w/fabrikam/rules" || !m.Locked {
+	if m.Link != "/w/fabrikam/defaults" || !m.Locked {
 		t.Errorf("lock marker: %+v", m)
 	}
 	if got := orgPageOf("", "acme"); got != "/w/acme" {

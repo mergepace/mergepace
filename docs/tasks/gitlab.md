@@ -1,6 +1,6 @@
 # GitLab issues as tasks
 
-An admin of the repository connects it in **Rules › More › Where tasks come from**: press **Connect** on the GitLab row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
+An admin of the repository connects it in **Work › Where tasks come from**: open the row that names the task tools, press **Connect** on the GitLab row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team keeps its work in GitLab, Mergepace can hand out your GitLab issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it closes that issue.
 

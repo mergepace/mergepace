@@ -177,7 +177,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 		Detail: "l-ac8512e1fad4 (claude_code_task reviewer, api.anthropic.com): Its last 3 starts never called Mergepace."}
 	d, ok := FromEvent(e, "", links)
 	want := "The reviewer agent stopped starting in acme/app."
-	if !ok || d.Text != want || d.Link != "/r/acme/app/agents#launcher-l-ac8512e1fad4" {
+	if !ok || d.Text != want || d.Link != "/r/acme/app/agents?open=connections#launcher-l-ac8512e1fad4" {
 		t.Fatalf("got %q (%q), want %q", d.Text, d.Link, want)
 	}
 	for _, bad := range []string{"l-ac85", "claude_code", "anthropic.com"} {
@@ -382,7 +382,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 		return items
 	}
 	got := list(1)
-	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/r/acme/app/rules#recent-changes" ||
+	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/settings?repo=acme/app&open=changes" ||
 		got[0].Text != "maker made this looser in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("maker's list: %+v", got)
 	}
@@ -424,35 +424,29 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 }
 
 // A looser change that isn't a saved setting leads to where it is undone,
-// not to Recent changes, which can't undo it (#4708).
-func TestSettingsLooserAtLeadsToWhereItIsUndone(t *testing.T) {
+// not to Recent changes, which can't undo it (#4708). An address of ours is
+// only a path, one of the code host only a whole https address.
+func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 	t.Parallel()
+	const changes = "/settings?repo=acme/app&open=changes"
 	l := Links{Repo: func(r string) string { return "/r/" + r }}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ undoAt, want string }{
-		{"", "/r/acme/app/rules#recent-changes"},
-		{"/setup#setup-admin_bypass", "/r/acme/app/setup#setup-admin_bypass"},
-		{"https://evil.example/", "/r/acme/app/rules#recent-changes"}, // only a path on this page
+	for _, c := range []struct {
+		name string
+		make func(repo, who, setting, change, link string, at time.Time, l Links) (Draft, bool)
+		link string
+		want string
+	}{
+		{"at", SettingsLooserAt, "", changes},
+		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
+		{"at", SettingsLooserAt, "https://evil.example/", changes},
+		{"to", SettingsLooserTo, "https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
+		{"to", SettingsLooserTo, "javascript:alert(1)", changes},
+		{"to", SettingsLooserTo, "/setup", changes},
 	} {
-		d, ok := SettingsLooserAt("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.undoAt, at, l)
+		d, ok := c.make("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.link, at, l)
 		if !ok || d.Item.Link != c.want {
-			t.Errorf("undoAt %q: link %q (%v), want %q", c.undoAt, d.Item.Link, ok, c.want)
-		}
-	}
-}
-
-func TestSettingsLooserToTakesOnlyAbsoluteLinks(t *testing.T) {
-	t.Parallel()
-	l := Links{Repo: func(r string) string { return "/r/" + r }}
-	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ link, want string }{
-		{"https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
-		{"javascript:alert(1)", "/r/acme/app/rules#recent-changes"},
-		{"/setup", "/r/acme/app/rules#recent-changes"},
-	} {
-		d, ok := SettingsLooserTo("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.link, at, l)
-		if !ok || d.Item.Link != c.want {
-			t.Errorf("link %q: got %q (%v), want %q", c.link, d.Item.Link, ok, c.want)
+			t.Errorf("%s %q: link %q (%v), want %q", c.name, c.link, d.Item.Link, ok, c.want)
 		}
 	}
 }

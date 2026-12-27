@@ -39,7 +39,7 @@ func TestCIStepKeepsAddLinkAndSavedRoles(t *testing.T) {
 	}
 	app.Launch.Store, app.Launch.Sealer = db, sealer
 
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&role=reviewer&tier=strong&tier=nope")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&role=reviewer&tier=strong&tier=nope")
 	for _, w := range []string{`<input type="hidden" name="role" value="reviewer">`, `<input type="hidden" name="tier" value="strong">`} {
 		if !strings.Contains(b, w) {
 			t.Errorf("the Make the file form lacks %q", w)
@@ -49,7 +49,7 @@ func TestCIStepKeepsAddLinkAndSavedRoles(t *testing.T) {
 		t.Error("an unknown tier was kept")
 	}
 	// Without an Add link, nothing extra.
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); strings.Contains(b, `type="hidden" name="role"`) {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); strings.Contains(b, `type="hidden" name="role"`) {
 		t.Error("a role kept without an Add link")
 	}
 
@@ -57,8 +57,8 @@ func TestCIStepKeepsAddLinkAndSavedRoles(t *testing.T) {
 	// both roles.
 	db.put(store.CIOffer{Repo: "acme/app", Workflow: "mergepace-launcher.yml", FileSHA: "x", Roles: []string{"reviewer"},
 		Tiers: []string{"standard"}, Created: app.Now().UTC()})
-	_, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
-	if !strings.Contains(b, "Mergepace adds the launcher for you (reviewer).") {
+	_, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
+	if !strings.Contains(b, "Mergepace adds the connection for you (reviewer).") {
 		t.Errorf("the waiting line doesn't name the saved offer's roles:\n%s", b[strings.Index(b, "ci-steps"):])
 	}
 }

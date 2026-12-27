@@ -61,7 +61,7 @@ func TestSkillsToldOnLauncherRows(t *testing.T) {
 		t.Fatalf("SkillsTold by launcher: %v, want only l-t", got)
 	}
 	// On the page: the line once, under the told launcher's row only.
-	_, body := get(t, http.DefaultClient, strings.TrimSuffix(u, "/api/v1/launchers")+"/r/acme/app/team")
+	body := getPanel(t, http.DefaultClient, strings.TrimSuffix(u, "/api/v1/launchers"), "connections")
 	i, j := strings.Index(body, `id="launcher-l-t"`), strings.Index(body, `id="launcher-l-p"`)
 	const line = "Skills are told, not put in place."
 	at := strings.Index(body, line)

@@ -89,7 +89,7 @@ func TestUndoProjectDelete(t *testing.T) {
 	for _, ref := range []levels.Ref{orgRef(appRepo), p.Ref()} {
 		a, _ := db.AuditFor(ctx, ref, 1)
 		if len(a) != 1 || a[0].What != "project brought back" || a[0].By != alice ||
-			a[0].Summary != "Brought back project Mobile app and its 2 repositories. Nothing gets looser." {
+			a[0].Summary != "Brought back group Mobile app and its 2 repositories. Nothing gets looser." {
 			t.Fatalf("%s audit = %+v", ref.Kind, a)
 		}
 	}
@@ -143,7 +143,7 @@ func TestUndoProjectDeleteLeavesMovedRepo(t *testing.T) {
 	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.ID != p.ID {
 		t.Fatalf("fabrikam/app = %+v, want back in Mobile app", c.Project)
 	}
-	if a, _ := db.AuditFor(ctx, p.Ref(), 1); len(a) != 1 || !strings.Contains(a[0].Summary, "1 of its 2 repositories (the others are in another project now)") {
+	if a, _ := db.AuditFor(ctx, p.Ref(), 1); len(a) != 1 || !strings.Contains(a[0].Summary, "1 of its 2 repositories (the others are in another group now)") {
 		t.Fatalf("audit = %+v", a)
 	}
 }
@@ -162,7 +162,7 @@ func TestUndoProjectDeleteRefused(t *testing.T) {
 	taken, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "MOBILE APP", alice)
 	var refused *RefusedError
 	if _, err := db.UndoProjectDelete(ctx, u); !errors.As(err, &refused) ||
-		refused.Msg != `This organization has another project named "MOBILE APP" now, so project Mobile app can't come back. Rename that project first, then undo the delete.` {
+		refused.Msg != `This organization has another group named "MOBILE APP" now, so group Mobile app can't come back. Rename that group first, then undo the delete.` {
 		t.Fatalf("name taken: %v", err)
 	}
 	if err := db.RenameProject(ctx, taken.ID, "Old phone app", alice); err != nil {

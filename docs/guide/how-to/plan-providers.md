@@ -83,7 +83,7 @@ server file, never log them, and send them only to your provider.
   upgrades gets 7 more at the new cap. A renewal, a downgrade or a
   cancellation keeps the grace already running.
 - With a provider turned on, a workspace with no saved plan has no
-  checks with the hosted model (it can add its own model key on Rules).
+  checks with the hosted model (it can add its own model key in **Agents › AI helper**).
   A plan's checks replace `recovery.checks_a_month` for the hosted model.
 - If Mergepace can't read a workspace's plan, it holds new work for
   that workspace until it can (fail closed), and All repositories says

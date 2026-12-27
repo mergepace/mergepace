@@ -40,7 +40,7 @@ func TestLauncherRowSaysItsNameOnce(t *testing.T) {
 	db.saved["l-a"] = launcher.Launcher{ID: "l-a", Repo: "acme/app", Kind: "made", Role: launcher.RoleBuilder, Tier: "light"}
 	app.Launch.Store = &agentLaunchersDB{fakeLaunchers: db, byAgt: map[string]string{}}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	if n := strings.Count(body, "Builder · light"); n < 1 {
 		t.Fatalf("launcher not named:\n%s", body)
 	}

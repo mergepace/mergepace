@@ -41,7 +41,7 @@ func TestDownloadWaitsForTheNewerReport(t *testing.T) {
 		if got := code == http.StatusOK; got != offered || !offered && code != http.StatusAccepted {
 			t.Errorf("%s: the file answered %d %.80s", when, code, body)
 		}
-		_, page := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+		_, page := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 		if got := strings.Contains(page, `days=7" download>`); got != offered {
 			t.Errorf("%s: the button is on: %v, want %v", when, got, offered)
 		}

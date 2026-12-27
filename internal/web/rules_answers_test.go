@@ -237,7 +237,7 @@ func TestAnswersNoApprovers(t *testing.T) {
 	resp, b := pick(t, srv.URL, "small_changes", v)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(b, `id="answers-warn"`) || !strings.Contains(b, ">Use a reviewer agent for risky files</button>") ||
 		!strings.Contains(b, htmlText("Nothing is saved yet. Only you can approve pull requests here, and agents open theirs under your account, so you can't approve those. A choice that needs a person can never be met. Pick a reviewer agent, or add a reviewer account.")) ||
-		!strings.Contains(b, `href="/r/acme/app/agents">Add a reviewer account</a>`) || savedMerge(app) != nil {
+		!strings.Contains(b, `href="/r/acme/app/agents?open=addagent">Add a reviewer account</a>`) || savedMerge(app) != nil {
 		t.Fatalf("warning: %d\n%s", resp.StatusCode, b)
 	}
 	resp, _ = pick(t, srv.URL, "small_changes", v, "risky", "reviewer", "confirm", "1")

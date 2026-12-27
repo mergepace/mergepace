@@ -18,7 +18,7 @@ import (
 
 // ErrNotSharedHere is RemoveSharedLauncher's refusal when the launcher
 // isn't one shared with the repository.
-var ErrNotSharedHere = errors.New("this connection isn't shared with this repository, so it can't be removed from it here. Reload Team to see the connections that serve it")
+var ErrNotSharedHere = errors.New("this connection isn't shared with this repository, so it can't be removed from it here. Reload Agents to see the connections that serve it")
 
 // RemoveSharedLauncher removes the shared launcher id from the repository
 // r (named by its code host and ID): it no longer serves r, and r's "Pause

@@ -185,7 +185,7 @@ func TestOrgLaunchersCap(t *testing.T) {
 	if fe == nil || fe.Kind != orglimits.Launchers || fe.Cap != 2 || !strings.EqualFold(fe.Org, "acme") {
 		t.Fatalf("at the cap: %v", err)
 	}
-	if !strings.Contains(fe.Error(), "Team › launchers") {
+	if !strings.Contains(fe.Error(), "Agents › Connections") {
 		t.Fatalf("refusal: %q", fe.Error())
 	}
 	w := testLauncher(t, "l-aaaaaaaaaaw1", "acme/three")

@@ -32,7 +32,7 @@ func TestAgentsScreenRoutineLeads(t *testing.T) {
 	h.mu.Unlock()
 	forgetPerms(app)
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	_, b := get(t, c, srv.URL+"/r/acme/app/team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, "One routine for every role") || !strings.Contains(b, html.EscapeString(prompts.SetupLine)) {
 		t.Fatalf("the page doesn't lead with the routine and its one setup line:\n%s", b)
 	}
@@ -42,14 +42,14 @@ func TestAgentsScreenRoutineLeads(t *testing.T) {
 	if strings.Contains(b, `id="other-ways" open`) {
 		t.Fatalf("the other ways should be folded away by default:\n%s", b)
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); !strings.Contains(b, `id="other-ways" open`) {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); !strings.Contains(b, `id="other-ways" open`) {
 		t.Fatalf("a link to the CI way should open the other ways:\n%s", b)
 	}
 	// The planner on: the same routine serves it too, with nothing typed.
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = config.PlannerQuestions }); err != nil {
 		t.Fatal(err)
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(b, "builders, reviewers and the planner") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, "builders, reviewers and the planner") {
 		t.Fatalf("planner on: the routine should serve the planner too:\n%s", b)
 	}
 }
@@ -68,7 +68,7 @@ func TestAgentsScreenRoutineImprover(t *testing.T) {
 		if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Improver = value }); err != nil {
 			t.Fatal(err)
 		}
-		_, b := get(t, c, srv.URL+"/r/acme/app/team")
+		_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 		if got := strings.Contains(b, "It serves builders, reviewers and the improver"); got != want {
 			t.Fatalf("improver %q: names the improver %v, want %v:\n%s", value, got, want, b)
 		}
@@ -157,7 +157,7 @@ func TestAgentsRoutineForm(t *testing.T) {
 	const token = "tok-SECRET-2990"
 	const fire = "https://hooks.example.com/routines/trig_1/fire"
 
-	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	has(t, page, `action="/r/acme/app/agents/routine"`, `<label for="routine-url">Fire URL</label>`,
 		`<label for="routine-token">Token</label>`, `name="token" type="password"`, "Runs as octo.", ">Save and test</button>", `id="routine-tier"`, `<option value="standard" selected>`)
 	if strings.Contains(page, "Ask an admin of this repository") {
@@ -189,7 +189,7 @@ func TestAgentsRoutineForm(t *testing.T) {
 	}
 
 	code, loc, body := postRoutine(t, c, srv.URL, "", url.Values{"url": {" " + fire + " "}, "token": {token + "\n"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	if len(db.saved) != 1 {
@@ -238,7 +238,7 @@ func TestAgentsRoutineFormAdminsOnly(t *testing.T) {
 			h.octo = perm
 			h.mu.Unlock()
 			forgetPerms(app)
-			_, page := get(t, c, srv.URL+"/r/acme/app/team")
+			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 			if perm == "write" {
 				has(t, page, "Ask an admin of this repository to connect it.")
 			}
@@ -281,7 +281,7 @@ func TestAgentsRoutineFormTier(t *testing.T) {
 
 	srv, _, _, c, db, _ := routineSite(t)
 	code, loc, body := postRoutine(t, c, srv.URL, "", url.Values{"url": {"https://hooks.example.com/routines/trig_2/fire"}, "token": {"tok-2"}, "tier": {"light"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" || len(db.saved) != 1 {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" || len(db.saved) != 1 {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	for _, l := range db.saved {
@@ -290,10 +290,10 @@ func TestAgentsRoutineFormTier(t *testing.T) {
 		}
 	}
 	for q, want := range map[string]string{"tested": savedTested, "untested": savedUntested} {
-		_, page := get(t, c, srv.URL+"/r/acme/app/team?saved="+q)
+		_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?saved="+q)
 		has(t, page, `id="saved"`, want)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/team"); strings.Contains(page, `id="saved"`) {
+	if _, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"); strings.Contains(page, `id="saved"`) {
 		t.Error("Saved. shows without a Save")
 	}
 }

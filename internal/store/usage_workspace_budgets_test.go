@@ -260,7 +260,7 @@ func TestProjectBudgetRefused(t *testing.T) {
 	if got := joinedRows(t, db, `SELECT count(*)::text FROM level_settings WHERE level_kind = 'project'`); got != "0" {
 		t.Errorf("project values after the refusals: %s; want 0", got)
 	}
-	if ErrProjectNoBudgets.Error() != "Projects no longer hold settings: set it on the workspace or the repository." {
+	if ErrProjectNoBudgets.Error() != "Groups no longer hold settings: set it on the workspace or the repository." {
 		t.Errorf("the refusal says %q; want the design's sentence", ErrProjectNoBudgets)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -179,4 +180,103 @@ func TestTrackersAreTheAdmins(t *testing.T) {
 	if code != http.StatusForbidden || len(st.app.Connections.(*fakeConnections).rows) != 0 {
 		t.Errorf("a press by someone who isn't an admin: %d", code)
 	}
+}
+
+// The same on Work: the tracker's form is in the panel of its button over the
+// board, a press answers in the panel, and the button then names it.
+func TestConnectATrackerInItsPanel(t *testing.T) {
+	t.Parallel()
+	st, _ := trackerSite(t)
+	hx := func(method, path string, form url.Values) string {
+		t.Helper()
+		code, _, body := panelHX(t, st.c, st.srv.URL, method, path, form)
+		if code != http.StatusOK {
+			t.Fatalf("%s %s: %d\n%s", method, path, code, body)
+		}
+		return body
+	}
+	panel := hx(http.MethodGet, "/r/acme/app/panel/trackers", nil)
+	has(t, panel, `data-panel="trackers"`, `aria-label="Connect AcmeTrack"`, `name="option:team"`, `name="secret:api_key"`, `hx-target="#panel"`, "Mergepace's own list", "Your own tool")
+	body := hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "bad-key"))
+	has(t, trackerRow(t, body), `class="error" role="alert"`, "Disconnect")
+	body = hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"))
+	has(t, body, `<div id="panel" class="mp-panel" data-panel="trackers"`, `id="feature-trackers" hx-swap-oob="true"`, `<span class="mp-feature-value">AcmeTrack</span>`)
+	has(t, trackerRow(t, body), "Saved. Read 2 open tasks from AcmeTrack.", "Disconnect")
+	if strings.Contains(body, "good-key") || strings.Contains(st.log.String(), "good-key") {
+		t.Error("the key is on the page or in the log")
+	}
+	_, page := get(t, st.c, st.srv.URL+"/r/acme/app/tasks")
+	has(t, page, `<span class="mp-feature-value">AcmeTrack</span>`)
+	// Trackers feed private repositories only, from the panel too.
+	st.app.RepoPublic = func(context.Context, string) (bool, error) { return true, nil }
+	hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerRemoveAction))
+	body = hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"))
+	has(t, trackerRow(t, body), "Nothing was saved.", "public", `aria-label="Connect AcmeTrack"`)
+}
+
+// Your own tool's switch, its secret (shown once) and its test are in its
+// panel; only admins change it.
+func TestWebhookInItsPanel(t *testing.T) {
+	t.Parallel()
+	st := sourcesSite(t)
+	post := func(kv ...string) string {
+		t.Helper()
+		form := url.Values{}
+		for i := 0; i < len(kv); i += 2 {
+			form.Set(kv[i], kv[i+1])
+		}
+		_, _, body := panelHX(t, st.c, st.srv.URL, http.MethodPost, "/r/acme/app/settings/merge", form)
+		return body
+	}
+	_, _, panel := panelHX(t, st.c, st.srv.URL, http.MethodGet, "/r/acme/app/panel/webhook", nil)
+	has(t, panel, `data-panel="webhook"`, `aria-checked="false" aria-label="Webhook"`)
+	version := regexp.MustCompile(`name="source" value="hook"><input type="hidden" name="v" value="([^"]*)"`).FindStringSubmatch(panel)
+	if version == nil {
+		t.Fatalf("no switch:\n%s", panel)
+	}
+	on := post("action", sourcesAction, "source", "hook", "v", version[1], "to", "on")
+	has(t, on, `data-panel="webhook"`, "shown once", `id="task-hook-secret"`, "/api/v1/tasks/hook/acme/app", `aria-checked="true"`)
+	if _, _, again := panelHX(t, st.c, st.srv.URL, http.MethodGet, "/r/acme/app/panel/webhook", nil); strings.Contains(again, `id="task-hook-secret"`) {
+		t.Error("the secret is shown twice")
+	}
+	ask := post("action", secretAction)
+	has(t, ask, `id="rotate-ask"`, `hx-get="/r/acme/app/panel/webhook"`)
+	has(t, post("action", sourcesTestAction), "No request has arrived yet.")
+	st.h.mu.Lock()
+	st.h.octo = "write"
+	st.h.mu.Unlock()
+	forgetPerms(st.app)
+	has(t, post("action", secretAction, "confirm", "yes"), msgSourcesNotAdmin)
+	if _, _, panel := panelHX(t, st.c, st.srv.URL, http.MethodGet, "/r/acme/app/panel/webhook", nil); strings.Contains(panel, `role="switch"`) || strings.Contains(panel, "sources_key") {
+		t.Error("someone who isn't an admin gets the switch or the secret's button")
+	}
+}
+
+// A task is moved to the top, and taken off again, in the panel under Order.
+func TestTasksMovedToTheTop(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	has(t, p.open("z_first"), "tasks go in the usual order", `name="ref"`, `action="/r/acme/app/settings"`)
+	_, _, body := p.hx(http.MethodPost, "/r/acme/app/settings", panelForm(p.open("z_first")))
+	has(t, body, `data-panel="z_first"`, `role="alert"`, "Nothing was saved")
+	form := panelForm(p.open("z_first"))
+	form.Set("ref", "12")
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/settings", form)
+	has(t, body, `data-panel="z_first"`, "#12 is handed out first until", "Stop handing out #12 first")
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/settings", url.Values{"action": {firstRemove}, "ref": {"#12"}})
+	has(t, body, "#12 is no longer handed out first.")
+	p.setPerm("write")
+	form.Set("ref", "13")
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/settings", form)
+	has(t, body, `data-panel="z_first"`, "Only the repository's admins")
+	if len(p.app.Settings.For("acme/app").First) != 0 {
+		t.Error("someone who isn't an admin moved a task to the top")
+	}
+}
+
+// Errors from your app holds the tool that sends them, read behind the panel.
+func TestErrorToolIsInItsPanel(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	has(t, p.open("errors"), `id="error-tool"`, `hx-get="/r/acme/app/error-tool"`, `name="app_errors.act"`)
 }

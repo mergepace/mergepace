@@ -63,8 +63,8 @@ func TestOrgDecisionsPage(t *testing.T) {
 	page := mustGet(t, o, "/w/acme/decisions")
 	wantIn(t, "decisions", page, "Recorded decisions", "Use Postgres, not SQLite", "Docs changes need no second review",
 		"acme/app · alex · ", "answers #12", "replaced on 2026-12-03",
-		`href="/r/acme/app/decisions#decision-1"`, `href="/r/acme/app/decisions#decision-3"`,
-		"1 repository you can see here", "open it on its repository's Decisions page")
+		`href="/r/acme/app/knowledge?open=dec#decision-1"`, `href="/r/acme/app/knowledge?open=dec#decision-3"`,
+		"1 repository you can see here", "open its repository's Knowledge page")
 	wantNotIn(t, "decisions", page, "Private plan", "acme/secret", ">Strike<", "Record a decision")
 	if i, j := strings.Index(page, "Docs changes"), strings.Index(page, "Use Postgres"); i < 0 || j < i {
 		t.Errorf("not newest first")
@@ -73,13 +73,8 @@ func TestOrgDecisionsPage(t *testing.T) {
 	if len(fake.asked) != 1 || strings.Join(fake.asked[0], ",") != "acme/app" {
 		t.Errorf("asked for %v, want acme/app only", fake.asked)
 	}
-	// Rules is the tab it is under, and Rules leads to it.
-	wantIn(t, "tab", page, `href="/w/acme/rules" aria-current="page"`)
-	rules := mustGet(t, o, "/w/acme/rules")
-	wantIn(t, "rules", rules, `<a href="/w/acme/decisions">Decisions</a>`)
-	if how := mustGet(t, o, "/w/acme/team"); strings.Contains(how, `href="/w/acme/decisions"`) {
-		t.Errorf("How much links to Decisions; only Rules does")
-	}
+	// House rules for everyone, on Defaults, leads to it.
+	wantIn(t, "rules", mustGet(t, o, "/w/acme/defaults?open=d5"), `aria-label="Open Decisions"`, `href="/w/acme/decisions"`)
 }
 
 // Nothing to list, no database, a store that can't be reached and one

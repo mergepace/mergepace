@@ -13,7 +13,7 @@ func TestSetUpMyTeamOffersUsageReport(t *testing.T) {
 	t.Parallel()
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 12, 12)
 	app.ChangeHost = newFakeChanges(map[string]string{})
-	_, b := get(t, browser, site.URL+"/r/acme/app/team?team=small_team")
+	_, b := getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team")
 	inOrder(t, b, "What it costs:", "Usage reports", `action="/r/acme/app/setup/usage-report"`, ">Add the usage report</button>", ">Save</button>")
 	// Pressed there: the step answers in place with the pull request.
 	req, _ := http.NewRequest(http.MethodPost, site.URL+"/r/acme/app/setup/usage-report", strings.NewReader("from=team"))
@@ -33,7 +33,7 @@ func TestSetUpMyTeamOffersUsageReport(t *testing.T) {
 	// Reported enough: no usage step.
 	site, app, browser = usageSetupApp(t, "admin", nil, "", 20, 20, 0)
 	app.ChangeHost = newFakeChanges(map[string]string{})
-	if _, b = get(t, browser, site.URL+"/r/acme/app/team?team=small_team"); strings.Contains(b, "Add the usage report") {
+	if _, b = getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team"); strings.Contains(b, "Add the usage report") {
 		t.Fatalf("usage step on a done row:\n%s", b)
 	}
 }

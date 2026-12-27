@@ -8,7 +8,7 @@ import (
 
 // goneProjectName names the project a workspace value was copied from once
 // that project is gone for good (purged 30 days after its delete).
-const goneProjectName = "a deleted project"
+const goneProjectName = "a deleted group"
 
 // readWorkspaceValue is the value and lock the workspace set on a
 // repository for setting d, as level_settings keeps them next to the

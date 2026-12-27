@@ -88,7 +88,7 @@ func (s *Server) mcpAuth(h http.Handler) http.Handler {
 // ---- Access keys and start keys on /mcp -----------------------------------
 
 // For clients that can't do the sign-in flow (agents in CI, containers),
-// /mcp also takes an access key from a repository's Team tab or a run's
+// /mcp also takes an access key from a repository's Agents tab or a run's
 // start key as "Authorization: Bearer mpt_…" (trust design §10). The key
 // gets exactly the API's checks: the request passes s.auth, and each tool
 // calls the API handler it stands for, so role-bound keys keep their
@@ -110,7 +110,7 @@ type mcpKeyReq struct {
 
 // msgMCPKeyKind refuses a key /mcp doesn't take: the server-wide access
 // key and a computer's own key.
-const msgMCPKeyKind = "Only an access key from a repository's Team tab, or a run's start key (MERGEPACE_TOKEN), works on /mcp. People sign in with GitHub instead: add the connector without a key."
+const msgMCPKeyKind = "Only an access key from a repository's Agents tab, or a run's start key (MERGEPACE_TOKEN), works on /mcp. People sign in with GitHub instead: add the connector without a key."
 
 // mcpKeyAuth checks the request's key as the API does (s.auth: expired,
 // cancelled, the maker's access, call limits, a stopped run), then serves

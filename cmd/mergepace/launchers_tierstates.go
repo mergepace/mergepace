@@ -8,7 +8,7 @@ import (
 )
 
 // launcherDB reads whether each connection's size was picked, and the
-// size read from its runs, for Team › Change's Automatic (#1362): without
+// size read from its runs, for Agents › Change's Automatic (#1362): without
 // it, the form's type assertion fails and Automatic isn't offered.
 var _ web.TierStater = launcherDB{}
 

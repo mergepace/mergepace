@@ -48,7 +48,7 @@ const (
 	promptUnread  = "Nothing was saved: couldn't read the suggestions just now. Try again in a minute."
 	promptNoRule  = "Nothing was saved: the rule this suggestion is about isn't here any more. Skip it."
 	promptNoSkip  = "Couldn't skip the suggestion just now. Try again in a minute."
-	promptApplied = "Saved. Agents get the new text from their next request."
+	promptApplied = "the new text. Agents get it from their next request"
 )
 
 // promptSuggestRun is one run of the job for repo: it says when it is next
@@ -353,7 +353,7 @@ func (s *Server) decidePrompt(w http.ResponseWriter, r *http.Request, repo strin
 		case err != nil:
 			problem(http.StatusServiceUnavailable, promptNoSkip)
 		default:
-			s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Saved = "Skipped “" + promptTitle(sg) + "”." })
+			s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Saved = "“" + promptTitle(sg) + "” skipped" })
 		}
 		return
 	}
@@ -388,7 +388,7 @@ func (s *Server) decidePrompt(w http.ResponseWriter, r *http.Request, repo strin
 		problem(http.StatusConflict, promptNoRule)
 		return
 	case len(lines) > 0 && confirm != looserKey(lines):
-		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) { v.askPromptLooser(sg, lines) })
+		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) { v.Looser, v.Confirm = lines, looserKey(lines) })
 		return
 	}
 	for _, l := range lines {
@@ -399,19 +399,4 @@ func (s *Server) decidePrompt(w http.ResponseWriter, r *http.Request, repo strin
 	}
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Saved = promptApplied })
-}
-
-// askPromptLooser shows the "Looser:" question for sg above the suggested
-// edits: its Use it is a form of its own, so not inside the rules' form.
-func (v *agentRulesView) askPromptLooser(sg helperuse.Suggestion, lines []string) {
-	id := strconv.FormatInt(sg.ID, 10)
-	i := slices.IndexFunc(v.Suggested, func(r uiRow) bool { return r.ID == "suggestion-"+id })
-	if i < 0 || v.Suggested[i].Action == nil {
-		return
-	}
-	use := *v.Suggested[i].Action
-	use.Label, use.Aria, use.Primary = "Use it", "Use it: "+promptTitle(sg), true
-	use.Fields = append(slices.Clone(use.Fields), uiField{Name: "confirm", Value: looserKey(lines)})
-	v.SuggestedLooser = &uiLooser{ID: "suggested-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
-		Use: &use, Keep: &uiAction{Label: "Cancel", Href: v.Page + "?open=" + agentRulesJump + "#agent-rules"}}
 }

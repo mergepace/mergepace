@@ -6,7 +6,7 @@ Design: [docs/design/launch](design/launch/README.md), "The agents you need, set
 
 ## Start it
 
-On the repository's **Team** tab, press **Add an agent**, pick what the agents do, then **Make the line to copy**. When the server has a worker image (below), the line to copy is:
+On the repository's **Agents** page, press **Add an agent**, pick what the agents do, then **Make the line to copy**. When the server has a worker image (below), the line to copy is:
 
 ```sh
 docker run -d --name mergepace-worker --restart unless-stopped -v mergepace-worker:/home/worker <image> --code BCDF-GHJK
@@ -40,7 +40,7 @@ You don't need to look up the sign-in command: until the agent is signed in, `do
 - The keys, the settings, the agent's tool and its sign-ins all live in the volume. A new image keeps them all: pull the newer image, run `docker rm -f mergepace-worker`, then the same line with that image. For the steps, see [How to upgrade workers](guide/how-to/upgrade.md).
 - **A newer agent user, such as `mpagent-planner`, gets its home by itself.** A volume keeps the files it started with, so one made by an older image has no home for an agent user added later: a newer image makes any missing home when it starts and says so in `docker logs mergepace-worker`. Just sign the new agent in once (the next lines there give the command).
 - To update the agent's tool, run its install command in the container: `docker exec mergepace-worker sh -c '<install command>'` (`mergepace work --print` shows it, "Install: …").
-- To set it up again from the start: `docker rm -f mergepace-worker && docker volume rm mergepace-worker`, then make a new line on the Team screen. To cancel its keys on the server too, run `docker exec mergepace-worker mergepace logout` first (with `--role builder`, `--role reviewer` or `--role planner` for each key it has).
+- To set it up again from the start: `docker rm -f mergepace-worker && docker volume rm mergepace-worker`, then make a new line on the Agents page. To cancel its keys on the server too, run `docker exec mergepace-worker mergepace logout` first (with `--role builder`, `--role reviewer` or `--role planner` for each key it has).
 
 ## Run it on Cloud Run
 
@@ -54,7 +54,7 @@ docker push us-central1-docker.pkg.dev/acme-project/mergepace/mergepace-worker:l
 IMAGE=us-central1-docker.pkg.dev/acme-project/mergepace/mergepace-worker:latest bash cloud-run.sh
 ```
 
-1. **Start the worker here once.** On the repository's **Team** tab, press **Add an agent** and run the line it gives on your machine, then press **Approve**, as in [Start it](#start-it). This makes the worker's keys; you don't need to sign the agent in.
+1. **Start the worker here once.** On the repository's **Agents** page, press **Add an agent** and run the line it gives on your machine, then press **Approve**, as in [Start it](#start-it). This makes the worker's keys; you don't need to sign the agent in.
 2. **Move it to Cloud Run.** On the same machine:
 
    ```sh
@@ -76,7 +76,7 @@ On each start the instance installs the agent's tool, then starts the worker. It
 
 **Cost:** an instance always on costs roughly US$115 a month with 2 CPUs and 4 GiB, or US$60 with 1 CPU and 2 GiB (Cloud Run's always-on prices in `us-central1`; check Google's pricing page for your region). Secret Manager costs a few cents.
 
-**When the keys expire** (after 90 days), the instance says so in its logs and waits. Make a new line on the Team tab, start it on your machine as in step 1, and run `bash cloud-run.sh` again: it saves the new keys and starts the worker again.
+**When the keys expire** (after 90 days), the instance says so in its logs and waits. Make a new line on the Agents page, start it on your machine as in step 1, and run `bash cloud-run.sh` again: it saves the new keys and starts the worker again.
 
 **Other container services** take the same steps: run the image with the keys from `mergepace-entrypoint --print-keys` (as `cloud-run.sh` saves them) mounted as a file from the service's secret store, `MERGEPACE_KEYS_FILE` set to the file's path, and the agent's API key in its variable. The file must be closed to the agent users: mount it in `/etc/mergepace-worker`, which only the worker can open, or let only the worker read it. A file the agent users could read, a missing file or one the worker can't read isn't used: the container says what to do and starts as it would without it. An empty volume is filled as in the image when the container starts, and the logs say so in one line.
 
@@ -156,7 +156,7 @@ docker push ghcr.io/acme/mergepace-worker:latest
 ```
 
 - `MERGEPACE_URL` is your server's `https` address (the one people use, as `MERGEPACE_PUBLIC_URL`). The image downloads the CLI from it and the worker connects to it.
-- Optional: `--build-arg MERGEPACE_SUMS=<hash>`, the `--sums` value from the install line on the Team screen, so the build also proves the list of builds is the one the screen showed.
+- Optional: `--build-arg MERGEPACE_SUMS=<hash>`, the `--sums` value from the install line on the Agents page, so the build also proves the list of builds is the one the screen showed.
 - The server must have a build for the image's machine (`linux-amd64` or `linux-arm64`): see [worker.md](worker.md#install).
 - Rebuild and push the image when you update the server.
 

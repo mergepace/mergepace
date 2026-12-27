@@ -84,13 +84,13 @@ func TestModelKeyAddAndShow(t *testing.T) {
 	_, page = o.get(modelKeyForm)
 	wantIn(t, "again", page, "Key ending …wxyz")
 	wantNotIn(t, "again", page, key)
-	// Rules now offers it, and saves the choice.
-	_, page = o.get("/w/acme/rules?change=recovery.helper")
+	// The AI helper now offers it, and saves the choice.
+	_, page = o.get("/w/acme/defaults?open=helper")
 	wantIn(t, "rules", page, "Your own model key: small-1", "Key ending …wxyz")
 	wantNotIn(t, "rules", page, key)
-	code, page = o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "model:"+conn.ID, "v", "0"))
-	if saves := o.fl.savesMade(); code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != "model:"+conn.ID {
-		t.Errorf("choose it: %d, %+v\n%s", code, saves, page)
+	page = o.pickDefault("/w/acme", "helper", "recovery.helper", "model:"+conn.ID, "0")
+	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Value != "model:"+conn.ID {
+		t.Errorf("choose it: %+v\n%s", saves, page)
 	}
 	// A second key for the provider says to remove the first.
 	if code, page := o.post(modelKeyForm, form("provider", fakeModelName, "model", "small-2", "key", "another-key-1234")); code != http.StatusConflict || !strings.Contains(page, modelKeyTaken) {

@@ -50,7 +50,7 @@ func TestDecideReviewer(t *testing.T) {
 				f.StartApproved = []PRHead{{PR: 9, Head: "ccc"}}
 				f.WaitingReview = []PRHead{{PR: 8, Head: "bbb"}}
 			},
-			want: want{rules: []Rule{RuleReview}, held: []string{"#9 was approved by a reviewer Mergepace started; another start would count as the same reviewer: pick another account for a reviewer on the Team page."}},
+			want: want{rules: []Rule{RuleReview}, held: []string{"#9 was approved by a reviewer Mergepace started; another start would count as the same reviewer: pick another account for a reviewer on the Agents page."}},
 		},
 		{
 			name: "main broken: every pull request a started reviewer approved is named, as reviews go on (#3939)",

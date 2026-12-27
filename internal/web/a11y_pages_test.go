@@ -17,14 +17,17 @@ type a11yPage struct{ name, path string }
 var a11yPages = []a11yPage{
 	{"All repositories", "/"},
 	{"Today", "/r/acme/app/today"},
-	{"Team", "/r/acme/app/team"},
+	{"Agents", "/r/acme/app/agents"},
 	{"Rules", "/r/acme/app/rules"},
 	{"Change who may merge", "/r/acme/app/rules/merge"},
-	{"Set up", "/r/acme/app/setup"},
+	{"Set up", "/settings?repo=acme/app&open=setup"},
 	{"Report", "/r/acme/app/report"},
 	{"Tasks", "/r/acme/app/tasks"},
-	{"Notifications", "/notifications"},
-	{"Account", "/account"},
+	{"Needs you", "/needs"},
+	{"Settings", "/settings?repo=acme/app"},
+	{"Sign-ins", "/settings?open=signin"},
+	{"What reaches you", "/settings?open=told"},
+	{"Stop using", "/settings?repo=acme/app&open=leave"},
 	{"Sign in", "/login"},
 }
 

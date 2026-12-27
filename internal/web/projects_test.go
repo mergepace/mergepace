@@ -253,7 +253,7 @@ func (f *fakeProjects) UndoProjectDelete(_ context.Context, u store.ProjectUndo)
 	}
 	for _, p := range f.projects {
 		if strings.EqualFold(p.Name, d.Name) {
-			return store.Project{}, &store.RefusedError{Msg: "This organization has another project named " + strconv.Quote(p.Name) + " now, so project " + d.Name + " can't come back. Rename that project first, then undo the delete."}
+			return store.Project{}, &store.RefusedError{Msg: "This organization has another group named " + strconv.Quote(p.Name) + " now, so group " + d.Name + " can't come back. Rename that group first, then undo the delete."}
 		}
 	}
 	back := []string{}
@@ -402,7 +402,7 @@ func TestProjectsHoldOnlyTheirOrganizationsCode(t *testing.T) {
 	}
 	// Taking it out of its project is still allowed.
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": ""})
-	if l := previewLines(pv); l[0] != `Moving acme/app from project Mobile app to "Not in a project" changes:` {
+	if l := previewLines(pv); l[0] != `Moving acme/app from group Mobile app to "Not in a group" changes:` {
 		t.Fatalf("remove preview: %q", l)
 	}
 }

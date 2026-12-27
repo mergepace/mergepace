@@ -36,11 +36,11 @@ func TestDeleteOrgDataOwner(t *testing.T) {
 	// there.
 	render := func(v *orgDeleteView) string {
 		rec := httptest.NewRecorder()
-		app.renderStop(rec, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, "")
+		renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, ""))
 		return rec.Body.String()
 	}
 	page := render(v)
-	for _, want := range []string{"Delete this account's data", "Launchers and their secrets", "Stats and history", `href="#stop-title"`, `name="delete" value="org"`} {
+	for _, want := range []string{"Delete this account's data", "Connections and their secrets (first)", "Stats and history", `href="#stop-title"`, `name="delete" value="org"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q\n%s", want, page)
 		}
@@ -53,7 +53,7 @@ func TestDeleteOrgDataOwner(t *testing.T) {
 	rec := httptest.NewRecorder()
 	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
 	// Back to the page (Post/Redirect/Get), so reloading it sends nothing.
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/r/octo/app/stop#org-delete-title" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings?repo=octo/app&open=leave#org-delete-title" {
 		t.Fatalf("pressed: %d to %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	orgDeleterOf.wg.Wait()
@@ -120,19 +120,17 @@ func TestDeleteOrgDataNeedsTheOwnersAccountID(t *testing.T) {
 					t.Errorf("view: %+v", v)
 				}
 				rec := httptest.NewRecorder()
-				app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+				renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 				if page := rec.Body.String(); !strings.Contains(page, "Mergepace couldn&#39;t check this account with GitHub. Try again in a minute.") || strings.Contains(page, `name="delete"`) {
 					t.Errorf("page:\n%s", page)
 				}
 			} else if v != nil {
 				t.Errorf("button shown: %+v", v)
 			}
-			rec := httptest.NewRecorder()
-			app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-			if rec.Code != tc.want {
-				t.Errorf("pressed: %d, want %d", rec.Code, tc.want)
+			code, page := pressOrgDelete(app, req)
+			if code != tc.want {
+				t.Errorf("pressed: %d, want %d", code, tc.want)
 			}
-			page := rec.Body.String()
 			switch tc.want {
 			case http.StatusServiceUnavailable:
 				if !strings.Contains(page, "Mergepace couldn&#39;t check this account with GitHub. Try again in a minute.") {
@@ -210,8 +208,9 @@ func TestDeleteOrgDataOwnerRecordedAtTakeOn(t *testing.T) {
 					t.Fatalf("pressed: %d, asked %+v", rec.Code, asked)
 				}
 			case errOwnerUnrecorded:
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "remove the Mergepace app from this account and add it again") || len(asked) != 0 {
-					t.Fatalf("pressed: %d, asked %+v\n%s", rec.Code, asked, rec.Body.String())
+				_, shown := pressOrgDelete(app, req)
+				if rec.Code != http.StatusForbidden || !strings.Contains(shown, "remove the Mergepace app from this account and add it again") || len(asked) != 0 {
+					t.Fatalf("pressed: %d, asked %+v\n%s", rec.Code, asked, shown)
 				}
 			default:
 				if rec.Code != http.StatusServiceUnavailable || len(asked) != 0 {

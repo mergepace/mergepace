@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // WhyWatchOnly is the Why code of next_task's and claim_task's answer in
@@ -149,7 +151,7 @@ func peopleMergeWords(repo string) string {
 }
 
 // modeTurnOn is how a person turns more on.
-const modeTurnOn = "An admin turns it on on the repository's Rules page."
+const modeTurnOn = "An admin turns it on on the repository's Merging page."
 
 // turnOnNeed is Today's Needs you item in Watch only. Mode is the mode its
 // "Turn on" asks for; "" for a viewer who isn't an admin.
@@ -187,7 +189,7 @@ func modeNote(repo, was, mode string, err error) *proposalNote {
 	}
 	n := &proposalNote{Saved: "Saved. " + modeTexts[mode]}
 	if mode == settings.ModeHandOut {
-		n.Link, n.LinkText = repoPath(repo)+"/rules#mode", "Let it merge too"
+		n.Link, n.LinkText = mergingAt(repo, "who"), "Let it merge too"
 	}
 	if was != mode {
 		n.Undo = &proposalUndo{Action: post, HX: true, Fields: []levelField{{"mode", was}}}
@@ -216,12 +218,12 @@ func (s *Server) modeMerge(ans *mergeAnswer) {
 	if known && m == settings.ModeFull {
 		return
 	}
-	why, needs := peopleMergeWords(ans.Repo), "A person merges it on the code host, or an admin turns on Full on the repository's Rules page."
+	why, needs := peopleMergeWords(ans.Repo), "A person merges it on the code host, or an admin turns on Full on the repository's Merging page."
 	switch {
 	case !known:
 		why, needs = "Mergepace can't read this repository's mode just now, so nothing merges through it.", "Ask again in a few minutes."
 	case m == settings.ModeWatch:
-		why, needs = watchWords(ans.Repo), "A person merges it on the code host, or an admin turns Mergepace on on the repository's Rules page."
+		why, needs = watchWords(ans.Repo), "A person merges it on the code host, or an admin turns Mergepace on on the repository's Merging page."
 	}
 	if !ans.Allowed && strings.TrimSpace(ans.Why) != "" {
 		why += " The rules say too: " + ans.Why
@@ -606,7 +608,7 @@ func (s *Server) lateMergeMode(repo string, number int, at time.Time) (mode stri
 
 // ---- Changing the mode -------------------------------------------------
 
-// modeView is the mode on the Rules page.
+// modeView is the mode on the Merging page.
 type modeView struct {
 	Repo string
 	// Mode is the mode in force; Known: it could be read.
@@ -999,7 +1001,7 @@ func (s *Server) noEvents(ctx context.Context, repo string) bool {
 // Looser shows its "Looser:" lines first.
 func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can change the mode: keys can't. An admin picks it on the repository's Rules page.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can change the mode: keys can't. An admin picks it on the repository's Merging page.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -1027,7 +1029,11 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 	mode := r.PostFormValue("mode")
 	was, _ := s.modeOf(repo)
 	_, err := s.setMode(r.Context(), repo, s.heldByOf(r), mode, postedConfirm(r))
-	if s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
+	if err == nil && inPanel(r) {
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Saved: "Who merges"})
+		return // "Use it" in the panel
+	}
+	if !inPanel(r) && s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
 		return // pressed on Today
 	}
 	var need *errModeNeedsConfirm
@@ -1037,15 +1043,10 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules?mode=saved#mode", http.StatusSeeOther)
 		return
 	case errors.As(err, &need):
-		mf := s.newMergeForm(r, repo)
-		mf.Mode.Looser, mf.Mode.Pick, mf.Mode.Confirm = need.lines, mode, looserKey(need.lines)
-		s.renderRules(w, r, repo, mf, nil)
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
 		return
 	case errors.As(err, &me):
-		mf := s.newMergeForm(r, repo)
-		mf.Mode.Problem = me.msg
-		w.WriteHeader(me.code)
-		s.renderRules(w, r, repo, mf, nil)
+		answerMerging(s, w, r, repo, "who", me.code, panels.Result{Problem: me.msg})
 		return
 	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -326,7 +326,7 @@ type principleIn struct {
 func evaluatePrinciple(r agentrules.Rule, in principleIn) principles.Result {
 	c, ok := r.RuleCheck()
 	if !ok {
-		return principles.Result{Outcome: principles.Fail, Reason: "It has no rule check to decide it: add one on Rules, or check it by the reviewer"}
+		return principles.Result{Outcome: principles.Fail, Reason: "It has no rule check to decide it: add one on Knowledge, or check it by the reviewer"}
 	}
 	input := in.Input
 	switch {

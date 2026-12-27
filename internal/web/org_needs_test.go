@@ -55,13 +55,13 @@ func TestOrgNeedsYouLinksAreNoopener(t *testing.T) {
 
 	app, _ := orgSite(t)
 	got := renderOrg(t, app, orgData{
-		NeedsYou:  []orgNeed{{Text: "a/b #1 Fix: review it", Link: "https://git.example/a/b/pull/1"}, {Text: "a/b: Setup", Link: "/r/a/b/setup"}},
+		NeedsYou:  []orgNeed{{Text: "a/b #1 Fix: review it", Link: "https://git.example/a/b/pull/1"}, {Text: "a/b: Setup", Link: "/settings?repo=a/b&open=setup"}},
 		NeedsMore: []orgNeed{{Text: "c/d #2 Fix: review it", Link: "https://git.example/c/d/pull/2"}},
 	})
 	for _, want := range []string{
 		`<a href="https://git.example/a/b/pull/1" rel="noopener noreferrer">`,
 		`<a href="https://git.example/c/d/pull/2" rel="noopener noreferrer">`,
-		`<a href="/r/a/b/setup">`,
+		`<a href="/settings?repo=a/b&amp;open=setup">`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %s", want)

@@ -37,7 +37,7 @@ func quarantineReport(t *testing.T, f *fakeQuarantine, days string) string {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days="+days)
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days="+days)
 	return html.UnescapeString(body)
 }
 

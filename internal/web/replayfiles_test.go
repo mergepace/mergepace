@@ -79,8 +79,23 @@ func TestNumbersShowBeforeChangedFiles(t *testing.T) {
 		t.Fatalf("a report without its files was saved: %d", len(rs))
 	}
 	srv := serveApp(t, app)
-	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/report/part?days=7&full=1")
-	if !strings.Contains(body, "Numbers") || !strings.Contains(body, "Reading the changed files") || strings.Contains(body, "api/openapi.yaml") {
+	// The page's rows load themselves again, and so do the panels that hold
+	// the numbers and the files.
+	const again = `hx-trigger="every 2s"`
+	read := func() string {
+		t.Helper()
+		_, rows := get(t, srv.Client(), srv.URL+"/r/acme/app/report/part?days=7&full=1")
+		numbers, files := getPanel(t, srv.Client(), srv.URL, "rp1?days=7"), getPanel(t, srv.Client(), srv.URL, "rp2?days=7")
+		_, rep := jobState(app, "j1")
+		for name, part := range map[string]string{"rows": rows, "numbers": numbers, "files": files} {
+			if strings.Contains(part, again) != rep.FilesPending {
+				t.Errorf("%s: loads itself again %v while files are pending %v", name, !rep.FilesPending, rep.FilesPending)
+			}
+		}
+		return rows + numbers + files
+	}
+	body := read()
+	if !strings.Contains(body, `id="numbers-title">Numbers<`) || !strings.Contains(body, "Reading the changed files") || strings.Contains(body, "api/openapi.yaml") {
 		t.Errorf("while files load:\n%s", body)
 	}
 
@@ -89,7 +104,7 @@ func TestNumbersShowBeforeChangedFiles(t *testing.T) {
 		_, rep := jobState(app, "j1")
 		return !rep.FilesPending
 	})
-	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/report/part?days=7&full=1")
+	body = read()
 	if !strings.Contains(body, "api/openapi.yaml") || strings.Contains(body, "Reading the changed files") {
 		t.Errorf("after files loaded:\n%s", body)
 	}

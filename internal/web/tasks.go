@@ -113,7 +113,7 @@ const taskBodyMax = 16 << 10
 const msgTasksNoDB = "Mergepace's list is kept in the database. Set DATABASE_URL and restart Mergepace."
 
 // msgTasksSharedToken refuses the server-wide access key on a task write.
-const msgTasksSharedToken = "The server-wide access key (MERGEPACE_API_TOKEN) can't add, change or remove tasks: it works on every repository at once. Use an access key made for the repository, from its Team tab."
+const msgTasksSharedToken = "The server-wide access key (MERGEPACE_API_TOKEN) can't add, change or remove tasks: it works on every repository at once. Use an access key made for the repository, from its Agents tab."
 
 // msgTasksReviewer refuses a reviewer's start key on a task write.
 const msgTasksReviewer = "This is a reviewer's start key: it reviews and merges, it can't add, change or remove tasks."
@@ -576,7 +576,7 @@ func (s *Server) ownTaskAnswer(ctx context.Context, b *route.Builtin, repo, ref,
 	}
 	out.Title, out.URL, out.Paths, out.DoneWhen, out.Priority = t.Title, t.URL, t.Paths, t.DoneWhen, t.Priority
 	if cfg, err := s.Router.ConfigOf(repo); err == nil && !cfg.SourceOn(config.SourceBuiltin) {
-		out.Note = "Mergepace's list is off for this repository, so agents aren't given its tasks yet. Turn it on in Rules, under Where tasks come from."
+		out.Note = "Mergepace's list is off for this repository, so agents aren't given its tasks yet. Turn it on on Work, under Where tasks come from."
 	}
 	return out
 }
@@ -614,7 +614,7 @@ func (s *Server) taskWriteErr(w http.ResponseWriter, repo string, err error) {
 //
 // add_task with a planner run's start ID (tasks design, "Mergepace writes
 // the planner's tasks"; #627): where an admin picked "Mergepace, in GitHub
-// issues" under Rules › More › Where tasks come from, the planner sends a
+// issues" under Agents › Planner, the planner sends a
 // task's fields and Mergepace writes the task (internal/plannertask).
 // Without a start ID, add_task adds to Mergepace's own list as before.
 //
@@ -630,7 +630,7 @@ const (
 	// msgPlannerTaskOnlyFields refuses a list field on a planner's task.
 	msgPlannerTaskOnlyFields = `A planner run's task takes title, what, done_when, paths, after, how_to_check, not_in_task, design, lines and tier. Leave ref, url, priority and created_at out: the place it is written in gives the task its ref.`
 	// msgPlannerTaskOff answers a start ID where no admin picked a place.
-	msgPlannerTaskOff = "Nothing was written: in this repository the planner writes its own tasks (Rules › More › Where tasks come from). Open the task yourself, as your instructions say."
+	msgPlannerTaskOff = "Nothing was written: in this repository the planner writes its own tasks (Agents › Planner). Open the task yourself, as your instructions say."
 	// msgPlannerTaskUnread answers a start ID while the choice can't be read.
 	msgPlannerTaskUnread = "Nothing was written: Mergepace couldn't read who writes this repository's planner tasks just now. Send the same task again in a minute."
 	// msgPlannerTaskNoPaths is the note on a task written without Paths.

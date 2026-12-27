@@ -136,7 +136,11 @@ func (st *sourcesTest) page(t *testing.T) string {
 // sourcesFold is the Where tasks come from fold on page.
 func sourcesFold(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `id="more-tasks"`)
+	i := strings.Index(page, `data-panel="webhook"`)
+	if i >= 0 { // a press without script: Work, with the webhook's panel open
+		return page[i : i+strings.Index(page[i:], "</section></div>")]
+	}
+	i = strings.Index(page, `id="more-tasks"`)
 	if i < 0 {
 		t.Fatalf("no Where tasks come from fold:\n%s", page)
 	}
@@ -178,7 +182,7 @@ func (st *sourcesTest) post(t *testing.T, form url.Values, hx bool) (int, string
 
 func (st *sourcesTest) turn(t *testing.T, source, to string) (int, string) {
 	t.Helper()
-	return st.post(t, url.Values{"action": {sourcesAction}, "source": {source}, "to": {to}}, false)
+	return st.post(t, url.Values{"action": {sourcesAction}, "source": {source}, "to": {to}}, source != "hook")
 }
 
 // sources is acme/app's saved sources.
@@ -307,7 +311,7 @@ func TestTaskSourcesRows(t *testing.T) {
 	st.turn(t, "hook", "off")
 	code, body = st.turn(t, "github", "off")
 	fold = sourcesFold(t, body)
-	if code != http.StatusOK || !strings.Contains(fold, "No task sources are on for this repository; turn one on in Rules.") || !strings.Contains(fold, `<span class="hint">None</span>`) {
+	if code != http.StatusOK || !strings.Contains(fold, "No task sources are on for this repository; turn one on in Work.") || !strings.Contains(fold, `<span class="hint">None</span>`) {
 		t.Fatalf("all off: %d\n%s", code, fold)
 	}
 	if got := st.sources(); got.GitHub || got.Builtin || got.Hook {
@@ -713,5 +717,30 @@ func TestTaskSourcesNoGitHubIssuesElsewhere(t *testing.T) {
 	}
 	if !strings.Contains(fold, `id="source-builtin"`) {
 		t.Fatalf("the other rows are gone:\n%s", fold)
+	}
+}
+
+// Without script, every press answers with a page that says why it did
+// nothing.
+func TestTaskSourcesSayWhyWithoutScript(t *testing.T) {
+	t.Parallel()
+	st := sourcesSite(t)
+	st.setAccess("write")
+	for _, action := range []string{sourcesAction, secretAction, trackerConnectAction, trackerRemoveAction, plannerTasksAction} {
+		code, body := st.post(t, url.Values{"action": {action}, "source": {"builtin"}, "to": {"on"}, "v": {"0"}}, false)
+		if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(body), msgSourcesNotAdmin) || strings.Contains(body, `id="rules-body"`) {
+			t.Errorf("%s: %d, without the reason:\n%s", action, code, body)
+		}
+	}
+	st.setAccess("admin")
+	for action, says := range map[string]string{sourcesAction: msgSourcesReload, trackerConnectAction: msgSourcesReload, trackerRemoveAction: msgSourcesReload} {
+		code, body := st.post(t, url.Values{"action": {action}, "source": {"unknown"}, "to": {"on"}, "v": {"0"}}, false)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(html.UnescapeString(body), says) {
+			t.Errorf("%s: %d, without the reason:\n%s", action, code, body)
+		}
+	}
+	// Test, with the webhook off, still says what it found.
+	if _, body := st.post(t, url.Values{"action": {sourcesTestAction}}, false); !strings.Contains(body, `id="hook-test"`) {
+		t.Errorf("Test says nothing:\n%s", body)
 	}
 }

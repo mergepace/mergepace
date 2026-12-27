@@ -31,12 +31,12 @@ func TestPagesSayWorkspace(t *testing.T) {
 	site.fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60, Lock: levels.Stricter})
 	site.fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
 	site.app.LevelsChanged()
-	for _, p := range []string{"/w/acme/projects", "/w/acme/people", "/w/acme/rules", "/w/acme/team"} {
+	for _, p := range []string{"/w/acme?open=group", "/w/acme/people", "/w/acme/defaults", "/w/acme/defaults?open=limits"} {
 		_, b := site.get(p)
 		says(p, b)
 	}
 	o, _ := moveSite(t)
-	_, b := o.get(moveSettings)
+	_, b := o.get(moveSettings + "?open=ws2")
 	says("settings", b)
 	_, b = o.post(moveSettings, moveForm())
 	says("the move's question", b)

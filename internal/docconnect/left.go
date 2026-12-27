@@ -218,7 +218,7 @@ func sourceNamed(all []sources.DocSource, name string) (sources.DocSource, bool)
 // LeftError is a read's reason when the person who signed in for title's
 // connection left the workspace.
 func LeftError(title string) error {
-	return fmt.Errorf("The person who connected %s for this workspace has no role in it any more, so Mergepace stopped reading with their account. A workspace admin can connect it again under Settings › Workspace › Documents; until then agents get the text read before.", title)
+	return fmt.Errorf("The person who connected %s for this workspace has no role in it any more, so Mergepace stopped reading with their account. A workspace admin can connect it again under Defaults › Documents; until then agents get the text read before.", title)
 }
 
 // cantCheck is a read's reason when whether the signer is still in the

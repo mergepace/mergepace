@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/merging"
 )
 
 type settingsLimits struct {
@@ -91,7 +92,9 @@ func (s *Server) editAccess(ctx context.Context, r *http.Request, repo string, f
 	}
 	ok, why := check(ctx, who, access.EditSettings, access.Repo(repo))
 	if why.Reason == access.NotAnswered {
-		s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		if !errors.Is(why.Err, errNoKeptRole) { // not asked: nothing went wrong
+			s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		}
 		return false, why.Err
 	}
 	return ok, nil
@@ -190,7 +193,7 @@ func (s *Server) formFor(r *http.Request, repo string) *settingsForm {
 	st.RerunFailedOnMain = &src.On
 	grant := ""
 	if notAllowed {
-		grant = "/r/" + repo + "/setup" // its row holds the link that grants it
+		grant = setupAt(repo) // its row holds the link that grants it
 	}
 	return &settingsForm{RerunSource: src, RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
 		Moving: moving || given, GivenUp: given, Problem: strings.TrimSpace(problem), Version: version, OneAtATime: s.oneAtATimeViewFor(r.Context(), repo, canEdit), First: s.firstViewFor(repo, canEdit)}
@@ -329,29 +332,19 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if sf != nil && sf.CIStatuses == nil {
 		sf.CIStatuses = s.ciStatusesViewFor(r, repo, nil)
 	}
-	if sf != nil && sf.Principles == nil {
-		sf.Principles = s.principlesViewFor(r, repo, sf)
-	}
-	if sf != nil && sf.AgentRules == nil {
-		sf.AgentRules = s.agentRulesViewFor(r, repo, sf)
-	}
 	if sf != nil {
 		sf.Default, sf.Limits = settings.DefaultInstructions, limits
-		sf.Base, sf.BaseImproverDaily = settings.From(repo, s.Config), s.Config.ImproverDailyStarts()
+		sf.Base = settings.From(repo, s.Config)
 		s.loadFocus(r.Context(), repo, sf)
-		s.fillTeam(r.Context(), repo, sf)
+		s.fillTeam(sf)
 		if sf.CanEdit {
 			sf.APIUse = s.apiUseLine(repo)
-		}
-		sf.Digest = s.digestCard(r, repo, sf.CanEdit)
-		if d := sf.Digest; d != nil && (d.Notice != "" || d.Problem != "" || d.Made != "") {
-			sf.Open = true // the outcome of a press, and a secret shown once, are never folded away
 		}
 	}
 	if rulesPartBlock(r) == "" && !isRulesMorePart(r) {
 		mf.Top = s.rulesTopFor(r.Context(), repo, mf)
 	}
-	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
+	d := s.page(r, pageData{Title: "Merging for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
 		Merge: mf, Form: sf})
 	if block := rulesPartBlock(r); block != "" && s.renderHX(w, r, "rules", block, d) {
 		return // a closed fold's body, asked for when it was opened (rulesparts.go)
@@ -398,7 +391,16 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 	switch {
 	case code >= 300 && code < 400 && w.Header().Get("Location") != "":
 		loc, err := url.Parse(w.Header().Get("Location"))
-		if err == nil && strings.HasSuffix(loc.Path, "/rules") {
+		onMerging := w.r.Header.Get("HX-Target") == mergingBodyID
+		if err == nil && (!onMerging && strings.HasSuffix(loc.Path, merging.Page) || strings.Contains(loc.Path, "/pr/")) {
+			// Said on another page now: it opens whole, never inside this one.
+			w.Header().Del("Location")
+			w.Header().Set("HX-Redirect", loc.String())
+			w.moved = true
+			w.ResponseWriter.WriteHeader(http.StatusOK)
+			return
+		}
+		if err == nil && (strings.HasSuffix(loc.Path, "/rules") || onMerging && strings.HasSuffix(loc.Path, merging.Page)) {
 			w.Header().Del("Location")
 			w.moved = true
 			next := w.r.Clone(w.r.Context())
@@ -406,6 +408,10 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 			next.Form, next.PostForm = nil, nil
 			next.URL = &url.URL{Path: loc.Path, RawQuery: loc.RawQuery}
 			next.RequestURI = next.URL.RequestURI()
+			if repo := w.r.PathValue("owner") + "/" + w.r.PathValue("name"); onMerging {
+				drawMerging(w.s, w.ResponseWriter, next, repo, http.StatusOK)
+				return
+			}
 			w.s.rulesPage(w.ResponseWriter, asSaveAnswer(next))
 			return
 		}
@@ -425,9 +431,13 @@ func (w *rulesBodyWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// hxRulesBody wraps w when r is an htmx save targeting the Rules body.
+// mergingBodyID is Merging's body, which its own buttons swap likewise.
+const mergingBodyID = "merging"
+
+// hxRulesBody wraps w when r is an htmx save targeting the Rules body, or
+// Merging's.
 func (s *Server) hxRulesBody(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
-	if isHX(r) && r.Header.Get("HX-Target") == rulesBodyID {
+	if at := r.Header.Get("HX-Target"); isHX(r) && (at == rulesBodyID || at == mergingBodyID) {
 		return &rulesBodyWriter{ResponseWriter: w, s: s, r: r}
 	}
 	return w

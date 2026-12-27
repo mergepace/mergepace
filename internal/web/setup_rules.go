@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -23,9 +24,9 @@ type setupRulesView struct {
 	Links []setupLink
 }
 
-// rulesPageHere is the repository's Rules page, open at Rules for agents.
+// rulesPageHere is where the repository's own rules for agents are added.
 func rulesPageHere(repo string) string {
-	return repoPath(repo) + "/rules?open=" + agentRulesJump + "#" + agentRulesJump
+	return knowledgeAt(repo, "addrule")
 }
 
 // setupRulesRows are the two rows for repo, and what the first offers the
@@ -48,12 +49,12 @@ func (s *Server) setupRulesRows(r *http.Request, repo string, canEdit bool) ([]s
 				// Not on a press's answer: the organization link asks the code
 				// host who the person is there, and the next load shows it (#846).
 				if r.Method != http.MethodPost && s.viewerOrgAdmin(ctx, r, repo) {
-					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/rules"})
+					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/defaults?open=addrule"})
 				}
 			}
 		}
 	}
-	// References show to people who may change them, as on the Rules page;
+	// References show to people who may change them, as on the Merging page;
 	// the check is the viewer's own edit right, already known (no read).
 	if canEdit {
 		if row, ok := setupcheck.ReferencesRow(s.unreadableRefs(ctx, repo)); ok {
@@ -74,8 +75,42 @@ func (s *Server) viewerOrgAdmin(ctx context.Context, r *http.Request, repo strin
 	if strings.EqualFold(login, ownerOf(repo)) {
 		return true
 	}
+	if keptHost(ctx) { // only the answers kept: never a call to the code host
+		admin, _ := keptOrgAdmin(s, login, id, repo)
+		return admin
+	}
 	admin, err := s.orgAdminOf(ctx, login, id, repo, false)
 	return err == nil && admin
+}
+
+// keptOrgAdmin is orgAdminOf from the answers kept; known is false when they
+// don't say.
+func keptOrgAdmin(s *Server, login string, id int64, repo string) (admin, known bool) {
+	if s.App == nil || login == "" || id <= 0 {
+		return false, true
+	}
+	kept := func(key string) (string, bool) {
+		s.permMu.Lock()
+		defer s.permMu.Unlock()
+		e, ok := s.permsCache().Get(key)
+		age := s.Now().Sub(e.at)
+		return e.perm, ok && age >= 0 && age < permTTL
+	}
+	if perm, ok := kept(permKey(login, id, repo, false)); !ok || perm != "admin" {
+		return false, ok
+	}
+	role, ok := kept(orgRoleKey(ownerOf(repo), login, id))
+	return ok && role == github.OrgAdmin, ok
+}
+
+// orgAdminKnown says whether viewerOrgAdmin can answer from what is kept.
+func orgAdminKnown(s *Server, r *http.Request, repo string) bool {
+	login, id := s.userID(r)
+	if id <= 0 || strings.EqualFold(login, ownerOf(repo)) {
+		return true
+	}
+	_, known := keptOrgAdmin(s, login, id, repo)
+	return known
 }
 
 // unreadableRefs are the references in force for repo whose last saved
@@ -116,11 +151,11 @@ func (s *Server) unreadableRefs(ctx context.Context, repo string) []setupcheck.U
 func (s *Server) refLevelPage(ctx context.Context, repo string, lv refLevel) string {
 	switch lv.level {
 	case store.RefLevelOrganization:
-		return s.orgPageKept(ctx, repo) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/defaults?open=docs2"
 	case store.RefLevelProject:
-		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID)
 	}
-	return rulesPageHere(repo)
+	return knowledgeAt(repo, "docs2")
 }
 
 // refWhere says whose level lists a reference, in words.
@@ -129,7 +164,7 @@ func refWhere(u setupcheck.UnreadableRef) string {
 	case store.RefLevelOrganization:
 		return "the workspace"
 	case store.RefLevelProject:
-		return "project " + u.Name
+		return "group " + u.Name
 	case store.RefLevelServer:
 		return "this server"
 	}

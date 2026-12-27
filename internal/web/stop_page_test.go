@@ -15,12 +15,12 @@ func TestStopPage(t *testing.T) {
 
 	srv, _, h, c, issue, _, _ := stopSite(t)
 	_, body := get(t, c, srv+"/r/acme/app/rules?open=more")
-	if !strings.Contains(body, `href="/r/acme/app/stop"`) {
+	if !strings.Contains(body, `href="/settings?repo=acme/app&amp;open=leave"`) {
 		t.Fatalf("no way to the page from Rules\n%s", body)
 	}
-	_, body = get(t, c, srv+"/r/acme/app/stop")
+	_, body = get(t, c, srv+"/settings?repo=acme/app&open=leave")
 	inOrder(t, body, "Stop using Mergepace", "Pauses everything", "Stops requiring Mergepace", "Closes the status issue",
-		"Removes 1 launcher", "Cancels 1 access key", "To come back: new keys and launchers", `class="ask-first"`, `action="/r/acme/app/stop"`,
+		"Removes 1 connection", "Cancels 1 access key", "To come back: new keys and connections", `class="ask-first"`, `action="/r/acme/app/stop"`,
 		"What Mergepace can't remove", "task label", "Workflow files", "Secrets", "Scheduled tasks", "mergepace logout")
 	if len(h.written()) != 0 || len(issue.edits) != 0 {
 		t.Fatalf("showing the page changed something: %q %q", h.written(), issue.edits)
@@ -48,8 +48,8 @@ func TestStopPageListsWhatExists(t *testing.T) {
 	t.Parallel()
 
 	srv, app, h, c, issue, fl, _ := stopSite(t)
-	_, body := get(t, c, srv+"/r/acme/app/stop")
-	for _, want := range []string{"Removes 1 launcher and its secret.", "Cancels 1 access key for this repository.", "To come back: new keys and launchers."} {
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	for _, want := range []string{"Removes 1 connection and its secret.", "Cancels 1 access key for this repository.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
@@ -68,8 +68,8 @@ func TestStopPageListsWhatExists(t *testing.T) {
 	fl.mu.Lock()
 	delete(fl.saved, "web")
 	fl.mu.Unlock()
-	_, body = get(t, c, srv+"/r/acme/app/stop")
-	for _, gone := range []string{"Stops requiring Mergepace", "Closes the status issue", "Removes 1 launcher", "To come back: new keys and launchers"} {
+	_, body = get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	for _, gone := range []string{"Stops requiring Mergepace", "Closes the status issue", "Removes 1 connection", "To come back: new keys and connections"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("%q listed though it doesn't exist here\n%s", gone, body)
 		}
@@ -90,7 +90,7 @@ func TestStopRefusalIsAHintOnAVisit(t *testing.T) {
 	for _, pressed := range []bool{false, true} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, srv+"/r/acme/app/stop", nil)
-		app.renderStop(rec, req, "acme/app", &leaveView{Org: &orgDeleteView{Owner: "acme", Refused: ownerUncheckedText, Pressed: pressed}}, "")
+		renderStopPart(t, app, rec, stopData(req.Context(), app, req, "acme/app", &leaveView{Org: &orgDeleteView{Owner: "acme", Refused: ownerUncheckedText, Pressed: pressed}}, ""))
 		body := rec.Body.String()
 		alert := strings.Contains(body, `role="alert">Mergepace couldn&#39;t check this account`)
 		if alert != pressed {
@@ -117,7 +117,7 @@ func TestStopPageKeepsKeysNotReadYet(t *testing.T) {
 	delete(fl.saved, "web")
 	fl.mu.Unlock()
 	app.Issued.WaitForSaved()
-	_, body := get(t, c, srv+"/r/acme/app/stop")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
 	for _, want := range []string{"Cancels this repository&#39;s agent keys.", "Keys can&#39;t be brought back", "To come back: new keys."} {
 		if !strings.Contains(body, want) && !strings.Contains(body, strings.ReplaceAll(want, "&#39;", "'")) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -126,7 +126,7 @@ func TestStopPageKeepsKeysNotReadYet(t *testing.T) {
 }
 
 // When the launchers can't be read, the step is listed without a count and
-// "To come back" still names launchers (#3195).
+// "To come back" still names connections (#3195).
 func TestStopPageKeepsLaunchersItCantRead(t *testing.T) {
 	t.Parallel()
 
@@ -134,8 +134,8 @@ func TestStopPageKeepsLaunchersItCantRead(t *testing.T) {
 	fl.mu.Lock()
 	fl.down = true
 	fl.mu.Unlock()
-	_, body := get(t, c, srv+"/r/acme/app/stop")
-	for _, want := range []string{"Removes its launchers and their secrets.", "To come back: new keys and launchers."} {
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	for _, want := range []string{"Removes its connections and their secrets.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}

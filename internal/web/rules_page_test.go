@@ -23,28 +23,6 @@ func TestUndoValueTextKeepsPathUnderscores(t *testing.T) {
 	}
 }
 
-// People who can't change the rules see the planner and the other
-// settings as text with who can change them, never as greyed-out
-// controls (ui design; #4908).
-func TestRulesViewerSeesPlannerAsText(t *testing.T) {
-	t.Parallel()
-
-	srv, _, h, c := signedInMergeSite(t)
-	h.mu.Lock()
-	h.octo = "write"
-	h.mu.Unlock()
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	i := strings.Index(page, `id="planner"`)
-	if i < 0 {
-		t.Fatalf("no planner section:\n%s", page)
-	}
-	sec := page[i : i+strings.Index(page[i:], "</section>")]
-	if strings.Contains(sec, "<fieldset") || strings.Contains(sec, "<input") || !strings.Contains(sec, "Only the repository's admins can change these.") ||
-		!strings.Contains(sec, "Improvement ideas:") {
-		t.Errorf("planner for a viewer:\n%s", sec)
-	}
-}
-
 // The brake's controls each sit on their own line (#4908).
 func TestRulesBrakeControlsOwnLines(t *testing.T) {
 	t.Parallel()

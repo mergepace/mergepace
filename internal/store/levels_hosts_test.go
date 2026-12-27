@@ -171,7 +171,7 @@ func TestMoveHostRepoTransfer(t *testing.T) {
 		a[1] != "code host repository transferred: "+got.Summary {
 		t.Errorf("audit at the repository = %q", a)
 	}
-	if a := auditWhats(t, db, p.Ref()); len(a) == 0 || !strings.HasPrefix(a[0], "code host repository left: acme/app left project Mobile app") {
+	if a := auditWhats(t, db, p.Ref()); len(a) == 0 || !strings.HasPrefix(a[0], "code host repository left: acme/app left group Mobile app") {
 		t.Errorf("audit at the project = %q", a)
 	}
 

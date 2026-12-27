@@ -220,7 +220,7 @@ func TestLauncherGroupUsesShortKindWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	if !strings.Contains(body, "Launcher: Cloudrun, cloud") {
 		t.Errorf("page lacks the launcher name on the row in short words")
 	}

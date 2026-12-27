@@ -1,0 +1,17 @@
+{{define "content"}}{{with .Find}}<section id="find">
+{{template "mp-head" (dict "Title" "Find" "Line" "" "Action" nil)}}
+<form action="/find" method="get" role="search" class="find-page">
+  <label for="find-q">A feature, a task, a person or a repository</label>
+  <input type="search" id="find-q" name="q" value="{{.Query}}" maxlength="100" autocomplete="off">{{with .Repo}}<input type="hidden" name="in" value="{{.}}">{{end}}
+  <button type="submit" class="primary">Find</button>
+</form>
+{{with .Note}}<p class="hint">{{.}}</p>{{end}}
+{{if .Groups}}{{range .Groups}}<section class="mp-section" id="found-{{.ID}}" aria-labelledby="found-{{.ID}}-title"><h2 id="found-{{.ID}}-title">{{.Name}}</h2>{{template "rows" .Rows}}</section>
+{{end}}{{else if and .Query (not .Note)}}<p role="status">{{template "find-none" .}}</p>{{end}}
+</section>{{end}}{{end}}
+
+{{define "find-none"}}Nothing fits “{{.Query}}”. Try one word for what you want to do, such as “budget” or “tests”.{{end}}
+
+{{/* find-results is the menu's part (layout.html, #find-results): what was found beside the menu's own list, which app.js filters. data-q says for which text, data-find-none is shown when the list has nothing either. Data: find.View. */}}
+{{define "find-results"}}{{if .Query}}<div data-q="{{.Query}}">{{if .Groups}}<div role="menu" aria-label="Also found">{{range $i, $g := .Groups}}<div class="menu-group" role="group" aria-labelledby="find-group-{{$i}}"><p id="find-group-{{$i}}" class="menu-group-name">{{$g.Name}}</p><ul role="none">{{range $j, $t := $g.Things}}<li role="none"><a role="menuitem" id="find-opt-{{$i}}-{{$j}}" href="{{$t.Href}}"><span class="menu-name">{{$t.Title}}<span class="menu-where">{{$t.Line}}</span></span></a></li>{{end}}</ul></div>{{end}}</div>{{end}}
+{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{if not (or .Groups .Note)}}<p class="hint" data-find-none hidden>{{template "find-none" .}}</p>{{end}}</div>{{end}}{{end}}

@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // missingStarterPacks are the packs of Security basics + Tests with code
@@ -59,7 +60,7 @@ func starterHints(missing []packLine) string {
 	if len(out) == 0 {
 		return ""
 	}
-	return strings.ToUpper(out[0][:1]) + strings.Join(out, ", ")[1:] + ". You can change each on the Rules page."
+	return strings.ToUpper(out[0][:1]) + strings.Join(out, ", ")[1:] + ". You can change each on Knowledge."
 }
 
 // addStarter adds the starter packs still missing for the merge step's ticked choice:
@@ -98,7 +99,7 @@ func (s *Server) addStarter(r *http.Request, repo string) (status int, problem s
 	if addErr == nil {
 		addErr = err
 	}
-	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but " + starterRefused(missing) + ": " + addErr.Error() + " Add them on the Rules page, under Principles."
+	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but " + starterRefused(missing) + ": " + addErr.Error() + " Add them on Knowledge, under Ready-made sets."
 }
 
 // setupAction is one of the Setup page's buttons (POST
@@ -141,12 +142,16 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	}
 	takeTasks := action == setupTakeTasks || action == setupWatchFirst
 	if (takeTasks || action == setupUsageReport || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
-		// As on the Rules page (modePage): only a person changes the mode.
-		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Set up or Rules page.", http.StatusForbidden)
+		// As on the Merging page (modePage): only a person changes the mode.
+		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Setup or Merging page.", http.StatusForbidden)
 		return
 	}
 	refuse := func(status int, problem string) {
 		p.Text = problem
+		if action == setupRepoFilesTask && r.PostFormValue("back") != "today" { // pressed on Knowledge
+			answerKnowledge(s, w, r, repo, "z_addfiles", status, panels.Result{Problem: problem})
+			return
+		}
 		if action == setupUsageReport && s.teamUsageAnswer(w, r, repo, nil, problem) {
 			return
 		}
@@ -192,7 +197,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			done("/r/" + repo + "/today")
 			return
 		}
-		done("/r/" + repo + "/setup")
+		answerKnowledge(s, w, r, repo, "z_addfiles", http.StatusOK, panels.Result{Saved: "a task for the files. An agent adds them, and a person merges it"})
 		return
 	}
 	if action == setupUsageReport {
@@ -250,7 +255,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			refuse(status, problem)
 			return
 		}
-		done(repoPath(repo) + "/setup?saved=mode#" + agentsTakeTasksAnchor)
+		done(setupAt(repo) + "&saved=mode#" + agentsTakeTasksAnchor)
 		return
 	}
 	if action == setupLabel || action == setupCheck || action == setupCheckPost {
@@ -312,10 +317,10 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	if action == setupLabel {
 		// Say what happened where the step was, as the other saves do.
 		p.Text, p.Done = s.labelCreatedText(r.Context(), repo), true
-		done(repoPath(repo) + "/setup?saved=" + savedLabel)
+		done(setupAt(repo) + "&saved=" + savedLabel)
 		return
 	}
-	done(repoPath(repo) + "/setup")
+	done(setupAt(repo))
 }
 
 // savedLabel is ?saved= on Setup after "Create the label".
@@ -482,7 +487,7 @@ func (s *Server) unrequireMergeCheck(ctx context.Context, repo, who string) (sta
 // uninstallWarning is on Setup's "Mergepace is installed" row: what to do
 // first, and that the data goes 30 days after the last uninstall
 // (DeleteOrgsDue).
-const uninstallWarning = "Before uninstalling, press Stop using Mergepace on Rules. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
+const uninstallWarning = "Before uninstalling, press Stop using Mergepace in Settings. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
 
 // Task label look, when Mergepace creates it.
 const (
@@ -685,10 +690,10 @@ func (s *Server) agentsTakeTasksRow(ctx context.Context, repo string, putOff []s
 		r.Detail = "Mergepace can't read what it may do here just now, so it hands out no tasks and starts no agents, as in Watch only. Reload the page in a minute."
 	case mode == settings.ModeFull:
 		r.State = setupcheck.Done
-		r.Detail = "Agents take tasks and merge what the merge rules allow. You can change it on the Rules page."
+		r.Detail = "Agents take tasks and merge what the merge rules allow. You can change it on the Merging page."
 	case mode == settings.ModeHandOut:
 		r.State = setupcheck.Done
-		r.Detail = "Agents take tasks; people merge. You can change it on the Rules page."
+		r.Detail = "Agents take tasks; people merge. You can change it on the Merging page."
 	case fileModeRefuses(s.Config, takeTasksMode) != "":
 		// Nothing a person can do here: an info line under Done, as the
 		// plan's (planBlocked).
@@ -712,7 +717,7 @@ func takeTasksCard(repo string, sr *setupRow, can setupCan) {
 	sr.Anchor = agentsTakeTasksAnchor
 	offer := sr.Problem == takeTasksWatching || sr.Problem == takeTasksPutOff
 	if sr.State == setupcheck.Done && !offer {
-		sr.Link, sr.Href = "Rules", "/r/"+repo+"/rules#mode"
+		sr.Link, sr.Href = "Merging", mergingAt(repo, "who")
 		return
 	}
 	if !offer {

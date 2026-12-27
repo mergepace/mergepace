@@ -71,7 +71,7 @@ Report's **This week in one line**.
   it on that repository's Report for 7 days (see
   [Read the Report](guide/how-to/read-the-report.md)).
 - It is on with the digest. To turn it off, set **Weekly summary** to **off**
-  on the Rules tab (option `weekly_summary`: `on` or `off`).
+  on the **Daily digest** card (option `weekly_summary`: `on` or `off`).
 - A Monday digest is sent even when the day was quiet, as long as the week
   has numbers.
 - In the JSON it is the `week` object (`numbers`, `suggestions`, `note`), only
@@ -80,9 +80,9 @@ Report's **This week in one line**.
 ## See it
 
 - **One repository:** `/r/<owner>/<name>/digest`, or **See the digest now**
-  on the repository's Rules tab.
-- **All your repositories:** **Your digest** on your account page (open
-  **Account** in the top menu), or `/account/digest` (up to 20).
+  on the repository's **Daily digest** card (see "Have it sent").
+- **All your repositories:** **Your digest**, folded under **What reaches you** in **Settings**, or
+  `/account/digest` (up to 20).
 - **As JSON:** `GET /api/v1/digest?repo=<owner>/<name>` (see "API" below).
 
 It covers the time since the last daily digest time (20:30 UTC, or the time
@@ -97,7 +97,8 @@ open with a half-read digest when a complete one was built before.
 
 ## Have it sent
 
-On the repository's **Rules** tab, open **More** and then the **Daily digest** fold. An admin of the repository, signed in with GitHub:
+From the repository, open **Settings**, then **What reaches you**: the **Daily
+digest** card is there. An admin of the repository, signed in with GitHub:
 
 1. Pastes the address that gets it under **Send to**: any `https://` address,
    such as a chat tool's incoming webhook.
@@ -122,12 +123,12 @@ sending** turns the digest off and deletes its secret.
   after it; later than that, that day's is skipped and the next one covers
   the time since.
 - It is sent once a day even with several server copies or after a restart.
-- The Rules tab says how the last one went: when it was sent, that the day
+- The card says how the last one went: when it was sent, that the day
   was quiet, or why it failed.
 
 It needs the GitHub App, the database (`DATABASE_URL`), `MERGEPACE_TOKEN_KEY`
 (the signing secret is sealed with it) and sign-in with GitHub. Without them
-the card on the Rules tab says what is missing.
+the card says what is missing.
 
 ## What is sent
 
@@ -150,7 +151,7 @@ exact body, keyed with the signing secret.
     "needs_you": [{"text": "#21 needs 1 person.", "link": "https://github.com/acme/app/pull/21"}],
     "tasks_ready": 4,
     "agents_seen": {"count": 2, "names": ["octo/builder-1", "octo/reviewer-1"]},
-    "new_agents": {"count": 1, "names": ["octo/builder-2"], "waiting": 1, "link": "https://mergepace.example/r/acme/app/team"},
+    "new_agents": {"count": 1, "names": ["octo/builder-2"], "waiting": 1, "link": "https://mergepace.example/r/acme/app/agents"},
     "main": {"tests_failing": false},
     "version": "0123456789abcdef",
     "questions_waiting": 1,
@@ -172,7 +173,7 @@ exact body, keyed with the signing secret.
 - `new_agents` is the "New agents" line: how many agents were first seen
   in the digest's time, up to 3 of their names (`more` counts the rest), and,
   with **Only known agents** on, how many wait to be accepted, with a link to
-  the repository's Team tab to accept them. It is read from the agents
+  the repository's Agents page to accept them. It is read from the agents
   Mergepace has already saved, so it costs no reads of the code host, and it
   is left out when no agent is new and none waits. `text` gives the counts and
   the link, not the names. An agent waiting to be accepted makes the digest
@@ -206,5 +207,5 @@ start keys are refused.
 The digest is set through the integrations API too, as the `digest_webhook`
 integration ([Integrations](integrations.md), "Options and credentials"):
 options `url`, `send_at` (`HH:MM`, on the hour or half hour; default `20:30`),
-`time_zone` (one of the zones the Rules tab lists; default `UTC`) and
+`time_zone` (one of the zones the card lists; default `UTC`) and
 `weekly_summary` (`on` or `off`; default `on`).

@@ -52,7 +52,7 @@ func TestAgentsWebhookForm(t *testing.T) {
 	const addr = "https://agents.example.com/start"
 	const path = "/r/acme/app/agents/launcher-new"
 
-	_, page := get(t, c, srv.URL+"/r/acme/app/team?how=launcher-hook")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?how=launcher-hook")
 	has(t, page, `<h3 id="launcher-hook">Webhook</h3>`, `action="/r/acme/app/agents/launcher-new"`, `name="kind" value="hook"`,
 		`<label for="launcher-hook-url">Address</label>`, `id="launcher-hook-tier"`,
 		"Mergepace makes the Signing secret and shows it once, after you save.")
@@ -130,7 +130,7 @@ func TestAgentsWebhookForm(t *testing.T) {
 	}
 	// Never again: not on the next page, not on a second Save of the same
 	// address (refused), not in the logs.
-	_, page = get(t, c, srv.URL+"/r/acme/app/team")
+	_, page = getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	has(t, page, statusTesting)
 	code, _, body = postAgentsForm(t, c, srv.URL, path, "", url.Values{"kind": {"hook"}, "url": {addr}})
 	if code != http.StatusConflict || !strings.Contains(body, "This webhook is already connected") || len(db.saved) != 1 {
@@ -156,7 +156,7 @@ func TestAgentsWebhookFormAdminsOnly(t *testing.T) {
 			h.octo = perm
 			h.mu.Unlock()
 			forgetPerms(app)
-			_, page := get(t, c, srv.URL+"/r/acme/app/team")
+			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 			if strings.Contains(page, `action="/r/acme/app/agents/launcher-new"`) {
 				t.Errorf("%s access sees the form", perm)
 			}

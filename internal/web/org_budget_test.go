@@ -109,7 +109,7 @@ func TestOrgBudgetHeld(t *testing.T) {
 	// the dispatcher's 14:20.
 	if b.Title != "Starts are on hold: the weekly budget for workspace acme is used up" ||
 		b.Text != "About 5M of 5M tokens, including about 300k set aside for 2 runs still going. Mergepace starts work again about Sun Nov 22, 18:00 UTC; runs already going finish the task they hold. 1 task is waiting in acme/app. Repositories of other owners aren't affected." ||
-		b.Href != "/r/acme/app/agents#budget" {
+		b.Href != "/r/acme/app/agents?open=budget" {
 		t.Errorf("banner %+v", b)
 	}
 	if want := "From 1 of 4 repositories. Workspace acme: weekly budget used up until about Sun Nov 22, 18:00 UTC"; d.Usage.Note != want {
@@ -117,7 +117,7 @@ func TestOrgBudgetHeld(t *testing.T) {
 	}
 	body := renderOrg(t, app, d)
 	for _, w := range []string{`class="ui-notice warn" role="status"`, "Starts are on hold: the weekly budget for workspace acme is used up",
-		`<a class="button ui-act" href="/r/acme/app/agents#budget">See the budget</a>`} {
+		`<a class="button ui-act" href="/r/acme/app/agents?open=budget">See the budget</a>`} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
 		}

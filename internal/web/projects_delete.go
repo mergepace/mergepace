@@ -59,7 +59,7 @@ func (s *Server) apiDeleteProject(w http.ResponseWriter, r *http.Request, c *lev
 		return
 	}
 	s.LevelsChanged()
-	writeJSON(w, http.StatusOK, projectDoneOut{Message: "Deleted project " + c.ref.Name + ". It is kept 30 days, so the delete can be undone.",
+	writeJSON(w, http.StatusOK, projectDoneOut{Message: "Deleted group " + c.ref.Name + ". It is kept 30 days, so the delete can be undone.",
 		Lines: plan.preview.Lines, Looser: plan.preview.Looser})
 }
 
@@ -157,7 +157,7 @@ func (s *Server) planUndo(ctx context.Context, db LevelsStore, uc *undoCall) (mo
 	for _, r := range d.Repos {
 		key := store.RepoKey(r.Host, r.RepoID)
 		if e, ok := d.Elsewhere[strings.ToLower(key)]; ok {
-			stay = append(stay, r.Name+" stays in project "+e.Name+", where it is now.")
+			stay = append(stay, r.Name+" stays in group "+e.Name+", where it is now.")
 			continue
 		}
 		back++
@@ -192,12 +192,12 @@ func (s *Server) planUndo(ctx context.Context, db LevelsStore, uc *undoCall) (mo
 	}
 	// Its settings don't come back: projects hold none since they became
 	// groups (#326).
-	head := "Undoing the delete brings back project " + d.Name
+	head := "Undoing the delete brings back group " + d.Name
 	switch had := len(d.Repos); {
 	case had == 0:
 		head += ". It had no repositories."
 	case back == 0:
-		head += ". Its repositories are in other projects now, so they stay there."
+		head += ". Its repositories are in other groups now, so they stay there."
 	case back == had && had == 1:
 		head += " and its 1 repository."
 	case back == had:
@@ -288,5 +288,5 @@ func (s *Server) apiUndoDelete(w http.ResponseWriter, r *http.Request, _ *levelC
 	}
 	s.LevelsChanged()
 	writeJSON(w, http.StatusOK, projectDoneOut{Project: &projectOut{ID: got.ID, Name: got.Name, Org: levelRefOf(uc.org.Level.Ref)},
-		Message: "Brought back project " + got.Name + ".", Lines: plan.preview.Lines, Looser: plan.preview.Looser})
+		Message: "Brought back group " + got.Name + ".", Lines: plan.preview.Lines, Looser: plan.preview.Looser})
 }

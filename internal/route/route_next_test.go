@@ -778,7 +778,7 @@ func TestWaitAtMostAgents(t *testing.T) {
 	if res.Status != Wait || res.Why != PaceReached {
 		t.Fatalf("got %+v, want wait pace_reached", res)
 	}
-	want := "1 agent is working, the most at once for this repository (Most agents at once on Team › How much agents may do)."
+	want := "1 agent is working, the most at once for this repository (Most agents at once on Agents › How much)."
 	if res.Reason != want {
 		t.Errorf("reason %q, want %q", res.Reason, want)
 	}

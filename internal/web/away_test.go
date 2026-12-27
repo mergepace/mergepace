@@ -36,32 +36,32 @@ func TestAwaySheetForAdminsOnly(t *testing.T) {
 	t.Parallel()
 
 	site, app, c, setPerm := awaySite(t, "admin")
-	_, b := get(t, c, site+"/r/acme/app/rules?away=1")
+	_, b := get(t, c, site+"/r/acme/app/today?away=1")
 	week := app.Now().UTC().AddDate(0, 0, 7).Format(awayDay)
-	for _, want := range []string{"Going away?", `name="date" value="` + week + `"`, `name="pause"`, `name="merge"`, ">Start away mode<"} {
+	for _, want := range []string{">Go away</h2>", `name="date" value="` + week + `"`, `name="pause"`, `name="merge"`, `class="primary">Go away<`} {
 		if !strings.Contains(b, want) {
-			t.Fatalf("admin's page lacks %q", want)
+			t.Fatalf("admin's page lacks %q:\n%s", want, b)
 		}
 	}
 
-	// Both folds sit in one group on Today, the pause block first; the other
-	// tabs leave the link out (docs/design/app: Today and Settings).
-	if _, rb := get(t, c, site+"/r/acme/app/rules"); strings.Contains(rb, "Going away?") {
-		t.Fatal("Rules shows the Going away? link")
+	// Both controls sit in one group on Today, Pause first; the other
+	// tabs leave them out (docs/design/app: Today and Settings).
+	if _, rb := get(t, c, site+"/r/acme/app/rules"); strings.Contains(rb, `id="away-open"`) {
+		t.Fatal("Rules shows the Go away link")
 	}
 	for _, path := range []string{"/today"} {
 		_, pb := get(t, c, site+"/r/acme/app"+path)
 		grp := pb[strings.Index(pb, `class="head-folds"`):]
-		pause, away := strings.Index(grp, `id="pause-block"`), strings.Index(grp, "Going away?")
+		pause, away := strings.Index(grp, `id="pause-block"`), strings.Index(grp, ">Go away</a>")
 		if pause < 0 || away < pause {
-			t.Fatalf("%s: Pause everything… and Going away? aren't one group in that order:\n%.600s", path, grp)
+			t.Fatalf("%s: Pause and Go away aren't one group in that order:\n%.600s", path, grp)
 		}
 	}
 
 	setPerm("write")
 	_, b = get(t, c, site+"/r/acme/app/rules")
-	if strings.Contains(b, "Going away?") || strings.Contains(b, "Pause everything…") {
-		t.Fatal("someone without admin access sees Going away? or Pause everything…")
+	if strings.Contains(b, `id="away-open"`) || strings.Contains(b, `id="pause-open"`) {
+		t.Fatal("someone without admin access sees Go away or Pause")
 	}
 	if st, b := postPage(t, c, site, "/r/acme/app/away", url.Values{"date": {week}}); st != http.StatusForbidden || !strings.Contains(b, "Only the repository's admins") {
 		t.Fatalf("write access posts away: %d %q; want 403 saying only admins", st, b)
@@ -96,8 +96,8 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 		t.Fatalf("away events: %+v", got)
 	}
 	want := "Away until " + day.Format("Mon Jan 2") + ". Only urgent alerts are sent."
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/team"} {
-		if _, b := get(t, c, site+path); !strings.Contains(b, want) || !strings.Contains(b, "I'm back") || strings.Contains(b, "Going away?") {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/agents"} {
+		if _, b := get(t, c, site+path); !strings.Contains(b, want) || !strings.Contains(b, "I'm back") || strings.Contains(b, `id="away-open"`) {
 			t.Fatalf("%s while away: want the notice with I'm back and no sheet", path)
 		}
 	}
@@ -128,7 +128,7 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 	if awaySaved(app).AwayOn(app.Now()) != nil {
 		t.Fatal("away mode still on after I'm back")
 	}
-	if _, b := get(t, c, site+"/r/acme/app/today"); strings.Contains(b, "Away until") || !strings.Contains(b, "Going away?") {
+	if _, b := get(t, c, site+"/r/acme/app/today"); strings.Contains(b, "Away until") || !strings.Contains(b, `id="away-open"`) {
 		t.Fatal("after I'm back: want no notice and the sheet again")
 	}
 }

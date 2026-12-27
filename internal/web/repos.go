@@ -49,6 +49,9 @@ type repoListEntry struct {
 	// savedLoad is closed when the read of the saved list ends; nil until
 	// one starts. Each entry reads it once.
 	savedLoad chan struct{}
+	// changes counts the times somebody's access changed (repoListsUnsure):
+	// a read that began before the last one confirms nothing.
+	changes int
 }
 
 // usable reports whether e's list may draw a page at now: this copy's own
@@ -241,6 +244,55 @@ func repoListAhead(s *Server, r *http.Request) {
 	}
 }
 
+// repoListsUnsure marks the lists with a repository of owner as unconfirmed,
+// as a saved one is: the code host said that somebody's access there changed.
+// They draw names until this copy has read them again, and nothing that is
+// inside a repository (bellFor, findbox.go).
+func repoListsUnsure(s *Server, owner string) {
+	if owner == "" {
+		return
+	}
+	if s.Auth != nil {
+		s.Auth.ReposChanged(owner)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.repoLists {
+		if e.reading != nil || slices.ContainsFunc(e.repos, func(repo string) bool { return strings.EqualFold(ownerOf(repo), owner) }) {
+			e.changes++
+			e.saved = !e.at.IsZero()
+		}
+	}
+}
+
+// repoListNow is the list of the person on r without waiting for one: this
+// copy's own while it is fresh, with no read started; else, with a read
+// behind it, the last one known. Only with none at all it waits as the page
+// frame does (repoListOf).
+func repoListNow(s *Server, r *http.Request) repoList {
+	key, ok := s.repoListKey(r)
+	if !ok {
+		return s.repoListOf(r, true)
+	}
+	e := repoListEntryFor(s, key)
+	if e == nil {
+		return repoList{}
+	}
+	kept := func() (l repoList, ok bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return repoList{repos: slices.Clone(e.repos), saved: e.saved, at: e.at}, e.usable(s.Now())
+	}
+	if l, ok := kept(); ok && !l.saved {
+		return l
+	}
+	readRepoList(s, key, e, r)
+	if l, ok := kept(); ok {
+		return l
+	}
+	return s.repoListOf(r, true)
+}
+
 // readRepoList starts a read of e, key's list, for the person on r unless
 // one runs, and doesn't wait for it: done closes when it ends. has says e
 // holds a list that may draw a page, late that a page waited frameWait for
@@ -309,6 +361,9 @@ func (s *Server) loadSavedRepoList(key string, e *repoListEntry) {
 // saved, then closes done.
 func (s *Server) refreshRepoList(key string, e *repoListEntry, r *http.Request, done chan struct{}) {
 	defer close(done)
+	s.mu.Lock()
+	changes := e.changes
+	s.mu.Unlock()
 	repos, err := s.listRepos(r.Context(), r)
 	s.mu.Lock()
 	if e.reading == done {
@@ -323,7 +378,7 @@ func (s *Server) refreshRepoList(key string, e *repoListEntry, r *http.Request, 
 		return
 	}
 	at := s.Now()
-	e.repos, e.at, e.saved = slices.Clone(repos), at, false
+	e.repos, e.at, e.saved = slices.Clone(repos), at, e.changes != changes
 	kept := s.repoLists[key] == e // not dropped meanwhile (signed out)
 	s.mu.Unlock()
 	if st := s.orgLast.lists; st != nil && kept {
@@ -379,12 +434,32 @@ func (s *Server) forgetRepoList(r *http.Request) {
 	}
 }
 
+// namesCookie says that this browser needs no word about the pages' new names:
+// it showed the notice once, or it never saw the old ones.
+const namesCookie = "mp_names"
+
+// namesMoved reports whether r's page tells the person the new names: this
+// browser opened a repository before they changed, and wasn't told yet.
+func namesMoved(r *http.Request) bool {
+	_, before := r.Cookie(lastRepoCookie)
+	_, told := r.Cookie(namesCookie)
+	return r.Method == http.MethodGet && !isHX(r) && before == nil && told != nil
+}
+
+func namesSeen(w http.ResponseWriter, secure bool) {
+	http.SetCookie(w, &http.Cookie{Name: namesCookie, Value: "1", Path: "/", MaxAge: 365 * 24 * 3600,
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+}
+
 // rememberRepo keeps repo as the person's last one.
 func (s *Server) rememberRepo(w http.ResponseWriter, r *http.Request, repo string) {
 	if !validRepo(repo) {
 		return
 	}
 	s.Launch.visited(repo) // starts a quiet repository's stopped backstop again
+	if _, err := r.Cookie(lastRepoCookie); err != nil {
+		namesSeen(w, s.cookieSecure(r)) // new here: there is no old name to explain
+	}
 	http.SetCookie(w, &http.Cookie{Name: lastRepoCookie, Value: repo, Path: "/", MaxAge: 365 * 24 * 3600,
 		HttpOnly: true, Secure: s.cookieSecure(r), SameSite: http.SameSiteLaxMode})
 }

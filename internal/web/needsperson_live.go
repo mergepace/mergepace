@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // liveAnswer is what an Overview action answers an htmx post with
@@ -66,6 +68,9 @@ func (s *Server) liveHXWith(w http.ResponseWriter, r *http.Request, repo, proble
 	// The card stays as it was on the page (templates/repo.html sends seen_open
 	// while it is unfolded).
 	a.SeenCard.Open = r.PostFormValue("seen_open") == "1"
+	if onNeedsPage(r) {
+		return needsAnswer(s, w, r, a)
+	}
 	return s.renderHX(w, r, "repo", "liveanswer", a)
 }
 
@@ -148,12 +153,25 @@ func allowedCards(refs ...string) func(*liveData) {
 	return func(d *liveData) {
 		d.afterChange(func(d *liveData) {
 			d.Held = slices.DeleteFunc(slices.Clone(d.Held), func(h heldRow) bool { return slices.Contains(refs, h.Ref) })
+			d.Queue = goesOn(d.Queue, refs, heldForPerson)
 			for _, ref := range refs {
 				d.Over.ForYou = clearAllowAsked(d.Over.ForYou, ref)
 				d.Over.Pulls = clearAllowAsked(d.Over.Pulls, ref)
 			}
 		})
 	}
+}
+
+// goesOn is queue with the tasks refs no longer waiting for what a person just
+// did (waited).
+func goesOn(queue []route.Queued, refs []string, waited func(route.Queued) bool) []route.Queued {
+	out := slices.Clone(queue)
+	for i, q := range out {
+		if slices.Contains(refs, q.Ref) && waited(q) {
+			out[i].WaitsFor = ""
+		}
+	}
+	return out
 }
 
 // clearAllowAsked returns pulls with the Allow for task ref taken off.
@@ -196,6 +214,10 @@ func (s *Server) liveRefreshed(ctx context.Context, r *http.Request, repo string
 // liveFail refuses an Overview action: as text with its status without
 // script, and above the live cards for an htmx post (liveHX).
 func (s *Server) liveFail(w http.ResponseWriter, r *http.Request, repo, msg string, code int) {
+	if id := knowledgePress(r); id != "" { // pressed in a panel: it says so there
+		answerKnowledge(s, w, r, repo, id, code, panels.Result{Problem: msg, Posted: r.PostForm})
+		return
+	}
 	if s.liveHX(w, r, repo, msg, false) {
 		return
 	}
@@ -208,7 +230,7 @@ func (s *Server) liveFail(w http.ResponseWriter, r *http.Request, repo, msg stri
 // there once for the window and is gone when the window resets or someone
 // raises the budget; it never repeats inside it.
 const (
-	reachedOwn    = "The %s usage budget is reached. Work goes on, because the budget only tells you. To hold new starts when it is reached, change it on Team › How much agents may do."
+	reachedOwn    = "The %s usage budget is reached. Work goes on, because the budget only tells you. To hold new starts when it is reached, change it on Agents › How much."
 	reachedShared = "A shared usage budget (set above this repository) is reached. Work goes on, because it only tells you. Ask whoever sets it to change it if you want new starts held."
 )
 
@@ -229,8 +251,8 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 	var out []reachedRow
 	if used, limit, ok := s.startsUsedUp(ctx, repo); ok {
 		// No agent starts until the oldest start is a day old: the one
-		// fix is on Team › How much agents may do (#3700, #4045).
-		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/team#how-much"})
+		// fix is on Agents › How much (#3700, #4045).
+		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/agents?open=atonce"})
 	}
 	rd, ok := s.Usage.(budgetReader)
 	if !ok {
@@ -253,7 +275,7 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 		if st.Visible { // the repository's own budget, as the store sets it
 			text = fmt.Sprintf(reachedOwn, st.Name)
 		}
-		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/team"})
+		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/agents"})
 	}
 	return out
 }

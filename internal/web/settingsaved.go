@@ -41,16 +41,17 @@ type settingMove struct {
 const adminBypassName = "Admins can merge without Mergepace's check"
 
 // unsavedMoves are the changes a save records that aren't saved settings,
-// so Rules › Recent changes can't undo them: each leads to the page where
-// a person does (#4708). Path is under the repository.
+// so Settings › What changed here can't undo them: each leads to the page where
+// a person does (#4708). Path is under the repository; "/setup" is its panel
+// in Settings (setupAt).
 var unsavedMoves = map[string]string{
 	adminBypassName:      "/setup#setup-" + setupcheck.KeyAdminBypass,
-	testFilesName:        "/rules#no-tests-list",
-	decisionRecordedName: "/decisions",
-	decisionStruckName:   "/decisions",
-	// A waiver covers one head and isn't undone: the principle is on
-	// Rules (#3741).
-	letMergeName: "/rules#principles",
+	testFilesName:        "/merging?open=notests",
+	decisionRecordedName: "/knowledge?open=dec",
+	decisionStruckName:   "/knowledge?open=dec",
+	// A waiver covers one head and isn't undone: the principle is
+	// one of Knowledge's house rules (#3741).
+	letMergeName: "/knowledge#section-house-rules",
 	// A dismissed finding is gone: its line leads to the Security page.
 	securityDismissedName: "/security",
 }
@@ -87,6 +88,9 @@ func (s *Server) undoHrefOf(repo, text string) string {
 		if l := s.hostUndoLink(repo, adminBypassName); l != "" {
 			return l
 		}
+	}
+	if row, ok := strings.CutPrefix(p, "/setup"); ok {
+		return setupAt(repo) + row
 	}
 	return repoPath(repo) + p
 }
@@ -139,6 +143,11 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	count("Improver starts a day", was.ImproverDaily, now.ImproverDaily)
 	onOff("Mergepace merges the agents' pull requests", was.Merging.Enabled, now.Merging.Enabled, true)
 	onOff("Only known agents", before.OnlyKnownAgents, after.OnlyKnownAgents, false)
+	// What Mergepace may write to the repository (merging.Switches).
+	onOff("Run stopped tests again on pull requests", was.CI.RerunStoppedOnPulls, now.CI.RerunStoppedOnPulls, true)
+	onOff("Run tests that fail at random again on pull requests", was.CI.RerunReportedFlakyOnPulls, now.CI.RerunReportedFlakyOnPulls, true)
+	onOff("A task for each test that fails at random", was.Flaky.Saved, now.Flaky.Saved, true)
+	onOff("Open an agent's pull request for it", was.Handoff.OpenPullRequest, now.Handoff.OpenPullRequest, true)
 	if !sameSaved(settingsRest(before.Clean()), settingsRest(after.Clean())) {
 		out = append(out, settingMove{name: "other settings"})
 	}
@@ -158,6 +167,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.Merge, st.AgentBranchPrefixes, st.AgentAuthors = nil, nil, nil
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents = nil, false
+	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls = false, false, false, false
 	return st
 }
 
@@ -377,4 +387,20 @@ func levelMove(d levels.Def, own *store.StoredLevel, change store.Change, wasNow
 		}
 	}
 	return m, true
+}
+
+// bypassStuckMove is the change recorded when GitHub kept an admin bypass
+// wider than "pull requests only" and Mergepace couldn't take it out
+// (#4723): admins can push to the default branch directly too. It uses the
+// admin bypass's own name, so its notice leads to the code host's rules
+// page, where the bypass is removed (hostUndoLink), and the line says so in
+// plain words.
+var bypassStuckMove = settingMove{name: adminBypassName,
+	was: "no", now: "yes, and GitHub kept it wider than pull requests: admins can also push to the default branch directly. To stop that, on GitHub open Settings → Rules → Rulesets → \"" + CheckName + "\" and remove the Repository admin bypass",
+	looser: true}
+
+// recordBypassStuck records bypassStuckMove as a looser change by who, so
+// every admin gets the "Looser:" notice and Recent changes shows it.
+func (s *Server) recordBypassStuck(repo, who string) {
+	s.addSettingChanged(repo, pagePauseBy(who), []settingMove{bypassStuckMove}, true)
 }

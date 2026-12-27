@@ -14,7 +14,7 @@ import (
 func TestDigestPressSwapsOnlyTheCard(t *testing.T) {
 	t.Parallel()
 	srv, _, db, c, _, recv := digestSite(t)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told")
 	if want := `hx-post="/r/acme/app/digest/settings" hx-target="#digest" hx-swap="outerHTML" hx-sync="this:drop" action="/r/acme/app/digest/settings" data-browser-zone>`; !strings.Contains(page, want) {
 		t.Fatalf("the digest form isn't swapped in place:\n%s", page)
 	}

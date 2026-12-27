@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // The How much settings, at every level, can't be changed by an agent's
@@ -20,7 +21,7 @@ func TestHowMuchSettingsNotWritableByAgents(t *testing.T) {
 	h, fl, _, signedIn := ownerLevelsSite(t)
 	var hm []levels.Setting
 	for _, x := range orgHowMuchSettings {
-		hm = append(hm, x.setting)
+		hm = append(hm, x)
 	}
 	if len(hm) < 6 {
 		t.Fatalf("How much settings: %v", hm)
@@ -53,13 +54,13 @@ func TestHowMuchPagePostsAndConnectorRefuseAgents(t *testing.T) {
 	o := newLevelPageSite(t)
 	for _, token := range []string{"shared-token", "mpt_abc"} {
 		for _, s := range orgHowMuchSettings {
-			vals := form("setting", string(s.setting), "act", "set", "amount", "2M", "value", "1", "fewest", "1", "most", "2", "v", "0")
-			code, _ := o.post("/w/acme/rules", vals, func(r *http.Request) *http.Request {
+			vals := form(string(s), "1", "v."+string(s), "0")
+			code, _ := o.post("/w/acme/panel/"+wspages.PanelOf(s), vals, func(r *http.Request) *http.Request {
 				r.Header.Set("Authorization", "Bearer "+token)
 				return r
 			})
 			if code != http.StatusForbidden && code != http.StatusUnauthorized {
-				t.Errorf("%s posting %s: %d, want 401 or 403", token, s.setting, code)
+				t.Errorf("%s posting %s: %d, want 401 or 403", token, s, code)
 			}
 		}
 	}
@@ -100,7 +101,7 @@ func TestHowMuchBudgetSaveAsksForBucketRebuild(t *testing.T) {
 	o := newLevelPageSite(t)
 	rl := &rebuildingLevels{pageLevels: o.fl}
 	o.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return rl })
-	code, page := o.post("/w/acme/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "each", "week", "reached", "hold", "v", "0"))
+	code, page := o.post("/w/acme/panel/budget", form("usage_budgets", "2M", "v.usage_budgets", "0"), asPanel)
 	if code != http.StatusOK {
 		t.Fatalf("save: %d\n%s", code, page)
 	}
@@ -122,14 +123,14 @@ func TestHowMuchBudgetSaveAsksForBucketRebuild(t *testing.T) {
 // them.
 func TestHowMuchBudgetAmountsOnlyForUsageViewers(t *testing.T) {
 	t.Parallel()
-	// (An admin sees the amounts: TestOrgHowMuchBudget.)
+	// (An admin sees the amounts: TestBudgetPanelHidesAmounts.)
 	m := newLevelPageSite(t)
 	m.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Window: settings.WindowFixed, Every: settings.EveryWeek, Day: settings.Weekdays[0], At: "00:00", Amount: 2_000_000}}})
 	m.role(acmeMember, http.StatusOK)
-	code, page := m.get("/w/acme/team")
+	code, page := m.get("/w/acme/defaults?open=budget")
 	if code != http.StatusOK {
 		t.Fatalf("member: %d", code)
 	}
-	wantIn(t, "member", rowOf(t, page, "row-usage_budgets"), budgetHiddenText)
+	wantIn(t, "member", page, budgetHiddenText)
 	wantNotIn(t, "member", page, "2M tokens", "2000000")
 }

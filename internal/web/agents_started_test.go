@@ -112,7 +112,7 @@ func TestAgentsPageCountsStartedRuns(t *testing.T) {
 	}
 	var out strings.Builder
 	row := agentRow{Name: "octo/reviewer", Status: statusWorking, Class: "ok", StopStart: got["octo/reviewer"].RunStart, MoreStarts: got["octo/reviewer"].MoreStarts}
-	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", pageData{Repo: repo, Tab: tabAgents, CanWrite: true, AgentRows: []agentRow{row}}); err != nil {
+	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "yours", pageData{Repo: repo, Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, CanWrite: true, AgentRows: []agentRow{row}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"s-aaaaaaaaaa", "s-bbbbbbbbbb"} {
@@ -281,7 +281,7 @@ func TestAgentsPageLauncherStopped(t *testing.T) {
 	}
 
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	for _, want := range []string{`<span class="ui-pill bad">Stopped starting</span>`, `<span class="ui-pill ok">Started again</span>`, "l-b", "Its last 3 starts never called Mergepace", "How agents start", `<div class="hint">Launcher`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -343,12 +343,12 @@ func TestAgentsCIAddLauncherByHandStep(t *testing.T) {
 			app.PublicURL = "https://mp.example.com"
 			app.RepoFiles = fakeRepoFiles{}
 			app.DocsBase = tc.docs
-			code, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
+			code, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
 			if code != http.StatusOK {
 				t.Fatalf("agents page: %d", code)
 			}
 			b = strings.ReplaceAll(b, "&#39;", "'")
-			if !strings.Contains(b, "add the launcher with the file's name") {
+			if !strings.Contains(b, "add the connection with the file's name") {
 				t.Fatal("no step to add the launcher")
 			}
 			for _, w := range tc.want {
@@ -395,7 +395,7 @@ func TestAgentsPageSaysStarting(t *testing.T) {
 				t.Fatalf("starting %d, want %d (s-00000000cc called in)", n, tc.waiting)
 			}
 			site := strings.TrimSuffix(u, "/api/v1/launchers")
-			_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+			_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 			if !strings.Contains(body, tc.says) {
 				t.Fatalf("page doesn't say %q:\n%s", tc.says, body)
 			}

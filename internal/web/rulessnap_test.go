@@ -45,7 +45,7 @@ func rulesSnapSite(t *testing.T, st PageSnapStore, d func(policy mergerule.Polic
 	})
 	app.GitHub.HTTP.Transport = host
 	// The person's access is kept from an earlier page.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads()
@@ -184,7 +184,7 @@ func TestRulesSavedListWaitsForTheRole(t *testing.T) {
 	srv, app, _, c := signedInMergeSite(t)
 	app.KeepPageSnaps(st)
 	app.rulesWait = noWait
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads()

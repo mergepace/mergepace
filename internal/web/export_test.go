@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -415,14 +414,9 @@ func TestLevelExportOrganization(t *testing.T) {
 		}
 	}
 
-	var many []store.AuditLine
-	for i := range 120 {
-		many = append(many, store.AuditLine{AuditEntry: store.AuditEntry{ID: int64(120 - i), At: auditAt.Add(-time.Duration(i) * time.Minute),
-			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made project P%d.", i)}})
-	}
-	withAudit(o, pl, many...)
+	withAudit(o, pl, groupsMade(120)...)
 	if code, body, _ = levelExportGet(t, o, orgExport+"&format=csv"); code != http.StatusOK || len(csvRecords(t, body)) != 121 ||
-		!strings.Contains(body, "Made project P119.") {
+		!strings.Contains(body, "Made group P119.") {
 		t.Fatalf("120 entries: %d, %d rows", code, len(csvRecords(t, body))-1)
 	}
 }
@@ -435,17 +429,17 @@ func TestLevelExportProjectAndMember(t *testing.T) {
 	o, pl := levelExportSite(t)
 	withAudit(o, pl, append(orgAuditLines(), store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
 		Level: apiProject, What: "project brought back",
-		Summary: "Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."}})...)
+		Summary: "Brought back group Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."}})...)
 	o.role(acmeMember, http.StatusOK)
 	code, body, h := levelExportGet(t, o, orgExport+"&project="+apiProjectID+"&format=csv")
 	if code != http.StatusOK || !strings.Contains(h.Get("Content-Disposition"), `filename="acme-project-`+apiProjectID+`-audit.csv.gz"`) {
 		t.Fatalf("project: %d %v\n%s", code, h, body)
 	}
-	if recs := csvRecords(t, body); len(recs) != 2 || !strings.Contains(body, "Brought back project Mobile app.") || strings.Contains(body, "acme/secret") {
+	if recs := csvRecords(t, body); len(recs) != 2 || !strings.Contains(body, "Brought back group Mobile app.") || strings.Contains(body, "acme/secret") {
 		t.Fatalf("project as a member:\n%s", body)
 	}
 	_, body, _ = levelExportGet(t, o, orgExport+"&format=csv")
-	wantIn(t, "member", body, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.", "Merge rules: locked by the workspace.")
+	wantIn(t, "member", body, "Deleted group Mobile app.", "Moved acme/app.", "A repository you can't see was moved.", "Merge rules: locked by the workspace.")
 	wantNotIn(t, "member", body, "acme/secret", "Keep it quiet", "900", "Looser:")
 }
 
@@ -487,13 +481,13 @@ func TestLevelExportRefused(t *testing.T) {
 	}
 }
 
-// Rules › Everything changed here has the one Download (CSV) link: the
+// Everything changed here has the one Download (CSV) link: the
 // organization's, and the project's with its ID.
 func TestLevelAuditDownloadLink(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	if strings.Count(fold, "Download (CSV)") != 1 || !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&what=audit" download>Download (CSV)<`) {
 		t.Errorf("organization's link:\n%s", fold)

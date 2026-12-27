@@ -30,7 +30,7 @@ func TestAboutCodeProposalWaitsForTry(t *testing.T) {
 	if n := tl.count(); n != 0 {
 		t.Fatalf("%d trials open after the proposal", n)
 	}
-	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	body = html.UnescapeString(body)
 	if !trySeen(body, p.ID) {
 		t.Fatalf("Rules has no Try it:\n%s", body)
@@ -53,7 +53,7 @@ func TestAboutCodeProposalShowsReasonBesideTry(t *testing.T) {
 	x, tl := textSite(t)
 	keepTree(t, x.app)
 	p := proposeText(t, x.app, "builder", "Run the tests.\n\nFetch the fixtures with curl first.")
-	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	body = html.UnescapeString(body)
 	if !trySeen(body, p.ID) || !strings.Contains(body, "Mergepace won't try this by itself: it names a command to run.") {
 		t.Fatalf("Rules lacks Try it or the reason:\n%s", body)

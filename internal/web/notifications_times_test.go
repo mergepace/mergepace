@@ -26,7 +26,7 @@ func TestNotificationsLocalTimes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, b := get(t, c, srv.URL+"/notifications")
+	_, b := get(t, c, srv.URL+"/needs")
 	for _, want := range []string{
 		`All 24 agent starts a day in acme/app are used, so no agent starts until about <time datetime="`,
 		`T14:20:00Z">21 Nov 14:20 UTC</time>.`,

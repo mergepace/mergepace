@@ -18,7 +18,7 @@ func TestAppBarTabsInOrder(t *testing.T) {
 	site, _ := settingsSite(t)
 	_, body := get(t, noFollow(), site.URL+"/r/acme/app/tasks")
 	nav := between(body, `<nav aria-label="Repository">`, `</nav>`)
-	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/team"`, `href="/r/acme/app/rules"`}
+	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/agents"`, `href="/r/acme/app/merging"`}
 	at := 0
 	for _, w := range order {
 		i := strings.Index(nav[at:], w)
@@ -37,7 +37,7 @@ func TestAppBarTabsInOrder(t *testing.T) {
 func TestNeedsPill(t *testing.T) {
 	t.Parallel()
 	two := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 2, Unread: 5}}})
-	wantAll(t, two, `<a id="bell" class="needs-pill" href="/notifications" aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
+	wantAll(t, two, `<a id="bell" class="needs-pill" href="/needs" aria-label="2 need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
 	none := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 0, Unread: 3}}})
 	if strings.Contains(none, "need you") || strings.Contains(none, "needs you") || !strings.Contains(none, `id="bell"`) || !strings.Contains(none, "hidden") {
 		t.Errorf("at 0 the pill hides but keeps its place for live updates: %q", none)
@@ -46,13 +46,13 @@ func TestNeedsPill(t *testing.T) {
 		t.Error("the app bar uses no emoji")
 	}
 	b := renderPart(t, "layout.html", pageData{Title: "x", User: "octo", Head: header{Who: "octo", Bell: &bell{}}})
-	if !strings.Contains(between(b, `id="account-menu"`, `</ul>`), `href="/notifications"`) {
-		t.Error("the account menu has no Notifications link")
+	if !strings.Contains(between(b, `id="account-menu"`, `</ul>`), `href="/needs"`) {
+		t.Error("the account menu has no Needs you link")
 	}
 }
 
 // The app bar is pine in both themes, and on phones the tabs sit in a bar at
-// the bottom.
+// the bottom: a repository's and a workspace's alike (docs/design/lean).
 func TestAppBarStyles(t *testing.T) {
 	t.Parallel()
 	b, err := os.ReadFile("static/app.css")
@@ -65,11 +65,11 @@ func TestAppBarStyles(t *testing.T) {
 	}
 	for _, want := range []string{
 		`.appbar { background: var(--pine); color: var(--on-pine);`,
-		`.appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine);`,
-		`@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0;`,
+		`.appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--paper); color: var(--pine);`,
+		`@media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0;`,
 		// Menus that open from the bar keep the page's colours and focus ring.
 		`.appbar .menu { color: var(--fg); }`,
-		`.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }`,
+		`.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--go-bright); }`,
 		`.needs-pill { display: inline-flex; align-items: center; min-height: 44px;`,
 	} {
 		if !strings.Contains(css, want) {
@@ -99,7 +99,7 @@ func TestNeedsPillDoesNotWaitOnHost(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
-	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`)
 
 	// The read confirms the list: the next page counts from it.
 	answer()
@@ -107,7 +107,7 @@ func TestNeedsPillDoesNotWaitOnHost(t *testing.T) {
 	close(held.release)
 	settleBackground(t, app)
 	_, body = fetch(t, c, srv.URL+"/")
-	wantAll(t, body, `aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
+	wantAll(t, body, `aria-label="2 need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
 }
 
 // #260: with nothing saved for the person the page still shows its app bar
@@ -120,5 +120,5 @@ func TestNeedsPillWithNoSavedListDoesNotWait(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
-	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`)
 }

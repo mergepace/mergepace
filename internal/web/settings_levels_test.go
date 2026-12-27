@@ -26,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // levelsOnSite is settingsSite with the switch on: decisions and the pages
@@ -176,7 +177,7 @@ func TestLevelsBeingMovedShownBeforeSave(t *testing.T) {
 	if n := strings.Count(body, "<fieldset {{"); n != 0 {
 		t.Fatalf("template not executed: %d", n)
 	}
-	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-planner"`)], -1)
+	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-conflicts"`)], -1)
 	if len(open) == 0 {
 		t.Fatal("no settings fieldsets")
 	}
@@ -248,7 +249,7 @@ func TestLevelsOnModeFromLevels(t *testing.T) {
 	}
 }
 
-// A person's pick on the Rules page holds over the mode the workspace
+// A person's pick on the Merging page holds over the mode the workspace
 // sets, also when it is the server's own (Full): it is saved as the
 // repository's, never as "follow the workspace", which would put the
 // workspace's mode in force instead. A repository that follows the
@@ -331,14 +332,35 @@ func formPick(t *testing.T, site, field, pick string) (shown []string, code int)
 	return shown, resp.StatusCode
 }
 
+// panelPick is formPick in the panel that asks for field.
+func panelPick(t *testing.T, site, panel, field, pick string) (shown []string, code int) {
+	t.Helper()
+	c, at := noFollow(), "/r/acme/app/panel/"+panel
+	_, _, body := panelHX(t, c, site, http.MethodGet, at, nil)
+	form := panelForm(body)
+	shown = slices.Clone(form[field])
+	if form.Set(field, pick); pick == config.PlannerOff { // Turn off, a button of its own
+		form.Set(panels.TurnField, pick)
+	}
+	code, _, body = panelHX(t, c, site, http.MethodPost, at, form)
+	if strings.Contains(body, `class="ui-looser"`) {
+		code, _, _ = panelHX(t, c, site, http.MethodPost, at, panelUseIt(body))
+	}
+	return shown, code
+}
+
 // A value picked on the Rules form holds over the one its workspace sets,
 // also when it is the server's own (#1449): before, it was saved as "follow
 // the level above", so the workspace's stayed in force. A repository that
 // follows the workspace sees the workspace's value on the form, whether the
 // workspace sets it for all its repositories or on this one.
+//
+// The planner, who accepts ideas, the improver and the QA tester are picked in
+// their panels on Agents.
 func TestFormPickOverTheWorkspaces(t *testing.T) {
 	t.Parallel()
 
+	inPanel := map[levels.Setting]string{levels.Planner: "planner", levels.Ideas: "z_ideas", levels.Improver: "improver", levels.QA: "qa"}
 	for _, tc := range []struct {
 		set         levels.Setting
 		field       string
@@ -370,11 +392,17 @@ func TestFormPickOverTheWorkspaces(t *testing.T) {
 					fl.set(&fl.repo, levelsRepo, tc.set, levels.Entry{Value: tc.workspace})
 				}
 				app.LevelsChanged()
-				shown, code := formPick(t, site.URL, tc.field, tc.pick)
+				shown, code, saved := []string(nil), 0, http.StatusSeeOther
+				if id := inPanel[tc.set]; id != "" {
+					saved = http.StatusOK // the panel, in place
+					shown, code = panelPick(t, site.URL, id, tc.field, tc.pick)
+				} else {
+					shown, code = formPick(t, site.URL, tc.field, tc.pick)
+				}
 				if !slices.Contains(shown, tc.shown) {
 					t.Errorf("the form shows %q, want the workspace's %s", shown, tc.shown)
 				}
-				if code != http.StatusSeeOther {
+				if code != saved {
 					t.Fatalf("save: %d", code)
 				}
 				if got := heldInForce(t, app, tc.set); got != tc.want {
@@ -396,7 +424,7 @@ func heldInForce(t *testing.T, app *Server, set levels.Setting) any {
 	return lr.eff.Get(set).Value
 }
 
-// The numbers of Team › How much hold over the workspace's likewise.
+// The numbers of Agents › How much hold over the workspace's likewise.
 func TestUsagePickOverTheWorkspaces(t *testing.T) {
 	t.Parallel()
 

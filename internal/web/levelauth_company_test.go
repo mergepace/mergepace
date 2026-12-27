@@ -84,16 +84,16 @@ func TestSettingsFormsRefuseTokens(t *testing.T) {
 // #3247: the refusal names the pages where an admin changes settings.
 func TestAgentsCantChangeSettingsNamesThePage(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(msgAgentsCantChangeSettings, "Rules page") || strings.Contains(msgAgentsCantChangeSettings, "Settings page") {
+	if !strings.Contains(msgAgentsCantChangeSettings, "Merging page") || strings.Contains(msgAgentsCantChangeSettings, "Settings page") {
 		t.Fatalf("message %q", msgAgentsCantChangeSettings)
 	}
 }
 
-// #4409: the refusal sends people to the Team page (the tab's name now),
-// not the Agents page.
+// #4409: the refusal sends people to the Agents page (the tab's name now),
+// not the Team page.
 func TestAgentsCantChangeSettingsSaysTeamPage(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(msgAgentsCantChangeSettings, "Team page") || strings.Contains(msgAgentsCantChangeSettings, "Agents page") {
+	if !strings.Contains(msgAgentsCantChangeSettings, "Agents page") || strings.Contains(msgAgentsCantChangeSettings, "Team page") {
 		t.Errorf("wording: %q", msgAgentsCantChangeSettings)
 	}
 }
@@ -359,14 +359,10 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 	const project = "/w/acme/p/" + apiProjectID
 	for path, want := range map[string]string{
 		"/w/acme":                   "Workspace: FABRIKAM",
-		"/w/acme/rules":             "Rules for every repository",
-		"/w/fabrikam/rules":         "Rules for every repository",
-		"/w/acme/projects":          "Mobile app",
-		"/w/acme/team":              "Team for every repository",
-		"/w/acme/people":            "Who has which role in workspace FABRIKAM",
-		"/w/acme/settings":          "Workspace settings: FABRIKAM",
-		project:                     "Project: Mobile app",
-		"/w/acme/rules?audit=1&x=1": "Rules for every repository",
+		"/w/acme/defaults":          "How careful",
+		"/w/fabrikam/defaults":      "How careful",
+		"/w/acme/defaults?open=who": "Who merges",
+		project:                     "Group: Mobile app",
 	} {
 		code, body := getStatus(t, c, site.URL+path)
 		body = html.UnescapeString(body)
@@ -377,7 +373,7 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		// Read-only: the way to change it, and no Change on any row. Home has
 		// nothing to change.
 		if path == "/w/acme" || path == project {
-			if strings.Contains(body, "Make a project") || strings.Contains(body, "Invite people") || strings.Contains(body, "Add repositories") || strings.Contains(body, "Rename or delete") {
+			if strings.Contains(body, "Make a group") || strings.Contains(body, "Invite people") || strings.Contains(body, "Add repositories") || strings.Contains(body, "Rename or delete") {
 				t.Errorf("GET %s offers a change", path)
 			}
 			continue

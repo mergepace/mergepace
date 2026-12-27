@@ -1,0 +1,9 @@
+{{/* Knowledge: what agents read before every task (knowledgepage.go; docs/design/lean, "Pages"). Every row opens its side panel. */}}
+{{define "content"}}
+{{template "mp-head" .Knowledge.Head}}{{template "headfolds" .}}{{template "headnotices" .}}
+{{template "knowledge-body" .}}
+{{end}}
+{{/* knowledge-body asks for itself again once, while something in it waits for the code host's answer. */}}
+{{define "knowledge-body"}}{{with .Knowledge}}<div id="knowledge"{{with .Refresh}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
+{{range .Sections}}{{template "mp-features" .}}
+{{end}}</div>{{end}}{{end}}

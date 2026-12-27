@@ -1,5 +1,7 @@
 # Workspaces: one place for a team, two places for settings (approved 2026-12-19)
 
+> **Newer: [`docs/design/lean`](../lean/README.md) (owner, 2026-12-26).** It wins over this file for the workspace's tabs (Home, Defaults, People, Workspace) and for projects, which are now groups on Home. What a workspace is, its roles and how settings apply stay as written here.
+
 Owner, 2026-12-19. **This design wins over `docs/design/projects` wherever they differ** (levels, projects, linking, people, the organization pages and their words). `docs/design/app` still decides how every page looks; this design decides what the pages are about and where things live. Nothing here loosens a rule, a budget or an access check.
 
 ## Why

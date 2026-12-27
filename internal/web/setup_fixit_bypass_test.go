@@ -28,7 +28,7 @@ func TestSetupFixItOffersBypass(t *testing.T) {
 
 	f := &refreshingSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{requireRow("unpinned")}}}
 	srv, _, _, c := setupSite(t, f)
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `action="/r/acme/app/setup/require"`, "Fix it", `name="admin_bypass" value="1">`,
 		"Let admins merge by hand if Mergepace is down", "Looser: repository admins can merge without Mergepace&#39;s check.")
 	if strings.Contains(body, `name="admin_bypass" value="1" checked`) {

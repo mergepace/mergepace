@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/operator"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -301,7 +302,7 @@ func emailService(s *Server) emailchoice.Service {
 	return out
 }
 
-// emailCard is "Email me" on Notifications, and the page its link opens
+// emailCard is "Email me" under What reaches you, and the page its link opens
 // (Link set).
 type emailCard struct {
 	// Off: this server has no email.
@@ -397,10 +398,10 @@ func saveEmailChoice(s *Server, w http.ResponseWriter, r *http.Request) {
 	}
 	if !isHX(r) {
 		if err != nil {
-			s.renderNotes(w, r, emailchoice.Text(err))
+			settingsAgain(s, w, r, "", "told", panels.Result{Problem: emailchoice.Text(err)}, "")
 			return
 		}
-		http.Redirect(w, r, "/notifications#email-me", http.StatusSeeOther)
+		http.Redirect(w, r, settingsAt("", "told")+"#email-me", http.StatusSeeOther)
 		return
 	}
 	card := newEmailCard(r.Context(), s, person, err)
@@ -408,7 +409,7 @@ func saveEmailChoice(s *Server, w http.ResponseWriter, r *http.Request) {
 		card = &emailCard{Problem: emailchoice.Text(err)}
 	}
 	card.Done = err == nil
-	s.renderHX(w, r, "notifications", "emailme", s.page(r, pageData{Notes: &notesPage{Email: card}}))
+	s.renderHX(w, r, "needs", "emailme", s.page(r, pageData{Notes: &notesPage{Email: card}}))
 }
 
 // emailConfirmPage is the page a confirmation link opens. It changes
@@ -427,7 +428,7 @@ func emailConfirmPage(s *Server, w http.ResponseWriter, r *http.Request, problem
 			card.Address, card.Link = addr, link
 		}
 	}
-	s.render(w, "notifications", "layout.html", s.page(r, pageData{Title: "Confirm your email address", Notes: &notesPage{Confirm: card}}))
+	s.render(w, "needs", "layout.html", s.page(r, pageData{Title: "Confirm your email address", Notes: &notesPage{Confirm: card}}))
 }
 
 // confirmEmail is the page's Confirm.
@@ -440,7 +441,7 @@ func confirmEmail(s *Server, w http.ResponseWriter, r *http.Request) {
 		emailConfirmPage(s, w, r, emailchoice.Text(err))
 		return
 	}
-	http.Redirect(w, r, "/notifications#email-me", http.StatusSeeOther)
+	http.Redirect(w, r, settingsAt("", "told")+"#email-me", http.StatusSeeOther)
 }
 
 // ---- Sending what people chose (#46) --------------------------------------
@@ -484,7 +485,7 @@ func sendChosenEmails(ctx context.Context, s *Server) {
 // emailSettingsURL is where a person changes or stops their emails; only
 // for a service that is on, which has a public address.
 func emailSettingsURL(s *Server) string {
-	return strings.TrimSuffix(s.Auth.PublicURL(), "/") + "/notifications#email-me"
+	return strings.TrimSuffix(s.Auth.PublicURL(), "/") + settingsAt("", "told") + "#email-me"
 }
 
 // The answer to a report by email (#864).

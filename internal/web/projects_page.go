@@ -45,12 +45,12 @@ const (
 
 // Words of the Projects tab.
 const (
-	projectsNoPick     = "Nothing changed: pick a project, or \"Not in a project\", to move it to."
-	projectsNotHere    = "Nothing changed: that isn't a project or repository of this workspace. Reload the page."
+	projectsNoPick     = "Nothing changed: pick a group, or \"Not in a group\", to move it to."
+	projectsNotHere    = "Nothing changed: that isn't a group or repository of this workspace. Reload the page."
 	projectsNotInOrg   = "Nothing changed: that repository isn't in this workspace."
-	projectsNotNamed   = "Nothing changed: type a name for the project."
-	projectsNoneTicked = "Nothing changed: tick the repositories to move into the project."
-	projectsBack       = "Not in a project"
+	projectsNotNamed   = "Nothing changed: type a name for the group."
+	projectsNoneTicked = "Nothing changed: tick the repositories to move into the group."
+	projectsBack       = "Not in a group"
 	projectsPageRepos  = 300
 	projectsMoreRepos  = "Showing the first 300 repositories. Move the others from their own pages or with the API."
 	projectsPreviewEnd = "Nothing changes until you "
@@ -271,7 +271,7 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 			}
 			pk, ok := where[strings.ToLower(name)]
 			if !ok {
-				pk = projPick{Name: name, Now: "not in a project"}
+				pk = projPick{Name: name, Now: "not in a group"}
 			}
 			pk.Ticked = v.MakeOpen && ticked[strings.ToLower(name)]
 			v.Pick = append(v.Pick, pk)
@@ -428,7 +428,7 @@ func (s *Server) orgProjectsPost(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	show := func(code int, v projectsView) { s.renderOrgWith(w, r, seen, orgTabProjects, code, nil, "", &v) }
+	show := func(code int, v projectsView) { s.renderOrgWith(w, r, seen, orgTabHome, code, "group", &v) }
 	fail := func(code int, problem string) { show(code, projectsView{Problem: problem}) }
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
@@ -624,7 +624,7 @@ func (p *projectsPost) make() {
 		return
 	}
 	p.s.LevelsChanged()
-	p.show(http.StatusOK, projectsView{Msg: "Made project " + made.Name + ". Move repositories into it next."})
+	p.show(http.StatusOK, projectsView{Msg: "Made group " + made.Name + ". Move repositories into it next."})
 }
 
 // add puts the ticked repositories into a project ("Add repositories"),
@@ -667,7 +667,7 @@ func (p *projectsPost) rename() {
 		return
 	}
 	p.s.LevelsChanged()
-	p.show(http.StatusOK, projectsView{Msg: "Renamed project " + pc.ref.Name + " to " + name + "."})
+	p.show(http.StatusOK, projectsView{Msg: "Renamed group " + pc.ref.Name + " to " + name + "."})
 }
 
 func (p *projectsPost) move(confirmed bool) {
@@ -709,9 +709,9 @@ func (p *projectsPost) move(confirmed bool) {
 		return
 	}
 	p.s.LevelsChanged()
-	msg := "Moved " + plan.repo.Name + " to project " + p.projectName(to) + "."
+	msg := "Moved " + plan.repo.Name + " to group " + p.projectName(to) + "."
 	if to == "" {
-		msg = "Took " + plan.repo.Name + ` out of its project: it is now in "Not in a project".`
+		msg = "Took " + plan.repo.Name + ` out of its group: it is now in "Not in a group".`
 	}
 	p.show(http.StatusOK, projectsView{Msg: msg})
 }
@@ -720,7 +720,7 @@ func (p *projectsPost) move(confirmed bool) {
 func (p *projectsPost) projectName(id string) string {
 	pc := &levelCall{db: p.c.db}
 	if err := p.s.readProjectLevel(p.ctx, p.r, pc, id); err != nil {
-		return "the project"
+		return "the group"
 	}
 	return pc.ref.Name
 }
@@ -759,7 +759,7 @@ func (p *projectsPost) delete(confirmed bool) {
 		return
 	}
 	p.s.LevelsChanged()
-	p.show(http.StatusOK, projectsView{Msg: "Deleted project " + pc.ref.Name + ". It is kept 30 days, so you can undo the delete."})
+	p.show(http.StatusOK, projectsView{Msg: "Deleted group " + pc.ref.Name + ". It is kept 30 days, so you can undo the delete."})
 }
 
 func (p *projectsPost) undo(confirmed bool) {
@@ -804,5 +804,5 @@ func (p *projectsPost) undo(confirmed bool) {
 		return
 	}
 	p.s.LevelsChanged()
-	p.show(http.StatusOK, projectsView{Msg: "Brought back project " + got.Name + "."})
+	p.show(http.StatusOK, projectsView{Msg: "Brought back group " + got.Name + "."})
 }

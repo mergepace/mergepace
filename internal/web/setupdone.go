@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // Set up leaves the tabs when done (#3357; docs/design/ui, "Layout
@@ -157,13 +158,13 @@ func setupNeedOf(repo string, problems []setupcheck.Row, todo int) *setupNeed {
 	if todo == 1 && len(problems) == 1 && problems[0].Title != "" {
 		r := problems[0]
 		if r.Key == keyAgentPlan {
-			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Add an agent", Href: repoPath(repo) + "/agents"}
+			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Add an agent", Href: agentsAt(repo, agentspage.Add)}
 		}
 		anchor := "setup-" + r.Key
 		if r.Key == keyAgentsTakeTasks {
 			anchor = agentsTakeTasksAnchor
 		}
-		return &setupNeed{Text: r.Title, Action: "Fix it", Href: repoPath(repo) + "/setup#" + anchor}
+		return &setupNeed{Text: r.Title, Action: "Fix it", Href: setupAt(repo) + "#" + anchor}
 	}
-	return &setupNeed{Text: plural(todo, "Setup check needs you", "Setup checks need you"), Action: "Open Set up", Href: repoPath(repo) + "/setup"}
+	return &setupNeed{Text: plural(todo, "Setup check needs you", "Setup checks need you"), Action: "Open Setup", Href: setupAt(repo)}
 }

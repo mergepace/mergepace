@@ -422,7 +422,7 @@ func TestAPITokenReplacedOrIDUnknownTexts(t *testing.T) {
 	// Replaced: refused, with the replaced text and the next step.
 	h.set("acme/app", "43")
 	code, _, msg = next(tok)
-	if code != http.StatusUnauthorized || msg != agenttoken.ErrReplaced.Error()+" Make a new access key for it on the repository's Team tab." {
+	if code != http.StatusUnauthorized || msg != agenttoken.ErrReplaced.Error()+" Make a new access key for it on the repository's Agents tab." {
 		t.Fatalf("replaced: %d %q", code, msg)
 	}
 	// A token whose ID isn't filled in yet (made before IDs were kept).
@@ -435,7 +435,7 @@ func TestAPITokenReplacedOrIDUnknownTexts(t *testing.T) {
 	}
 	code, retry, msg = next(old)
 	if code == http.StatusServiceUnavailable {
-		if retry == "" || !strings.HasPrefix(msg, "This access key doesn't record which repository it is for yet") || !strings.HasSuffix(msg, "make a new access key on the repository's Team tab.") {
+		if retry == "" || !strings.HasPrefix(msg, "This access key doesn't record which repository it is for yet") || !strings.HasSuffix(msg, "make a new access key on the repository's Agents tab.") {
 			t.Fatalf("no ID recorded: %d Retry-After=%q %q", code, retry, msg)
 		}
 	} else if code != http.StatusOK {

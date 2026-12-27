@@ -20,7 +20,7 @@ func TestByPerson(t *testing.T) {
 	}
 	want := append(slices.Clone(was), SettingChanged, ProposalApplied, ProposalSkipped, ProposalDropped, TokenCancelled, MergeRecorded, MergeUndone,
 		AwayStarted, AwayEnded, AgentForgotten, MergeResumed, CheckRequired, ReferenceMoved, TaskAccepted, BuilderAsked, OperatorFixed,
-		// A new address on the Team page (#843).
+		// A new address on the Agents page (#843).
 		LauncherAddressChanged)
 	slices.Sort(want)
 	got := ByPersonKinds()

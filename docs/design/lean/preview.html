@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Lean pages: preview (names and numbers are examples)</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap"><style>body{margin:0;background:var(--bg)}
+a{color:var(--acc)}a:hover{color:var(--good)}
+.pg{background:var(--bg);color:var(--fg);font:400 16px/1.45 Barlow,system-ui,sans-serif;min-height:100%;padding-bottom:40px;position:relative}
+.bar{background:var(--pine);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 32px}
+.sws{font:500 15px Barlow,system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--ctl);background:var(--bg);color:var(--body);text-align:left;min-width:230px}
+.end{margin-left:auto;display:flex;gap:16px;align-items:center}.end a{color:var(--fg);font-weight:600;padding:10px 0}.end .need{background:var(--amb);color:var(--pine);text-decoration:none;border-radius:99px;padding:8px 14px}
+.tabs{display:flex;gap:4px}.tabs a{color:var(--fg);text-decoration:none;font-weight:600;padding:10px 12px;border-radius:6px}.tabs a.on{background:var(--paper);color:var(--pine)}
+.in{max-width:920px;margin:0 auto;padding:32px 24px 0;display:flex;flex-direction:column;gap:20px}
+h1,h2{font-family:"Barlow Semi Condensed",system-ui,sans-serif;margin:0}h1{font-size:38px;line-height:1.1}h2{font-size:22px}
+p{margin:0}.m{color:var(--mut);font-size:15px}
+.hd{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 24px 8px}
+.row{display:grid;grid-template-columns:1fr auto 12px;align-items:center;gap:2px 14px;padding:13px 0;border-top:1px solid var(--line);color:var(--fg);text-decoration:none}.row:first-of-type{border-top:0}.row:hover{color:var(--good)}
+.row .v{color:var(--val);text-align:right;font-weight:500;max-width:240px}.row .v.on{color:var(--good)}.row .v.w{color:var(--warn)}.row svg{color:var(--mut)}
+.b{font:600 15px Barlow,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ctl);background:transparent;color:var(--fg);white-space:nowrap}.b.f{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+.tip{border:1px solid var(--acc);border-radius:10px;padding:16px 20px;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center}.tip>div{flex:1 1 320px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;padding:12px 0}
+.ch{text-align:left;font:400 15px/1.4 Barlow,system-ui,sans-serif;padding:12px 14px;border-radius:8px;border:1px solid var(--ctl);background:transparent;color:var(--body)}.ch b{display:block;font-size:17px;color:var(--fg)}.ch.on{border:2px solid var(--acc);background:var(--sel)}
+@media (max-width:600px){.bar{padding:10px 16px}.sws{min-width:0;flex:1}.sws .m,.end{display:none!important}.tabs{order:9;width:100%;justify-content:space-between;gap:0}.tabs a{padding:10px 8px;font-size:14px}.in{padding:20px 16px 0;gap:14px}h1{font-size:30px}.card{padding:16px 16px 4px}.row .v{max-width:120px}.g{grid-template-columns:1fr 1fr}}
+button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--good);outline-offset:2px}
+button.row{width:100%;background:transparent;border:0;border-top:1px solid var(--line);text-align:left;font:inherit}.card button.row:first-of-type{border-top:0}
+.tabs button{font:600 16px Barlow,system-ui,sans-serif;color:var(--fg);background:transparent;border:0;padding:10px 12px;border-radius:6px;min-height:44px}.tabs button.on{background:var(--paper);color:var(--pine)}
+.fld{display:block;width:100%;box-sizing:border-box;min-height:44px;font:400 16px Barlow,system-ui,sans-serif;background:var(--bg);color:var(--fg);border:1px solid var(--ctl);border-radius:6px;padding:10px 12px;margin-top:6px}
+@media (max-width:600px){.tabs button{padding:10px 6px;font-size:14px}}
+.need{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}.need:first-of-type{border-top:0}.need>div{flex:1 1 300px}
+.brd{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.brd h2{font-size:17px;margin-bottom:8px}
+.tk{width:100%;text-align:left;font:400 15px/1.35 Barlow,system-ui,sans-serif;background:var(--sel);color:var(--fg);border:0;border-top:3px solid var(--acc);border-radius:8px;padding:10px 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dot{height:6px;border-radius:3px;background:var(--line);flex:1}.dot.on{background:var(--acc)}
+.end button{font:600 16px Barlow,system-ui,sans-serif;min-height:44px;border:0;background:transparent;color:var(--fg);padding:0 8px}.end .pillb{background:var(--amb);color:var(--pine);border-radius:99px;padding:0 16px}
+@media (max-width:600px){.end{display:flex!important;margin-left:0}.sws{min-width:120px}}
+.pg{--bg:#0B1915;--fg:#E4ECE8;--mut:#9DB3AB;--card:#13251F;--line:#2E4A40;--ctl:#6F8A81;--acc:#3FBF8F;--accfg:#0B2A20;--good:#8FD6B4;--body:#C9D6D0;--val:#D3DED9;--warn:#F3D9A4;--sel:#1B3A31;--pine:#10241E;--paper:#F2F4F3;--amb:#E2AC45;--warnbg:#3A3220;--soft:#22362F;--bad:#F5B4A6;--badfg:#3B1E19}
+.pg.light{--bg:#F2F4F3;--fg:#10241E;--mut:#4A5E57;--card:#FFFFFF;--line:#CBD3CF;--ctl:#7D8E87;--acc:#1F6F5C;--accfg:#FFFFFF;--good:#1F6F5C;--body:#33463F;--val:#33463F;--warn:#7A4E08;--sel:#DCEFE7;--pine:#10241E;--paper:#F2F4F3;--amb:#D9961A;--warnbg:#FBF1DC;--soft:#E3E9E6;--bad:#9A3020;--badfg:#FFFFFF;}
+body{background:#0B1915}body:has(.light){background:#F2F4F3}.pg{box-sizing:border-box}.bar,.bar .b,.bar .sws,.tabs button,.end button{color:#E4ECE8}.bar{background:#10241E}.bar .sws{background:#0B1915;border-color:#8FA9A0}.bar .b{border-color:#8FA9A0}.sws .m{color:#C9D6D0}.end .pillb,.end .pillb.ok{color:#10241E}.end .pillb.ok{background:#8FD6B4}
+.sws{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh{position:absolute;inset:0;z-index:5;display:flex;justify-content:flex-end;align-items:flex-start}.dim{position:absolute;inset:0;background:rgba(5,14,11,.66)}
+.pn{position:sticky;top:0;width:500px;max-width:100%;min-height:100vh;max-height:100vh;overflow:auto;box-sizing:border-box;background:var(--card);border-left:1px solid var(--ctl);padding:32px;display:flex;flex-direction:column;gap:18px}
+.fd{position:sticky;top:24px;margin:64px auto 0 140px;width:560px;max-width:calc(100% - 32px);max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;background:var(--card);border:1px solid var(--ctl);border-radius:10px;padding:16px}
+.th{position:absolute;inset:0;z-index:9;pointer-events:none;display:flex;justify-content:center;align-items:flex-start}.ts{pointer-events:auto;position:sticky;top:80px;margin-top:80px;background:var(--fg);color:var(--bg);border-radius:10px;padding:10px 12px 10px 18px;display:flex;gap:14px;align-items:center;max-width:calc(100% - 32px)}.ts .b{color:inherit}
+.b.d{background:var(--bad);border-color:var(--bad);color:var(--badfg)}.ln{padding:10px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px}.ln .m{text-align:right}.err{color:var(--bad);font-weight:600}
+.rr{width:100%;min-height:44px;background:transparent;border:0;border-top:1px solid var(--line);color:var(--fg);font:400 15px/1.35 Barlow,system-ui,sans-serif;display:flex;justify-content:space-between;gap:14px;align-items:center;text-align:left;padding:8px 0}.rr .m{text-align:right;overflow-wrap:anywhere}.rr:hover{color:var(--good)}
+.two{display:flex;flex-wrap:wrap;gap:10px}.two .b{flex:1 1 180px}.tip{background:var(--card)}
+code{display:block;font:400 14px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-wrap:anywhere;margin:12px 0}
+.b,.tk,.ch,.rr,.row{touch-action:manipulation}.tk{color:var(--fg)}.ch b{overflow-wrap:anywhere}
+@media (max-width:1100px){.brd{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
+@media (max-width:600px){.bar{gap:8px;padding:8px 12px}.bar>b,.bar>.b{display:none}.sws{flex:1 1 120px;order:0;min-width:0}.end{margin-left:0!important;gap:0}.end button{padding:0 6px;font-size:15px}.end .pillb{padding:0 12px}.tabs{flex:1 1 100%;order:9}.brd{grid-template-columns:1fr}.brd .none{display:none}.fd{margin:12px 16px 0}.pn{padding:20px 16px;border-left:0}.hd h1{font-size:28px}.need .b{flex:1 1 130px;white-space:normal}.chips .b{white-space:normal;text-align:left}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}</style></head><body><div id="root"></div><script type="text/plain" data-dc-script>
+const Q=(q,o,p=0,loose=null)=>({q,o,p,loose});
+const R=(id,name,line,value,on,tab,sec,words,panel={})=>({id,name,line,value,on,tab,sec,words,panel});
+const ROWS=[
+// Agents
+R('builders','Builders','Take tasks and open pull requests. 525 merged this week.','1 working',1,'Agents','Who does what','idle agent run pause one stop kill quiet claim went working test connection upgrade worker',{about:'Agents that take a task, write the code and open a pull request.',agents:[['builder-a','Working on #1405, 2 min in'],['builder','Quiet']],qs:[]}),
+R('reviewers','Reviewers','Read each change before it merges.','On',1,'Agents','Who does what','approve approval review second reviewer pause one',{about:'Agents that read a change and approve it or send it back.',agents:[['reviewer-a','Waiting for work']],qs:[Q('How many at once?',['1','2','3'],1)]}),
+R('planner','Planner','Answers builders and writes the next tasks.','On',1,'Agents','Who does what','plan questions ideas follow-ups tasks write roles',{about:'Answers questions from builders, and writes tasks when few are left.',cost:'At most 20 runs a day.',qs:[Q('What may it do?',['Answer questions','Questions and plans','Everything'],2)]}),
+R('security','Security reviewer','Looks for security problems in what merged. Only admins see them.','Off',0,'Agents','Who does what','hackers holes attack safe vulnerability findings secure roles',{about:'Reads what merged and looks for security problems. It never posts on GitHub.',cost:'One run each time, from your own agent plan. Never two at once.',qs:[Q('When?',['After a risky merge','Once a week']),Q('Who runs it?',['Claude Code, strong','Claude Code, standard'])],btn:'Turn on'}),
+R('qa','QA tester','Uses your app like a person would, and reports what breaks.','Off',0,'Agents','Who does what','website site click check pages test app bug browser quality roles',{about:'Opens your running app and files what breaks as an issue. It never changes code.',cost:'At most one run a day, from your own agent plan.',field:["Your app's address",'https://'],qs:[Q('When?',['After a deploy','Once a day']),Q('Who runs it?',['Claude Code, standard','Claude Code, strong'])],btn:'Turn on'}),
+R('docs','Docs writer','Updates the docs and release notes after a merge.','Off',0,'Agents','Who does what','keep readme updated documentation changelog release notes roles',{about:'After a merge that changes the folders you pick, it updates the docs.',cost:'At most 10 tasks a day, for a light agent.',qs:[Q('Release notes?',['No','Every week','Every 10 merges'])],btn:'Turn on'}),
+R('sorter','Issue sorter','Reads issues from outsiders and sums them up for you.','Off',0,'Agents','Who does what','strangers public open source community triage outside contributors public roles',{about:'Reads an issue from someone without write access, and tells you what it is about.',need:'An agent of its own that can only read. It reads text from strangers.',qs:[],btn:'Add a read-only agent'}),
+R('improver','Improver','Looks at how your agents work together and suggests fixes.','Off',0,'Agents','Who does what','improve ideas suggestions roles',{about:'Looks at how the team works and files ideas. It never changes code.',qs:[Q('How often?',['Once a day','Every 6 hours']),Q('Who runs it?',['Claude Code, standard','Claude Code, strong'])],btn:'Turn on'}),
+R('helper','AI helper','Explains what is stuck, and suggests files, rules and settings.','Hosted model',1,'Agents','Who does what','own openai api bring model key anthropic openai haiku who works it out token report summary suggestions recovery helper',{about:'A small model that explains and suggests. It never decides.',qs:[Q('Which one?',["Mergepace's",'My own key','My own agent']),Q('May it make safe changes itself?',['Ask me first','Yes, with Undo'],1)]}),
+R('atonce','Agents at once','More agents finish more work, until they wait on each other.','6',0,'Agents','How much','faster more speed up most fewest size low normal high parallel limit starts a day how many busy',{qs:[Q('How busy?',['Low, 2','Normal, 8','High, 20','Custom, 6'],3,[[1,2],'More agents may work at once.'])]}),
+R('hours','Hours','When agents may start new tasks.','Any time',0,'Agents','How much','night weekends stop at working quiet schedule night weekend when do they work',{qs:[Q('Agents may start',['Any time','Only on work days','Only at night'])]}),
+R('budget','Budget','401.8M tokens used in the last 7 days.','None',0,'Agents','How much','expensive cheaper bill tokens cost usage spend money limit plan',{field:['Most tokens a week','like 500M'],qs:[Q('When it runs out',['Hold new work','Only tell me'])]}),
+R('limits','Limits for one task','How long it is held, longest run, review rounds, size.','2 changed',0,'Agents','How much','forever endless too long claim held minutes timeout long run stops calling in rounds more limits',{qs:[Q('Taken back after no news for',['60 min','120 min','4 hours']),Q('Longest run',['1 hour','3 hours','6 hours'],1),Q('Review rounds',['2','3','5'],1)]}),
+R('connections','Connections','How agents start: Claude Code, Codex, your CI, a webhook.','2 connected',1,'Agents','Set up','launcher routine scheduled task claude code codex cursor copilot jules webhook worker connect add agent second how agents start computer container upgrade',{about:'Each line is one way an agent starts. Test checks that it answers.',agents:[['Claude Code, standard','Connected'],['Claude Code, strong','Connected']],qs:[],btn:'Add an agent'}),
+R('keys','Access keys','For agents that run commands instead of signing in.','None',0,'Agents','Set up','token secret rotate cancel leaked credential known agents only',{about:'A key works on this repository, lasts 90 days, and is shown once.',qs:[Q('What is it for?',['Building','Reviewing','Planning'])],btn:'Make a key'}),
+// Knowledge
+R('r1','No secrets in the code','Read them from the environment.','Stops the merge',1,'Knowledge','House rules','secret password token key principle rule for agents',{qs:[Q('Who reads it?',['Everyone','Builders','Reviewers']),Q('When the check fails',['Stop the merge','Send it back','Only advise'],0,[[1,2],'A change that fails this check could merge.'])]}),
+R('r2','Tests come with code','Every change to code comes with a test.','Sends it back',1,'Knowledge','House rules','tests checklist principle rule for agents',{qs:[Q('Who reads it?',['Everyone','Builders','Reviewers']),Q('When the check fails',['Stop the merge','Send it back','Only advise'],1,[[2],'A change without tests could merge.'])]}),
+R('r3','5 basics','Never push to main, ask when unclear, and 3 more.','Always on',0,'Knowledge','House rules','default server rules',{about:'Every agent gets these. Whoever runs Mergepace can change them.',qs:[]}),
+R('addrule','Add a house rule','In your own words. Mergepace can check it for you.','Add',1,'Knowledge','House rules','coding style standards conventions guidelines tell new rule teach agents principle instructions what agents should know house rules for agents agents.md write move many repositories',{field:['Say it in your own words','Every change to code comes with a test.'],qs:[Q('Who reads it?',['Everyone','Builders','Reviewers']),Q('Should Mergepace check it?',['Yes','No, only tell them'])],btn:'Add the rule'}),
+R('docs2','Documents and skills','A file, a web page, a skill, or a page from Confluence, Notion or Google Docs.','None',0,'Knowledge','Documents and skills','wiki docs link give reference handbook guide confluence notion google docs sharepoint jira skill must read',{qs:[Q('Where is it?',['In a repository','A web page','Confluence or another app']),Q('Must agents read it?',['Only when useful','Always'])],btn:'Add it'}),
+R('dec','Decisions','What was settled, so agents never ask twice.','3',0,'Knowledge','Decisions','decided question answer record strike',{field:['What was decided?','When X, do Y.'],qs:[],btn:'Record a decision'}),
+R('code','What Mergepace worked out','Mostly Go. Tests sit beside the code they test.','Sent',1,'Knowledge','Your code','about code prompts know',{qs:[Q('Send it to agents?',['Yes','No'])]}),
+R('files','Files every repository should have','A readme, a security policy, a pull request template and more.','Check',0,'Knowledge','Your code','readme contributing security.md codeowners license template',{qs:[Q('How much does it matter?',['Recommend them','Require them'])]}),
+// Merging
+R('level','How careful','A reviewer reads every change, except docs.','Careful',1,'Merging','Your choices','every change myself check review safer without tests prevent careful balanced fast solo owner merge rules levels strict safe preset',{qs:[Q('Pick one',['Careful','Balanced','Fast'],0,[[1,2],'Fewer changes get a reviewer.'])]}),
+R('who','Who merges','Once these rules are met.','Mergepace',1,'Merging','Your choices','myself approve allowed everything watch only mode people merge automatic turn merging off by hand what mergepace does',{qs:[Q('Who merges?',['Nobody, only watch','People','Mergepace'],2)]}),
+R('risky','Risky files','456 found: sign-in, keys, database changes.','1 reviewer agent',0,'Merging','Your choices','protect login payments care password code important sensitive files auth migrations dangerous',{qs:[Q('They need',['A person','2 reviewer agents','1 reviewer agent'],2)]}),
+R('folders','Folders with their own rule','deploy/, internal/access/ and 4 more.','1 reviewer agent',0,'Merging','Your choices','paths per-folder customize team owners billing legal',{qs:[Q('They need',['A person','2 reviewer agents','1 reviewer agent'],2)],btn:'Add a folder'}),
+R('approval','Whose approval counts','It stays when only main is merged in.','Any reviewer',0,'Merging','Your choices','trusted reviewer accounts other person self approve merge safety',{qs:[Q('Who may approve?',['Any reviewer','Only another person'])]}),
+R('speed','Speed','Up to 6 changes are tested together.','30 an hour',0,'Merging','Your choices','merge train queue per hour pace slow fast fresh base',{qs:[Q('Merges an hour',['10','30','60'],1,[[2],'More changes may merge each hour.'])]}),
+R('enforce','Enforced on GitHub',"GitHub refuses a merge these rules don't allow.",'On',1,'Merging','Your choices','required check ruleset branch protection require',{qs:[Q('Enforce it?',['Yes','No'],0,[[1],'People and agents could merge around these rules.'])]}),
+R('broken','A merge breaks main','Until main is green for 30 minutes.','Stop merging',0,'Merging','When something goes wrong','build broke red failed main broken red failing undo revert stop resume bad merge tests fail on main deploy',{qs:[Q('Then',['Stop merging','Keep going'],0,[[1],'Changes could merge onto a broken main.']),Q('Undo the merge?',['I decide','Mergepace opens the undo'])]}),
+R('flaky','Tests fail at random','Run them again on main.','Main only',0,'Merging','When something goes wrong','sometimes passes unstable flaky unreliable rerun retry again ci random',{qs:[Q('Run them again',['Never','On main','On pull requests too'],1),Q('Make a task for each one?',['No','Yes'])]}),
+R('conflict','A change falls behind or conflicts','A builder fixes it.','On',1,'Merging','When something goes wrong','same file two agents changed conflicts merge conflict update branch behind rebase',{qs:[Q('Who fixes it?',['A builder','Mergepace when it can, then a builder'])]}),
+R('cantopen',"An agent can't open its pull request",'Mergepace opens it from the work it pushed.','Off',0,'Merging','When something goes wrong','handoff push hand off lost work',{qs:[Q('Open it for the agent?',['No','Yes'])]}),
+R('stuck','Work gets stuck','You get what is stuck, why, and one button.','Tell me',0,'Merging','When something goes wrong','why waiting nothing happening not merged slow stuck recovery blocked nothing moves unstick fix safe',{qs:[Q('What should happen first?',['Tell me',"Fix what's safe, then tell me",'Nothing'],0,[[1],'Mergepace may take one safe action by itself.'])]}),
+R('eng','For engineers','Settings file, branch names, test statuses and every rare value.','Default',0,'Merging','Set up','rename branch yaml .mergepace.yml settings file loaded branch names statuses ci advanced customize more patterns',{about:'Every value, what it is now, and its line in the guide.',qs:[]}),
+// Work
+R('github','GitHub issues','With the label agent-ready.','On',1,'Work','Where tasks come from','label tasks issue agent-ready',{qs:[Q('Which issues?',['With a label','All of them'])]}),
+R('trackers','Linear, Jira, GitLab or ClickUp','Tasks you already write there.','Connect',0,'Work','Where tasks come from','linear jira gitlab clickup tracker tasks source connect board',{qs:[Q('Which one?',['Linear','Jira','GitLab','ClickUp'])],btn:'Sign in'}),
+R('errors','Errors from your app','Each error becomes a task.','Connect',0,'Work','Where tasks come from','sentry production crash exception monitoring bugs errors app fix',{qs:[Q('Then',['Make tasks, I start them','Let agents fix them'])],btn:'Connect'}),
+R('order','Order','Urgent first, then security, then the oldest.','Default',0,'Work','Where tasks come from','priority focus first queue urgent labels handed out',{qs:[Q('After urgent and security',['The oldest first','A label I pick'])]}),
+];
+// things to do, not settings: Find takes the person there
+const A=(id,name,where,words)=>({id,name,tab:where,words,act:1});
+const ACTS=[
+A('pause','Pause everything','Today','pause all stop agents holiday vacation resume emergency halt'),
+A('away','Go away','Today','away holiday vacation leave without worrying digest'),
+A('answer','Answer a question','Today','waiting reply asking keep asking question agent asks needs you answer'),
+A('undo','Undo a merge','Work','undo revert merge back out'),
+A('task','Write a task','Work','task new add good write create issue'),
+A('report','Read the Report','Today','report numbers statistics how are we doing week'),
+A('changes','See and undo a change','Settings','put back setting yesterday previous recent changes history restore who changed undo change setting audit'),
+A('people','Give someone a role','Workspace','coworker colleague teammate access people invite role member admin viewer team person add someone leaves remove company sign-in sso'),
+A('defaults','Set rules for every repository','Workspace','same settings every repo setup one workspace defaults rules for a workspace all repositories lock'),
+A('told','Get told when something needs you','Settings','message send alerts teams notify phone push notifications email github issue digest alert slack told'),
+A('leave','Stop using Mergepace here','Settings','delete data remove mergepace stop using uninstall remove github app delete leave'),
+A('down','What to do when Mergepace is down','Help','down outage broken by hand merge offline'),
+A('plan','Your plan','Settings','subscription cancel cost card plan price billing upgrade invoice'),
+];
+const STOP=new Set('a an the only please where to how what do does i my your is are in on of for with when from it its and or not out gets get set someone something'.split(' '));
+const stem=w=>w.replace(/(ing|ed|es|s)$/,'');
+// everything below adds the pages that were missing. ACTS from version 4 become rows with a panel of their own.
+ACTS.length=0;
+const add=(...r)=>ROWS.push(...r);
+// ---- Today (needs-you items come from NEED, so every count is the same number)
+const NEED=[
+{id:'n1',repo:'mergepace',t:'New work is held',l:'5 pull requests are open in one folder. New tasks wait there.',why:'More open changes in the same folder would only wait for each other.',b:'Let 1 more open',alt:'Leave it'},
+{id:'n2',repo:'mergepace',t:'A builder asks: keep the old name in the export?',l:'It waits for your answer on an example task.',why:'The task and the design say different things.',b:'Keep it',alt:'Use the new name'},
+{id:'n3',repo:'api',t:'Token reports stopped',l:'The last report came 7 days ago.',why:'The agent runs without its usage hook.',b:'Turn it on again',alt:'Not now'},
+{id:'n4',repo:'website',t:'8 of 10 agent starts are used today',l:'After 10, no agent starts until tomorrow.',why:'Three changes were reviewed twice.',b:'Allow 20 today',alt:'Keep 10'},
+];
+add(
+R('pause','Pause everything','Nothing new starts or merges until you resume.','Running',1,'Today','Do','pause all stop agents holiday vacation resume emergency halt',{about:'Agents finish what they started. Nothing new starts and nothing merges.',qs:[Q('Until',['I resume it','Tomorrow morning','Monday'])],btn:'Pause everything'}),
+R('away','Go away','Only urgent alerts reach you, in every repository.','Off',0,'Today','Do','away holiday vacation leave without worrying trip',{about:'Rules and budgets stay as they are.',qs:[Q('Back on',['Tomorrow','In a week','Pick a day']),Q('Meanwhile agents',['Keep working','Only finish what they started'])],btn:'Go away'}),
+R('report','This week','525 merged. 98% of the time main was green.','See the Report',1,'Today','Do','report numbers statistics how are we doing week read full',{go:'Report'}),
+// ---- Work: tasks open here, no page to come back from
+R('t0','Search finds archived projects','#1411. builder-a started 12 minutes ago.','Working',1,'Work','On the way','working building agent task now',{track:1,about:'An agent is writing it. A pull request opens when it is done.',qs:[],btn:'Follow'}),
+R('t1','Show required checks that never started','#1368. Tests are running.','Tests',1,'Work','On the way','tests running pull request',{track:2,about:'An agent wrote it. It merges by itself when tests pass and a reviewer approves.',qs:[],btn:'Follow'}),
+R('t2','A second merge train runs on top of the first','#1394. Approved, first in line.','Merging',1,'Work','On the way','merge next line',{track:4,about:'Tests passed and a reviewer approved. It merges next.',qs:[],btn:'Follow'}),
+R('t3','Work shows who merges next and why','#1171. It waits for #1170 to merge.','Up next',0,'Work','On the way','waiting blocked up next',{track:0,about:'It starts by itself when #1170 is on main.',qs:[Q('Change it',['Leave it','Move it up','Take it off the list'])]}),
+R('undo','Slow page lines say what they waited for','#1406. Merged at 8:39 AM.','Merged',1,'Work','On the way','undo revert merge back out merged',{track:5,about:'It is on main. Undo opens a pull request that takes it back out, under the same rules.',qs:[],btn:'Undo this merge'}),
+R('task','Add a task','Say what you want. Mergepace finds the files.','Add',1,'Work','On the way','task new add good write create issue title',{field:['What should change?','Show the week on the home page'],qs:[Q('How soon?',['In its turn','Next','Now'])],btn:'Add the task'}),
+// ---- Report: one question, rows that open their chart
+R('rp1','Changes merged','525 this week, from 51 last week.','75 a day',1,'Report','What happened','merged productivity numbers',{bars:[40,62,95,88,110,96,34],about:'Each bar is a day, Sunday to Saturday. The heights here are an example.',qs:[]}),
+R('rp2','Where time goes','9 h 16 min a change. 8 h 18 min of it is waiting in line.','Waiting',0,'Report','What happened','slow time waiting line speed how fast changes merge',{bars:[4,4,2,83],labels:['Writing','Tests','Review','In line'],about:'The biggest wait is for a free agent.',qs:[],btn:'Change agents at once'}),
+R('rp3','Was main working?','98% of the time. It broke 19 times.','98%',1,'Report','What happened','main green red broken health',{about:'Most breaks came from tests that fail at random.',qs:[],btn:'Make a task for them'}),
+R('rp4','What each agent did','builder-a merged 288. A person merged 161.','3 worked',0,'Report','What happened','agents table who did what performance',{agents:[['builder-a','288 merged'],['person','161 merged'],['Not known','73 merged']],still:1,qs:[]}),
+R('rp5','Tokens','401.8M in 7 days. 77 of 1,443 runs did nothing.','5% wasted',0,'Report','What happened','usage tokens cost wasted runs month',{about:'A run is wasted when it starts and finds nothing to do.',qs:[],btn:'Set a budget'}),
+R('rp6','What Mergepace learned','It is trying a new text for builders. Day 2 of at most 60.','Trying',1,'Report','What could be better','learning experiment suggestions improve',{about:'Half the runs get the new text. It stays only if the numbers show it helps.',qs:[],btn:'Stop trying it'}),
+R('rp7','Review #278 first','7 tasks wait for it.','Apply',0,'Report','What could be better','suggestion advice improve',{about:'They have waited 10 days in all.',qs:[],btn:'Put it first'}),
+// ---- Workspace home
+R('w1','mergepace','1 agent working. 525 merged this week.','repo:mergepace',0,'Home','Repositories','repository open',{go:'Today'}),
+R('w2','api','13 merged this week.','repo:api',0,'Home','Repositories','repository cloud',{go:'Today'}),
+R('w3','mobile','9 merged this week.','repo:none',0,'Home','Repositories','repository test',{go:'Today'}),
+R('group','Group repositories','For things your team follows together. Groups hold no settings.','None',0,'Home','Repositories','project projects make group folder',{field:["The group's name",'Mobile app'],qs:[Q('Which ones?',['mergepace','api','mobile'])],btn:'Make the group'}),
+R('newws','New workspace','For another team. You name it, then say where its code is.','Add',0,'Home','Repositories','workspace new organization team create',{field:['Its name','Acme'],need:'The code account you pick must be yours. One that is already in use is never picked for you.',qs:[Q('Where is the code?',['I will add it later','A GitHub account'])],btn:'Make the workspace'}),
+// ---- Defaults
+R('defaults','How careful','Every repository starts with Careful.','3 of 3 differ',0,'Defaults','Merging','workspace defaults rules for a workspace all repositories lock same settings every repo setup one copy',{qs:[Q('Start with',['Careful','Balanced','Fast'],0,[[1,2],'Repositories that never chose would get fewer reviews.']),Q('Can repositories change it?',['Yes','Only to be stricter','No'])]}),
+R('d2','When something goes wrong','Stop when main breaks. Tell me when work is stuck.','Same everywhere',0,'Defaults','Merging','default stuck broken',{qs:[Q('Can repositories change it?',['Yes','Only to be stricter','No'])]}),
+R('d3','Who does what','Which agents a new repository starts with.','Not set yet',0,'Defaults','Agents','default roles',{qs:[Q('Start with',['Builders and reviewers','And a planner'])]}),
+R('d4','How much','Normal, 8 agents at once.','3 of 3 differ',0,'Defaults','Agents','default size budget shared',{qs:[Q('Start with',['Low','Normal','High'],1,[[2],'More agents may work at once.'])]}),
+R('d5','House rules for everyone','Every repository gets the 5 basics.','None yet',0,'Defaults','Knowledge','default house rules shared',{field:['Say it in your own words','Every change to code comes with a test.'],qs:[],btn:'Add the rule'}),
+R('d6','Documents','Connect Confluence, Notion, Google Docs or SharePoint once.','None connected',0,'Defaults','Knowledge','connect confluence notion google sharepoint documents',{qs:[Q('Which one?',['Confluence','Notion','Google Docs','SharePoint'])],btn:'Sign in'}),
+// ---- People
+R('p1','octo-owner','From GitHub, as an owner of mergepace.','Owner',1,'People','People','you owner who',{about:'An owner on GitHub is always an owner here. Change it on GitHub.',qs:[]}),
+R('people','Invite someone','By email or with a link that works once, for 7 days.','Invite',1,'People','People','people invite role member admin viewer team person add give someone leaves remove coworker colleague teammate access',{field:['Their email','ana@example.com'],qs:[Q('They may',['See everything','Also pause agents and group repositories','Also make rules stricter and invite people'],1)],btn:'Send the invite',need:'Taking work, merging and loosening a rule always need access on GitHub.'}),
+R('sso','Sign in with your company','Everyone signs in with your own system.','Off',0,'People','Company','company sign-in sso saml okta single sign-on',{about:'Not on every plan.',qs:[],btn:'Set it up'}),
+// ---- Workspace settings
+R('ws1','Name and address','mergepace, at /w/mergepace.','mergepace',0,'Workspace settings','This workspace','rename name address slug',{field:['Name','mergepace'],qs:[]}),
+R('ws2','Connected accounts','GitHub organization mergepace, with 3 repositories.','1',1,'Workspace settings','This workspace','connect github gitlab account repositories add disconnect move code',{about:'Its repositories come in by themselves, and follow this workspace. You see what changes before you say yes.',qs:[],btn:'Connect an account'}),
+R('plan','Plan','No monthly cap.','No cap',1,'Workspace settings','This workspace','plan price billing upgrade invoice subscription cancel cost card pay',{about:'A cap never stops merges at once. You get 7 days, then agents slow down.',qs:[Q('Plan',['Now','Bigger'])],btn:'Change plan'}),
+R('ws4','Download everything','Who changed what, and all numbers.','Download',0,'Workspace settings','This workspace','export audit log data download history',{qs:[Q('What?',['Changes and roles','Numbers'])],btn:'Download'}),
+R('ws5','Delete this workspace','Asks first, and lists what goes.','Delete',0,'Workspace settings','This workspace','delete workspace remove',{about:'Its rules, roles, numbers and connections go. Your code stays on GitHub.',field:['Type its name to delete it','mergepace'],qs:[],btn:'Delete it'}),
+// ---- Settings: one page about you
+R('told','What reaches you','By email, when something needs you.','Email',1,'Settings','You','notifications notify phone push email github issue digest alert alerts slack message send told get something needs teams',{qs:[Q('Email me',['When something needs me','Once a day','Never']),Q('Also keep an issue on GitHub?',['No','Yes'])]}),
+R('signin','How you sign in','GitHub. Signed in on 3 devices.','3 devices',1,'Settings','You','account sign in out everywhere devices password session link gitlab',{agents:[['This browser','Now'],['Claude Code','Connected app']],still:1,qs:[],btn:'Sign out everywhere'}),
+R('delme','Delete your account','Asks first, and lists what goes.','Delete',0,'Settings','You','delete my account close',{about:'Your sign-ins, keys and connections go. Workspaces you own need another owner first.',qs:[],btn:'Delete my account'}),
+R('changes','What changed here','Every setting that changed, who did it, and Undo.','5 this week',0,'Settings','mergepace/mergepace','recent changes history restore who changed see undo change setting audit put back yesterday previous last thing',{agents:[['Review rounds, 2 to 3','You, Dec 25'],['Open pull requests per folder, 4 to 8','You, Dec 25']],word:'Undo',qs:[]}),
+R('setup','Setup','Every needed step is done. 1 optional step is left.','Done',1,'Settings','mergepace/mergepace','setup checklist install github app steps missing files',{agents:[['Files every repository should have','4 are missing'],['Let admins merge when Mergepace is down','Off']],word:'Fix',qs:[]}),
+R('data','Download its data','Everything Mergepace keeps about this repository.','Download',0,'Settings','mergepace/mergepace','export download data json',{qs:[],btn:'Download'}),
+R('leave','Stop using Mergepace here','Lists what stops, and what it leaves behind.','Stop',0,'Settings','mergepace/mergepace','stop using uninstall remove github app delete leave data mergepace here',{about:'Agents stop. The check on GitHub goes, so people can merge as before.',qs:[],btn:'Stop using it here'}),
+R('down','When Mergepace is down','How to merge by hand meanwhile.','Read',0,'Settings','Help','down outage broken by hand merge offline what to do help',{about:'An admin switches the rule off on GitHub, merges, and switches it on again.',qs:[],btn:'Open the guide'}),
+R('help','Help and what is new','Guides, what changed, and Report a problem.','Open',0,'Settings','Help','docs guide support report problem bug contact new',{qs:[],btn:'Report a problem'}),
+// ---- Operator, only for whoever runs Mergepace
+R('o1','A background job keeps failing','Server errors. Opened 36 hours ago.','Look at it',0,'Cases','Waiting for you','operator case server error job',{about:'The same job failed again after its fix. An agent wrote what it thinks is wrong.',qs:[],btn:'Make the task'}),
+R('o2','Workspaces','What each one uses, what is stuck, and its plan.','5',0,'Cases','Look up','operator workspaces customers',{about:'Only facts. Titles and settings show when an admin there allows it.',qs:[]}),
+R('o3','Log','What operators did, and why.','Open',0,'Cases','Look up','operator log audit',{qs:[]}),
+);
+ROWS.find(r=>r.id==='dec').words+=' answer';
+add(R('answer','Answer a question','A builder waits for you.','1',1,'Today','Do','question agent asks needs you answer waiting reply asking keep asking',{need1:'n2'}));
+const CTX={repo:['Today','Work','Agents','Knowledge','Merging'],ws:['Home','Defaults','People','Workspace settings'],you:['Settings'],op:['Cases'],all:['Needs you'],rep:['Report']};
+const ASK={Today:'What needs you, and is everything moving?',Work:'What is being done, and where do tasks come from?',Agents:'Who works here, and how much may they do?',Knowledge:'What do agents read before every task?',Merging:'How careful before a change joins main, and what when it goes wrong?',Report:'How did the week go, and what could be better?',Home:'Which of your repositories needs someone?',Defaults:'What does every repository start with?',People:'Who is here, and what may they do?','Workspace settings':'What is this workspace, and what is connected to it?',Settings:'What reaches you, and how do you sign in?','Needs you':'What waits for you, everywhere?',Cases:'Who needs help from us?'};
+// ---- Version 6: what the last walk-through changed. Everything here runs before Find's index is made.
+const W=(id,o)=>{const r=ROWS.find(x=>x.id===id);if(!r)throw 'no row '+id;const {panel,...rest}=o;Object.assign(r,rest);if(panel)Object.assign(r.panel,panel);};
+// choices whose row says the picked choice: the value and the line can never disagree with the panel
+W('level',{panel:{keys:'merge',lines:['A reviewer reads every change, except docs.','Big or risky changes get a reviewer.','Green tests are enough, except for risky files.']}});
+W('who',{panel:{keys:'mode',lines:['Mergepace says what it would do. It merges nothing.','Mergepace says when a change is ready.','Once these rules are met.'],qs:[Q('Who merges?',['Nobody, only watch','People','Mergepace'],2)]}});
+W('risky',{panel:{keys:'risky_files'}});
+W('folders',{value:'6 folders',line:'deploy/, internal/access/ and 4 more need a reviewer.',panel:{list:[['deploy/','1 reviewer agent'],['internal/access/','1 reviewer agent'],['4 more folders','1 reviewer agent']],field:['Add a folder','internal/billing/'],must:1,did:'Folder added'}});
+W('approval',{panel:{qs:[Q('Who may approve?',['Any reviewer','Only another person'])],}});
+W('speed',{panel:{keys:'merge.max_per_hour',qs:[Q('How fast?',['10 an hour','30 an hour','60 an hour'],1,[[2],'More changes may merge each hour.'])]}});
+W('enforce',{panel:{qs:[Q('Enforce it?',['On','Off'],0,[[1],'People and agents could merge around these rules.'])]}});
+W('broken',{panel:{keys:'merge.stop_after_break merge.auto_revert',lines:['Until main is green for 30 minutes.','Changes keep merging while main is broken.']}});
+W('flaky',{panel:{keys:'ci.rerun_failed_on_main',lines:['A failed test counts at once.','Run them again on main.','Run them again on main and on pull requests.'],qs:[Q('Run them again',['Never','Main only','Pull requests too'],1),Q('Make a task for each one?',['No','Yes'])]}});
+W('conflict',{value:'A builder',line:'Someone brings it up to date, so it can merge.',panel:{qs:[Q('Who fixes it?',['A builder','Mergepace, then a builder'])]}});
+W('cantopen',{panel:{qs:[Q('Open it for the agent?',['Off','On'])]}});
+W('stuck',{panel:{keys:'recovery.mode',lines:['You get what is stuck, why, and one button.','Mergepace takes one safe step, then tells you.','Nobody is told. It shows only on Work.']}});
+W('eng',{value:'All values',line:'Every rare value, the settings file, and its guide.',panel:{about:'Each one also sits in the panel it belongs to. The settings file holds the same values.',all:1}});
+W('builders',{value:'On',panel:{agents:[['builder-a','Working on #1411, 12 min in'],['builder','Waiting for work']],stop:'builder-a',btn:'Add another'}});
+W('reviewers',{panel:{keys:'review_parallel'}});
+W('planner',{panel:{keys:'planner',sw:1}});
+W('security',{panel:{keys:'security',sw:1}});
+W('qa',{panel:{keys:'qa qa_url',sw:1,must:1}});
+W('docs',{panel:{sw:1}});
+W('sorter',{panel:{keys:'triage',sw:1,did:'Opened Add an agent, for reading only'}});
+W('improver',{panel:{keys:'improver',sw:1}});
+W('helper',{value:"Mergepace's",panel:{keys:'recovery.helper suggestions.apply',qs:[Q('Which one?',["Mergepace's",'My own key','My own agent','None']),Q('Its suggestions',['Ask me first','Apply the safe ones'],1)]}});
+W('atonce',{value:'Custom, 6',panel:{keys:'agents'}});
+W('hours',{panel:{keys:'quiet_hours'}});
+W('budget',{panel:{keys:'usage_budgets'}});
+W('limits',{panel:{keys:'claim_minutes run_minutes review_rounds'}});
+W('keys',{panel:{did:'Key made. It is shown once'}});
+W('connections',{panel:{did:'Opened Add an agent'}});
+for(const [id,p,v] of [['r1',0,'Stop the merge'],['r2',1,'Send it back']])W(id,{value:v,panel:{vq:1,rm:1}});
+W('r2',{panel:{keys:'pr_checklist'}});
+W('addrule',{panel:{keys:'agent_rules',must:1,adds:'House rules',did:'Rule added'}});
+W('docs2',{panel:{keys:'references',must:1,field:['Its address','https:// or a path in the repository'],adds:'Documents and skills',did:'Added'}});
+W('dec',{value:'3',panel:{list:[['Old names stay in the export','Decided Dec 22']],must:1,adds:'Decisions',did:'Decision recorded'}});
+W('code',{panel:{keys:'prompts.about_code',about:'“Mostly Go. Pages live in internal/web. Tests sit beside the code they test.” Agents get this with every task.',qs:[Q('Send it to agents?',['Sent','Not sent'])]}});
+W('files',{value:'4 missing',panel:{keys:'repo_files',list:[['Security policy','Missing'],['Pull request template','Missing'],['Contributing guide','Missing'],['Code owners','Missing']],about:'Mergepace writes them and opens one pull request.',qs:[Q('How much does it matter?',['Recommend them','Require them'])],btn:'Write the 4 files',did:'Pull request opened with 4 files'}});
+W('github',{panel:{keys:'label',field:['Which label?','agent-ready']}});
+W('trackers',{name:'Linear, Jira and more',line:'Tasks you already write in Linear, Jira, GitLab or ClickUp.',panel:{did:'Opened its sign-in page'}});
+W('errors',{panel:{keys:'app_errors.act',qs:[Q('Then',['Make tasks, I start them','Let agents fix them'],0,[[1],'Agents may start on an error before you see it.'])],did:'Copy the address it shows into your app'}});
+W('order',{value:'The oldest first',line:'After urgent work and security.',panel:{lines:['After urgent work and security.','After urgent work and security.']}});
+// things to do say what they did
+W('pause',{panel:{toggle:['Paused','Resume','Running again']}});W('away',{panel:{toggle:['Away','I am back','You are back']}});
+for(const id of ['t0','t1','t2','t3'])W(id,{panel:{btn:'Open on GitHub',nav:1,did:'Opened on GitHub'}});
+W('t0',{panel:{second:'Stop this run',seconddid:'Run stopped. The task is back on the list'}});
+W('t3',{panel:{qs:[],second:'Move it up',seconddid:'It is next'}});
+W('undo',{panel:{danger:1,did:'Pull request opened to undo it',second:'Open on GitHub',seconddid:'Opened on GitHub'}});
+W('task',{panel:{must:1,adds:'task',did:'Task added'}});
+W('rp2',{panel:{about:'Waiting in line means two things: no agent is free, or it waits for its turn to merge.',btn:'See agents at once',opens:'atonce'}});
+W('rp3',{panel:{btn:'See what happens then',opens:'flaky'}});W('rp5',{panel:{opens:'budget'}});
+W('rp4',{panel:{still:1,list:[['builder-a','288 merged'],['A person','161 merged'],['Not known','76 merged']],agents:null}});
+W('rp6',{panel:{sw:0,did:'Trial stopped. Builders get the old text'}});W('rp7',{panel:{did:'#278 is first in line'}});
+W('group',{panel:{must:1,multi:1,did:'Group made',adds:'Repositories'}});
+W('newws',{panel:{must:1,did:'Workspace made'}});
+W('defaults',{value:'1 of 3 differs',panel:{list:[['mergepace','Careful'],['api','Balanced'],['mobile','Careful']],cmp:1}});
+W('d4',{panel:{list:[['mergepace','Custom, 6'],['api','Low, 2'],['mobile','Low, 2']],cmp:1}});
+W('d5',{panel:{must:1,adds:'Knowledge',did:'Rule added for every repository'}});
+W('d6',{panel:{did:'Opened its sign-in page'}});
+W('p1',{panel:{about:'An owner of mergepace on GitHub is always an owner here. Change it on GitHub.'}});
+add(R('p2','ana','Example person. Invited here by octo-owner.','Member',0,'People','People','ana change role remove person member',{about:'Signs in with GitHub.',need:'Taking work, merging and loosening a rule always need access on GitHub.',qs:[Q('Role',['Viewer','Member','Admin'],1)],helps:['Sees everything, changes nothing.','Also pauses agents and groups repositories.','Also makes rules stricter and invites people.'],rm:1}));
+ROWS.splice(ROWS.findIndex(r=>r.id==='people'),0,ROWS.pop());
+W('people',{panel:{must:1,qs:[Q('Role',['Viewer','Member','Admin'],1)],helps:['Sees everything, changes nothing.','Also pauses agents and groups repositories.','Also makes rules stricter and invites people.'],adds:'People',did:'Invite sent'}});
+W('sso',{panel:{did:'Opened the guide for your system'}});
+W('ws2',{panel:{list:[['mergepace, on GitHub','3 repositories']],did:'Opened GitHub, to pick an account'}});
+W('plan',{panel:{about:'This workspace has no cap, set by whoever runs Mergepace. On other plans, passing the cap never stops merges: after 7 days agents slow down.',btn:'See plans',qs:[],did:'Opened the plans'}});
+W('ws4',{panel:{did:'Download started'}});
+W('ws5',{panel:{danger:1,must:'mergepace',did:'Workspace deleted'}});
+W('signin',{panel:{agents:null,list:[['This browser','Now'],['Two more browsers','Signed in'],['Claude Code','Connected app']],danger:1,did:'Signed out everywhere'}});
+W('delme',{panel:{danger:1,field:['Type your name to delete it','octo-owner'],must:'octo-owner',did:'Account deleted'}});
+W('leave',{panel:{danger:1,did:'Mergepace stopped here'}});
+W('data',{panel:{did:'Download started'}});W('down',{panel:{did:'Opened the guide'}});W('help',{panel:{list:[['Guides','Open'],['What is new','Open']],did:'Opened Report a problem'}});
+W('told',{value:'Right away',line:'An email when something needs you.',panel:{lines:['An email when something needs you.','One email a day with what needs you.','No email. It waits on Needs you.'],qs:[Q('Email me',['Right away','Once a day','Never']),Q('Also keep an issue on GitHub?',['No','Yes'])]}});
+W('o1',{panel:{did:'Task made'}});
+W('o2',{panel:{list:[['Example workspace','2 repositories, nothing stuck']]}});W('o3',{panel:{list:[['Example operator','Closed a case, Dec 25']]}});
+// one more row the promise needed: the owner has changed it by hand on two repositories
+add(R('perfolder','Open changes per folder','More than this wait for each other, so new tasks wait instead.','8',0,'Agents','How much','open pull requests per folder most held new work',{keys:'max_open_per_folder',qs:[Q('At most',['2','4','8'],2)]}));
+ROWS.splice(ROWS.findIndex(r=>r.id==='hours'),0,ROWS.pop());
+// ---- Every other value: in the panel it belongs to, in Find, and in the list under For engineers
+const RARE=[];
+const Z=(id,of,key,name,line,opts,p=0,words='',loose=null)=>{const f=ROWS.find(r=>r.id===of);if(!f)throw 'no '+of;const r=R('z_'+id,name,line,Array.isArray(opts)?opts[p]:opts,0,f.tab,'Rare',words+' '+key.replace(/[._]/g,' '),Array.isArray(opts)?{keys:key,qs:[Q('Pick one',opts,p,loose)],of}:{keys:key,field:['New value',opts],qs:[],of});RARE.push(r);ROWS.push(r);};
+Z('prompt','builders','instructions','What builders are told',"Mergepace's text, sent with each task.","Mergepace's text",0,'prompt instructions custom');
+Z('usage','limits','run_usage','Most tokens in one run','The run ends when it passes this.','No limit');
+Z('rruns','limits','run_reviews','Reviews in one run','How many a reviewer may do before it ends.','No limit');
+Z('truns','limits','run_tasks','Tasks in one run','How many a builder may do before it ends.','No limit');
+Z('big','limits','biggest_task','Biggest task','A bigger one is split first.','No limit',0,'size split large');
+Z('ideas','planner','ideas','Who accepts ideas','Ideas from agents, before they become tasks.',['You','The planner'],0,'accept idea',[[1],'Agents decide which ideas become tasks.']);
+Z('ptasks','planner','tasks.planner_tasks','Who writes its tasks','The planner opens them, or Mergepace does.',['The planner','Mergepace, as GitHub issues'],0,'',[[1],'Mergepace writes issues on GitHub.']);
+Z('skip','planner','planner_skip_limit','Skips before a task rests','Skipped this often in a day, it comes off the list.',['5 times','10 times','Never']);
+Z('checks','helper','recovery.checks_a_month','Times it may be asked','After this, the rules explain alone.',['300 a month','1,000 a month']);
+Z('ranges','helper','suggestions.ranges','How far it may move a number','Only while it tries a change.','Not set');
+Z('uses','helper','','What it may be used for','Token report, task files, approver summary, prompts, error notes.',['All five','Pick some','None'],0,'helper uses');
+Z('starts','atonce','start_budget','Agent starts a day','After this, none starts until tomorrow.','No limit',0,'budget starts');
+Z('nostart','atonce','starts_paused','Pause new starts only','Agents that work go on.',['Off','On'],0,'starting paused');
+Z('aim','atonce','aim_hours','Aim to merge within','Fewer agents start when changes take longer.','Not set');
+Z('mot','atonce','max_open_tasks','Most open tasks','The planner stops writing above this.','Not set');
+Z('mw','atonce','max_waiting','Most agents waiting','No more start above this.','Not set');
+Z('plim','budget','plan_limit','Your AI plan limit','So agents slow down before it runs out.','Not set',0,'claude plan weekly');
+Z('left','budget','use_leftover','Use what is left before the reset','More agents near the end of the week.',['Off','On'],0,'leftover',[[1],'More agents may start before the reset.']);
+Z('must','docs2','must_read.not_received','When one that must be read was not','What happens to the change.',['Send it back','Stop the merge','Only say so'],0,'must read',[[2],'A change could merge without it.']);
+Z('skills','docs2','skills_only','Only these skills','Agents start with no others.',['Off','On'],0,'skill limit');
+Z('found','risky','risky_found_off','Found files that are not risky','They follow the normal rule.','None',0,'not risky ignore');
+Z('trusted','approval','reviewers','Reviewers you trust','Only their approval counts.','Everyone with access',0,'trusted reviewer accounts');
+Z('carry','approval','merge.approval_carries_over','After main is merged in','An earlier approval still counts.',['Yes','No'],0,'carries over');
+Z('train','speed','merge.train','Merge changes together','Tests run once for all of them.',['On','Off'],0,'merge train');
+Z('size','speed','merge.train_size','Most changes together','From 2 to 20.',['6','10','20'],0,'merge train size');
+Z('trains','speed','merge.trains_at_once','Groups tested at once','Each on top of the one before.',['Automatic','1','2'],0,'trains at once');
+Z('fresh','speed','merge.fresh_base','Test again after main moved','Only when the same folders changed.',['Yes','No'],0,'fresh base',[[1],'A change could merge on tests of an older main.']);
+Z('after','stuck','recovery.after_minutes','Stuck means','Nothing moved for this long.',['30 minutes','1 hour','4 hours'],0,'recover after');
+Z('acts','stuck','recovery.actions_a_day','Most safe steps a day','For this repository.',['10','25','50']);
+Z('sees','errors','app_errors.helper_sees','What the AI helper sees','Names only, or the cleaned error text too.',['Names only','The text too'],0,'privacy',[[1],'Error text from your app reaches the AI model.']);
+Z('into','errors','app_errors.tasks_in','Where its tasks go',"Mergepace's list, or issues on GitHub.",["Mergepace's list",'GitHub issues']);
+Z('one','order','routing.one_at_a_time','One change at a time','Files only one open change may touch.','None',0,'one pull request at a time shared files');
+Z('ff','order','routing.folders_first','Quiet folders first','Tasks where nothing is open go out first.',['On','Off'],0,'folders with nothing open first',[[1],'More changes may wait for each other.']);
+Z('det','eng','agent_detection','Which changes come from agents','By task, account and branch.','Default',0,'agent pull requests');
+Z('bn','eng','branch_name','Branch name','What a new branch is called.','{type}/{issue}-{slug}',0,'change rename branch naming');
+Z('bt','eng','branch_types','Branch types','The first word, by label or title.','Default');
+Z('ts','eng','ci.trusted_statuses','Test statuses you trust','They count even from an account that wrote the change.','None',0,'trusted ci statuses');
+NEED.find(n=>n.id==='n1').loose='One more change may be open at once.';
+NEED.find(n=>n.id==='n4').loose='Agents may start 20 times today.';
+W('rp1',{panel:{about:'Each bar is a day, Sunday to Saturday. The split between days is an example.'}});W('rp2',{panel:{unit:['26 min','20 min','12 min','8 h 18']}});
+W('rp2',{panel:{unit:['0.4 h','0.4 h','0.2 h','8.3 h']}});
+W('broken',{words:ROWS.find(r=>r.id==='broken').words+' main stopped working after merge'});W('qa',{words:ROWS.find(r=>r.id==='qa').words+' robot tries my app try'});
+W('eng',{panel:{second:'Open the settings file',seconddid:'Opened .mergepace.yml'}});W('errors',{value:'Connect'});
+W('budget',{words:ROWS.find(r=>r.id==='budget').words+' cost costs too much'});W('undo',{words:ROWS.find(r=>r.id==='undo').words+' undo a merge'});W('broken',{words:ROWS.find(r=>r.id==='broken').words.replace('undo ','')});
+for(const [id,w] of Object.entries({speed:'faster quicker merge faster',rp1:'how many merged yesterday count',z_skip:'why skipped task',ws1:'rename the workspace name',t3:'move to the top first priority',order:'move task top',signin:'log out laptop phone computer'}))W(id,{words:ROWS.find(r=>r.id===id).words+' '+w});
+const toks=s=>(s||'').toLowerCase().split(/[^a-z0-9.\-]+/).filter(w=>w&&!STOP.has(w)).map(stem);
+const IDX=[...ROWS,...ACTS].map(r=>({r,n:toks(r.name),k:toks(r.words),l:toks(r.line)}));
+// a word that many rows share ("agent", "merge") says little; a rare one says a lot
+const rare=w=>{const d=IDX.filter(x=>[...x.n,...x.k,...x.l].some(y=>y===w||(w.length>2&&y.startsWith(w)))).length;return d?Math.log(1+IDX.length/d):0;};
+function find(q){const ws=[...new Set(toks(q))];
+ return IDX.map(x=>{let s=0;for(const w of ws){const m=(xs,a,b)=>xs.includes(w)?a:(w.length>2&&xs.some(y=>y.startsWith(w))?b:0);s+=rare(w)*Math.max(m(x.n,3,2),m(x.k,2.5,1.5),m(x.l,1,.5));}return {r:x.r,s:x.r.sec==='Rare'?s*.72:x.r.tab==='Defaults'?s*.85:s};}).filter(x=>x.s>=1.5).sort((a,b)=>b.s-a.s).slice(0,5).map(x=>x.r);}
+
+const STEPS = ['Up next', 'Working', 'Pull request', 'Tests', 'Review', 'Merged'];
+const WAYS = [['Claude Code', 'In the cloud', 'Three things to paste, on two sites. About 5 minutes.'], ['Codex', 'In the cloud', 'A few things to paste. The steps show here, one by one.'], ['My computer', 'One line to paste', ''], ['My CI', 'A pull request', 'Mergepace opens a pull request with the workflow. You add two secrets.']];
+class Component extends DCLogic {
+  state = { tab: 'Today', open: null, from: null, repo: 'mergepace', find: false, q: '', picks: {}, kept: {}, text: '', error: '', vals: {}, off: {}, paused: {}, stopped: {}, done: {}, gone: {}, added: [], toast: '', back: null, way: 2, conn: 0 };
+  last = null || '';
+  // the panel takes the keyboard when it opens, and gives it back to the row when it closes
+  componentDidUpdate() {
+    const s = this.state, now = s.find ? 'q' : s.open || '';
+    if (now === this.last) return;
+    const was = this.last; this.last = now;
+    try {
+      const el = document.activeElement, pg = (el && el.closest && el.closest('.pg')) || (this.pg && this.pg.isConnected ? this.pg : document.querySelector('.pg'));
+      if (!pg) return;
+      this.pg = pg;
+      if (now && !was) this.prev = el && el.innerText;
+      if (now) (pg.querySelector(now === 'q' ? '#q' : '.pn .hd .b') || pg).focus({ preventScroll: true });
+      else if (this.prev) [...pg.querySelectorAll('button')].find((x) => x.innerText === this.prev || x.innerText.split('\n')[0] === this.prev.split('\n')[0])?.focus({ preventScroll: true });
+    } catch {}
+  }
+  renderVals() {
+    const s = this.state, view = this.props.view ?? 'Admin', theme = this.props.theme ?? 'Dark', set = (x) => this.setState(x);
+    const newbie = view === 'First day' && !s.conn, down = view === 'GitHub is down', loading = view === 'Loading';
+    const all = ROWS.concat(s.added).filter((r) => !s.gone[r.id]);
+    const ctx = Object.keys(CTX).find((k) => CTX[k].includes(s.tab)) || 'repo';
+    const go = (tab, more) => set({ tab, open: null, find: false, toast: '', error: '', ...more });
+    const left = view === 'First day' ? [] : NEED.filter((n) => !s.done[n.id]), of = (repo) => left.filter((n) => n.repo === repo).length;
+    const say = (n) => (n ? n + (n === 1 ? ' needs you' : ' need you') : 'All good');
+    const val = (r) => { const v = s.vals[r.id] ?? r.value; return loading ? '…' : v.startsWith('repo:') ? say(of(v.slice(5))) : v; };
+    const line = (r) => { const p = r.panel, k = s.kept[r.id]; return p.lines && k && k[0] != null ? p.lines[k[0]] : r.line; };
+    const isOn = (r) => { const v = s.vals[r.id]; return v == null ? !!r.on : !['Off', 'None', 'Never', 'Nobody, only watch', 'Not sent'].includes(v); };
+    const show = (r, x) => set({ open: r.id, find: false, picks: { ...(s.kept[r.id] || {}) }, text: '', error: '', toast: '', from: null, ...x });
+    const openRow = (r, stay) => { const x = r.panel; if (x.need1) return go('Today'); if (x.go) return go(x.go, r.sec === 'Repositories' ? { repo: r.name } : {}); show(r, stay ? {} : { tab: r.tab }); };
+    const draw = (r) => ({ name: r.name, chip: r.name + (/^(Connect|…)$/.test(val(r)) ? '' : ': ' + val(r)), line: line(r), value: val(r), cls: isOn(r) ? 'v on' : /need|differ|missing/.test(val(r)) ? 'v w' : 'v', open: () => openRow(r, true), dots: [0, 1, 2, 3, 4, 5].map((i) => ({ cls: i <= (r.panel.track ?? 0) ? 'dot on' : 'dot' })) });
+    const main = s.repo === 'mergepace', special = ['On the way', 'Where tasks come from', 'Rare'];
+    const first = newbie && CTX.repo.includes(s.tab);
+    const mine = all.filter((r) => r.tab === s.tab && !r.panel.need1 && !special.includes(r.sec));
+    const sections = first ? [] : [...new Set(mine.map((r) => r.sec))].map((name) => ({ name, rows: mine.filter((r) => r.sec === name).map(draw) }));
+    const undoTo = { done: s.done, vals: s.vals, kept: s.kept, added: s.added, gone: s.gone, stopped: s.stopped };
+    const act = (n, word) => set({ done: { ...s.done, [n.id]: 1 }, back: undoTo, toast: word + ': ' + n.t });
+    const pack = (n) => ({ ...n, loose: n.loose || '', yes: () => act(n, n.b), no: () => act(n, n.alt) });
+    const where = s.tab === 'Today' ? [s.repo] : s.tab === 'Needs you' ? ['mergepace', 'api', 'website'] : [];
+    const needs = first || loading ? [] : where.map((repo) => ({ name: s.tab === 'Today' ? 'Needs you' : repo, items: left.filter((n) => n.repo === repo).map(pack) })).filter((g) => g.items.length);
+    const r = all.find((x) => x.id === s.open), fileRow = r && view === 'Rules in a file' && r.tab === 'Merging' && r.id !== 'eng';
+    const own = r && (r.tab === 'Settings' && r.sec === 'You' || r.panel.nav || ['away', 'task', 'help', 'down', 'newws', 'eng'].includes(r.id) || r.tab === 'Report');
+    const can = (view !== 'Member' || own) && !fileRow && !down;
+    let p = {};
+    if (r) {
+      const x = r.panel, sw = !!x.sw, on = isOn(r), tg = x.toggle, active = tg && s.vals[r.id] === tg[0];
+      let looser = '';
+      const has = (i, j, q) => (x.multi ? (s.picks['m' + j] ?? false) : (s.picks[i] ?? q.p) === j);
+      const base = (i, q) => (s.kept[r.id] || {})[i] ?? q.p;
+      const qs = (active ? [] : x.qs || []).map((q, i) => ({ q: q.q, help: x.helps ? x.helps[s.picks[i] ?? q.p] : '', opts: q.o.map((name, j) => { const sel = has(i, j, q); if (sel && j !== base(i, q) && q.loose && q.loose[0].includes(j)) looser = q.loose[1]; return { name, on: sel, cls: sel ? 'ch on' : 'ch', pick: () => can && set({ picks: { ...s.picks, [x.multi ? 'm' + j : i]: x.multi ? !sel : j }, error: '' }) }; }) }));
+      const agents = (x.agents || []).map(([name, state]) => ({ name, state: s.stopped[name] ? 'Waiting for work' : s.paused[name] ? (x.word ? 'Done' : 'Paused') : state, word: !can || x.still || (x.word && s.paused[name]) ? '' : x.word || (s.paused[name] ? 'Resume' : 'Pause'), canTest: can && !x.still && !x.word, stop: can && x.stop === name && !s.stopped[name] ? () => set({ stopped: { ...s.stopped, [name]: 1 } }) : null, pause: () => set({ paused: { ...s.paused, [name]: !s.paused[name] } }), test: () => set({ toast: name + ' answered', back: null }) }));
+      const labels = x.labels || ['S', 'M', 'T', 'W', 'T', 'F', 'S'], top = Math.max(1, ...(x.bars || []));
+      const rare = x.all ? all.filter((z) => z.sec === 'Rare') : all.filter((z) => z.sec === 'Rare' && z.panel.of === r.id);
+      const parent = s.from && all.find((z) => z.id === s.from), changed = qs.some((q, i) => !x.multi && (s.picks[i] ?? x.qs[i].p) !== base(i, x.qs[i])) || !!s.text;
+      const fresh = x.btn || !(x.qs || []).length && !x.field ? x.btn : 'Save';
+      const btn = !can ? (down ? '' : fileRow ? 'Open the file' : 'Ask an admin') : looser ? 'Yes, make it looser' : tg ? (active ? tg[1] : x.btn) : sw ? (on ? (x.qs && x.qs.length ? 'Save' : '') : x.btn || 'Turn on') : fresh || '';
+      const close = { open: s.from, picks: s.from ? { ...(s.kept[s.from] || {}) } : {}, text: '', error: '', from: null };
+      const save = () => {
+        if (!can) return set({ ...close, back: null, toast: fileRow ? 'Opened .mergepace.yml' : 'Your admins were asked' });
+        if (x.opens) return openRow(all.find((z) => z.id === x.opens), false);
+        if (x.must && !(sw && on) && (typeof x.must === 'string' ? s.text.trim() !== x.must : !s.text.trim())) return set({ error: typeof x.must === 'string' ? 'Type ' + x.must + ' to go on.' : 'Fill in “' + x.field[0] + '” first.' });
+        if (x.danger || x.nav || (x.did && !x.adds && !sw)) return set({ ...close, back: null, toast: x.did });
+        const picked = s.picks[x.vq || 0], q = (x.qs || [])[x.vq || 0];
+        let v = val(r);
+        if (tg) v = active ? r.value : tg[0]; else if (sw && !on) v = 'On'; else if (!x.btn && !sw && !x.cmp && q && picked != null && !['limits', 'github', 'reviewers', 'd2', 'd3'].includes(r.id)) v = q.o[picked];
+        if (r.id === 'budget' && s.text) v = s.text; if (r.id === 'ws1' && s.text) v = s.text; if (r.sec === 'Rare' && !q && s.text) v = s.text;
+        const added = x.adds ? s.added.concat({ id: 'n' + (s.added.length + 1), name: s.text.trim(), line: { 'House rules': 'You added it just now.', Decisions: 'You, just now.', People: 'Invited just now. The link works for 7 days.', Repositories: 'A group.', task: 'Waiting for a free agent.' }[x.adds] || 'Added just now.', value: { 'House rules': 'On', task: 'Up next', People: 'Invited', Repositories: 'Group' }[x.adds] || 'New', on: 1, tab: r.tab, sec: x.adds === 'task' ? 'On the way' : x.adds, words: '', panel: { about: x.adds === 'task' ? 'It starts when an agent is free.' : 'You added it just now.', rm: 1, qs: [], ...(x.adds === 'task' ? { track: 0 } : {}) } }) : s.added;
+        set({ ...close, back: undoTo, added, vals: { ...s.vals, [r.id]: v }, kept: { ...s.kept, [r.id]: { ...s.picks } }, toast: tg ? (active ? tg[2] : 'Done: ' + x.btn) : x.did && !sw ? x.did : sw && !on ? r.name + ' is on' : 'Saved: ' + r.name + ', ' + v });
+      };
+      const second = !can ? '' : sw && on ? 'Turn off' : x.rm ? 'Remove' : x.second || '';
+      p = { name: r.name, about: active ? (r.id === 'pause' ? 'Nothing starts and nothing merges until you resume.' : 'Only urgent alerts reach you.') : x.about || line(r), cost: x.cost || '', need: x.need || '', agents, hasAgents: agents.length > 0, qs, looser,
+        list: (x.list || []).map(([name, state]) => ({ name, state })), hasList: !!(x.list && x.list.length),
+        fieldName: can && x.field && !(sw && on) ? x.field[0] : '', fieldHint: x.field ? x.field[1] : '', typed: s.text, type: (e) => set({ text: e.target.value, error: '' }), error: s.error,
+        hasTrack: x.track != null, track: STEPS.map((name, i) => ({ name, cls: i <= x.track ? 'dot on' : 'dot' })),
+        hasBars: !!x.bars, bars: (x.bars || []).map((v, i) => ({ name: labels[i], v: x.unit ? x.unit[i] : v, st: { height: Math.max(4, Math.round((v / top) * 120)) + 'px', background: 'var(--acc)', borderRadius: '4px 4px 0 0', marginBottom: '6px' } })),
+        locked: down ? "GitHub isn't answering, so nothing can be saved now. What you see is from 8:41 AM." : fileRow ? 'Set in .mergepace.yml. Change it there, in a pull request.' : view === 'Member' && !own ? 'Only admins can change it.' : '',
+        btn, btnCls: x.danger && can ? 'b d' : 'b f', save, second, do2: () => { if (sw || r.id === 't3') set({ ...close, back: undoTo, vals: sw ? { ...s.vals, [r.id]: 'Off' } : s.vals, toast: sw ? r.name + ' is off' : x.seconddid }); else if (x.rm) set({ ...close, back: undoTo, gone: { ...s.gone, [r.id]: 1 }, toast: 'Removed: ' + r.name }); else set({ ...close, back: r.id === 't0' ? undoTo : null, gone: s.gone, toast: x.seconddid }); },
+        hasRare: rare.length > 0, rareTitle: x.all ? rare.length + ' values' : 'Changed less often', rare: rare.map((z) => ({ name: x.all && z.panel.of !== 'eng' ? ROWS.find((y) => y.id === z.panel.of).name + ': ' + z.name : z.name, value: val(z), open: () => show(z, { from: r.id }) })),
+        leave: () => set(close), leaveWord: parent ? 'Back' : 'Close', changed };
+    }
+    const way = first || !main ? all.filter((x) => String(x.id)[0] === 'n' && x.sec === 'On the way' && !first) : view === 'First day' ? all.filter((x) => x.sec === 'On the way' && String(x.id)[0] === 'n') : all.filter((x) => x.sec === 'On the way' && x.panel.track != null);
+    const seen = (x) => view === 'Operator' || x.tab !== 'Cases';
+    const blank = s.find && s.q.trim().length < 2;
+    const res = !s.find ? [] : blank ? [] : find(s.q).filter(seen).filter((x) => !s.gone[x.id]);
+    const places = [...ROWS.filter((x) => /^w\d$/.test(x.id)).map((x) => ({ name: x.name, where: 'Repository', value: val(x), open: () => go('Today', { repo: x.name }) })), { name: 'mergepace workspace', where: 'Home, Defaults, People', value: '', open: () => go('Home') }, { name: 'Report', where: 'How the week went', value: '', open: () => go('Report') }];
+    const off = [];
+    if (down) off.push({ t: "GitHub isn't answering", l: 'You see what was saved at 8:41 AM. Agents wait, and nothing merges. It goes on by itself.', b: '' });
+    if (s.vals.pause === 'Paused') off.push({ t: 'Everything is paused', l: 'Nothing starts and nothing merges.', b: view === 'Member' ? '' : 'Resume', go: () => set({ vals: { ...s.vals, pause: 'Running' }, toast: 'Running again', back: undoTo }) });
+    if (s.vals.away === 'Away') off.push({ t: 'You are away', l: 'Only urgent alerts reach you.', b: 'I am back', go: () => set({ vals: { ...s.vals, away: 'Off' }, toast: 'You are back', back: undoTo }) });
+    if (view === 'Rules in a file' && s.tab === 'Merging') off.push({ t: 'This repository keeps its merge rules in a file', l: 'They change in a pull request, so your team can review them. This page shows what is in force.', b: '' });
+    if (!main && CTX.repo.includes(s.tab)) off.push({ t: 'You are in ' + s.repo, l: "In this working copy its settings show mergepace's values.", b: '' });
+    if (view === 'First day' && s.conn && s.tab === 'Today') off.push({ t: 'Your agent answered', l: 'Give it something small first.', b: 'Add a task', go: () => openRow(ROWS.find((x) => x.id === 'task'), true) });
+    const w = WAYS[s.way];
+    const moving = way.filter((x) => x.panel.track > 0 && x.panel.track < 5).map(draw), quiet = !loading && !first && !way.length;
+    return { pg: theme === 'Light' ? 'pg light' : 'pg', key: (e) => { if (e.key === 'Escape' && (s.open || s.find)) { e.preventDefault(); e.stopPropagation(); if (e.nativeEvent) e.nativeEvent.stopImmediatePropagation(); } if (e.key === 'Escape' && (s.open || s.find)) set({ open: null, find: false, from: null, text: '', error: '' }); },
+      tab: s.tab === 'Workspace settings' ? 'Workspace' : s.tab, question: ASK[s.tab], sections, needs, can: view !== 'Member' && !down, cant: view === 'Member', calm: !first && !loading && where.length > 0 && !needs.length, firstDay: first, panel: !!r, p, close: () => set({ open: null, find: false, from: null, text: '', error: '' }), banners: off,
+      ways: WAYS.map((x, i) => ({ n: x[0], l: x[1], on: i === s.way, cls: i === s.way ? 'ch on' : 'ch', pick: () => set({ way: i, conn: 0 }) })), oneLine: s.way === 2 ? 'claude mcp add --transport http mergepace https://app.mergepace.com/mcp' : '', manyLines: w[2], connect: () => set({ conn: 1, tab: 'Today' }), connectWord: s.way === 2 ? 'I pasted it' : 'Show me the steps', connectNote: 'This page says when your agent answers. The rest shows then.',
+      today: s.tab === 'Today' && moving.length > 0, moving, work: s.tab === 'Work' && !first, board: s.tab === 'Work' && !first && !quiet, empty: (s.tab === 'Work' || s.tab === 'Today') && quiet && !(view === 'First day' && s.tab === 'Today'),
+      addTask: () => openRow(ROWS.find((x) => x.id === 'task'), true), sources: all.filter((x) => x.sec === 'Where tasks come from').map(draw), cols: [['Up next', [0]], ['Working', [1]], ['Tests and review', [2, 3]], ['Merging', [4]], ['Merged today', [5]]].map(([name, at]) => { const cards = way.filter((x) => at.includes(x.panel.track)).map(draw); return { name, cards, none: !cards.length, cls: cards.length ? '' : 'none' }; }),
+      place: ctx === 'ws' ? 'mergepace workspace' : 'mergepace/' + s.repo, goHome: () => go('Home'), goNeed: () => go('Needs you'), goSettings: () => go('Settings'), goCases: () => go('Cases'), operator: view === 'Operator',
+      needText: loading ? '…' : say(left.length), needCls: left.length ? 'pillb' : 'pillb ok', tabs: (CTX[ctx].length > 1 ? CTX[ctx] : CTX.repo).map((name) => ({ name: name === 'Workspace settings' ? 'Workspace' : name, cls: name === s.tab ? 'on' : '', cur: name === s.tab ? 'page' : 'false', go: () => go(name) })),
+      finding: s.find, blank, openFind: () => set({ find: true, q: '', open: null, toast: '', from: null }), q: s.q, type: (e) => set({ q: e.target.value }),
+      results: blank ? places : res.map((x) => ({ name: x.name, where: x.sec === 'Rare' ? x.tab + ' › ' + ROWS.find((z) => z.id === x.panel.of).name : x.tab === 'Workspace settings' ? 'Workspace' : x.tab, value: val(x), open: () => openRow(x) })), nothing: s.find && !blank && !res.length,
+      toast: s.toast, canUndo: !!s.back, undo: () => set({ ...(s.back || {}), toast: '', back: null }) };
+  }
+}
+
+</script><script>window.__tpl="\n<div class=\"{{ pg }}\" onKeyDown=\"{{ key }}\" style=\"min-height:1100px\">\n<header class=\"bar\"><b style=\"font-size:20px\">Mergepace<\/b><button class=\"b\" onClick=\"{{ goHome }}\">mergepace<\/button><button class=\"sws\" onClick=\"{{ openFind }}\">{{ place }}<span class=\"m\" style=\"float:right;margin-left:16px\">Find<\/span><\/button><nav class=\"tabs\" aria-label=\"Pages\"><sc-for list=\"{{ tabs }}\" as=\"t\" hint-placeholder-count=\"5\"><button class=\"{{ t.cls }}\" aria-current=\"{{ t.cur }}\" onClick=\"{{ t.go }}\">{{ t.name }}<\/button><\/sc-for><\/nav><span class=\"end\"><button class=\"{{ needCls }}\" onClick=\"{{ goNeed }}\">{{ needText }}<\/button><sc-if value=\"{{ operator }}\" hint-placeholder-val=\"{{ false }}\"><button onClick=\"{{ goCases }}\">Cases<\/button><\/sc-if><button onClick=\"{{ goSettings }}\">Settings<\/button><\/span><\/header>\n<main class=\"in\">\n<div class=\"hd\"><div><h1>{{ tab }}<\/h1><p class=\"m\">{{ question }}<\/p><\/div><sc-if value=\"{{ work }}\" hint-placeholder-val=\"{{ false }}\"><button class=\"b f\" onClick=\"{{ addTask }}\">Add a task<\/button><\/sc-if><\/div>\n<sc-for list=\"{{ banners }}\" as=\"n\" hint-placeholder-count=\"1\"><section class=\"tip\"><div><b>{{ n.t }}<\/b><p class=\"m\">{{ n.l }}<\/p><\/div><sc-if value=\"{{ n.b }}\" hint-placeholder-val=\"{{ false }}\"><button class=\"b\" onClick=\"{{ n.go }}\">{{ n.b }}<\/button><\/sc-if><\/section><\/sc-for><sc-if value=\"{{ firstDay }}\" hint-placeholder-val=\"{{ false }}\"><section class=\"card\" style=\"padding-bottom:20px\"><h2>Connect your first agent<\/h2><p class=\"m\">Where does it run?<\/p><div class=\"g\"><sc-for list=\"{{ ways }}\" as=\"w\" hint-placeholder-count=\"4\"><button class=\"{{ w.cls }}\" aria-pressed=\"{{ w.on }}\" onClick=\"{{ w.pick }}\"><b>{{ w.n }}<\/b>{{ w.l }}<\/button><\/sc-for><\/div><sc-if value=\"{{ oneLine }}\" hint-placeholder-val=\"{{ false }}\"><p>Paste this in a terminal, in your project:<\/p><code>{{ oneLine }}<\/code><\/sc-if><sc-if value=\"{{ manyLines }}\" hint-placeholder-val=\"{{ false }}\"><p>{{ manyLines }}<\/p><\/sc-if><div class=\"two\"><button class=\"b f\" onClick=\"{{ connect }}\">{{ connectWord }}<\/button><\/div><p class=\"m\" style=\"margin-top:12px\">{{ connectNote }}<\/p><\/section><\/sc-if><sc-for list=\"{{ needs }}\" as=\"g\" hint-placeholder-count=\"1\"><section class=\"card\"><h2>{{ g.name }}<\/h2><sc-for list=\"{{ g.items }}\" as=\"n\" hint-placeholder-count=\"2\"><div class=\"need\"><div><b>{{ n.t }}<\/b><p class=\"m\">{{ n.l }} {{ n.why }}<\/p><sc-if value=\"{{ n.loose }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"m\"><b>Looser:<\/b> {{ n.loose }}<\/p><\/sc-if><\/div><sc-if value=\"{{ can }}\" hint-placeholder-val=\"{{ true }}\"><button class=\"b\" onClick=\"{{ n.no }}\">{{ n.alt }}<\/button><button class=\"b f\" onClick=\"{{ n.yes }}\">{{ n.b }}<\/button><\/sc-if><sc-if value=\"{{ cant }}\" hint-placeholder-val=\"{{ false }}\"><span class=\"m\">An admin answers this<\/span><\/sc-if><\/div><\/sc-for><\/section><\/sc-for><sc-if value=\"{{ calm }}\" hint-placeholder-val=\"{{ false }}\"><section class=\"tip\"><div><b>Nothing needs you<\/b><p class=\"m\">Everything carries on without you.<\/p><\/div><\/section><\/sc-if><sc-if value=\"{{ work }}\" hint-placeholder-val=\"{{ false }}\"><div class=\"chips\"><span class=\"m\">Tasks come from<\/span><sc-for list=\"{{ sources }}\" as=\"r\" hint-placeholder-count=\"4\"><button class=\"b\" onClick=\"{{ r.open }}\">{{ r.chip }}<\/button><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ board }}\" hint-placeholder-val=\"{{ false }}\"><div class=\"brd\"><sc-for list=\"{{ cols }}\" as=\"c\" hint-placeholder-count=\"5\"><section class=\"{{ c.cls }}\"><h2>{{ c.name }}<\/h2><sc-for list=\"{{ c.cards }}\" as=\"r\" hint-placeholder-count=\"1\"><button class=\"tk\" onClick=\"{{ r.open }}\" style=\"margin-bottom:8px\"><b>{{ r.name }}<\/b><span class=\"m\" style=\"display:block\">{{ r.line }}<\/span><\/button><\/sc-for><sc-if value=\"{{ c.none }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"m\">None<\/p><\/sc-if><\/section><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ empty }}\" hint-placeholder-val=\"{{ false }}\"><section class=\"tip\"><div><b>Nothing is on the way<\/b><p class=\"m\">Add a task, or label an issue on GitHub. An agent takes it within a minute or two.<\/p><\/div><button class=\"b f\" onClick=\"{{ addTask }}\">Add a task<\/button><\/section><\/sc-if><sc-if value=\"{{ today }}\" hint-placeholder-val=\"{{ false }}\"><section class=\"card\"><h2>On the way to main<\/h2><sc-for list=\"{{ moving }}\" as=\"r\" hint-placeholder-count=\"2\"><button class=\"row\" onClick=\"{{ r.open }}\"><span><b>{{ r.name }}<\/b><span style=\"display:flex;gap:4px;margin-top:8px\"><sc-for list=\"{{ r.dots }}\" as=\"d\" hint-placeholder-count=\"6\"><span class=\"{{ d.cls }}\"><\/span><\/sc-for><\/span><\/span><span class=\"v on\">{{ r.value }}<\/span><svg width=\"8\" height=\"14\" viewBox=\"0 0 8 14\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M1 1l6 6-6 6\"><\/path><\/svg><\/button><\/sc-for><\/section><\/sc-if><sc-for list=\"{{ sections }}\" as=\"s\" hint-placeholder-count=\"2\"><section class=\"card\"><div style=\"padding-bottom:6px\"><h2>{{ s.name }}<\/h2><\/div><sc-for list=\"{{ s.rows }}\" as=\"r\" hint-placeholder-count=\"4\"><button class=\"row\" onClick=\"{{ r.open }}\"><span><b>{{ r.name }}<\/b><span class=\"m\" style=\"display:block\">{{ r.line }}<\/span><\/span><span class=\"{{ r.cls }}\">{{ r.value }}<\/span><svg width=\"8\" height=\"14\" viewBox=\"0 0 8 14\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M1 1l6 6-6 6\"><\/path><\/svg><\/button><\/sc-for><\/section><\/sc-for><\/main>\n<sc-if value=\"{{ finding }}\" hint-placeholder-val=\"{{ false }}\"><div class=\"sh\"><div class=\"dim\" onClick=\"{{ close }}\"><\/div><section class=\"fd\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Find\"><div class=\"hd\"><label for=\"q\" class=\"m\">Say what you want, in your own words<\/label><button class=\"b\" onClick=\"{{ close }}\">Close<\/button><\/div><input id=\"q\" class=\"fld\" autocomplete=\"off\" value=\"{{ q }}\" onChange=\"{{ type }}\" placeholder=\"my agents cost too much\"><sc-if value=\"{{ blank }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"m\" style=\"padding-top:12px\">Or go to<\/p><\/sc-if><sc-for list=\"{{ results }}\" as=\"r\" hint-placeholder-count=\"3\"><button class=\"row\" onClick=\"{{ r.open }}\"><span><b>{{ r.name }}<\/b><span class=\"m\" style=\"display:block\">{{ r.where }}<\/span><\/span><span class=\"v\">{{ r.value }}<\/span><span><\/span><\/button><\/sc-for><sc-if value=\"{{ nothing }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"m\" style=\"padding:12px 0\">Nothing by that name. Try another word, or press Settings \u203a Help to ask us.<\/p><\/sc-if><\/section><\/div><\/sc-if><sc-if value=\"{{ panel }}\" hint-placeholder-val=\"{{ false }}\"><div class=\"sh\"><div class=\"dim\" onClick=\"{{ close }}\"><\/div><section class=\"pn\" role=\"dialog\" aria-modal=\"true\" aria-label=\"{{ p.name }}\"><div class=\"hd\"><h2 style=\"font-size:28px\">{{ p.name }}<\/h2><button class=\"b\" onClick=\"{{ p.leave }}\">{{ p.leaveWord }}<\/button><\/div><p>{{ p.about }}<\/p><sc-if value=\"{{ p.cost }}\" hint-placeholder-val=\"{{ false }}\"><div><b>What it costs<\/b><p class=\"m\">{{ p.cost }}<\/p><\/div><\/sc-if><sc-if value=\"{{ p.need }}\" hint-placeholder-val=\"{{ false }}\"><div><b>What it needs<\/b><p class=\"m\">{{ p.need }}<\/p><\/div><\/sc-if><sc-if value=\"{{ p.hasTrack }}\" hint-placeholder-val=\"{{ false }}\"><div style=\"display:grid;grid-template-columns:repeat(6,1fr);gap:4px\"><sc-for list=\"{{ p.track }}\" as=\"k\" hint-placeholder-count=\"6\"><div><div class=\"{{ k.cls }}\"><\/div><span class=\"m\" style=\"font-size:13px\">{{ k.name }}<\/span><\/div><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ p.hasBars }}\" hint-placeholder-val=\"{{ false }}\"><div style=\"display:flex;align-items:flex-end;gap:8px\"><sc-for list=\"{{ p.bars }}\" as=\"k\" hint-placeholder-count=\"7\"><div style=\"flex:1;text-align:center\"><span style=\"font-size:14px\">{{ k.v }}<\/span><div style=\"{{ k.st }}\"><\/div><span class=\"m\" style=\"font-size:13px\">{{ k.name }}<\/span><\/div><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ p.hasList }}\" hint-placeholder-val=\"{{ false }}\"><div><sc-for list=\"{{ p.list }}\" as=\"a\" hint-placeholder-count=\"2\"><div class=\"ln\"><b>{{ a.name }}<\/b><span class=\"m\">{{ a.state }}<\/span><\/div><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ p.hasAgents }}\" hint-placeholder-val=\"{{ false }}\"><div><sc-for list=\"{{ p.agents }}\" as=\"a\" hint-placeholder-count=\"2\"><div style=\"padding:12px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center\"><div style=\"flex:1 1 160px\"><b>{{ a.name }}<\/b><p class=\"m\">{{ a.state }}<\/p><\/div><sc-if value=\"{{ a.stop }}\" hint-placeholder-val=\"{{ false }}\"><button class=\"b\" onClick=\"{{ a.stop }}\">Stop this run<\/button><\/sc-if><sc-if value=\"{{ a.word }}\" hint-placeholder-val=\"{{ true }}\"><button class=\"b\" onClick=\"{{ a.pause }}\">{{ a.word }}<\/button><\/sc-if><sc-if value=\"{{ a.canTest }}\" hint-placeholder-val=\"{{ true }}\"><button class=\"b\" onClick=\"{{ a.test }}\">Test<\/button><\/sc-if><\/div><\/sc-for><\/div><\/sc-if><sc-if value=\"{{ p.fieldName }}\" hint-placeholder-val=\"{{ false }}\"><div><label for=\"fld\"><b>{{ p.fieldName }}<\/b><\/label><input id=\"fld\" class=\"fld\" value=\"{{ p.typed }}\" onChange=\"{{ p.type }}\" placeholder=\"{{ p.fieldHint }}\"><\/div><\/sc-if><sc-for list=\"{{ p.qs }}\" as=\"q\" hint-placeholder-count=\"2\"><div><b>{{ q.q }}<\/b><div class=\"g\"><sc-for list=\"{{ q.opts }}\" as=\"o\" hint-placeholder-count=\"3\"><button class=\"{{ o.cls }}\" aria-pressed=\"{{ o.on }}\" onClick=\"{{ o.pick }}\"><b>{{ o.name }}<\/b><\/button><\/sc-for><\/div><sc-if value=\"{{ q.help }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"m\">{{ q.help }}<\/p><\/sc-if><\/div><\/sc-for><sc-if value=\"{{ p.looser }}\" hint-placeholder-val=\"{{ false }}\"><div style=\"background:var(--warnbg);border-radius:8px;padding:12px 14px;color:var(--warn)\"><b>Looser:<\/b> {{ p.looser }}<\/div><\/sc-if><sc-if value=\"{{ p.locked }}\" hint-placeholder-val=\"{{ false }}\"><div style=\"background:var(--soft);border-radius:8px;padding:12px 14px\">{{ p.locked }}<\/div><\/sc-if><sc-if value=\"{{ p.error }}\" hint-placeholder-val=\"{{ false }}\"><p class=\"err\" role=\"alert\">{{ p.error }}<\/p><\/sc-if><div class=\"two\"><sc-if value=\"{{ p.btn }}\" hint-placeholder-val=\"{{ true }}\"><button class=\"{{ p.btnCls }}\" onClick=\"{{ p.save }}\">{{ p.btn }}<\/button><\/sc-if><sc-if value=\"{{ p.second }}\" hint-placeholder-val=\"{{ false }}\"><button class=\"b\" onClick=\"{{ p.do2 }}\">{{ p.second }}<\/button><\/sc-if><\/div><sc-if value=\"{{ p.hasRare }}\" hint-placeholder-val=\"{{ false }}\"><div><b>{{ p.rareTitle }}<\/b><sc-for list=\"{{ p.rare }}\" as=\"r\" hint-placeholder-count=\"3\"><button class=\"rr\" onClick=\"{{ r.open }}\"><span>{{ r.name }}<\/span><span class=\"m\">{{ r.value }}<\/span><\/button><\/sc-for><\/div><\/sc-if><\/section><\/div><\/sc-if><sc-if value=\"{{ toast }}\" hint-placeholder-val=\"{{ false }}\"><div class=\"th\"><div role=\"status\" class=\"ts\"><span>{{ toast }}<\/span><sc-if value=\"{{ canUndo }}\" hint-placeholder-val=\"{{ true }}\"><button class=\"b\" onClick=\"{{ undo }}\">Undo<\/button><\/sc-if><\/div><\/div><\/sc-if><\/div>\n"</script><script>// a small stand-in for the canvas runtime, for tests only
+class DCLogic{constructor(p){this.props=p||{}}setState(x){Object.assign(this.state,x);window.__draw()}};
+window.__start=(props)=>{const src=document.querySelector('script[data-dc-script]').textContent;const C=new Function('DCLogic',src+';return Component')(DCLogic);const c=new C(props);window.C=c;
+const tpl=document.createElement('template');tpl.innerHTML=window.__tpl;const root=document.getElementById('root');
+const get=(e,s)=>{e=e.trim();if(e==='true')return true;if(e==='false')return false;return e.split('.').reduce((o,k)=>o==null?undefined:o[k],s)};
+const missing=window.__missing=new Set();
+const chk=(e,s)=>{const v=get(e,s);if(v===undefined&&!/^(true|false)$/.test(e.trim()))missing.add(e.trim());return v};
+const walk=(n,s,out)=>{for(const k of n.childNodes){if(k.nodeType===3){out.append(k.data.replace(/\{\{(.*?)\}\}/g,(m,e)=>{const v=chk(e,s);return v==null?'':v}));continue}if(k.nodeType!==1)continue;const t=k.localName;
+if(t==='sc-if'){const v=chk(k.getAttribute('value').slice(2,-2),s);if(v)walk(k,s,out);continue}
+if(t==='sc-for'){for(const it of chk(k.getAttribute('list').slice(2,-2),s)||[])walk(k,{...s,[k.getAttribute('as')]:it},out);continue}
+if(t==='helmet')continue;const el=document.createElementNS(k.namespaceURI,k.localName);for(const a of k.attributes){const m=/^\{\{(.*)\}\}$/.exec(a.value);if(/^on/.test(a.name)){const f=chk(m[1],s);el.addEventListener(a.name==='onchange'?'input':a.name.slice(2),f);continue}
+if(m){const v=chk(m[1],s);if(a.name==='style')Object.assign(el.style,v);else if(a.name==='value')el.value=v;else el.setAttribute(a.name,v)}else el.setAttribute(a.name,a.value)}walk(k,s,el);out.append(el)}};
+window.__draw=()=>{const ae=document.activeElement,bi=ae&&ae.localName==='button'?[...root.querySelectorAll('button')].indexOf(ae):-1;const f=ae&&ae.id;const pos=f&&document.activeElement.selectionStart;const fr=document.createDocumentFragment();walk(tpl.content,c.renderVals(),fr);root.replaceChildren(fr);if(f){const e=document.getElementById(f);if(e){e.focus();try{e.setSelectionRange(pos,pos)}catch{}}}if(!f&&bi>=0)root.querySelectorAll('button')[bi]?.focus();c.componentDidUpdate&&c.componentDidUpdate()};__draw()};
+</script><script>const u=new URLSearchParams(location.search);__start({view:u.get('view')||'Admin',theme:u.get('theme')||'Dark'});if(u.get('tab'))C.setState({tab:u.get('tab')});</script></body></html>

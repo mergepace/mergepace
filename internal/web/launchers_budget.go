@@ -161,13 +161,13 @@ func (s *Server) budgetAnswer(w http.ResponseWriter, r *http.Request, repo strin
 }
 
 // setStartBudget is POST /api/v1/launchers/settings. It used to change
-// repo's daily start budget ("Agent starts a day" on Team › How much agents may do); it
+// repo's daily start budget ("Agent starts a day" on Agents › How much); it
 // is refused now (403), whoever sends it and whatever it asks: the call
 // takes only a token, and no token changes settings (projects design,
 // "Only people change settings"). Nothing is read or written. The route
 // stays so a client is told why and what to do instead.
 func (s *Server) setStartBudget(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, http.StatusForbidden, msgAgentsCantChangeSettings+` The start budget is "Agent starts a day" on Team › How much agents may do.`)
+	writeErr(w, http.StatusForbidden, msgAgentsCantChangeSettings+` The start budget is "Agent starts a day" on Agents › How much.`)
 }
 
 // writePauseErr answers a refused pause or resume: what was refused, then

@@ -44,7 +44,7 @@ and they come back paused. Set each one's secret again, then resume it. Setup's 
 After 30 days, Mergepace deletes it by itself: nobody needs to open
 Mergepace for it to happen.
 
-It deletes everything it keeps about that account or organization: the workspace's own settings when no other account is connected to it, settings of its repositories, projects,
+It deletes everything it keeps about that account or organization: the workspace's own settings when no other account is connected to it, settings of its repositories, groups,
 launchers, integration connections and their secrets, access keys, claims, usage, stats and
 history. Nothing on GitHub changes. An access key that also works for
 another account's repositories stops working too: make a new one there.

@@ -2059,7 +2059,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		if !ans.Allowed {
 			// No tests ran and "Needs no tests" doesn't cover it: the
 			// same words as the pull request list and Setup (#3920).
-			if why := s.noTestsHeld(repo, decidedBy, decidedFacts, now); why != "" {
+			if why := s.noTestsHeld(ctx, repo, decidedBy, decidedFacts, now); why != "" {
 				ans.Why += " " + why
 			}
 		}

@@ -9,7 +9,7 @@ package web
 // the default branch, Mergepace checks again that this person is still an
 // admin and that the merged file is the one it made, then adds the
 // launchers on their behalf, recording them as who added them. Otherwise
-// Setup shows "Add the launcher" for an admin.
+// Setup shows "Add the connection" for an admin.
 
 import (
 	"context"
@@ -48,7 +48,7 @@ type CIOfferStore interface {
 }
 
 // keyCILauncher is the Setup row an offer that couldn't be added by
-// itself shows: "Add the launcher".
+// itself shows: "Add the connection".
 const keyCILauncher = "ci_launcher"
 
 // ciProblemExpired is that row's Problem for an offer too old to add:
@@ -100,7 +100,7 @@ func fileSHA(b []byte) string {
 // which says what to change.
 func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Open In my CI on Team.", http.StatusForbidden)
+		http.Error(w, "Open In my CI on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -109,7 +109,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Something was missing in what you sent. Go back to Team and press Open the file again.", http.StatusBadRequest)
+		http.Error(w, "Something was missing in what you sent. Go back to Agents and press Open the file again.", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -130,7 +130,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 		s.ciFileFail(w, r, repo, q, false, problem, http.StatusServiceUnavailable)
 		return
 	case !may:
-		s.ciFileFail(w, r, repo, q, false, "Adding a CI launcher needs admin access to "+repo+". Ask an admin to do it.", http.StatusForbidden)
+		s.ciFileFail(w, r, repo, q, false, "Adding a CI connection needs admin access to "+repo+". Ask an admin to do it.", http.StatusForbidden)
 		return
 	}
 	back := repoPath(repo) + "/agents?" + q.Encode() + "#ci-steps"
@@ -301,7 +301,7 @@ func ciTiers(in []string) []string {
 // ciOfferChecks keeps one check of each repository's offer at a time on
 // this server copy, the default branch's head each last looked at, so
 // page views don't read the same files again, and which repositories' offers
-// were last seen failed ("Add the launcher" on Setup), so the Setup badge
+// were last seen failed ("Add the connection" on Setup), so the Setup badge
 // counts that row without a database read per repository.
 type ciOfferChecks struct {
 	mu sync.Mutex
@@ -477,7 +477,7 @@ const (
 	ciWhyNoFile    = "The workflow file isn't on the default branch."
 	ciWhyUnchecked = "Mergepace couldn't check the workflow file on the default branch."
 	ciWhyCantRead  = "Mergepace couldn't read the repository's connections."
-	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Team."
+	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Agents."
 	ciWhyCantSave  = "Mergepace couldn't save the connection."
 	ciWhyDeleting  = "This account's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 )
@@ -488,7 +488,7 @@ func ciChanged(workflow string) string {
 }
 
 // ciOfferMaxAge is how long an offer waits for its changes to land; after
-// it, Setup shows "Add the launcher" with ciWhyExpired.
+// it, Setup shows "Add the connection" with ciWhyExpired.
 const ciOfferMaxAge = 30 * 24 * time.Hour
 
 // errCIOfferChanging is ciOfferOf's error when the offer kept being
@@ -766,7 +766,7 @@ func (s *Server) addCILaunchers(ctx context.Context, repo string, o store.CIOffe
 
 // ciOfferState is what the Agents screen's last CI step says about repo's
 // offer: "" (none), "waiting" (Mergepace adds the launcher once both
-// changes land) or "failed" (Setup shows "Add the launcher"), and the roles
+// changes land) or "failed" (Setup shows "Add the connection"), and the roles
 // the saved offer adds. A waiting offer is checked in the background when
 // the start event is on at head (in case a push wasn't delivered).
 func (s *Server) ciOfferState(ctx context.Context, repo, head string, startEvent bool) (state string, roles []string) {
@@ -840,7 +840,7 @@ func (s *Server) setupCILauncher(ctx context.Context, repo, who string, whoID in
 	case !ok:
 		return 0, "" // already added or dropped: the page shows what is
 	case action == setupAddLauncher && o.Failed == ciWhyExpired:
-		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Team."
+		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Agents."
 	}
 	taken, err := offers.TakeCIOffer(ctx, repo, o.Created)
 	switch {

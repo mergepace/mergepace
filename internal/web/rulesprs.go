@@ -20,7 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
-// "What this means for your open pull requests" on the Rules page (ui
+// "What this means for your open pull requests" on the Merging page (ui
 // design, "Rules and settings without typing", build step 1): every open
 // pull request, newest first, with what would happen under the rules the
 // page shows (saved or not) and what decided it. It decides from the facts

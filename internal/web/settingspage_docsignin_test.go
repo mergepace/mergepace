@@ -101,13 +101,13 @@ func signInState(t *testing.T, o *levelPageSite) (*httptest.ResponseRecorder, st
 func TestConnectWithGoogle(t *testing.T) {
 	t.Parallel()
 	o, db, tokens := signInSite(t, true)
-	_, page := o.get("/w/fabrikam/settings")
+	_, page := o.get("/w/fabrikam/defaults?open=d6")
 	wantIn(t, "the button", page, "Google Docs", "Connect with Google")
 	wantNotIn(t, "no key", page, `name="secret:service_account"`, `name="secret:google_sign_in"`)
 
 	start, state := signInState(t, o)
 	back := googleBack(o, start, url.Values{"state": {state}, "code": {"c1"}, "picked_file_ids": {gDocA}})
-	if back.Code != http.StatusSeeOther || !strings.Contains(back.Header().Get("Location"), "/w/fabrikam/settings?") {
+	if back.Code != http.StatusSeeOther || !strings.Contains(back.Header().Get("Location"), "/w/fabrikam/defaults?open=d6&") {
 		t.Fatalf("back: %d %s", back.Code, back.Header().Get("Location"))
 	}
 	saved, ok := db.find("org", "github.com:50", "googledocs")
@@ -172,7 +172,7 @@ func TestConnectWithGoogleNeedsItsState(t *testing.T) {
 	_, page = o.get(landing(back))
 	wantIn(t, "refused", page, "The sign-in was refused, so nothing changed.")
 	// The address can't make the page say anything else.
-	_, page = o.get("/w/fabrikam/settings?signin=%3Cb%3Ehi&source=googledocs")
+	_, page = o.get("/w/fabrikam/defaults?open=d6&signin=%3Cb%3Ehi&source=googledocs")
 	wantNotIn(t, "forged", page, "<b>hi")
 }
 
@@ -184,7 +184,7 @@ func TestConnectWithGoogleOnlyAdmins(t *testing.T) {
 	o, db, _ := signInSite(t, true)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
-	_, page := o.get("/w/fabrikam/settings")
+	_, page := o.get("/w/fabrikam/defaults?open=d6")
 	wantNotIn(t, "no button", page, "Connect with Google")
 	w := docsPress(o, url.Values{"act": {docsSignInAct}, "integration": {"googledocs"}})
 	if w.Code != http.StatusForbidden || w.Header().Get("Location") != "" || len(db.rows) != 0 {
@@ -196,10 +196,10 @@ func TestConnectWithGoogleOnlyAdmins(t *testing.T) {
 func TestConnectWithGoogleNotSetUp(t *testing.T) {
 	t.Parallel()
 	o, _, _ := signInSite(t, false)
-	_, page := o.get("/w/fabrikam/settings")
+	_, page := o.get("/w/fabrikam/defaults?open=d6")
 	wantIn(t, "the row", page, "Google Docs", `aria-label="Connect Google Docs"`)
 	wantNotIn(t, "no button", page, "Connect with Google")
-	_, page = o.get("/w/fabrikam/settings?connect=googledocs")
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=googledocs")
 	wantIn(t, "the key", page, `name="secret:service_account"`)
 	wantNotIn(t, "no sign-in field", page, `name="secret:google_sign_in"`)
 	if w := docsPress(o, url.Values{"act": {docsSignInAct}, "integration": {"googledocs"}}); w.Code != http.StatusBadRequest {

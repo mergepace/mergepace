@@ -79,7 +79,7 @@ func labelOf(line string) (label, rest string, ok bool) {
 }
 
 // extraLine is a line a repository asks for: a capitalised label, a colon
-// and a value ("Home: Rules › Agents").
+// and a value ("Home: Agents › Builders").
 var extraLine = regexp.MustCompile(`^[A-Z][A-Za-z ]{0,30}:\s*\S`)
 
 // listItem matches a bullet ("-", "*" or "+") and gives the text after it.

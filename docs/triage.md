@@ -9,9 +9,13 @@ you do it with one press in Today › Needs you.
 
 ## Turn it on
 
-Set `triage` to `on` (see
+Open your repository's **Agents**, then **Issue sorter**. It needs an agent
+of its own first: press **Add a read-only agent**, which opens **Add an
+agent** with this one job picked. Once that agent is connected, the panel has
+**Turn on**. You can also set `triage` to `on` in the settings file (see
 [the settings file reference](guide/reference/settings-file.md#triage-and-triage_daily)).
-It is `off` until you change it.
+It is `off` until you change it, and **Turn off** in the same panel stops new
+starts at once.
 
 Turning it on is looser: **people without write access can start your
 agent; it reads their text with that agent's access.** The agent reads the
@@ -24,8 +28,9 @@ Triage starts go only to an agent whose **only** role is `triage`: a
 launcher, or a computer's key, that starts nothing else. An agent that also
 builds or reviews never gets a triage start, so text from outside never
 reaches an agent that can change your code. Until one exists, Mergepace
-starts none and says what to do: **Add a launcher with only the triage role
-on Team › How agents start.** Your team says so too.
+starts none, and the Issue sorter's row on Agents says that no agent does it.
+An agent that builds or reviews can't be given the job: Mergepace refuses it
+and says why.
 
 Give that agent a **read-only** credential for your code host: it only
 needs to read the issue and your files, and it sends its note to Mergepace,

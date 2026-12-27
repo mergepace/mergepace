@@ -17,8 +17,8 @@ func TestStopUsingRemovesItsLabel(t *testing.T) {
 	srv, app, _, c, _, fl, _ := stopSite(t)
 	lf := &labelFake{found: true, desc: taskLabelDescription}
 	withLabel(t, app, lf)
-	_, body := get(t, c, srv+"/r/acme/app/stop")
-	inOrder(t, body, "Closes the status issue", "Removes its task label", "Removes 1 launcher", keptLabelLine)
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	inOrder(t, body, "Closes the status issue", "Removes its task label", "Removes 1 connection", keptLabelLine)
 	if lf.deleted() != 0 {
 		t.Fatal("showing the page removed the label")
 	}
@@ -26,7 +26,7 @@ func TestStopUsingRemovesItsLabel(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "status issue:", "The task label:", `Removed &#34;agent-ready&#34;`, "Launchers and their secrets:", "Done.")
+	inOrder(t, body, "status issue:", "The task label:", `Removed &#34;agent-ready&#34;`, "Connections and their secrets:", "Done.")
 	if lf.deleted() != 1 {
 		t.Fatalf("%d deletes, want 1", lf.deleted())
 	}

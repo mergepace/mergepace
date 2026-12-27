@@ -110,7 +110,7 @@ func TestTeamShowsReadSize(t *testing.T) {
 	t.Parallel()
 	for _, read := range []string{"strong", "light"} {
 		site, _, browser := sizeSite(t, read)
-		_, page := get(t, browser, site+"/r/acme/app/team")
+		_, page := getTeam(t, browser, site+"/r/acme/app/agents")
 		page = html.UnescapeString(page)
 		for _, w := range []string{">Change<span class=\"sr-only\"> Builder · " + read + "</span>", ">Change<span class=\"sr-only\"> Reviewer · standard</span>"} {
 			if !strings.Contains(page, w) {

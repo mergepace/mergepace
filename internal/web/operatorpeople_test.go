@@ -31,7 +31,7 @@ func (f *fakePeopleDB) OperatorPersonOf(_ context.Context, id int64) (store.Oper
 	return store.OperatorPersonDetail{OperatorPerson: store.OperatorPerson{ID: 2, Name: "me@example.com", Created: time.Now().Add(-48 * time.Hour)}, SignIns: []string{"Code host"}}, true, nil
 }
 
-// The People pages in the real template: in the tabs, nothing a person
+// The People panels in the real template: over Cases, nothing a person
 // shouldn't see in the HTML, and "not found" for anyone who doesn't run the
 // server.
 func TestOperatorPeoplePagesInTheServer(t *testing.T) {
@@ -40,8 +40,8 @@ func TestOperatorPeoplePagesInTheServer(t *testing.T) {
 	app.Launch.Store = &fakePeopleDB{fakeOperatorDB{adminDB: app.Launch.Store.(adminDB)}}
 	for _, path := range []string{"/admin/people", "/admin/person/2"} {
 		code, body := get(t, noFollow(), site.URL+path)
-		if code != http.StatusOK || !strings.Contains(body, `href="/admin/people" aria-current="page">People</a>`) {
-			t.Errorf("%s: %d, People tab not current\n%s", path, code, body)
+		if code != http.StatusOK || !strings.Contains(body, `id="panel" class="mp-panel"`) {
+			t.Errorf("%s: %d, no panel\n%s", path, code, body)
 		}
 		if strings.Contains(body, "example.com") || strings.Contains(body, "@") && strings.Contains(body, "me@") {
 			t.Errorf("%s shows an email address:\n%s", path, body)
@@ -139,7 +139,7 @@ func TestOperatorPersonActionsInTheServer(t *testing.T) {
 	if strings.Contains(page, "more than 15 minutes ago") {
 		t.Errorf("a fresh sign-in is said to be old:\n%s", page)
 	}
-	if _, own := get(t, c, site.URL+"/admin/person/3"); !strings.Contains(own, `href="/account?open=delete"`) || strings.Contains(own, `action="/admin/person/3/delete"`) {
+	if _, own := get(t, c, site.URL+"/admin/person/3"); !strings.Contains(own, `href="/settings?open=delme"`) || strings.Contains(own, `action="/admin/person/3/delete"`) {
 		t.Errorf("own account:\n%s", own)
 	}
 

@@ -66,7 +66,7 @@ Mergepace reads and decides everything, and acts on nothing:
   "an agent merged it anyway" (and "… and main broke" when main broke too),
   "it merged after Watch only ended", "it was closed without merging" or
   "not merged yet". A pull request held more than once shows the last reason
-  before it merged, and one the rules allowed by then isn't listed as held. Pick 3, 7 or 14 days at the top of the Report.
+  before it merged, and one the rules allowed by then isn't listed as held. Pick 3, 7 or 14 days at the top of the Report, then **Changes merged**.
 - **Turn on, on Today.** While the repository is in Watch only, Today's
   **Needs you** has **Turn on** for admins. It asks on that page: it lists
   what gets looser ("Looser: …") and changes nothing until **Use it**. It
@@ -76,7 +76,7 @@ Mergepace reads and decides everything, and acts on nothing:
   with write access see that an admin turns it on.
 - **Turn Mergepace on from the Report.** While the repository is in Watch
   only, admins see **Turn on** under that section (filled after a day of
-  watching). It opens **What Mergepace does** on the Rules page, where you
+  watching). It opens **Who merges** on the **Merging** page, where you
   pick the mode; it first lists what gets looser ("Looser: …") and waits
   for **Use it**. Other people see "Only the repository's admins can turn
   Mergepace on."
@@ -110,8 +110,8 @@ allow ([merge-rules.md](merge-rules.md), "Mergepace merges").
 
 ## How to switch
 
-An admin picks the mode on the repository's **Rules** page, under **What
-Mergepace does**. A stricter mode (towards Watch only) is saved at once. A
+An admin picks the mode on the repository's **Merging** page, under **Who
+merges**. A stricter mode (towards Watch only) is saved at once. A
 looser one first lists what Mergepace will now do ("Looser: …") and waits
 for **Use it**. While Mergepace can't check the repository on GitHub, only a
 stricter mode can be picked. Keys and agents can't change the mode.

@@ -41,6 +41,17 @@ func (c *Cache) Reset() {
 	c.gen++
 }
 
+// ResetIf is Reset when the list is one that old says may be out of date, or
+// when there is none yet (one being fetched may be).
+func (c *Cache) ResetIf(old func(list []string) bool) {
+	c.mu.Lock()
+	kept := c.list != nil && !old(c.list)
+	c.mu.Unlock()
+	if !kept {
+		c.Reset()
+	}
+}
+
 func (c *Cache) now() time.Time {
 	if c.Now != nil {
 		return c.Now()

@@ -63,7 +63,7 @@ func (db *DB) SetLauncherAdderID(ctx context.Context, id, login string, accountI
 	return tag.RowsAffected() > 0, err
 }
 
-// LauncherChange is what Team › How agents start › Change saves for one
+// LauncherChange is what Agents › Connections › Change saves for one
 // launcher (#3310): its roles (Roles[0] becomes its role), its tier, the
 // login (and account ID, 0 when not read) its runs sign in as, and, when
 // Sealed is set, its new sealed secret. By and ByID are who saved it: when
@@ -75,7 +75,7 @@ func (db *DB) SetLauncherAdderID(ctx context.Context, id, login string, accountI
 // with its kind (launcher.Kind.CheckURL) first: the store only checks it
 // is a plain https:// address.
 //
-// Automatic (Team › Change › Tier › Automatic, #1362) saves the tier as
+// Automatic (Agents › Change › Tier › Automatic, #1362) saves the tier as
 // standard and marks it as nobody's pick, so its size is read from its
 // runs again; Tier must then be standard. PickTier marks Tier as a
 // person's pick even when it is the tier saved now (Standard picked over

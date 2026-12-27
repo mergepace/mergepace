@@ -4,6 +4,15 @@ A security reviewer is an agent that looks for security problems in your
 repository. What it finds goes to Mergepace only, never to your code host,
 so a finding is never public, not even on a public repository.
 
+## Turn it on
+
+Open your repository's **Agents**, then **Security reviewer**. Pick when it
+runs and **who runs it**: one of your connected agents that may take the job.
+An admin presses **Turn on**, and Mergepace lists what gets looser first. One
+save turns it on and gives that agent the job; if one of the two can't be
+saved, neither is. **Turn off** stops new starts at once, and the agent keeps
+the job until you take it away under **Agents › Connections**.
+
 ## When Mergepace starts it
 
 The `security` setting says when (see
@@ -20,17 +29,16 @@ It is `off` until you change it.
 At most one security reviewer runs at a time in a repository. It starts
 under the same rules as other agents: never while starting agents is
 paused, while the repository is in Watch only or while main is broken, and
-it needs an agent that serves the security role (Your team says when none
-does). It looks at what merged, sends findings through `security_finding`,
+it needs an agent with that job (its row on Agents says when none does it). It looks at what merged, sends findings through `security_finding`,
 and posts nothing on your code host. The text it is given is in
 [Prompts](prompts.md#security-reviewer).
 
 ## Where to see findings
 
-Open your repository's **Rules** page, then **Security** under the other
-settings at the end. Only the repository's admins see the link and the page:
-anyone else who opens it is told only admins can. With sign-in with GitHub
-off, the page follows the repository's other settings: whoever runs the
+Each open finding shows under **Needs you** for the repository's admins, with
+**Read it**. It opens the repository's Security page
+(`/r/owner/name/security`), which only they see. With sign-in with GitHub off,
+the page follows the repository's other settings: whoever runs the
 server can open it.
 
 The page lists the findings, newest first: how severe each one is (Low,
@@ -47,7 +55,7 @@ into a private report there.
 ## Dismiss a finding
 
 When a finding is handled, or isn't a problem, press **Dismiss**. It is gone
-for everyone, and Rules › Recent changes shows who dismissed it, with its
+for everyone, and Settings › What changed here shows who dismissed it, with its
 severity, never its text. A dismissed finding can't be brought back.
 
 ## When a finding comes

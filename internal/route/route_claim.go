@@ -530,7 +530,7 @@ func (r *Router) startCheck(repo string, snap *snapshot, active []lease.Lease, l
 	}
 	if pace.AtMost(d, current, lim) {
 		// The limit holds the target, not the pace: say so.
-		return Result{Status: Wait, Why: PaceReached, Cause: CauseMostAgents, Reason: working + ", the most at once for this repository (Most agents at once on Team › How much agents may do).", Pace: &d}, false
+		return Result{Status: Wait, Why: PaceReached, Cause: CauseMostAgents, Reason: working + ", the most at once for this repository (Most agents at once on Agents › How much).", Pace: &d}, false
 	}
 	return Result{Status: Wait, Why: PaceReached, Reason: fmt.Sprintf("%s and the target is %d right now: %s.", working, d.Agents, d.Reason), Pace: &d}, false
 }

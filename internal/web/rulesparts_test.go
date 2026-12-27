@@ -12,9 +12,8 @@ import (
 
 // rulesPartInside is what each lazy fold holds once it is drawn.
 var rulesPartInside = map[string]string{
-	"agent-rules": `<section id="agent-rules"`,
-	"no-tests":    `id="no-tests-list"`,
-	"tasks":       `id="source-github"`,
+	"no-tests": `id="no-tests-list"`,
+	"tasks":    `id="source-github"`,
 }
 
 func rulesFoldGet(t *testing.T, site, part string, hx bool) (int, string, http.Header) {
@@ -108,7 +107,7 @@ func TestRulesFirstLoadLeavesMoreOut(t *testing.T) {
 			t.Errorf("the first load lacks %q", want)
 		}
 	}
-	for _, gone := range []string{`id="handout"`, `id="more-planner"`, `value="save_all"`} {
+	for _, gone := range []string{`id="handout"`, `id="more-folders-first"`, `value="save_all"`} {
 		if strings.Contains(page, gone) {
 			t.Errorf("the first load carries %q, which is More's", gone)
 		}
@@ -123,7 +122,7 @@ func TestRulesMoreFillsWhenOpened(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("opening More answered %d", code)
 	}
-	for _, want := range []string{`id="handout"`, `id="more-planner"`, `value="save_all"`, `id="stop-using"`} {
+	for _, want := range []string{`id="handout"`, `id="more-folders-first"`, `value="save_all"`, `id="stop-using"`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("the part lacks %q", want)
 		}
@@ -134,7 +133,7 @@ func TestRulesMoreFillsWhenOpened(t *testing.T) {
 	// A link to a part opens it with its contents in the page.
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
 	i := strings.Index(page, `<details class="limit-group more-settings" id="more-settings" open>`)
-	if i < 0 || !strings.Contains(page[i:], `id="more-planner"`) {
+	if i < 0 || !strings.Contains(page[i:], `id="more-folders-first"`) {
 		t.Error("?open=more didn't open More with its contents")
 	}
 }
@@ -165,7 +164,7 @@ func TestRulesSaveAnswerCarriesMore(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "/rules?") {
 		t.Fatalf("a save answered %d to %q", resp.StatusCode, loc)
 	}
-	if _, after := get(t, c, site.URL+loc); !strings.Contains(after, `id="more-planner"`) {
+	if _, after := get(t, c, site.URL+loc); !strings.Contains(after, `id="more-folders-first"`) {
 		t.Error("the page a save comes back to lacks More's contents")
 	}
 }
@@ -189,7 +188,7 @@ func TestCustomizeFoldsSayTheirValue(t *testing.T) {
 		return head
 	}
 	folds := []string{"mode", "answers", "open-prs", "agents", "safety"}
-	plain, named, saved := page(""), page("?open=approvers"), page("?saved=1")
+	plain := page("")
 	for _, id := range folds {
 		head := tag(plain, id)
 		if !strings.HasPrefix(head, "><summary>") {
@@ -197,12 +196,6 @@ func TestCustomizeFoldsSayTheirValue(t *testing.T) {
 		}
 		if strings.Contains(head, `<span class="hint"></span>`) {
 			t.Errorf("%s doesn't say what it is set to: %s", id, head)
-		}
-		if open := strings.HasPrefix(tag(named, id), " open>"); open != (id == "safety") {
-			t.Errorf("?open=approvers: %s open is %v", id, open)
-		}
-		if !strings.HasPrefix(tag(saved, id), " open>") {
-			t.Errorf("%s is closed after a save without script", id)
 		}
 	}
 	if head := tag(plain, "safety"); !strings.Contains(head, "merges an hour") {

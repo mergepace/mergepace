@@ -96,7 +96,7 @@ func TestRunNoLauncherHoldNamesEachLauncher(t *testing.T) {
 	if len(held) != 1 || held[0].Code != HoldNoLauncher {
 		t.Fatalf("held: %+v", held)
 	}
-	for _, want := range []string{"Builder is paused", "Builder is broken", "Resume or fix one on the Team page"} {
+	for _, want := range []string{"Builder is paused", "Builder is broken", "Resume or fix one on the Agents page"} {
 		if !strings.Contains(held[0].Why, want) {
 			t.Errorf("hold %q lacks %q", held[0].Why, want)
 		}
@@ -207,7 +207,7 @@ func TestRunSameAccountHoldNamesOneClickFix(t *testing.T) {
 		not    string
 	}{
 		{"", SameAccountNoRunsAsWhy, ""},
-		{"builders-account", SameAccountWhy, "Use my account for the reviewer launchers"},
+		{"builders-account", SameAccountWhy, "Use my account for the reviewer connections"},
 	} {
 		h := newHarness(t)
 		h.addLauncher("l-reviewer0001", "acme/app", launcher.RoleReviewer).RunsAs = tc.runsAs
@@ -223,7 +223,7 @@ func TestRunSameAccountHoldNamesOneClickFix(t *testing.T) {
 		if tc.not != "" && strings.Contains(held[0].Why, tc.not) {
 			t.Errorf("runs_as %q: hold names %q: %s", tc.runsAs, tc.not, held[0].Why)
 		}
-		if tc.runsAs == "" && !strings.Contains(held[0].Why, "Use my account for the reviewer launchers") {
+		if tc.runsAs == "" && !strings.Contains(held[0].Why, "Use my account for the reviewer connections") {
 			t.Errorf("hold doesn't name the one-click fix: %s", held[0].Why)
 		}
 	}

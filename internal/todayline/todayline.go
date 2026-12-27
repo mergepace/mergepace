@@ -140,14 +140,9 @@ func Of(f Facts) (c Changes) {
 		since  time.Time
 	}
 	var all []placed
-	open := map[string]bool{}
+	open := Opened(f.Pulls)
 	for _, p := range f.Pulls {
-		n := strconv.Itoa(p.Number)
-		open["pr #"+n] = true
-		for _, t := range p.Tasks {
-			open[strings.ToLower(t)] = true
-		}
-		r := ui.LineRow{Title: cmp.Or(strings.TrimSpace(p.Title), "Pull request #"+n), Href: p.Href, Who: who(p.Who, "#"+n)}
+		r := ui.LineRow{Title: PullTitle(p.Title, p.Number), Href: p.Href, Who: who(p.Who, "#"+strconv.Itoa(p.Number))}
 		r.Place, r.State, r.Words = PlaceOf(p, f.MainRed)
 		all = append(all, placed{LineRow: r, number: p.Number})
 	}
@@ -191,14 +186,9 @@ func stopFirst(state string) int {
 }
 
 func workRow(w Work, now time.Time) ui.LineRow {
-	title, name := strings.TrimSpace(w.Title), ""
-	if title == "" {
-		title = w.Task
-		if strings.HasPrefix(title, "#") {
-			title = "Task " + title
-		}
-	} else {
-		name = w.Task
+	title, name := TaskTitle(w.Title, w.Task), ""
+	if Titled(w.Title, w.Task) != "" {
+		name = w.Task // else the title says it
 	}
 	r := ui.LineRow{Title: title, Href: w.Href, Who: who(w.Agent, name), Place: ui.PlaceBuilding, State: ui.StateNow}
 	switch {

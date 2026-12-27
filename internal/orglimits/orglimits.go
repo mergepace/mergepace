@@ -193,9 +193,9 @@ func (e *FullError) Error() string {
 	case Repositories:
 		return fmt.Sprintf("%s already has %s repositories on this server, the most it allows. Turn Mergepace off on one you no longer use, or ask whoever runs this server for more.", e.Org, n)
 	case Keys:
-		return fmt.Sprintf("%s already has %s agent keys, the most this server allows. Cancel keys you no longer use on Team, then try again.", e.Org, n)
+		return fmt.Sprintf("%s already has %s agent keys, the most this server allows. Cancel keys you no longer use on Agents, then try again.", e.Org, n)
 	case Launchers:
-		return fmt.Sprintf("%s already has %s launchers, the most this server allows. Remove launchers you no longer use on Team › launchers, then try again.", e.Org, n)
+		return fmt.Sprintf("%s already has %s launchers, the most this server allows. Remove launchers you no longer use on Agents › Connections, then try again.", e.Org, n)
 	}
 	return fmt.Sprintf("%s already has %s %s, the most this server allows. Ask whoever runs this server for more.", e.Org, n, strings.ReplaceAll(string(e.Kind), "_", " "))
 }

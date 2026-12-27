@@ -390,6 +390,10 @@ func (s *Server) saveFirst(w http.ResponseWriter, r *http.Request, repo, action 
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	back := func(code int, edit func(v *firstView)) {
+		if inPanel(r) {
+			showPressed(s, w, r, repo, "z_first", workPress{first: edit})
+			return
+		}
 		f := s.formFor(r, repo)
 		if f.First == nil {
 			f.First = s.firstViewFor(repo, f.CanEdit)

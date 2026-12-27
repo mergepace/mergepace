@@ -106,8 +106,8 @@ type servedRef struct {
 
 // Refusals of a reference read; each says what to do next.
 var (
-	errRefShared = errors.New("The server-wide access key (MERGEPACE_API_TOKEN) can't read references, since it works on every installed repository. Read them with an access key made on the repository's Team tab, or through the connector.")
-	errRefNoKey  = errors.New("Reading references needs an access key made on the repository's Team tab by someone with write access, or the connector. Make a new key, then try again.")
+	errRefShared = errors.New("The server-wide access key (MERGEPACE_API_TOKEN) can't read references, since it works on every installed repository. Read them with an access key made on the repository's Agents tab, or through the connector.")
+	errRefNoKey  = errors.New("Reading references needs an access key made on the repository's Agents tab by someone with write access, or the connector. Make a new key, then try again.")
 	errRefCheck  = errors.New("Mergepace couldn't check with the code host just now whether you have write access here. Try again in a minute.")
 )
 

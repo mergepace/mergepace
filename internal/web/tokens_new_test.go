@@ -134,7 +134,7 @@ func TestMakeTokenPage(t *testing.T) {
 	// the address nor a cookie.
 	resp, body := post("acme/app")
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/team" || strings.Contains(body, agenttoken.Prefix) {
+	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/agents" || strings.Contains(body, agenttoken.Prefix) {
 		t.Fatalf("own repository: %d Location=%q", resp.StatusCode, loc)
 	}
 	for _, ck := range resp.Cookies() {
@@ -207,7 +207,7 @@ func TestNewKeyShownOnceToItsBrowser(t *testing.T) {
 		}
 		for _, ck := range resp.Cookies() {
 			if ck.Name == newKeyCookie {
-				if ck.Path != "/r/acme/app/team" || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
+				if ck.Path != "/r/acme/app/agents" || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
 					t.Fatalf("cookie: %+v", ck)
 				}
 				return ck
@@ -231,23 +231,23 @@ func TestNewKeyShownOnceToItsBrowser(t *testing.T) {
 		return string(b)
 	}
 	ck := makeKey()
-	if strings.Contains(page("/r/acme/app/team", nil), agenttoken.Prefix) {
+	if strings.Contains(page("/r/acme/app/agents", nil), agenttoken.Prefix) {
 		t.Fatal("another browser sees the key")
 	}
-	if strings.Contains(page("/r/acme/other/team", ck), agenttoken.Prefix) {
+	if strings.Contains(page("/r/acme/other/agents", ck), agenttoken.Prefix) {
 		t.Fatal("another repository's page shows the key")
 	}
-	if !strings.Contains(page("/r/acme/app/team", ck), agenttoken.Prefix) {
+	if !strings.Contains(page("/r/acme/app/agents", ck), agenttoken.Prefix) {
 		t.Fatal("the key isn't shown on its page")
 	}
-	if p := page("/r/acme/app/team", ck); strings.Contains(p, agenttoken.Prefix) || !strings.Contains(p, "can't be shown any more") {
+	if p := page("/r/acme/app/agents", ck); strings.Contains(p, agenttoken.Prefix) || !strings.Contains(p, "can't be shown any more") {
 		t.Fatal("the key is shown twice, or the page doesn't say it's gone")
 	}
 
 	// Too late: after the wait, the page shows no key.
 	ck = makeKey()
 	advance(newKeyWait + time.Minute)
-	if strings.Contains(page("/r/acme/app/team", ck), agenttoken.Prefix) {
+	if strings.Contains(page("/r/acme/app/agents", ck), agenttoken.Prefix) {
 		t.Fatal("the key is shown after the wait")
 	}
 }
@@ -259,7 +259,7 @@ func TestNewKeyWaitsForAPageThatLoads(t *testing.T) {
 
 	app, site, c, fail := keySite(t)
 	id := plantKey(t, app, "octo")
-	page := site.URL + "/r/acme/app/team"
+	page := site.URL + "/r/acme/app/agents"
 
 	// Sign-in starts checks behind it that may keep a yes for the page. Let
 	// them end, then forget any yes, so the failed read below is the one the
@@ -307,7 +307,7 @@ func TestNewKeyOnlyForItsMaker(t *testing.T) {
 
 	app, site, c, _ := keySite(t)
 	id := plantKey(t, app, "someone-else")
-	code, body := keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/team", id)
+	code, body := keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/agents", id)
 	if code != http.StatusOK || strings.Contains(body, agenttoken.Prefix) {
 		t.Fatalf("another person sees the key: %d", code)
 	}
@@ -328,11 +328,11 @@ func TestNewKeyGoneNotice(t *testing.T) {
 	t.Parallel()
 
 	_, site, c, _ := keySite(t)
-	_, body := keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/team", "unknown")
+	_, body := keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/agents", "unknown")
 	if strings.Contains(body, agenttoken.Prefix) || !strings.Contains(body, "can't be shown any more") {
 		t.Fatal("no notice for a key that isn't waiting")
 	}
-	_, body = keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/team", "")
+	_, body = keyPage(t, c, http.MethodGet, site.URL+"/r/acme/app/agents", "")
 	if strings.Contains(body, "can't be shown any more") {
 		t.Fatal("notice without a key cookie")
 	}

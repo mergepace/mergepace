@@ -18,11 +18,17 @@ import (
 // targets the page body (HX-Target), and does not follow a redirect.
 func hxRulesPost(t *testing.T, c *http.Client, site, path string, v url.Values) (*http.Response, string) {
 	t.Helper()
+	return hxBodyPost(t, c, site, path, rulesBodyID, v)
+}
+
+// hxBodyPost is a press that swaps the page's body, the element called target.
+func hxBodyPost(t *testing.T, c *http.Client, site, path, target string, v url.Values) (*http.Response, string) {
+	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, site+path, strings.NewReader(v.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", site)
 	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "rules-body")
+	req.Header.Set("HX-Target", target)
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -205,6 +211,6 @@ func TestRulesChangedWithoutRuleLines(t *testing.T) {
 		t.Error("a post with no rules form counts as changed")
 	}
 	if !rulesChanged(post(url.Values{"brake": {"1"}, "reviewers": {"someone"}}), saved) {
-		t.Error("a changed trusted reviewer on the Rules page is dropped")
+		t.Error("a changed trusted reviewer on the Merging page is dropped")
 	}
 }

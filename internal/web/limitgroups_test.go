@@ -24,23 +24,3 @@ func TestEveryLimitHasAGroup(t *testing.T) {
 		t.Errorf("%d limits in the groups, want %d", n, len(limitDefs)+len(limitFormDefs))
 	}
 }
-
-// An agent's card says what it works on, and how much at once.
-func TestAgentCardNote(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		row  agentRow
-		want string
-	}{
-		{agentRow{Status: statusWaiting}, statusWaiting},
-		{agentRow{Status: statusWorking}, statusWorking},
-		{agentRow{Status: statusWorking, Runs: 1, Now: "#12, 20 min in"}, "Working on #12, 20 min in"},
-		{agentRow{Status: statusWorking, Runs: 1, Now: "on #12, 20 min in"}, "Working on #12, 20 min in"},
-		{agentRow{Status: statusWorking, Runs: 1, Now: "reviewing #9, 3 min in"}, "Reviewing #9, 3 min in"},
-		{agentRow{Status: statusWorking, Runs: 3, Now: "#12, 20 min in"}, "Working on 3 at once: #12, 20 min in, and 2 more"},
-	} {
-		if got := agentCardNote(c.row); got != c.want {
-			t.Errorf("%+v: %q, want %q", c.row, got, c.want)
-		}
-	}
-}

@@ -1,16 +1,12 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/store"
 )
 
 // ---- Rules: one choice, the gates picture, what agents should know, stuck
@@ -122,48 +118,6 @@ func TestRulesChoiceReadOnly(t *testing.T) {
 	}
 }
 
-// What agents should know: the newest decisions standing, the "Decision:"
-// comments waiting, with Confirm and Dismiss posting where the Decisions
-// page's do, and the ways to record one and to change the house rules.
-func TestRulesWhatAgentsShouldKnow(t *testing.T) {
-	t.Parallel()
-	srv, app, _ := mergeSite(t)
-	fake := newSuggestFake()
-	app.Launch.Store = fake
-	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
-	ctx := context.Background()
-	for _, text := range []string{"Old one", "Prices are shown in US dollars only."} {
-		if _, err := fake.SaveDecision(ctx, decisions.Decision{Repo: "acme/app", Text: text, Who: "octo", When: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fake.rows[0] = fake.rows[0].Strike("octo", at)
-	if err := fake.SaveDecisionSuggestion(ctx, store.DecisionSuggestion{Repo: "acme/app", CommentID: 7, Issue: 88, Text: "Old invite links expire after 7 days.",
-		Author: "lead", URL: "https://github.com/acme/app/issues/88#issuecomment-7", Created: at, Updated: at}); err != nil {
-		t.Fatal(err)
-	}
-	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
-	top := rulesTopPart(t, b)
-	has(t, top, `id="agents-know"`, "What agents should know", "Agents read these before every task, so they don't ask the same question twice.",
-		"Prices are shown in US dollars only.", "Confirm as a decision?", "Old invite links expire after 7 days.",
-		`action="/r/acme/app/decisions/confirm"`, `action="/r/acme/app/decisions/dismiss"`, `name="comment" value="7"`,
-		`href="/r/acme/app/decisions">Record a decision</a>`, `href="/r/acme/app/rules?open=agent-rules#more-agent-rules">Edit house rules for agents</a>`)
-	if strings.Contains(top, "Old one") {
-		t.Errorf("a replaced decision shows as one agents read:\n%s", top)
-	}
-	if strings.Contains(top, `/decisions/strike`) {
-		t.Errorf("Strike belongs on the Decisions page, not Rules")
-	}
-}
-
-// Without a database the section says decisions need one; it never hides.
-func TestRulesWhatAgentsShouldKnowNoDatabase(t *testing.T) {
-	t.Parallel()
-	srv, _, _ := mergeSite(t)
-	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
-	has(t, rulesTopPart(t, b), `id="agents-know"`, "Decisions are kept in Mergepace&#39;s database")
-}
-
 // A repository's When work gets stuck shows the recovery choice in force and
 // who works it out; the page saves nothing for it (the organization's Rules
 // does, TestRulesWhenWorkGetsStuck).
@@ -204,12 +158,12 @@ func TestRulesEveryActionHasAHome(t *testing.T) {
 	}
 	fold := b[i:]
 	has(t, b, `<details class="ui-fold rules-customize" id="customize-fold">`,
+		`<a href="/r/acme/app/knowledge"`, // what agents should know, on a page of its own
 		"<summary>Customize: per-folder rules, required checks, security, loaded rules</summary>")
 	has(t, fold,
 		`href="/r/acme/app/rules/customize"`, // per-folder rules, each line
 		`href="/r/acme/app/rules/merge"`,     // every choice of who may merge
 		`href="/r/acme/app/rules/loaded"`,    // the rules file Mergepace loaded
-		`href="/r/acme/app/decisions"`,       // every decision, Strike
 		`href="/r/acme/app/security"`,        // security findings (admins)
 		`id="rules-form"`, `id="mode"`, `id="answers"`, `id="more-settings"`)
 	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=pace")

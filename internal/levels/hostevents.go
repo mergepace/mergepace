@@ -38,7 +38,7 @@ func TransferText(oldName, newName string, preview *Preview) string {
 	if preview != nil && len(preview.Lines) > 0 {
 		b.WriteString(strings.Join(preview.Lines, " "))
 	} else {
-		fmt.Fprintf(&b, "%s moved to another account: it left its project and its old workspace's values and locks, and follows the new one's. Mergepace couldn't tell what got looser: check its settings.", newName)
+		fmt.Fprintf(&b, "%s moved to another account: it left its group and its old workspace's values and locks, and follows the new one's. Mergepace couldn't tell what got looser: check its settings.", newName)
 	}
 	return b.String()
 }
@@ -50,13 +50,13 @@ func PausedText(repo string, n int) string {
 	if n != 1 {
 		what, them = fmt.Sprintf("its %d launchers were", n), "them"
 	}
-	return fmt.Sprintf("Paused: %s set up for the old owner. Someone with write access to %s resumes %s on its Team tab.", what, repo, them)
+	return fmt.Sprintf("Paused: %s set up for the old owner. Someone with write access to %s resumes %s on its Agents tab.", what, repo, them)
 }
 
 // LeftProjectText is the audit entry, at a project, of a repository that
 // left it because it moved to another organization.
 func LeftProjectText(repo, project string) string {
-	return fmt.Sprintf("%s left project %s: it moved to another account, and a project holds its own workspace's repositories only.", repo, project)
+	return fmt.Sprintf("%s left group %s: it moved to another account, and a group holds its own workspace's repositories only.", repo, project)
 }
 
 // UninstalledText is the audit entry of the app uninstalled from an

@@ -7,6 +7,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // reportFlow is the Flow strip (design: docs/design/stats/README.md, "The
@@ -87,7 +88,7 @@ func flowStripFrom(f stats.FlowStrip) *reportFlow {
 	}
 	out := &reportFlow{Slowest: f.Slowest, Totals: f.Totals, TimeHref: "#time-fold"}
 	if f.Suggestion != nil {
-		out.SuggestionHref = "#suggestion-" + f.Suggestion.ID
+		out.SuggestionHref = "?open=" + weekrows.Suggestion + "#suggestion-" + f.Suggestion.ID
 	}
 	for _, s := range f.Steps {
 		st := reportFlowStep{Name: s.Name, Usual: s.Usual, Detail: s.Detail, Slowest: s.Slowest}

@@ -29,7 +29,7 @@ type LauncherRebind struct {
 // repository of the same name (#56: launcher.ErrReplaced), onto the
 // repository at that name now: its host, ID and level key become to's,
 // and its secret to.Sealed when that is set. A person asks for it (the
-// Team page's "Use for this repository"); it is never done on its own. It
+// Agents page's "Use for this repository"); it is never done on its own. It
 // changes the launcher only while it still records from's host and ID
 // (and, with a new secret, still has from's sealed secret), so a launcher
 // removed, moved or changed meanwhile is left as it is and ok is false.

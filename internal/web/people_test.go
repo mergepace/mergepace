@@ -179,7 +179,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 		return []string{"acme/app"}, nil
 	}
 	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads}
-	app.Router = nil // the Team page shows its People section without a plan to read
+	app.Router = nil // the Agents page shows its People section without a plan to read
 	app.Settings = &settings.Store{Base: app.Config}
 	site := httptest.NewUnstartedServer(nil)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: "http://" + site.Listener.Addr().String(),
@@ -318,7 +318,7 @@ func TestPeopleWhoMayDoWhat(t *testing.T) {
 		{"a login nobody has", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("ghost", "member"), 422, "GitHub has no account ghost. Check the login and try again."},
 		{"a role that isn't one", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("cat", "boss"), 422, peopleRoleText},
 		{"a repository isn't a level for roles", "owner", "POST", "/api/v1/levels/people?repo=acme/app", grant("cat", "member"), 400, peopleLevelText},
-		{"a project takes no role (#808)", "owner", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 410, store.ErrProjectNoRoles.Error()},
+		{"a group takes no role (#808)", "owner", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 410, store.ErrProjectNoRoles.Error()},
 		{"nor lists one", "owner", "GET", "/api/v1/levels/people?" + project, "", 410, store.ErrProjectNoRoles.Error()},
 		{"nor an invite", "owner", "POST", "/api/v1/levels/people/invites?" + project, `{"role":"viewer"}`, 410, store.ErrProjectNoRoles.Error()},
 		{"an Admin makes a Member link", "ana", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{"role":"member"}`, 201, ""},
@@ -965,7 +965,7 @@ func TestInviteByEmailOff(t *testing.T) {
 	if code != http.StatusConflict || out["detail"] != invitemail.ErrOff.Error() {
 		t.Errorf("%d %v", code, out)
 	}
-	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	_, body := ps.page("owner", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
 	mustNot(t, "tab", body, "invite-emails", "invite-email")
 }

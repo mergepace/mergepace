@@ -128,7 +128,7 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		s.failures++
 		s.failedAt = now
 		p.limit(l.ID, now.Add(FailWait(s.failures)))
-		r.saveOutcome(ctx, repo, rec.ID, launcher.ResultFailed, "", "The connection's secret can't be opened: paste it again under How agents start on the Team page.")
+		r.saveOutcome(ctx, repo, rec.ID, launcher.ResultFailed, "", "The connection's secret can't be opened: paste it again under Connections on the Agents page.")
 		endHandout()
 		log().Warn("dispatch: start", "result", string(launcher.ResultFailed), "why", "the connection's secret can't be opened")
 		return

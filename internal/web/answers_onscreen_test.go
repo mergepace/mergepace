@@ -26,10 +26,11 @@ func TestWholePageAnswersAskForTheFocus(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Mode = settings.ModeWatch }); err != nil {
 		t.Fatal(err)
 	}
+	// Asked, and refused, in the panel Who merges on Merging.
 	_, _, b := postAgentsForm(t, c, srv.URL, "/r/acme/app/mode", "", url.Values{"mode": {settings.ModeFull}})
-	has(t, b, `aria-labelledby="mode-ask-title"`+focusMark)
+	has(t, b, `aria-labelledby="panel-looser-title"`+focusMark)
 	_, _, b = postAgentsForm(t, c, srv.URL, "/r/acme/app/mode", "", url.Values{"mode": {"turbo"}})
-	has(t, section(t, b, "mode"), `role="alert"`+focusMark+`>Pick `)
+	has(t, panelOf(b), `<div`+focusMark+` class="ui-notice bad" role="alert"><p>Pick `)
 
 	srv, _, _, c, _, _ = webhookSite(t)
 	const add = "/r/acme/app/agents/launcher-new"

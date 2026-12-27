@@ -102,11 +102,11 @@ func TestProjectPageIsHome(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "home", page, `<a href="/w/acme">Workspace acme</a>`, `<span aria-current="page">Project Mobile app</span>`,
-			"Project: Mobile app", "1 repository. Nothing needs you.", projectNoSettingsText, `href="/r/acme/app"`)
+		wantIn(t, "home", page, `<a href="/w/acme">Workspace acme</a>`, `<span aria-current="page">Group Mobile app</span>`,
+			"Group: Mobile app", "1 repository. Nothing needs you.", projectNoSettingsText, `href="/r/acme/app"`)
 		wantNotIn(t, "home", page, `class="tabs"`, `href="`+projectPage+`/rules"`, `href="`+projectPage+`/team"`, `href="`+projectPage+`/people"`,
 			"Rules for every repository", "How much agents may do", "Try it", "?change=", "row-mode", "Locked by",
-			"Make a project", "Invite people", "acme/secret")
+			"Make a group", "Invite people", "acme/secret")
 		_, cards, _ := strings.Cut(page, `id="ws-home"`)
 		wantIn(t, "cards", cards, `href="/r/acme/app"`)
 		wantNotIn(t, "cards", cards, `href="/r/acme/web"`)
@@ -118,10 +118,10 @@ func TestProjectPageIsHome(t *testing.T) {
 			wantNotIn(t, "admin", page, `name="repo" value="acme/app"`)
 		}
 	}
-	// The workspace's Projects tab opens it.
+	// The groups of the workspace's Home open it.
 	o, _ := newProjectPageSite(t)
-	_, page := o.get("/w/acme/projects")
-	wantIn(t, "projects tab", page, `<a href="`+projectPage+`">Open<span class="sr-only"> project Mobile app</span></a>`)
+	_, page := o.get("/w/acme?open=group")
+	wantIn(t, "groups tab", page, `<a href="`+projectPage+`">Open<span class="sr-only"> group Mobile app</span></a>`)
 }
 
 // The old addresses of a project's tabs lead to its page, query kept; the
@@ -157,7 +157,7 @@ func TestProjectPageOldTabs(t *testing.T) {
 func TestProjectPageHistory(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
-	withAudit(o, pl, projectAuditLine("project renamed", "Renamed project Phone to Mobile app."))
+	withAudit(o, pl, projectAuditLine("project renamed", "Renamed group Phone to Mobile app."))
 	_, page := o.get(projectPage)
 	wantIn(t, "history", auditFold(t, page), "Download (CSV)")
 	r := o.signedIn(httptest.NewRequest(http.MethodGet, projectPage+"?audit=1", nil))
@@ -185,7 +185,7 @@ func TestProjectPageTakesNoSettings(t *testing.T) {
 		if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
 			t.Errorf("%s: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
 		}
-		wantIn(t, f.Get("act"), page, "Projects no longer hold settings: set it on the workspace or the repository.")
+		wantIn(t, f.Get("act"), page, "Groups no longer hold settings: set it on the workspace or the repository.")
 	}
 }
 

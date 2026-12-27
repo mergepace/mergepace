@@ -625,7 +625,7 @@ func repoRowOwner(ctx context.Context, tx pgx.Tx, level levels.Ref, repo *Reposi
 // shared budget became a workspace budget for the same repositories
 // (#805), and a project takes no new one (docs/design/workspace/README.md,
 // "API and MCP").
-var ErrProjectNoBudgets = errors.New("Projects no longer hold settings: set it on the workspace or the repository.")
+var ErrProjectNoBudgets = errors.New("Groups no longer hold settings: set it on the workspace or the repository.")
 
 // ErrProjectNoSettings refuses any setting at a project, in the same
 // sentence: a project's settings, rules for agents and pauses were copied
@@ -942,7 +942,7 @@ func (db *DB) MakeProjectWith(ctx context.Context, host, ownerID, orgName, name 
 		return Project{}, err
 	}
 	if host == "" || ownerID == "" {
-		return Project{}, errors.New("A project needs its organization's code host and owner ID. Read them from the code host again.")
+		return Project{}, errors.New("A group needs its organization's code host and owner ID. Read them from the code host again.")
 	}
 	id, err := newUUIDv7(time.Now())
 	if err != nil {
@@ -969,7 +969,7 @@ func (db *DB) MakeProjectWith(ctx context.Context, host, ownerID, orgName, name 
 			return err
 		}
 		if n >= MaxProjects {
-			return &RefusedError{Msg: fmt.Sprintf("This organization already has %d projects, the most it can have. Delete one it no longer needs, then make this one.", MaxProjects)}
+			return &RefusedError{Msg: fmt.Sprintf("This organization already has %d groups, the most it can have. Delete one it no longer needs, then make this one.", MaxProjects)}
 		}
 		// In the organization the code account is linked to (one is made
 		// for it when it has none).
@@ -982,10 +982,10 @@ func (db *DB) MakeProjectWith(ctx context.Context, host, ownerID, orgName, name 
 			return nameErr(err, name)
 		}
 		org := levels.Ref{Kind: levels.Org, ID: OrgKey(host, ownerID), Name: orgName}
-		if err := addAudit(ctx, tx, who, org, "project made", fmt.Sprintf("Made project %s.", name)); err != nil {
+		if err := addAudit(ctx, tx, who, org, "project made", fmt.Sprintf("Made group %s.", name)); err != nil {
 			return err
 		}
-		if err := addAudit(ctx, tx, who, p.Ref(), "project made", fmt.Sprintf("Made project %s.", name)); err != nil {
+		if err := addAudit(ctx, tx, who, p.Ref(), "project made", fmt.Sprintf("Made group %s.", name)); err != nil {
 			return err
 		}
 		if moves == nil {

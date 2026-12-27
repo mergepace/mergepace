@@ -435,7 +435,7 @@ func TestLevelsRoutingDetectionInstructions(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.Label, levels.Entry{Value: "org-task"})
 	fl.set(&fl.org, levelsOrg, levels.AgentDetection, levels.Entry{Value: levels.Detection{BranchPrefixes: []string{"bot-"}}, Lock: levels.Stricter})
 	fl.set(&fl.repo, levelsRepo, levels.AgentDetection, levels.Entry{Value: levels.Detection{Authors: []string{"helper"}}})
-	fl.setWorkspace(levels.Instructions, levels.Entry{Value: "Build {task} the project's way."})
+	fl.setWorkspace(levels.Instructions, levels.Entry{Value: "Build {task} the group's way."})
 	fl.setWorkspace(levels.ClaimMinutes, levels.Entry{Value: 45})
 	app.LevelsChanged()
 
@@ -456,7 +456,7 @@ func TestLevelsRoutingDetectionInstructions(t *testing.T) {
 	}
 	granted := time.Now()
 	res := route.Result{Status: route.Assigned, Task: &route.Task{Ref: "#7"}, Lease: &lease.Lease{Granted: granted, Expires: granted.Add(45 * time.Minute)}}
-	if got := app.instructions("acme/app", res); !strings.Contains(got, "Build #7 the project's way.") {
+	if got := app.instructions("acme/app", res); !strings.Contains(got, "Build #7 the group's way.") {
 		t.Fatalf("instructions: %q, want the project's", got)
 	}
 	fl.setFail(true)

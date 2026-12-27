@@ -24,7 +24,7 @@ func TestSetupButtonsShownToAdminsOnly(t *testing.T) {
 		removed, labelRow(), requireRow("ready"),
 	}}}
 	srv, _, _, c := setupSite(t, f)
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Give agents something to do", `action="/r/acme/app/setup/label"`, "Create the label", "Open issues on GitHub ↗",
 		"Require Mergepace&#39;s check", `action="/r/acme/app/setup/require"`, "Require it", "You can undo it here.", "Do it by hand on GitHub instead")
 	inOrder(t, body, "Other checks", "Every merge into main is blocked", "Review on GitHub ↗", `action="/r/acme/app/setup/unrequire"`, "Undo the requirement")
@@ -34,7 +34,7 @@ func TestSetupButtonsShownToAdminsOnly(t *testing.T) {
 	site, app := connectorApp(t, "write")
 	app.Setup = f
 	browser, _ := signIn(t, site, "good")
-	_, body = get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `method="post" action="/r/acme/app/setup/`) || !strings.Contains(body, "You can see the setup but not change it") {
 		t.Fatalf("a writer sees buttons, or no read-only line\n%s", body)
 	}
@@ -88,15 +88,15 @@ func TestSetupButtonsForAnAdmin(t *testing.T) {
 	if st := app.Settings.For("acme/app"); !slices.Equal(st.PutOff, []string{setupcheck.KeyRequired}) || st.UpdatedBy != "octo" {
 		t.Fatalf("put off: %+v by %q", st.PutOff, st.UpdatedBy)
 	}
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
-	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "One thing left") || !strings.Contains(body, "Setup (1)") {
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
+	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "One thing left") || !strings.Contains(body, ">1 left<") {
 		t.Fatalf("after Not now:\n%s", body)
 	}
 	pressOK(t, c, srv.URL, "show-again")
 	if st := app.Settings.For("acme/app"); len(st.PutOff) != 0 {
 		t.Fatalf("show again: %+v", st.PutOff)
 	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") {
 		t.Fatalf("after Show it again:\n%s", body)
 	}
@@ -156,7 +156,7 @@ func TestSetupAdminBypass(t *testing.T) {
 		requireRow("ready"), row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"), bypass,
 	}}}
 	srv, _, h, c := setupSite(t, f)
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `action="/r/acme/app/setup/require"`, "Require it", `name="admin_bypass" value="1">`, "Let admins merge by hand if Mergepace is down",
 		"Optional", "If Mergepace is down, nobody can merge here", "Looser: repository admins can merge without Mergepace&#39;s check.",
 		`action="/r/acme/app/setup/admin-bypass"`, `name="confirm" value="Looser: repository admins can merge without Mergepace&#39;s check."`, "Add an admin bypass")
@@ -183,7 +183,7 @@ func TestSetupAdminBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/setup" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/settings?repo=acme/app&open=setup" {
 		t.Fatalf("confirmed: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if w := h.written(); len(w) != 1 || !strings.HasPrefix(w[0], "PUT /repos/acme/app/rulesets/5 ") ||
@@ -214,7 +214,7 @@ func TestSetupOrgsNearCaps(t *testing.T) {
 		srv, app, _, c := setupSite(t, f)
 		withOrgUse(app, counts)
 		app.ServerAdmins = []string{admin}
-		_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+		_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 		return body
 	}
 
@@ -296,7 +296,7 @@ func TestSetupShowsOutboundToServerAdminsOnly(t *testing.T) {
 		srv, app, _, c := setupSite(t, f)
 		app.ServerAdmins = []string{admin}
 		app.outbound = o
-		_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+		_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 		return body
 	}
 

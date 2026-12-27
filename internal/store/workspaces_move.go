@@ -74,7 +74,7 @@ func (db *DB) MoveWorkspaceSource(ctx context.Context, from, to string, a worksp
 		if err := unlinkTx(ctx, tx, was, a, whoOf(by), func(left int64) string {
 			what := fmt.Sprintf("Moved %s to another workspace.", accountName(a))
 			if left > 0 {
-				what += fmt.Sprintf(" %d repositories left their projects.", left)
+				what += fmt.Sprintf(" %d repositories left their groups.", left)
 			}
 			return what
 		}); err != nil {

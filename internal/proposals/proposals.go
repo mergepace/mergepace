@@ -465,7 +465,7 @@ func Check(in Input) error {
 		}
 		d, ok := levels.Lookup(c.Setting)
 		if !ok {
-			return fmt.Errorf("There's no setting %q. Propose one of the settings on the Rules page.", c.Setting)
+			return fmt.Errorf("There's no setting %q. Propose one of the settings on the Merging page.", c.Setting)
 		}
 		if c.Value == nil || reflect.TypeOf(c.Value) != d.Type() {
 			return fmt.Errorf("The new value of %s isn't a value it can take. Send a value of its kind.", lowerFirst(d.Name))

@@ -87,7 +87,7 @@ func (s *Server) stopViewFor(repo string, policy mergerule.Policy, canEdit bool)
 // rulesJumps are the parts of the Rules page a link can ask to see
 // (?open=<name>): the Overview's links name the part in the query too,
 // because the server never sees the #anchor and the part sits in a fold.
-var rulesJumps = map[string]bool{moreJump: true, "recent": true, "pace": true, "planner": true, "approvers": true, "answers": true, agentsJump: true, principlesJump: true, agentRulesJump: true, tasksJump: true, noTestsJump: true, checklistJump: true, ciStatusesJump: true}
+var rulesJumps = map[string]bool{moreJump: true, "recent": true, "pace": true, "planner": true, "approvers": true, "answers": true, agentsJump: true, tasksJump: true, noTestsJump: true, ciStatusesJump: true}
 
 // rulesJump is the part ?open= names, or "" (an unknown name opens nothing).
 func rulesJump(r *http.Request) string {
@@ -386,14 +386,7 @@ func (s *Server) answersViewFor(ctx context.Context, repo string, p mergerule.Po
 		}
 		v.Cards = append(v.Cards, c)
 	}
-	v.Lines = ruleSentences(p, v.NoApprovers)
-	if v.NoApprovers {
-		if lines, ok := s.soloLines(ctx, repo, p); ok {
-			v.Lines = lines
-		}
-	}
-	markUnreadable(v.Lines, p, canEdit && !mergerule.TestsLineFirst(p))
-	s.markRiskyReviewers(ctx, repo, v.Lines, p, canEdit, v.Version)
+	v.Lines = linesInForce(ctx, s, repo, p, v.NoApprovers, canEdit, v.Version)
 	v.NoTestsUnreadable = unreadableNoTests(p)
 	if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
 		v.Guard, v.GuardServer = true, true
@@ -678,7 +671,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		}
 		changes := mergerule.Changes(cur, a)
 		if changes == nil {
-			out, problem = answerRefused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines in Customize instead (Change in Customize, under What's on now)."
+			out, problem = answerRefused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines on the page Folders with their own rule instead."
 			return
 		}
 		leaving, _ := answerOf(cur)
@@ -946,11 +939,11 @@ type undoLine struct {
 
 // undoStale is why an undo or a Restore saved nothing when the setting
 // changed after the page was shown: the page shows it as it is now.
-const undoStale = "Nothing was restored: this changed since the page was shown. Recent changes below shows it as it is now; Restore again if you still want to."
+const undoStale = "Nothing was restored: this changed since the page was shown. What changed here, in Settings, shows it as it is now; Restore again if you still want to."
 
 // undoWhyOwn is why an undo can't be offered when the rules carry the
 // repository's own file rules (mergeCarriesOwn, #3010).
-const undoWhyOwn = "Undo isn't available here: these rules include this repository's own file rules. Change them in Customize."
+const undoWhyOwn = "Undo isn't available here: these rules include this repository's own file rules. Change them on the page Folders with their own rule."
 
 // heldVersionsOf is the versions of the repository's own level now, read
 // fresh; nil while there is no settings history (no levels database, or

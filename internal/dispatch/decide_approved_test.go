@@ -406,10 +406,10 @@ func TestDecideApprovedAfterAnswerByReviewOrStartApproved(t *testing.T) {
 // bot's or an unknown author gets the same words (#3536).
 func TestStartApprovedWhyPersonAuthor(t *testing.T) {
 	t.Parallel()
-	if got := StartApprovedWhy(9, true); strings.Contains(got, "yourself") || !strings.Contains(got, "pick another account for a reviewer on the Team page") {
+	if got := StartApprovedWhy(9, true); strings.Contains(got, "yourself") || !strings.Contains(got, "pick another account for a reviewer on the Agents page") {
 		t.Errorf("person: %q", got)
 	}
-	if got := StartApprovedWhy(9, false); strings.Contains(got, "yourself") || !strings.Contains(got, "pick another account for a reviewer on the Team page") {
+	if got := StartApprovedWhy(9, false); strings.Contains(got, "yourself") || !strings.Contains(got, "pick another account for a reviewer on the Agents page") {
 		t.Errorf("not a person: %q", got)
 	}
 }

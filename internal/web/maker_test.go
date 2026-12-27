@@ -161,7 +161,7 @@ func TestOldTokenIsCheckedByLogin(t *testing.T) {
 	}
 }
 
-// #388: the Team tab says a token is stopped once its maker lost write.
+// #388: the Agents tab says a token is stopped once its maker lost write.
 func TestTokenStoppedLine(t *testing.T) {
 	t.Parallel()
 
@@ -275,7 +275,7 @@ func TestRepositoryOwnedKey(t *testing.T) {
 	// Mergepace has no record of is.
 	other, _, _ := app.Tokens.MakeOwned("acme/app", "rev", 5, now)
 	set("write")
-	if code, body := post(t, srv.URL+"/api/v1/can-merge", other, `{"repo":"acme/app","pr":42}`); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(body["error"]), "Team tab") {
+	if code, body := post(t, srv.URL+"/api/v1/can-merge", other, `{"repo":"acme/app","pr":42}`); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(body["error"]), "Agents tab") {
 		t.Fatalf("unlisted owned key: %d %s", code, body)
 	}
 }
@@ -351,7 +351,7 @@ func TestSweepChecksEveryOwnedKey(t *testing.T) {
 	}
 }
 
-// #1630: with sign-in on, the Team tab marks a key with no maker; a CI
+// #1630: with sign-in on, the Agents tab marks a key with no maker; a CI
 // job's start key isn't marked, and with sign-in off nothing is.
 func TestTokenStoppedMadeBeforeSignIn(t *testing.T) {
 	t.Parallel()

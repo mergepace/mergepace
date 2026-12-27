@@ -437,11 +437,11 @@ func TestExpectChainDecidesWithFloors(t *testing.T) {
 	if e, ok := expectChain(merges, f, nil); !ok || !e.Allowed {
 		t.Fatalf("no floors: %+v %v", e, ok)
 	}
-	e, ok := expectChain(merges, f, []rulesFloor{{name: "project Mobile app", policy: never, trusted: none}})
-	if !ok || e.Allowed || !strings.HasSuffix(e.Decided, ", from project Mobile app") {
+	e, ok := expectChain(merges, f, []rulesFloor{{name: "group Mobile app", policy: never, trusted: none}})
+	if !ok || e.Allowed || !strings.HasSuffix(e.Decided, ", from group Mobile app") {
 		t.Fatalf("a floor that never merges: %+v %v", e, ok)
 	}
-	e, ok = expectChain(merges, f, []rulesFloor{{name: "project Mobile app", policy: merges, trusted: none}})
+	e, ok = expectChain(merges, f, []rulesFloor{{name: "group Mobile app", policy: merges, trusted: none}})
 	if !ok || !e.Allowed || strings.Contains(e.Decided, "from") {
 		t.Fatalf("a floor that allows it too: %+v %v", e, ok)
 	}

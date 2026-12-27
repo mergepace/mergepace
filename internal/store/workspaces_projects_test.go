@@ -143,7 +143,7 @@ func TestUnlinkOrgLeavesProjects(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT summary FROM audit WHERE what = 'code account unlinked' ORDER BY at DESC LIMIT 1`).Scan(&detail); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(detail, "2 repositories left their projects") {
+	if !strings.Contains(detail, "2 repositories left their groups") {
 		t.Fatalf("audit = %q, want the count of repositories", detail)
 	}
 }

@@ -109,13 +109,13 @@ func TestRepoPage(t *testing.T) {
 		t.Fatalf("page: %d\n%s", code, body)
 	}
 	if code, body := get(t, c, srv.URL+"/r/acme/app/live"); code != http.StatusOK || !strings.Contains(body, "No agent is working here") ||
-		!strings.Contains(body, `href="/r/acme/app/agents"`) {
+		!strings.Contains(body, `href="/r/acme/app/agents?open=addagent"`) {
 		t.Fatalf("nobody working: %d\n%s", code, body)
 	}
 	app.Router.Next(context.Background(), "acme/app", "builder-1")
 	app.forgetLive()
 	code, body = get(t, c, srv.URL+"/r/acme/app/live")
-	if code != http.StatusOK || !strings.Contains(body, "builder-1") || !strings.Contains(body, "https://github.com/acme/app/issues/") {
+	if code != http.StatusOK || !strings.Contains(body, "builder-1") || !strings.Contains(body, "/r/acme/app/task/") {
 		t.Fatalf("with a claim: %d %s", code, body)
 	}
 	jobs := func() int { app.mu.Lock(); defer app.mu.Unlock(); return len(app.jobs) }

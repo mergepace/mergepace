@@ -171,7 +171,7 @@ func Flow(in FlowStripInput) FlowStrip {
 			// Work waits for agents that fewer run than the repository's
 			// own fewest: name that, not "nothing to change" (#6).
 			line += " Now " + plural(in.ReadyWaiting, "ready task", "ready tasks") + " waiting and " + plural(in.AgentsNow, "agent", "agents") +
-				" working: fewer than the fewest you set (" + strconv.Itoa(in.FewestAgents) + "). Check that your agents are connected on the Team page."
+				" working: fewer than the fewest you set (" + strconv.Itoa(in.FewestAgents) + "). Check that your agents are connected on the Agents page."
 		default:
 			line += " Nothing to change here yet."
 		}

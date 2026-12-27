@@ -29,11 +29,11 @@ func TestMoveProjectRepo(t *testing.T) {
 		t.Fatalf("stale move: %v, want ErrProjectsChanged", err)
 	}
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: other.ID, Who: alice}); err == nil ||
-		!strings.Contains(err.Error(), "account isn't connected to the project's workspace") {
+		!strings.Contains(err.Error(), "account isn't connected to the group's workspace") {
 		t.Fatalf("move to another organization: %v", err)
 	}
 	v, _ := db.SettingsVersion(ctx)
-	summary := `Moving fabrikam/app from project Client X to project Mobile app changes: Looser: "Anything else" was 1 person.`
+	summary := `Moving fabrikam/app from group Client X to group Mobile app changes: Looser: "Anything else" was 1 person.`
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: b.ID, Who: bob, Summary: summary}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMoveProjectRepo(t *testing.T) {
 	if c, _ := db.ReadChain(ctx, appRepo); c.Project != nil {
 		t.Fatalf("still in a project: %+v", c.Project)
 	}
-	if list, _ := db.AuditFor(ctx, repoRef(appRepo), 1); len(list) != 1 || list[0].Summary != `Moved fabrikam/app from project Mobile app to "Not in a project".` {
+	if list, _ := db.AuditFor(ctx, repoRef(appRepo), 1); len(list) != 1 || list[0].Summary != `Moved fabrikam/app from group Mobile app to "Not in a group".` {
 		t.Errorf("audit without a preview's lines: %+v", list)
 	}
 	// A deleted project is a change since the preview.
@@ -298,14 +298,14 @@ func TestMoveProjectReposAndMakeWithRepos(t *testing.T) {
 	// A repository of another organization: refused whole.
 	foreign := Repository{Host: "github.com", OwnerID: "999", RepoID: "5", OwnerLogin: "elsewhere", Name: "elsewhere/x"}
 	if _, err := db.MakeProjectWith(ctx, "github.com", "100", "fabrikam", "Mobile app", alice, &RepoMoves{Repos: []MovedRepo{{Repo: webRepo}, {Repo: foreign}}, Who: alice}); err == nil ||
-		!strings.Contains(err.Error(), "elsewhere/x: This repository's account isn't connected to the project's workspace") {
+		!strings.Contains(err.Error(), "elsewhere/x: This repository's account isn't connected to the group's workspace") {
 		t.Fatalf("make with another organization's repository: %v", err)
 	}
 	if ps, _ := db.Projects(ctx, "github.com", "100"); len(ps) != 1 {
 		t.Fatalf("a refused make left projects: %+v", ps)
 	}
 	v, _ := db.SettingsVersion(ctx)
-	summary := "Making project Mobile app with 2 repositories changes: Nothing gets looser."
+	summary := "Making group Mobile app with 2 repositories changes: Nothing gets looser."
 	p, err := db.MakeProjectWith(ctx, "github.com", "100", "fabrikam", "Mobile app", bob, &RepoMoves{Repos: both, Who: bob, Summary: summary})
 	if err != nil {
 		t.Fatal(err)

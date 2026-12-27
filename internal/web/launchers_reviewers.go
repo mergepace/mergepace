@@ -440,7 +440,7 @@ const (
 // compared only when something is held: a new key can only lift a hold).
 // unbound and fixable are reviewersWithoutRunsAs' answers, and heldNoOne
 // whether a launcher held for the same account runs as no one and is
-// changed by "Use my account for the reviewer launchers" (runsAsFixes,
+// changed by "Use my account for the reviewer connections" (runsAsFixes,
 // #2948), for the Setup page only (the dispatcher reads
 // ReviewersCantApprove itself).
 type sameAccountRead struct {
@@ -522,7 +522,7 @@ func (s *Server) forgetSameAccount(repo string) {
 // reviewers whose approvals can't count (heldReviewers): the same-account
 // one when any launcher is held for that, else the no-key one; the
 // no-runs_as one (reviewerRunsAsRow) when every launcher held for the same
-// account runs as no one and "Use my account for the reviewer launchers"
+// account runs as no one and "Use my account for the reviewer connections"
 // changes it (#2948), since that is its fix. ok is false
 // without the launcher store, when they can't be read, or when none is held:
 // the row only shows when Mergepace knows.
@@ -531,7 +531,7 @@ func (s *Server) forgetSameAccount(repo string) {
 // when a reviewer launcher that runs as no one had its last run's approval
 // refused (reviewersWithoutRunsAs): such a launcher is never held, since
 // Mergepace can't tell whose its runs are. fixable says whether "Use my
-// account for the reviewer launchers" has a launcher to change.
+// account for the reviewer connections" has a launcher to change.
 func (s *Server) reviewersHeldRow(ctx context.Context, repo string) (row setupcheck.Row, fixable, ok bool) {
 	read := s.reviewersRead(ctx, repo)
 	for _, why := range read.held {
@@ -603,7 +603,7 @@ func (s *Server) reviewersRead(ctx context.Context, repo string) sameAccountRead
 
 // heldNoOne reports whether every launcher in held (by ID, among
 // launchers) held for the same account runs as no one and fixes says
-// "Use my account for the reviewer launchers" changes it (#2948): false
+// "Use my account for the reviewer connections" changes it (#2948): false
 // when none is held for that, or one that isn't such a launcher is.
 func heldNoOne(held map[string]dispatch.CantApprove, launchers []launcher.Launcher, fixes func(launcher.Launcher) bool) bool {
 	found := false
@@ -638,7 +638,7 @@ func heldSameAccount(held map[string]dispatch.CantApprove, launchers []launcher.
 // runsAsFixes says whether reviewer launcher l gives its reviewer starts
 // no approval key only because it runs as no one (#2908): with runs_as
 // set, it would (givesApprovalKey). Only such a launcher is changed by
-// "Use my account for the reviewer launchers".
+// "Use my account for the reviewer connections".
 func (s *Server) runsAsFixes(l launcher.Launcher) bool {
 	if !l.ServesRole(launcher.RoleReviewer) || strings.TrimSpace(l.RunsAs) != "" || s.givesApprovalKey(l) {
 		return false
@@ -717,13 +717,13 @@ func (s *Server) reviewersWithoutRunsAs(ctx context.Context, repo string, launch
 // LauncherRunsAsSetter is a LauncherStore that gives a launcher that runs
 // as no one a login, its account ID and that person as its maker, and
 // changes nothing else (store.DB.SetLauncherRunsAs, #2908). *store.DB is
-// one. Without it, "Use my account for the reviewer launchers" changes
+// one. Without it, "Use my account for the reviewer connections" changes
 // nothing.
 type LauncherRunsAsSetter interface {
 	SetLauncherRunsAs(ctx context.Context, repo, id, login string, accountID int64) (bool, error)
 }
 
-// Messages of "Use my account for the reviewer launchers".
+// Messages of "Use my account for the reviewer connections".
 const (
 	runsAsNoSignIn  = "This needs sign-in with GitHub on this server, so Mergepace knows which account to use. Ask whoever runs it to turn sign-in on."
 	runsAsAdminOnly = "Only the repository's admins can do this."
@@ -741,7 +741,7 @@ func reviewerLauncherName(l launcher.Launcher) string {
 	return name + " · " + launcher.TierOf(l)
 }
 
-// reviewersRunAsMe is "Use my account for the reviewer launchers" on the
+// reviewersRunAsMe is "Use my account for the reviewer connections" on the
 // Setup page (POST /r/{owner}/{name}/setup/reviewers-run-as-me, #2908): a
 // repository admin signed in with GitHub, asked fresh (fail closed when
 // GitHub can't answer), gives each of repo's reviewer launchers that gets

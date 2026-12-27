@@ -363,7 +363,7 @@ const agentForgotten = "Forgotten. If it calls in again, it shows up as new."
 // looser.
 func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Forget an agent on Team.", http.StatusForbidden)
+		http.Error(w, "Forget an agent on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -377,7 +377,7 @@ func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	}
 	name := agentname.Stable(r.PostFormValue("agent"))
 	if name == "" || len(name) > agents.MaxName || notPlain(name) {
-		http.Error(w, "Pick the agent to forget from the Older list on Team, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the agent to forget from the Older list on Agents, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	match := func(a agentRow) bool { return a.Name == name && !a.IsLauncher }
@@ -543,6 +543,10 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ask := onlyKnownAsk(list, repo, postedConfirm(r)); ask != nil {
+			if r.PostForm.Has(panelField) { // its panel asked already, about other agents
+				http.Error(w, panelStale, http.StatusConflict)
+				return
+			}
 			s.repoPage(w, r.WithContext(context.WithValue(r.Context(), seenAskKey{}, ask)))
 			return
 		}

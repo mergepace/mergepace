@@ -371,7 +371,7 @@ func reportAnswer(list ...stats.Suggestion) statsAnswer {
 	return a
 }
 
-// changeShown is What to change for list as the Report shows it at now,
+// changeShown is the changes made and What to change for list as the Report shows it at now,
 // to a viewer who may undo or not, and the answer with its kinds set.
 func (x *applySite) changeShown(t *testing.T, now time.Time, mayUndo bool, list ...stats.Suggestion) (string, statsAnswer) {
 	t.Helper()
@@ -380,8 +380,10 @@ func (x *applySite) changeShown(t *testing.T, now time.Time, mayUndo bool, list 
 	v := &reportStatsView{Applied: reportAppliedOf("acme/app", 7, shown.window, func() bool { return mayUndo }), inWindow: shown.inWindow}
 	v.suggestions(x.app, "acme/app", a)
 	var b bytes.Buffer
-	if err := x.app.pageTemplates("report").ExecuteTemplate(&b, "report-change", v); err != nil {
-		t.Fatal(err)
+	for _, block := range []string{"report-applied", "report-change"} { // two panels: what it did, and what a person can do
+		if err := x.app.pageTemplates("report").ExecuteTemplate(&b, block, v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return html.UnescapeString(b.String()), a
 }
@@ -479,7 +481,7 @@ func TestSuggestionFoldersFirstAppliedAndUndone(t *testing.T) {
 		t.Errorf("no Undo offered:\n%s", body)
 	}
 	code, loc, body := undoSuggestionPost(t, x.site.URL, rows[0].ID)
-	if code != http.StatusSeeOther || loc != "/r/acme/app/report?days=14&undone=1#change" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/report?days=14&undone=1&open=rp6#learned" {
 		t.Fatalf("undo: %d %q\n%s", code, loc, body)
 	}
 	if on, set := foldersFirstSaved(x.fl); on || !set {

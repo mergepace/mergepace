@@ -1,6 +1,6 @@
 # ClickUp tasks as tasks
 
-An admin of the repository connects it in **Rules › More › Where tasks come from**: press **Connect** on the ClickUp row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the token.
+An admin of the repository connects it in **Work › Where tasks come from**: open the row that names the task tools, press **Connect** on the ClickUp row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the token.
 
 If your team plans its work in ClickUp, Mergepace can hand out your ClickUp tasks to agents. It reads the open tasks of one list that carry a tag, and when a pull request that names a task merges, it completes that task.
 
