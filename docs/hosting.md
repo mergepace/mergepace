@@ -231,8 +231,8 @@ repository's number itself: run it as `REPO_ID=<number> bash setup.sh …`, or
 type the number when it asks. Find it with `gh api repos/OWNER/REPO --jq .id`, or
 without `gh`: open the repository on GitHub, view the page source and search
 for `repository_id`. If a `legal/` folder with `privacy.md` and `terms.md` sits
-beside the script (the hosted app's own wording; or point `LEGAL_DIR` at
-yours), the script also puts them in Secret Manager, mounts them on the
+beside the script (your own wording: none comes with Mergepace; or point
+`LEGAL_DIR` at another folder that holds them), the script also puts them in Secret Manager, mounts them on the
 service as files and starts the server with a settings file that sets
 `privacy_file:` and `terms_file:` (see
 [Good to know](#good-to-know)). Without those two files, a new service's pages
@@ -254,8 +254,7 @@ editing the texts, say), run `bash setup.sh PROJECT_ID --pages`, with
 `app.pem` and changes nothing else. With the same texts and address, it makes
 no new revision, except while visitors aren't all sent to the latest revision
 (traffic pinned or split): then it makes one on every run, as the full script
-does. To use the texts on GitHub instead of a `legal/` folder, run
-it with `LEGAL_DIR=github` in front (it replaces the service's current texts). When
+does. When
 you change the address, the script deletes the old `MERGEPACE_SUPPORT_URL`
 secret only if it made that secret, nothing else uses it and all traffic goes
 to the latest revisions; otherwise it prints the command to delete it. If an
