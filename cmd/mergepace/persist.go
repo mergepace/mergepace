@@ -2363,27 +2363,16 @@ func (d handoffsDB) EndHandoff(ctx context.Context, repo, task string, through t
 var _ route.InterruptedStore = handoffsDB{}
 
 func (d handoffsDB) SaveInterrupted(ctx context.Context, repo string, st interrupted.Stop, keep time.Duration, most int) (interrupted.Stop, error) {
-	db := d.conn()
-	if db == nil {
-		return st, errNoDB
-	}
-	return db.SaveInterrupted(ctx, repo, st, keep, most)
+	return readOnDB(d.conn, func(db *store.DB) (interrupted.Stop, error) { return db.SaveInterrupted(ctx, repo, st, keep, most) })
 }
 
 func (d handoffsDB) InterruptedTasks(ctx context.Context, repo string, most int) ([]interrupted.Stop, error) {
-	db := d.conn()
-	if db == nil {
-		return nil, errNoDB
-	}
-	return db.InterruptedTasks(ctx, repo, most)
+	return readOnDB(d.conn, func(db *store.DB) ([]interrupted.Stop, error) { return db.InterruptedTasks(ctx, repo, most) })
 }
 
 func (d handoffsDB) EndInterrupted(ctx context.Context, repo, task string, through time.Time) error {
-	db := d.conn()
-	if db == nil {
-		return errNoDB
-	}
-	return db.EndInterrupted(ctx, repo, task, through)
+	_, err := readOnDB(d.conn, func(db *store.DB) (struct{}, error) { return struct{}{}, db.EndInterrupted(ctx, repo, task, through) })
+	return err
 }
 
 // repoListsDB is each person's saved list of repositories

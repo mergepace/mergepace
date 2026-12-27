@@ -755,11 +755,11 @@ type releaseNoteKey struct {
 // given back.
 type releaseNote struct {
 	at   time.Time
-	fast bool   // its agent ended at once: not counted
+	fast bool // its agent ended at once: not counted
 	// interrupted: its run stopped and the stop is saved
 	// (NoteInterrupted): not counted
 	interrupted bool
-	why  string // the agent's one line, "" for none
+	why         string // the agent's one line, "" for none
 }
 
 var releaseNotes = struct {

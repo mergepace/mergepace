@@ -13,6 +13,7 @@
 package interrupted
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -82,17 +83,18 @@ func After(prev *Stop, s Stop) Stop {
 func (s Stop) SetAside() bool { return s.InARow >= Most }
 
 // Memory keeps stops in memory, one per task of each repository, at most
-// most per repository (the oldest go first): for tests and for a server
-// without a database. The database keeps them otherwise.
+// most per repository (the oldest go first), with the methods of the
+// router's store (route.InterruptedStore): for tests. The database keeps
+// them on a server.
 type Memory struct {
 	mu   sync.Mutex
 	rows map[string][]Stop // by repository, lower case; newest first
 }
 
-// Save keeps s for repo, counted after the task's stop before it (After),
-// and returns it as kept. Stops saved more than keep before s.At, and past
-// most, the oldest, are dropped.
-func (m *Memory) Save(repo string, s Stop, keep time.Duration, most int) Stop {
+// SaveInterrupted keeps s for repo, counted after the task's stop before it
+// (After), and returns it as kept. Stops saved more than keep before s.At,
+// and past most, the oldest, are dropped.
+func (m *Memory) SaveInterrupted(_ context.Context, repo string, s Stop, keep time.Duration, most int) (Stop, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.rows == nil {
@@ -114,11 +116,11 @@ func (m *Memory) Save(repo string, s Stop, keep time.Duration, most int) Stop {
 		list = list[:max(most, 0)]
 	}
 	m.rows[key] = list
-	return s
+	return s, nil
 }
 
-// List is repo's stops, at most most, the newest first.
-func (m *Memory) List(repo string, most int) []Stop {
+// InterruptedTasks is repo's stops, at most most, the newest first.
+func (m *Memory) InterruptedTasks(_ context.Context, repo string, most int) ([]Stop, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	list := m.rows[strings.ToLower(repo)]
@@ -130,16 +132,24 @@ func (m *Memory) List(repo string, most int) []Stop {
 		s.Paths = slices.Clone(s.Paths)
 		out = append(out, s)
 	}
-	return out
+	return out, nil
 }
 
-// End drops repo's stop of task saved at or before through: a newer one is
-// kept.
-func (m *Memory) End(repo, task string, through time.Time) {
+// EndInterrupted drops repo's stop of task saved at or before through: a
+// newer one is kept.
+func (m *Memory) EndInterrupted(_ context.Context, repo, task string, through time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := strings.ToLower(repo)
 	m.rows[key] = slices.DeleteFunc(slices.Clone(m.rows[key]), func(o Stop) bool {
 		return strings.EqualFold(o.Task, task) && !o.At.After(through)
 	})
+	return nil
+}
+
+// List is repo's stops, at most most, the newest first (InterruptedTasks
+// without its context, for tests).
+func (m *Memory) List(repo string, most int) []Stop {
+	out, _ := m.InterruptedTasks(context.Background(), repo, most)
+	return out
 }

@@ -18,20 +18,7 @@ import (
 // the hand-offs, as the database does.
 type stoppedRuns struct {
 	*triedHandoffs
-	mem interrupted.Memory
-}
-
-func (m *stoppedRuns) SaveInterrupted(_ context.Context, repo string, s interrupted.Stop, keep time.Duration, most int) (interrupted.Stop, error) {
-	return m.mem.Save(repo, s, keep, most), nil
-}
-
-func (m *stoppedRuns) InterruptedTasks(_ context.Context, repo string, most int) ([]interrupted.Stop, error) {
-	return m.mem.List(repo, most), nil
-}
-
-func (m *stoppedRuns) EndInterrupted(_ context.Context, repo, task string, through time.Time) error {
-	m.mem.End(repo, task, through)
-	return nil
+	interrupted.Memory
 }
 
 // endedRun is a server with one claim on #5, made by a start's run.
@@ -168,7 +155,7 @@ func TestEndedRunIsInterrupted(t *testing.T) {
 			e.push(time.Minute, e.named)
 			tc.end(t, e)
 			settleBackground(t, e.app)
-			list := e.stops.mem.List("acme/app", 10)
+			list := e.stops.List("acme/app", 10)
 			if len(list) != 1 {
 				t.Fatalf("stops %+v, want one", list)
 			}
@@ -212,7 +199,7 @@ func TestEndedRunBranchNotSaved(t *testing.T) {
 				t.Fatalf("saved %+v", rows)
 			}
 			// Interrupted unless its work was handed in (#1467).
-			stops := e.stops.mem.List("acme/app", 10)
+			stops := e.stops.List("acme/app", 10)
 			if handedIn := tc.handedIn; handedIn != (len(stops) == 0) {
 				t.Fatalf("stops %+v, handed in %v", stops, handedIn)
 			}

@@ -24,7 +24,7 @@ import (
 type simStops struct {
 	mu       sync.Mutex
 	handoffs []route.Handoff
-	stops    interrupted.Memory
+	interrupted.Memory
 }
 
 func (m *simStops) SaveHandoff(_ context.Context, _ string, h route.Handoff, _ time.Duration, _ int) error {
@@ -44,19 +44,6 @@ func (m *simStops) EndHandoff(_ context.Context, _, task string, through time.Ti
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.handoffs = slices.DeleteFunc(m.handoffs, func(h route.Handoff) bool { return strings.EqualFold(h.Task, task) && !h.SavedAt.After(through) })
-	return nil
-}
-
-func (m *simStops) SaveInterrupted(_ context.Context, repo string, s interrupted.Stop, keep time.Duration, most int) (interrupted.Stop, error) {
-	return m.stops.Save(repo, s, keep, most), nil
-}
-
-func (m *simStops) InterruptedTasks(_ context.Context, repo string, most int) ([]interrupted.Stop, error) {
-	return m.stops.List(repo, most), nil
-}
-
-func (m *simStops) EndInterrupted(_ context.Context, repo, task string, through time.Time) error {
-	m.stops.End(repo, task, through)
 	return nil
 }
 
@@ -121,7 +108,7 @@ func TestStoppedRunIsContinued(t *testing.T) {
 
 			got := callSim(t, api.URL+"/api/v1/next", map[string]any{"repo": "acme/app", "agent": "builder-2"})
 			task, _ := got["task"].(map[string]any)
-			list := stops.stops.List("acme/app", 10)
+			list := stops.List("acme/app", 10)
 			if step == "pull request open" {
 				if len(list) != 0 || (task != nil && task["ref"] == "#2") {
 					t.Fatalf("with its pull request open: next %v, stops %+v; want #2 left to its pull request and nothing saved", got, list)

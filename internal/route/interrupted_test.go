@@ -26,22 +26,21 @@ func (m *memStops) SaveInterrupted(_ context.Context, repo string, s interrupted
 	if m.failStops {
 		return s, errors.New("database down")
 	}
-	return m.stops.Save(repo, s, keep, most), nil
+	return m.stops.SaveInterrupted(context.Background(), repo, s, keep, most)
 }
 
 func (m *memStops) InterruptedTasks(_ context.Context, repo string, most int) ([]interrupted.Stop, error) {
 	if m.failStops {
 		return nil, errors.New("database down")
 	}
-	return m.stops.List(repo, most), nil
+	return m.stops.InterruptedTasks(context.Background(), repo, most)
 }
 
 func (m *memStops) EndInterrupted(_ context.Context, repo, task string, through time.Time) error {
 	if m.failStops {
 		return errors.New("database down")
 	}
-	m.stops.End(repo, task, through)
-	return nil
+	return m.stops.EndInterrupted(context.Background(), repo, task, through)
 }
 
 // stopsFake has #20 (a/**) and #21 (b/**), and #22, which needs b/x.go:

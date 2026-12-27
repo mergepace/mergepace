@@ -86,7 +86,12 @@ func (db *DB) InterruptedTasks(ctx context.Context, repo string, most int) ([]in
 // through: a newer stop (saved after through, by another server copy) is
 // kept.
 func (db *DB) EndInterrupted(ctx context.Context, repo, task string, through time.Time) error {
-	_, err := db.pool.Exec(ctx, `DELETE FROM interrupted_tasks WHERE repo = $1 AND task = $2 AND saved_at <= $3`,
-		strings.ToLower(repo), strings.ToLower(task), through.UTC())
+	return db.endTaskRow(ctx, `DELETE FROM interrupted_tasks WHERE repo = $1 AND task = $2 AND saved_at <= $3`, repo, task, through)
+}
+
+// endTaskRow runs del, a delete of repo's row of task saved at or before
+// through ($1, $2 and $3: repo and task in lower case, as kept).
+func (db *DB) endTaskRow(ctx context.Context, del, repo, task string, through time.Time) error {
+	_, err := db.pool.Exec(ctx, del, strings.ToLower(repo), strings.ToLower(task), through.UTC())
 	return err
 }
