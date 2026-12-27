@@ -57,6 +57,10 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// teamMovedCookie names, for 10 seconds, the address teamMoved sent the browser
+// to.
+const teamMovedCookie = "mergepace_team_moved"
+
 // teamMoved is GET /r/{owner}/{name}/team, the page's address before: it
 // sends the browser on with the query, and the browser keeps the #part.
 func (s *Server) teamMoved(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +72,17 @@ func (s *Server) teamMoved(w http.ResponseWriter, r *http.Request) {
 	if q := r.URL.RawQuery; q != "" {
 		to += "?" + q
 	}
+	// The version before this one sends /agents here. While copies of both
+	// run, a browser sent on moments ago can come back: it gets the page.
+	if c, err := r.Cookie(teamMovedCookie); err == nil && c.Value == shortHash(to) {
+		if at, err := url.ParseRequestURI(to); err == nil {
+			page := r.Clone(r.Context())
+			page.URL, page.RequestURI = at, to
+			s.agentsPage(w, page)
+			return
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: teamMovedCookie, Value: shortHash(to), Path: "/", MaxAge: 10, HttpOnly: true, Secure: s.Auth != nil && s.Auth.Secure(), SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
