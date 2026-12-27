@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	secretpkg "github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -69,6 +70,21 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		log().Warn("dispatch: not started: the organization's key can't be read now; the next run tries again", "error", openErr)
 		return
 	}
+	// The one start a held account's try makes takes the try now, and says
+	// so (Broken never counts it); the platform's answer to it is kept on
+	// the hold (#1468). A start that isn't recorded gives the try back.
+	tried, ok := r.creditsTryOf(ctx, s, &rec, now, log())
+	if !ok {
+		return
+	}
+	recorded := false
+	if tried != nil {
+		defer func() {
+			if !recorded {
+				r.giveBackCreditsTry(ctx, *tried, now, log())
+			}
+		}()
+	}
 	// Record it before anything is sent. A start ID the repository already
 	// used (40 random bits: rare) gives its hand-out back and gets a new
 	// one, re-checked like the first. A launcher at a level is locked
@@ -104,7 +120,6 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 	}
 	if lk, ok := r.Store.(LauncherLocker); ok && l.Shared() {
 		ls, _ := r.Store.(LevelStore)
-		recorded := false
 		lerr := lk.WithLauncherLock(ctx, l.ID, func(lctx context.Context) error {
 			if ls != nil && !r.sharedRoom(lctx, repo, s, ls, now) {
 				held.add("a connection shared with other repositories is at its hourly limit, counting all of them", "launcher", l.ID)
@@ -120,7 +135,7 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		if !recorded {
 			return
 		}
-	} else if !record(ctx) {
+	} else if recorded = record(ctx); !recorded {
 		return
 	}
 
@@ -189,6 +204,9 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		}
 	}
 	r.saveOutcome(ctx, repo, rec.ID, result, out.RunID, detail)
+	if tried != nil {
+		r.noteCreditsAnswer(ctx, *tried, interrupted.Answer{At: now, Start: rec.ID, Result: string(result), Detail: detail})
+	}
 	if out.Broken != "" {
 		r.markBroken(ctx, repo, l, out.Broken)
 	}
@@ -196,6 +214,38 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		endHandout()
 	}
 	log().Info("dispatch: start", "result", string(result))
+}
+
+// creditsTryOf is the hold whose try s's start makes (nil when it makes
+// none), taken for it (takeCreditsTry) and named in rec's reason
+// (launcher.CreditsTryNote); false when the try was s's to make but this
+// run couldn't take it, so nothing is started.
+func (r *Runner) creditsTryOf(ctx context.Context, s *slot, rec *launcher.Start, now time.Time, log *slog.Logger) (*interrupted.AccountHold, bool) {
+	if !s.creditsTried {
+		return nil, true
+	}
+	s.creditsTried = false
+	h := *s.credits
+	if !r.takeCreditsTry(ctx, h, now, log) {
+		return nil, false
+	}
+	rec.Reason += launcher.CreditsTryNote
+	return &h, true
+}
+
+// noteCreditsAnswer keeps a, the platform's answer to a held account's
+// try, on its hold (cleaned there: interrupted.CleanAnswer), so what a
+// platform answers when an account is out of credits can be learned. A
+// save that fails is logged and changes nothing else.
+func (r *Runner) noteCreditsAnswer(ctx context.Context, h interrupted.AccountHold, a interrupted.Answer) {
+	if r.Credits == nil {
+		return
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	if err := r.Credits.NoteAccountAnswer(sctx, h.Account, h.Since, a); err != nil {
+		r.log().Warn("dispatch: the answer to a start checking an account's credits couldn't be saved", "start", a.Start, "error", err)
+	}
 }
 
 // markBroken marks l broken for the reason its kind gave (Outcome.Broken),

@@ -97,9 +97,7 @@ func (db *DB) PendingHandoffs(ctx context.Context, repo string, most int) ([]Pen
 // seen at through. A newer hand-off of the task (saved after through, by
 // another server copy) is kept.
 func (db *DB) EndPendingHandoff(ctx context.Context, repo, task string, through time.Time) error {
-	_, err := db.pool.Exec(ctx, `DELETE FROM pending_handoffs WHERE repo = $1 AND task = $2 AND saved_at <= $3`,
-		strings.ToLower(repo), strings.ToLower(task), through.UTC())
-	return err
+	return db.endTaskRow(ctx, `DELETE FROM pending_handoffs WHERE repo = $1 AND task = $2 AND saved_at <= $3`, repo, task, through)
 }
 
 // HandoffTry is when one try at opening a pending hand-off's pull request

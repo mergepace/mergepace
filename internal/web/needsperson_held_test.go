@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/plannertask"
@@ -161,5 +163,44 @@ func TestHeldTaskLinesErrorAgain(t *testing.T) {
 	}
 	if len(heldAllowable(rows)) != 0 || len(heldForAllow(rows)) != 0 || rows[0].Link != "/r/acme/app/task/err-abc" {
 		t.Fatalf("rows: %+v", rows)
+	}
+}
+
+// stoppedSite is taskSite with #55 set aside because its runs stopped
+// interrupted.Most times in a row with nothing new pushed (#1467), and no
+// claim of it given back.
+func stoppedSite(t *testing.T) (*httptest.Server, *Server, *http.Client) {
+	t.Helper()
+	srv, app, c, _ := taskSite(t, "write", givenBackIssues, config.Default().Ideas)
+	stops := &stoppedRuns{triedHandoffs: &triedHandoffs{}}
+	at := app.Now().Add(-time.Hour)
+	for i := range interrupted.Most {
+		s := interrupted.Stop{Task: "#55", Head: "abc123", Paths: []string{"web/a.go"}, At: at.Add(time.Duration(i) * time.Minute)}
+		if _, err := stops.SaveInterrupted(context.Background(), "acme/app", s, 24*time.Hour, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.Router.Handoffs = stops
+	app.Router.GiveBacks = &giveBackBook{saved: map[string][]route.GiveBack{}}
+	return srv, app, c
+}
+
+// A task set aside for its runs that stopped says so on Today, not that
+// builders gave it back, and keeps Hand it out again (#1467).
+func TestStoppedTaskNeedsYouSaysItsRunsStopped(t *testing.T) {
+	t.Parallel()
+	srv, app, c := stoppedSite(t)
+	if w := waitsFor(t, app, "#55"); w != route.GivenBackWaits {
+		t.Fatalf("#55: waits for %q, want set aside", w)
+	}
+	_, body := get(t, c, srv.URL+"/r/acme/app/live")
+	body = html.UnescapeString(body)
+	for _, want := range []string{"#55 “Flaky test”", "Its runs stopped 3 times in a row with nothing new pushed.", handOutForm + "#55", ">Hand it out again</button>"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("Needs you lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, heldWhyGivenBack) {
+		t.Fatalf("a stopped task says builders gave it back:\n%s", body)
 	}
 }

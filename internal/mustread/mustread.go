@@ -58,9 +58,17 @@ type Chosen struct {
 // only adds: nothing here removes a reference a higher level marked. At most
 // MaxCount fit and MaxChars of text over all; the rest go to DontFit.
 func Select(refs []Ref, role string, files []string) Chosen {
+	return SelectFor(refs, []string{role}, files)
+}
+
+// SelectFor is Select for a start that reads as any of roles: a builder on a
+// task of one kind reads as builder and builder/<kind>
+// (agentrules.BuilderRoles), so a reference naming only that kind is asked
+// for on its tasks and on no other.
+func SelectFor(refs []Ref, roles []string, files []string) Chosen {
 	var in []Ref
 	for _, r := range refs {
-		if r.MustRead && forRole(r, role) && forFiles(r, files) {
+		if r.MustRead && agentrules.RolesMatch(r.Roles, roles...) && forFiles(r, files) {
 			in = append(in, r)
 		}
 	}
@@ -85,10 +93,6 @@ func Select(refs []Ref, role string, files []string) Chosen {
 	}
 	return c
 }
-
-// forRole is whether r is for a start of role (agentrules.RoleMatches): a
-// reviewer of one kind also reads what names reviewer.
-func forRole(r Ref, role string) bool { return agentrules.RoleMatches(r.Roles, role) }
 
 func forFiles(r Ref, files []string) bool {
 	if len(r.Files) == 0 {

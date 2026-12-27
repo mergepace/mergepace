@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/todayline"
@@ -451,6 +452,9 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	case route.ReviewRoundsWaits:
 		return "Too many review rounds: hand it out again or split it", ui.StateStop
 	case route.GivenBackWaits:
+		if t.SetAsideForStops() {
+			return "Its runs stopped " + strconv.Itoa(interrupted.Most) + " times in a row with nothing new pushed: hand it out again or close it", ui.StateStop
+		}
 		return "Agents gave it back twice: hand it out again or close it", ui.StateStop
 	case route.TooBigWaits:
 		return "Too big: split it into smaller tasks", ui.StateStop

@@ -264,7 +264,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, secret string, re
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("The webhook answered %d: check that it uses the signing secret Mergepace made for this connection.", code)}, nil
 	default:
-		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("The webhook answered %d.", code)}, nil
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: launcher.RefusedLine("The webhook", code, resp.Body)}, nil
 	}
 }
 

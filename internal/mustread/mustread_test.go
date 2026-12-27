@@ -2,6 +2,7 @@ package mustread
 
 import (
 	"fmt"
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,36 @@ func TestLines(t *testing.T) {
 	want := "a received=true after=false,b received=false after=false,c received=false after=true,d received=true after=false"
 	if strings.Join(out, ",") != want {
 		t.Fatalf("lines %v, want %s", out, want)
+	}
+}
+
+// A must-read reference naming builder/<kind> is asked for only on tasks given
+// that kind; builder still means every task.
+func TestSelectForBuilderKinds(t *testing.T) {
+	t.Parallel()
+	refs := []Ref{
+		{ID: "1", Name: "db", MustRead: true, Roles: []string{"builder/database"}},
+		{ID: "2", Name: "all", MustRead: true, Roles: []string{"builder"}},
+	}
+	ids := func(roles []string) string {
+		s := ""
+		for _, r := range SelectFor(refs, roles, nil).List {
+			s += r.ID
+		}
+		return s
+	}
+	for name, c := range map[string]struct {
+		roles []string
+		want  string
+	}{
+		"no kind":       {agentrules.BuilderRoles(nil), "2"},
+		"another kind":  {agentrules.BuilderRoles([]string{"Design"}), "2"},
+		"the kind":      {agentrules.BuilderRoles([]string{"Database"}), "21"},
+		"a reviewer":    {[]string{"reviewer"}, ""},
+		"select is one": {[]string{"builder"}, "2"},
+	} {
+		if got := ids(c.roles); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

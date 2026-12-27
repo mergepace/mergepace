@@ -808,6 +808,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.RunReviews = lv.eff.Limits().RunReviews
 	}
 	f.Kinds = kindsInForce(lv, lerr, cfg.Kinds, own.Kinds)
+	f.FirstConnection = dispatch.FirstConnections(f.Kinds, freeTasksOf(queue))
 	f.ReviewEvents = s.Events.KeptLonger(repo)
 	// Tasks given back as already done wait for a reviewer of their own
 	// (#64): saved rows, no call to the git host.
@@ -1377,4 +1378,17 @@ func kindChanges(waiting []dispatch.PRHead, inFlight []route.InFlight, open []co
 		n := waiting[i].PR
 		waiting[i].Changes = &reviewkinds.Changes{Files: files[n], Labels: labels[n], Whole: read[n] && len(files[n]) < dispatch.HostFileCap}
 	}
+}
+
+// freeTasksOf is what dispatch.FirstConnections reads of queue's free
+// tasks (those waiting for nothing), in hand-out order: the queue already
+// read, no new read.
+func freeTasksOf(queue route.Queue) []dispatch.FreeTask {
+	var out []dispatch.FreeTask
+	for _, t := range queue.Tasks {
+		if t.WaitsFor == "" {
+			out = append(out, dispatch.FreeTask{Tier: dispatch.Tier(t.Tier), Paths: t.Paths, Labels: t.Labels()})
+		}
+	}
+	return out
 }

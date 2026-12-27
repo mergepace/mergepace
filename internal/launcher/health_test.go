@@ -111,6 +111,11 @@ func TestBroken(t *testing.T) {
 		return s
 	}
 	missed := func(ago time.Duration) Start { return start(ago, ResultSent, false) }
+	try := func(ago time.Duration) Start {
+		s := missed(ago)
+		s.Reason = "Starts a builder for new work." + CreditsTryNote
+		return s
+	}
 	cases := []struct {
 		name   string
 		starts []Start
@@ -127,6 +132,10 @@ func TestBroken(t *testing.T) {
 		{"failed between three missed", []Start{missed(time.Hour), start(90*time.Minute, ResultFailed, false), missed(2 * time.Hour), missed(3 * time.Hour)}, true},
 		{"still within the window", []Start{missed(9 * time.Minute), missed(2 * time.Hour), missed(3 * time.Hour)}, false},
 		{"just past the window", []Start{missed(CallInWindow), missed(2 * time.Hour), missed(3 * time.Hour)}, true},
+		// #1468: an account held for credits never marks its launchers as
+		// stopped: its tries that didn't call in don't count.
+		{"credits tries don't count", []Start{try(time.Hour), try(2 * time.Hour), try(3 * time.Hour), missed(4 * time.Hour)}, false},
+		{"credits tries between three missed", []Start{missed(time.Hour), try(90 * time.Minute), missed(2 * time.Hour), missed(3 * time.Hour)}, true},
 		{"a recent call-in within the window resets", []Start{start(time.Minute, ResultSent, true), missed(time.Hour), missed(2 * time.Hour), missed(3 * time.Hour)}, false},
 	}
 	for _, c := range cases {

@@ -1338,3 +1338,20 @@ func (d appEventsDB) DropAppEvents(ctx context.Context, appID int64) error {
 	}
 	return db.DropAppEvents(ctx, appID)
 }
+
+// launcherDB counts the runs that received each reference (#1230): without
+// it the Knowledge panel never shows "how often" a must-read was sent.
+var _ interface {
+	ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error)
+} = launcherDB{}
+
+// ReferenceReceiptCounts is how many runs of repo received each reference
+// since the time, from the saved receipts. nil when the database isn't
+// connected, so the panel leaves the count out.
+func (l launcherDB) ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error) {
+	db, err := l.db()
+	if err != nil {
+		return nil, nil
+	}
+	return db.ReferenceReceiptCounts(ctx, repo, since)
+}

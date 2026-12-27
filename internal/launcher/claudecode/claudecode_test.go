@@ -249,6 +249,10 @@ func TestAnswers(t *testing.T) {
 			w.WriteHeader(500)
 			io.WriteString(w, "BODY-WITH-DETAILS")
 		}, launcher.ResultFailed, 0, "", "Claude Code answered 500."},
+		{"500 with a reason", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(500)
+			io.WriteString(w, `{"error":{"type":"overloaded_error","message":"x"}}`)
+		}, launcher.ResultFailed, 0, "", "Claude Code answered 500 (overloaded_error)."},
 		{"redirect", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://example.net/elsewhere", http.StatusFound)
 		}, launcher.ResultFailed, 0, "", "The URL redirects; give the final address."},

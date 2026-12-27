@@ -127,6 +127,7 @@ type refRow struct {
 	ChangesCut  bool // more changed lines than are shown, or too long to compare
 	ChangesNote string
 	NotRead     bool // nothing read yet
+	Size        int  // characters of the pinned text, 0 while none is saved
 	Removed     bool // Remove this document was ticked in a form shown again
 	// Skill is set for a skill (skills.go): its name, when, the roles it
 	// is for in words, and its files that aren't SKILL.md or Markdown, in
@@ -242,11 +243,14 @@ type agentRulesView struct {
 	Stale                                    bool
 	Looser                                   []string
 	Confirm                                  string
-	NoSignIn                                 bool // adding references needs sign-in
-	Warning, Order                           string
-	MaxRules, MaxRefs                        int
-	MaxChars, MaxBlockChars                  int
-	Chars                                    int // the level's characters so far
+	// AskTitle and UseLabel are the question's line and yes button when
+	// they aren't the usual ones ("Let it read this document").
+	AskTitle, UseLabel      string
+	NoSignIn                bool // adding references needs sign-in
+	Warning, Order          string
+	MaxRules, MaxRefs       int
+	MaxChars, MaxBlockChars int
+	Chars                   int // the level's characters so far
 
 	// Add a skill (#179): its folder, name, when and roles, as posted.
 	NewSkillAddress, NewSkillName, NewSkillWhen string
@@ -367,6 +371,7 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 		if st, ok := byKey[r.Key()]; ok {
 			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastGood
 			row.NotRead = st.Pin == ""
+			row.Size = len([]rune(st.PinnedText))
 			row.Problem = st.Problem
 			if row.Skill {
 				row.Scripts = skillScripts(st.PinnedText)
@@ -865,8 +870,16 @@ type agentRulesForm struct {
 	refMust      map[int]bool
 	refRoles     map[int][]string
 	refRolesSent map[int]bool
+	// refOpts: the panel showed the version and files of a must-read
+	// reference (ref_opts), with refVersion and refFiles as posted.
+	refOpts    map[int]bool
+	refVersion map[int]string
+	refFiles   map[int]string
 	// newRef is a document or skill added in its panel, or put back by Undo.
 	newRef *agentrules.Reference
+	// widen is "Let it read this document" for the document it adds, when
+	// the workspace's connection may not read it yet (docwiden.go).
+	widen *docWiden
 }
 
 // readAgentRulesForm reads the posted form: rule fields are named by their
@@ -876,6 +889,7 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
+		refOpts: map[int]bool{}, refVersion: map[int]string{}, refFiles: map[int]string{},
 		refTitle: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
@@ -920,6 +934,12 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 			f.refRolesSent[n] = true
 		case "ref_role":
 			f.refRoles[n] = splitRoles(vals)
+		case "ref_opts":
+			f.refOpts[n] = true
+		case "ref_version":
+			f.refVersion[n] = vals[0]
+		case "ref_files":
+			f.refFiles[n] = vals[0]
 		}
 	}
 	return f
@@ -964,6 +984,9 @@ func formReferences(refs []agentrules.Reference, f agentRulesForm, owner, addedB
 		}
 		if f.refRolesSent[i] {
 			ref.Roles = postedRoles(f.refRoles[i])
+		}
+		if f.refOpts[i] {
+			ref.Version, ref.Files = f.refVersion[i], strings.FieldsFunc(f.refFiles[i], func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 		}
 		out = append(out, ref)
 	}
@@ -1098,7 +1121,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 		edit(v)
 	}
 	post := repoPath(repo) + "/rules/agent-rules"
-	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, Post: post}
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, UseLabel: v.UseLabel, Post: post}
 	switch {
 	case v.Stale:
 		res.Problem = panelStale
@@ -1275,6 +1298,14 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		problem(code, "Nothing was saved. "+why)
 		return
 	}
+	if ref, ok := f.newDoc(); ok {
+		levelID, slug := repoWorkspace(r.Context(), s, repo)
+		d, ok := widenOrRefuse(docWidenStep(r.Context(), s, r, ref, levelID, slug, repo))(problem)
+		if !ok {
+			return
+		}
+		f.widen = d
+	}
 	by, at := s.user(r), s.Now().UTC()
 	const (
 		saved = iota
@@ -1306,6 +1337,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		lines = agentRulesLooser(*st, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
+		lines = f.widen.looserLines(lines)
 		if len(lines) > 0 && f.confirm != looserKey(lines) {
 			out = ask
 			return
@@ -1332,11 +1364,20 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	case out == ask:
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
 			v.Looser, v.Confirm = lines, looserKey(lines)
+			if f.widen != nil {
+				v.AskTitle, v.UseLabel = f.widen.askTitle(), docconnect.WidenLabel
+			}
 		})
 		return
 	case out == unchanged:
 		s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Unchanged = true })
 		return
+	}
+	if f.widen != nil {
+		if code, why := repoWiden(s, r, repo, f.widen, wasRefs); why != "" {
+			problem(code, "Nothing was saved. "+why)
+			return
+		}
 	}
 	for _, l := range lines {
 		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
@@ -1350,6 +1391,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved, v.UndoFields = knowledge.Undo(wasRules, after.AgentRules, wasRefs, after.AgentReferences, agentRulesVersion(after))
+		if note := knowledge.FollowNow(wasRefs, after.AgentReferences); note != "" {
+			v.Saved += " " + note
+		}
 	})
 }
 

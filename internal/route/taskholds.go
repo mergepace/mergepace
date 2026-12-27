@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -159,9 +160,9 @@ func taskHoldSkip(t Task) (Skip, bool) {
 	case t.rounds > 0:
 		return Skip{Task: t.Ref, Kind: SkipReviewRounds, heldKey: strconv.Itoa(t.rounds),
 			With: fmt.Sprintf("set aside after %d review rounds: a person splits it or hands it out again", t.rounds)}, true
-	case t.givenBack > 0:
+	case t.givenBack != 0:
 		return Skip{Task: t.Ref, Kind: SkipGivenBack, heldKey: strconv.FormatInt(t.givenBackAt.Unix(), 10),
-			With: givenBackWith}, true
+			With: givenBackText(t)}, true
 	case t.bigMedian > 0:
 		return Skip{Task: t.Ref, Kind: SkipTooBig,
 			With: fmt.Sprintf("big task: about %s tokens, over this repository's biggest task (%s); split it", usage.Short(t.bigMedian), usage.Short(t.biggest))}, true
@@ -177,7 +178,7 @@ func taskHoldWaits(t Task) string {
 		return AlreadyDoneWaits
 	case t.rounds > 0:
 		return ReviewRoundsWaits
-	case t.givenBack > 0:
+	case t.givenBack != 0:
 		return GivenBackWaits
 	case t.bigMedian > 0:
 		return TooBigWaits
@@ -368,6 +369,20 @@ const GiveBacksMost = 2
 // says it.
 const givenBackWith = "given back twice with no pull request: a person hands it out again on Today, or closes it"
 
+// stoppedWith is a task set aside because its runs stopped
+// interrupted.Most times in a row with nothing new pushed, as a skip says
+// it.
+const stoppedWith = "its runs stopped %d times in a row with nothing new pushed: a person hands it out again on Today, or closes it"
+
+// givenBackText is the skip's words for t, set aside for its claims given
+// back (givenBack > 0) or its runs that stopped (givenBack < 0).
+func givenBackText(t Task) string {
+	if t.givenBack < 0 {
+		return fmt.Sprintf(stoppedWith, interrupted.Most)
+	}
+	return givenBackWith
+}
+
 // giveBackIO bounds one read or write of the saved give-backs.
 const giveBackIO = 5 * time.Second
 
@@ -419,6 +434,11 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	if note.fast {
 		return
 	}
+	// Nor is a claim whose run stopped with its task interrupted
+	// (interrupted.go, #1467): interrupted, not failed.
+	if note.interrupted {
+		return
+	}
 	// A claim given back while a pull request for the task is open was
 	// handed in, not given up on: it isn't saved. Only the cached read is
 	// used (no call to the git host); with none, it is saved and the
@@ -450,7 +470,11 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	defer cancel()
 	if err := r.GiveBacks.SaveGiveBack(ctx, repo, task, GiveBack{At: at, Mark: mark, Why: note.why}); err != nil {
 		r.logger().Warn("route: couldn't save a claim given back; it isn't counted", "repo", repo, "task", task, "err", err)
+		return
 	}
+	// A claim given back and counted ends the task's interrupted state:
+	// its files are no longer kept for a continuation.
+	r.endInterrupted(ctx, repo, task, at)
 }
 
 // waitsForPR is whether task has a saved wait for a pull request that is
@@ -502,7 +526,17 @@ func givenBackRun(list []GiveBack, mark string) (n int, last time.Time) {
 // started over (nil: none is known). An error when the give-backs can't be
 // read: the caller hands nothing out (fail closed).
 func (r *Router) markGiveBacks(ctx context.Context, repo string, snap *snapshot, tasks []Task) ([]Task, error) {
-	return r.markGiveBacksBy(ctx, repo, snap, tasks, taskMark)
+	return r.markAsideBy(ctx, repo, snap, tasks, taskMark)
+}
+
+// markAsideBy is markGiveBacksBy, then markStopped: a task set aside for
+// its claims given back, or for its runs that stopped.
+func (r *Router) markAsideBy(ctx context.Context, repo string, snap *snapshot, tasks []Task, markOf func(Task) string) ([]Task, error) {
+	tasks, err := r.markGiveBacksBy(ctx, repo, snap, tasks, markOf)
+	if err != nil {
+		return tasks, err
+	}
+	return r.markStopped(ctx, repo, snap, tasks)
 }
 
 // markGiveBacksBy is markGiveBacks with markOf saying each task's mark now
@@ -631,7 +665,7 @@ func (r *Router) givenBackClaim(ctx context.Context, repo, task string, paths []
 		t = Task{Ref: task, Paths: paths}
 		markOf = func(Task) string { return "" }
 	}
-	marked, err := r.markGiveBacksBy(ctx, repo, snap, []Task{t}, markOf)
+	marked, err := r.markAsideBy(ctx, repo, snap, []Task{t}, markOf)
 	if err != nil {
 		r.logger().Warn("route: couldn't read the claims given back; nothing is granted", "repo", repo, "task", task, "err", err)
 		return holdsUnread(), true
@@ -641,8 +675,12 @@ func (r *Router) givenBackClaim(ctx context.Context, repo, task string, paths []
 	}
 	s, _ := taskHoldSkip(marked[0])
 	held := Task{Ref: task, Paths: paths}
+	why := "builders gave it back twice in a row with no pull request"
+	if marked[0].givenBack < 0 {
+		why = fmt.Sprintf("its runs stopped %d times in a row with nothing new pushed", interrupted.Most)
+	}
 	return Result{Status: Wait, Why: NoFreeTask, Task: &held, Skipped: []Skip{s},
-		Reason: "Task " + task + " is set aside: builders gave it back twice in a row with no pull request. A person hands it out again on the repository's Today page, or closes it. Take another task with next_task, or stop here."}, true
+		Reason: "Task " + task + " is set aside: " + why + ". A person hands it out again on the repository's Today page, or closes it. Take another task with next_task, or stop here."}, true
 }
 
 // GivenBack says whether task is set aside in repo now because its claims
@@ -658,11 +696,11 @@ func (r *Router) GivenBack(ctx context.Context, repo, task string) (bool, error)
 	if !ok {
 		t, markOf = Task{Ref: task}, func(Task) string { return "" }
 	}
-	marked, err := r.markGiveBacksBy(ctx, repo, nil, []Task{t}, markOf)
+	marked, err := r.markAsideBy(ctx, repo, nil, []Task{t}, markOf)
 	if err != nil {
 		return false, err
 	}
-	return marked[0].givenBack > 0, nil
+	return marked[0].givenBack != 0, nil
 }
 
 // HandOutAgain starts task's claims given back over in repo: a person
@@ -672,9 +710,17 @@ func (r *Router) HandOutAgain(ctx context.Context, repo, task string) error {
 	if r.GiveBacks == nil {
 		return errors.New("route: this server keeps no claims given back")
 	}
+	now := r.now()
 	wctx, cancel := context.WithTimeout(ctx, giveBackIO)
 	defer cancel()
-	return r.GiveBacks.EndGiveBacks(wctx, repo, task, r.now())
+	if err := r.GiveBacks.EndGiveBacks(wctx, repo, task, now); err != nil {
+		return err
+	}
+	// Its runs' stops start over too (interrupted.go).
+	if st := r.interruptedStore(); st != nil {
+		return st.EndInterrupted(wctx, repo, task, now)
+	}
+	return nil
 }
 
 // Fast ends (#6509). A worker whose agent ends within two minutes of its
@@ -709,8 +755,11 @@ type releaseNoteKey struct {
 // given back.
 type releaseNote struct {
 	at   time.Time
-	fast bool   // its agent ended at once: not counted
-	why  string // the agent's one line, "" for none
+	fast bool // its agent ended at once: not counted
+	// interrupted: its run stopped and the stop is saved
+	// (NoteInterrupted): not counted
+	interrupted bool
+	why         string // the agent's one line, "" for none
 }
 
 var releaseNotes = struct {

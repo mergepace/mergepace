@@ -365,6 +365,10 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
 		return
 	}
+	widen, ok := widenOrRefuse(levelWidenStep(ctx, s, r, c, sp, f))(problem)
+	if !ok {
+		return
+	}
 	if agentrules.ReferencesChanged(ownRefs, nextRefs) {
 		if p := add(levels.References, nextRefs, len(nextRefs), []agentrules.Reference{}, refsVersion); p != nil {
 			problem(p.code, "Nothing was saved. "+p.detail)
@@ -383,9 +387,11 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			}
 		}
 	}
+	lines = widen.looserLines(lines)
 	if len(lines) > 0 && f.confirm != looserKey(lines) {
 		show(http.StatusOK, func(a *agentRulesView) {
 			a.askLooser(lines, a.Page)
+			widen.ask(a.LooserUI)
 			a.keepPosted(f)
 		})
 		return
@@ -398,6 +404,12 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		}
 		problem(p.code, "Nothing was saved. "+p.detail)
 		return
+	}
+	if widen != nil {
+		if code, why := levelWiden(ctx, s, r, c, widen, ownRefs, refsVersion); why != "" {
+			problem(code, "Nothing was saved. "+why)
+			return
+		}
 	}
 	by := s.user(r)
 	for _, l := range lines {

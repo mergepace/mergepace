@@ -374,6 +374,10 @@ func TestAnswers(t *testing.T) {
 			w.WriteHeader(500)
 			io.WriteString(w, "BODY-WITH-DETAILS")
 		}, launcher.ResultFailed, 0, "500"},
+		{"500 with a reason", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(500)
+			io.WriteString(w, `{"error":"queue_full"}`)
+		}, launcher.ResultFailed, 0, "answered 500 (queue_full)."},
 		{"401", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) }, launcher.ResultFailed, 0, "signing secret"},
 		{"404", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }, launcher.ResultFailed, 0, "404"},
 		{"redirect", func(w http.ResponseWriter, r *http.Request) {

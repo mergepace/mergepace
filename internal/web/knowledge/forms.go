@@ -107,7 +107,8 @@ func Undo(wasRules, rules []agentrules.Block, wasRefs, refs []agentrules.Referen
 		return name(wasRefs[j].Title) + " → removed", d.AgainDoc(wasRefs[j])
 	case refKind == changed:
 		r, at := wasRefs[j], "."+strconv.Itoa(j)
-		back = append(base, hidden("ref_title"+at, r.Title, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","))...)
+		back = append(base, hidden("ref_title"+at, r.Title, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","),
+			"ref_opts"+at, "1", "ref_version"+at, r.Version, "ref_files"+at, strings.Join(r.Files, "\n"))...)
 		return name(refs[j].Title) + " changed", back
 	}
 	return "house rules", nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -55,6 +56,11 @@ type heldRow struct {
 	// shown as data, never followed), at most maxHeldTodo.
 	GivenBack bool
 	Todo      []string
+	// Stopped: set aside the same way, but because its runs stopped
+	// interrupted.Most times in a row with nothing new pushed
+	// (route.Task.SetAsideForStops): its Why says so, and no builder's
+	// words are added to it.
+	Stopped bool
 	// ErrorAgain: a task made from an error that came back after its
 	// second fix (route.ErrorAgainWaits): no agent starts on it, and Today
 	// shows it as set aside (setAsideLines) until a person hands it out
@@ -68,6 +74,13 @@ type heldRow struct {
 // heldWhyGivenBack is what a task set aside for its claims given back
 // says.
 const heldWhyGivenBack = "Builders gave it back twice with no pull request."
+
+// heldWhyStopped is what a task set aside because its runs stopped
+// interrupted.Most times in a row with nothing new pushed says
+// (route.Task.SetAsideForStops).
+func heldWhyStopped() string {
+	return "Its runs stopped " + strconv.Itoa(interrupted.Most) + " times in a row with nothing new pushed."
+}
 
 // heldWhyErrorAgain is what a task whose error came back after its second
 // fix says.
@@ -95,6 +108,11 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 		switch {
 		case q.WaitsFor == route.GivenBackWaits:
 			row.Why, row.GivenBack, row.Todo = heldWhyGivenBack, true, uncheckedDoneWhen(q.Check.Body)
+			if q.SetAsideForStops() {
+				// No builder gave it back: its runs stopped, so no
+				// builder's words are added to it (withGiveBackWhys).
+				row.Why, row.Stopped = heldWhyStopped(), true
+			}
 		case q.WaitsFor == route.ErrorAgainWaits:
 			row.Why, row.ErrorAgain = heldWhyErrorAgain, true
 			if row.Link == "" {
@@ -175,7 +193,7 @@ func heldInWorkLine(why string, pr int) string {
 func (s *Server) withGiveBackWhys(ctx context.Context, repo string, rows []heldRow) []heldRow {
 	var refs []string
 	for _, h := range rows {
-		if h.GivenBack {
+		if h.GivenBack && !h.Stopped {
 			refs = append(refs, h.Ref)
 		}
 	}
@@ -188,7 +206,7 @@ func (s *Server) withGiveBackWhys(ctx context.Context, repo string, rows []heldR
 		return rows
 	}
 	for i, h := range rows {
-		if said := givenBackSaid(whys[h.Ref]); h.GivenBack && said != "" {
+		if said := givenBackSaid(whys[h.Ref]); h.GivenBack && !h.Stopped && said != "" {
 			rows[i].Why = h.Why + " " + said
 		}
 	}

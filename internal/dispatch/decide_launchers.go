@@ -3,8 +3,16 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // RepoIDReader is a Store that reads a repository's current code host and
@@ -59,4 +67,310 @@ func (r *Runner) replacedLaunchers(ctx context.Context, repo string, launchers [
 		gone[l.ID] = ReplacedWhy
 	}
 	return gone
+}
+
+// KindConnection is the connection a kind of work names for its builders
+// to try first, and that kind's name.
+type KindConnection struct {
+	Kind       string
+	Connection string
+}
+
+// FreeTask is what FirstConnections reads of one free task: its tier, and
+// the paths and labels that call the kinds of work. Files and labels only:
+// never the task's text.
+type FreeTask struct {
+	Tier   Tier
+	Paths  []string
+	Labels []string
+}
+
+// FirstConnections is, per tier, the connection named by the first free
+// task of that tier (free, in hand-out order: the one a builder of that
+// tier takes first): the first of the kinds it calls (reviewkinds.ForTask,
+// the same kinds its builder is told) that names a connection. A tier whose
+// first task names none has no entry, nor does a task with no tier (the
+// fix-main task). Nil when no kind in force names a connection.
+func FirstConnections(ks []reviewkinds.Kind, free []FreeTask) map[Tier]KindConnection {
+	named := false
+	for _, k := range ks {
+		named = named || (k.Builders != nil && strings.TrimSpace(k.Builders.Connection) != "")
+	}
+	if !named {
+		return nil
+	}
+	var out map[Tier]KindConnection
+	seen := map[Tier]bool{}
+	for _, t := range free {
+		if t.Tier == "" || seen[t.Tier] {
+			continue
+		}
+		seen[t.Tier] = true
+		for _, k := range reviewkinds.ForTask(ks, reviewkinds.Task{Paths: t.Paths, Labels: t.Labels}) {
+			if c := strings.TrimSpace(k.Builders.Connection); c != "" {
+				if out == nil {
+					out = map[Tier]KindConnection{}
+				}
+				out[t.Tier] = KindConnection{Kind: k.Name, Connection: c}
+				break
+			}
+		}
+	}
+	return out
+}
+
+// connectionFirst starts new work s through the connection its first free
+// task's kind of work names (RepoFacts.FirstConnection), while that one has
+// a free place: usable now (BuilderLaunchers: not paused, broken, gone or
+// at its limits), of the task's tier or stronger, and not already starting
+// someone this run. Otherwise s is left as it was, so any other connection
+// takes the task at once: an order, not a condition, and the same when its
+// place is gone by the time the run starts it (Preferred, pickFor). The
+// start counts in
+// the same limits and budgets as any other (start), and its line says why
+// this connection was picked.
+func (d *decider) connectionFirst(s *StartRequest) {
+	kc, ok := d.f.FirstConnection[ParseTier(string(s.Tier))]
+	if !ok || kc.Connection == "" {
+		return
+	}
+	for _, st := range d.out.Starts {
+		if strings.EqualFold(st.Launcher, kc.Connection) {
+			return // its place is taken this run
+		}
+	}
+	for _, l := range d.f.BuilderLaunchers {
+		if !strings.EqualFold(l.ID, kc.Connection) || !TierAtMost(s.Tier, l.Tier) {
+			continue
+		}
+		s.Launcher, s.LauncherTier = l.ID, ParseTier(string(l.Tier))
+		s.Preferred = fmt.Sprintf(" Started through %s: the first free task is %s work, which goes to that connection first.", l.ID, kc.Kind)
+		s.Reason += s.Preferred
+		return
+	}
+}
+
+// Through is s as started through launcher id: a launcher s only preferred
+// (Preferred) that isn't id leaves s naming none, without the sentence that
+// said it was picked.
+func (s StartRequest) Through(id string) StartRequest {
+	if s.Preferred == "" || s.Launcher == id {
+		return s
+	}
+	s.Reason = strings.Replace(s.Reason, s.Preferred, "", 1)
+	s.Launcher, s.LauncherTier, s.Preferred = "", ParseTier(string(s.Tier)), ""
+	return s
+}
+
+// CreditStore keeps the accounts held for credits (interrupted.AccountHold;
+// docs/design/resume/README.md, section 5; #1468): *store.DB through
+// cmd/mergepace, interrupted.AccountMemory with the stops in tests. Without
+// it (Runner.Credits nil) no account is held.
+type CreditStore interface {
+	// CreditStops is repo's runs that stopped for credits, received from
+	// since on, the newest first, each as a fresh hold of its account.
+	CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error)
+	// HoldAccount keeps a stop for its account (interrupted.MergeStop).
+	HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error)
+	// AccountHolds is the holds of accounts and those that keep one of
+	// launchers (interrupted.AccountHold.Launchers).
+	AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error)
+	// TakeAccountTry takes the try at now of account's hold since since
+	// while its latest try is still prev; true when this call took it.
+	TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error)
+	// FreeAccount frees account's hold since since at at.
+	FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error)
+	// NoteAccountAnswer keeps the platform's answer to a try.
+	NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error
+	// NoteAccountLaunchers adds launcher IDs to account's hold since since.
+	NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error
+}
+
+// creditStopsRead is how far back each run reads its repository's stops for
+// credits. A stop already kept changes nothing (interrupted.MergeStop), so
+// it is read again without a write.
+const creditStopsRead = 6 * time.Hour
+
+// creditHolds holds the launchers in p whose runs sign in as an account
+// held for credits (pool.creditsHold), after saving repo's new stops for
+// credits as holds. A hold is freed once a run of its account started
+// after the stop called in (a start among starts). When its try is due
+// for repo (interrupted.AccountHold.TryAt: the repository whose run
+// stopped first, then any other), one of the account's launchers here that
+// could start a builder may make it; the try is taken only when that start
+// is made (takeCreditsTry). The run wakes at the next try or follow. Holds
+// only ever take launchers away from the run: the budget, the pace, a
+// pause and Watch only still decide every start, the try's included. A
+// read or a save that fails stops the run (nothing is started).
+func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts []launcher.Start, now time.Time) error {
+	cs := r.Credits
+	if cs == nil {
+		return nil
+	}
+	stops, err := cs.CreditStops(ctx, repo, now.Add(-creditStopsRead))
+	if err != nil {
+		return err
+	}
+	accounts := launcherAccounts(p, starts)
+	var logins, ids []string
+	for _, s := range p.slots {
+		ids = append(ids, s.l.ID)
+		if a := accounts[s.l.ID]; a != "" {
+			logins = append(logins, a)
+		}
+	}
+	for _, s := range stops {
+		logins = append(logins, s.Account)
+	}
+	list, err := cs.AccountHolds(ctx, logins, ids)
+	if err != nil {
+		return err
+	}
+	holds := map[string]interrupted.AccountHold{}
+	for _, h := range list {
+		holds[h.Account] = h
+	}
+	for _, s := range slices.Backward(stops) { // the oldest first
+		prev, ok := holds[strings.ToLower(s.Account)]
+		if _, changed := interrupted.MergeStop(ptrIf(prev, ok), s); !changed {
+			continue
+		}
+		h, err := cs.HoldAccount(ctx, s)
+		if err != nil {
+			return err
+		}
+		holds[h.Account] = h
+		r.log().Info("dispatch: a run stopped for credits: its account's connections wait", "repo", repo, "start", s.Start)
+	}
+	for _, account := range slices.Sorted(maps.Keys(holds)) {
+		h := holds[account]
+		if err := r.keepHeldLaunchers(ctx, p, &h, accounts); err != nil {
+			return err
+		}
+		if !h.Freed() {
+			if at, ok := calledInSince(starts, account, h.Since); ok {
+				if _, err := cs.FreeAccount(ctx, account, h.Since, at); err != nil {
+					return err
+				}
+				h.FreedAt = at
+			}
+		}
+		if h.Over(now) {
+			continue
+		}
+		p.creditsHold(h, accounts, h.TryDueFor(repo, now), now)
+		r.wakeAt(repo, p.creditsWake(account, repo, now), now)
+	}
+	return nil
+}
+
+// takeCreditsTry takes h's due try for the start about to be made through
+// it (TakeAccountTry: one across repositories and server copies), only
+// once the run knows it makes that start, so a run with nothing to start
+// leaves the try due. It says whether this run took it; a read that fails
+// is logged and counts as not taken (nothing is started).
+func (r *Runner) takeCreditsTry(ctx context.Context, h interrupted.AccountHold, now time.Time, log *slog.Logger) bool {
+	if r.Credits == nil {
+		return false
+	}
+	took, err := r.Credits.TakeAccountTry(ctx, h.Account, h.Since, h.TriedAt, now)
+	if err != nil {
+		log.Warn("dispatch: not started: the try of an account out of credits couldn't be taken; the next run tries again", "error", err)
+		return false
+	}
+	if !took {
+		log.Info("dispatch: not started: another run took the try of the account out of credits")
+	}
+	return took
+}
+
+// giveBackCreditsTry gives back h's try taken at now when its start
+// wasn't made after all (it no longer fits a budget, its record failed):
+// the try is due again, as it was. A save that fails is logged; the try
+// then waits its usual time.
+func (r *Runner) giveBackCreditsTry(ctx context.Context, h interrupted.AccountHold, now time.Time, log *slog.Logger) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	if _, err := r.Credits.TakeAccountTry(sctx, h.Account, h.Since, now, h.TriedAt); err != nil {
+		log.Warn("dispatch: the try of an account out of credits couldn't be given back; it comes again at its usual time", "error", err)
+	}
+}
+
+// keepHeldLaunchers maps the launchers h keeps (Launchers) to its account
+// in accounts, where no newer start says otherwise, and saves on h the IDs
+// of p's launchers accounts maps to it that h doesn't keep yet: so they
+// stay held once the starts that showed their account are older than a run
+// reads. While h is held only; a save that fails stops the run.
+func (r *Runner) keepHeldLaunchers(ctx context.Context, p *pool, h *interrupted.AccountHold, accounts map[string]string) error {
+	if h.Freed() {
+		return nil
+	}
+	for _, id := range h.Launchers {
+		if accounts[id] == "" {
+			accounts[id] = h.Account
+		}
+	}
+	var ids []string
+	for _, s := range p.slots {
+		if accounts[s.l.ID] == h.Account && !slices.Contains(h.Launchers, s.l.ID) {
+			ids = append(ids, s.l.ID)
+		}
+	}
+	next, added := h.WithLaunchers(ids)
+	if !added {
+		return nil
+	}
+	if err := r.Credits.NoteAccountLaunchers(ctx, h.Account, h.Since, ids); err != nil {
+		return err
+	}
+	*h = next
+	return nil
+}
+
+// launcherAccounts is, per launcher ID of p, the account its runs sign in
+// as (lower case): the connector login of its newest start among starts
+// that called in with one, else the account it says its runs use
+// (launcher.Launcher.RunsAs). A launcher with neither isn't known to use
+// any.
+func launcherAccounts(p *pool, starts []launcher.Start) map[string]string {
+	out := map[string]string{}
+	for _, s := range p.slots {
+		if s.l.RunsAs != "" {
+			out[s.l.ID] = strings.ToLower(s.l.RunsAs)
+		}
+	}
+	newest := map[string]time.Time{}
+	for _, st := range starts {
+		if st.MCPLogin == "" || st.CalledIn.IsZero() {
+			continue
+		}
+		if at, seen := newest[st.LauncherID]; seen && !st.At.After(at) {
+			continue
+		}
+		out[st.LauncherID], newest[st.LauncherID] = strings.ToLower(st.MCPLogin), st.At
+	}
+	return out
+}
+
+// calledInSince is the first call-in among starts made after since whose
+// run signed in as account: a run of the account working again.
+func calledInSince(starts []launcher.Start, account string, since time.Time) (time.Time, bool) {
+	var first time.Time
+	for _, st := range starts {
+		if st.CalledIn.IsZero() || !st.At.After(since) || !strings.EqualFold(st.MCPLogin, account) {
+			continue
+		}
+		if first.IsZero() || st.CalledIn.Before(first) {
+			first = st.CalledIn
+		}
+	}
+	return first, !first.IsZero()
+}
+
+// ptrIf is &v when ok, else nil.
+func ptrIf[T any](v T, ok bool) *T {
+	if !ok {
+		return nil
+	}
+	return &v
 }

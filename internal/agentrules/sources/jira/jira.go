@@ -114,7 +114,7 @@ func placeSite(conn integration.Connection) (site, error) {
 	if checkEmail(email) != nil {
 		return site{}, errors.New("The connection has no usable account email. Give the email of the Jira account that made the API token, like you@example.com.")
 	}
-	return site{base: base, email: email, projects: splitLines(conn.Scope[ScopeKey])}, nil
+	return site{base: base, email: email, projects: sources.EntryLines(conn.Scope[ScopeKey])}, nil
 }
 
 // Within says, with no call, whether the issue at address is in one of
@@ -128,6 +128,18 @@ func (j *Jira) Within(conn integration.Connection, address string) error {
 		return err
 	}
 	return s.reaches(issueKey.FindStringSubmatch(strings.TrimSpace(address))[1])
+}
+
+// Entry is the project conn must list to read the issue at address: the
+// one its key names. A connection with no usable site places nothing.
+func (j *Jira) Entry(conn integration.Connection, address string) (string, string, error) {
+	if err := j.Check(address); err != nil {
+		return "", "", err
+	}
+	if _, err := placeSite(conn); err != nil {
+		return "", "", err
+	}
+	return ScopeKey, issueKey.FindStringSubmatch(strings.TrimSpace(address))[1], nil
 }
 
 // reaches refuses a project the connection doesn't list.
@@ -179,22 +191,12 @@ func checkEmail(v string) error {
 // checkProjects is the projects scope's check: project keys, one per line.
 // An empty list is allowed: such a connection reads nothing.
 func checkProjects(v string) error {
-	for _, p := range splitLines(v) {
+	for _, p := range sources.EntryLines(v) {
 		if !projectKey.MatchString(p) {
 			return errors.New("A Jira project key is letters and digits, like MOB. Put one on each line.")
 		}
 	}
 	return nil
-}
-
-func splitLines(v string) []string {
-	var out []string
-	for _, l := range strings.Split(v, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 // Name is "jira-docs".

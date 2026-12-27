@@ -25,6 +25,12 @@ const (
 	// of a name (builder-s-a); NewStartID makes 10.
 	startIDMinHex = 4
 	startIDMaxHex = 32
+	// CreditsTryNote ends the reason of the one start Mergepace makes to
+	// check whether a held account's credits are back
+	// (docs/design/resume/README.md, section 5; #1468). Broken never counts
+	// such a start that didn't call in: an account out of credits never
+	// marks its launchers as stopped.
+	CreditsTryNote = " It checks whether its account's credits are back."
 )
 
 // StartIDFromAgent reads the start ID at the end of an agent name: a run
@@ -67,7 +73,8 @@ func StartIDFromAgent(name string) (base, startID string, ok bool) {
 // CallInWindow never called in. A start that called in resets the count.
 // Starts that failed or were limited don't count either way (the launcher
 // refused them, so no run was expected), and neither do starts still
-// within CallInWindow with no call-in yet. Pass only that launcher's
+// within CallInWindow with no call-in yet, nor the tries of an account held
+// for credits (CreditsTryNote) that didn't call in. Pass only that launcher's
 // starts, in any order.
 //
 // The reason is BrokenReason, or, when start_info refused every one of
@@ -85,6 +92,8 @@ func Broken(starts []Start, now time.Time) (bool, string) {
 		case s.Result != ResultSent && s.Result != ResultPending:
 			continue
 		case now.Sub(s.At) < CallInWindow:
+			continue
+		case strings.HasSuffix(s.Reason, CreditsTryNote):
 			continue
 		}
 		if missed == 0 {

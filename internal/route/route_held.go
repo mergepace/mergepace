@@ -347,6 +347,7 @@ func (r *Router) KeepPaths(ctx context.Context, repo, ref string, paths []string
 	// The save is done: work the tier out even if the request ends now.
 	rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), keptStoreWait)
 	risky := r.riskyPaths(rctx, repo)
+	kinds, kindsErr := r.kindsFor(rctx, repo)
 	rcancel()
 	key, low := strings.ToLower(repo), strings.ToLower(ref)
 	kept := map[string][]string{low: slices.Clone(paths)}
@@ -363,7 +364,7 @@ func (r *Router) KeepPaths(ctx context.Context, repo, ref string, paths []string
 	if !ok {
 		return nil
 	}
-	if cfgErr != nil {
+	if cfgErr != nil || kindsErr != nil {
 		// The tier can't be worked out again: the next read sets both.
 		delete(r.tasks, key)
 		return nil
@@ -377,7 +378,7 @@ func (r *Router) KeepPaths(ctx context.Context, repo, ref string, paths []string
 		applyKept(list[i:i+1], kept, nil)
 		if !list[i].late {
 			tc := cfg.Tasks
-			list[i].Tier = TaskTier(list[i].labels, list[i].Paths, risky, tc.StrongLabel, tc.LightLabel)
+			list[i].Tier = newTiers(risky, tc.StrongLabel, tc.LightLabel).withKinds(kinds).of(list[i].labels, list[i].Paths)
 		}
 		return list
 	}

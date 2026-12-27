@@ -435,3 +435,20 @@ func PinOf(ref Reference, pin string) string {
 	}
 	return ref.Ref() + "@" + pin
 }
+
+// CheckReferenceKinds refuses a save of refs whose roles name a kind of
+// work (reviewer/<kind>, builder/<kind>) that isn't in force: inForce are
+// the kinds' names at the level, the levels above included. The message
+// names the kinds that are. References that name no kind pass.
+func CheckReferenceKinds(where string, refs []Reference, inForce []string) error {
+	for i, r := range CleanReferences(refs) {
+		name := fmt.Sprintf("Reference %d at %s", i+1, where)
+		if r.Title != "" {
+			name = fmt.Sprintf("Reference %d (%q) at %s", i+1, clip(r.Title), where)
+		}
+		if err := CheckKindRoles(name, r.Roles, inForce); err != nil {
+			return err
+		}
+	}
+	return nil
+}
