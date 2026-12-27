@@ -193,7 +193,7 @@ var agentsFeatures = []Feature{
 		About: "Opens your running app and files what breaks as an issue. It never changes code.", Cost: "Each run uses your own agent plan.", Needs: "An agent with this job, under Connections.",
 		Asks: []Ask{pick("qa", "When?", "after_deploy=After a deploy | daily=Once a day"),
 			typed("qa_url", Address, "Your app's address", "Empty: the address of your deploys")}},
-	{ID: "docs", Name: "Docs writer", Line: "Updates the docs after a merge.", Page: Agents, Section: "Who does what",
+	{ID: "docs", Name: "Docs writer", Line: "Updates the docs.", Page: Agents, Section: "Who does what",
 		Words: w("keep readme updated documentation changelog release notes roles document documents manual instructions explain pages written update"), Keys: []string{"docs_tasks", "docs.watch", "docs.paths"}, Switch: "docs_tasks",
 		About: "After a merge that changes the folders you pick, it updates the docs.", Cost: "At most 10 tasks a day, for a light agent.",
 		Asks: []Ask{pick("docs_tasks", "After a merge", "on=Update the docs"),

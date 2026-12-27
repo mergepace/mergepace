@@ -19,10 +19,11 @@ const (
 )
 
 type whenWords struct {
-	// Part says when it runs, and what it says while it is off, when it has a
-	// choice (Off); Choices are the words of each value once it is on.
-	Part, Off string
-	Choices   map[string]string
+	// Part says when it runs. Choice marks a job whose first question is
+	// when: its choices' own words (the question's labels) say it once it is
+	// on, and all of them together while it is off.
+	Part   string
+	Choice bool
 	// Instead is where to go to have a say before a merge, "" when there is
 	// no such place; Holds is for the agents that do hold one.
 	Instead string
@@ -33,34 +34,45 @@ var whenOf = map[string]whenWords{
 	"builders":  {Part: TaskFree},
 	"reviewers": {Part: BeforeMerge, Holds: true},
 	"planner":   {Part: AfterMerge},
-	"security": {Part: OnSchedule, Off: "Weekly, or after a risky merge", Instead: "Use the Reviewers panel for a look before a merge.",
-		Choices: map[string]string{"weekly": "Weekly", "risky_merges": "After a risky merge"}},
-	"qa": {Part: AfterDeploy, Off: "After a deploy, or daily",
-		Choices: map[string]string{"after_deploy": "After a deploy", "daily": "Once a day"}},
-	"docs":     {Part: AfterMerge, Instead: "To hold a merge until the docs change, use the rule check for docs on Knowledge."},
-	"sorter":   {Part: Outsider},
-	"improver": {Part: OnSchedule, Off: "Once a day, or every 6 hours", Choices: map[string]string{"daily": "Once a day", "every_6h": "Every 6 hours"}},
-	"helper":   {Part: WhenStuck},
+	"security":  {Part: OnSchedule, Choice: true, Instead: "Use the Reviewers panel for a look before a merge."},
+	"qa":        {Part: AfterDeploy, Choice: true},
+	"docs":      {Part: AfterMerge, Instead: "To hold a merge until the docs change, use the rule check for docs on Knowledge."},
+	"sorter":    {Part: Outsider},
+	"improver":  {Part: OnSchedule, Choice: true},
+	"helper":    {Part: WhenStuck},
 }
 
 // When is when feature f runs, as its row says it: text is the value of its
 // first question in force ("" or "off" while it is off). "" for a feature
-// that is no agent of "Who does what".
+// that is no agent of "Who does what". The words of a choice are the labels
+// of the question itself (Asks[0]), so each is written once.
 func (f Feature) When(text string, on bool) string {
 	w, ok := whenOf[f.ID]
 	if !ok {
 		return ""
 	}
-	if len(w.Choices) == 0 {
+	if !w.Choice || len(f.Asks) == 0 {
 		return w.Part
 	}
-	if !on {
-		return w.Off
+	var names []string
+	for _, c := range f.Asks[0].Choices {
+		if on && c.Value == text {
+			return c.Name
+		}
+		names = append(names, c.Name)
 	}
-	if c, ok := w.Choices[text]; ok {
-		return c
+	if on {
+		return w.Part
 	}
-	return w.Part
+	return joinOr(names)
+}
+
+// joinOr says names as one line: "Once a week, or after a risky merge".
+func joinOr(names []string) string {
+	for i := 1; i < len(names); i++ {
+		names[i] = strings.ToLower(names[i][:1]) + names[i][1:]
+	}
+	return strings.Join(names, ", or ")
 }
 
 // Holding is the one line a panel adds about holding a merge: that the agent
@@ -77,13 +89,13 @@ func (f Feature) Holding() string {
 	return cantHoldLine
 }
 
-// WhenAll lists every agent's name and when it runs, for the docs table.
+// WhenAll lists every agent's name and when it runs while it is off, as
+// "Name: when", for the docs table.
 func WhenAll() []string {
 	var out []string
 	for _, f := range agentsFeatures {
-		if _, ok := whenOf[f.ID]; ok {
-			when := f.When("", false)
-			out = append(out, f.Name+": "+strings.ToLower(when[:1])+when[1:])
+		if when := f.When("", false); when != "" {
+			out = append(out, f.Name+": "+when)
 		}
 	}
 	return out

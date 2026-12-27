@@ -229,6 +229,9 @@ func (c *findCall) features(q string) []find.Thing {
 		if of, ok := featurelist.ByID(f.Of); ok {
 			where += " › " + of.For(names).Name
 		}
+		if when := f.When("", false); when != "" {
+			where += " · " + when
+		}
 		switch {
 		case sp.repo != "":
 			where += " · " + sp.repo

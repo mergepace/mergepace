@@ -156,11 +156,11 @@ On **Agents › Who does what**, every row starts with when that agent runs, whe
 | Builders | When a task is free |
 | Reviewers | Before a merge |
 | Planner | After a merge |
-| Security reviewer | On a schedule: weekly, or after a risky merge |
+| Security reviewer | Once a week, or after a risky merge |
 | QA tester | After a deploy, or once a day |
 | Docs writer | After a merge |
 | Issue sorter | When an outsider opens an issue |
-| Improver | On a schedule: once a day, or every 6 hours |
+| Improver | Once a day, or every 6 hours |
 | AI helper | When something is stuck |
 
 Only reviewers look at a pull request before it merges. The other agents can't hold a merge. Their panels say so, and where to go instead: for a look before a merge, the Reviewers panel; for docs that must change with the code, the rule check for docs on Knowledge.
