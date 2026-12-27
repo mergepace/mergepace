@@ -41,6 +41,11 @@ type Doc struct {
 	// failed.
 	Waiting bool
 	Problem string
+	// Pin is the version agents get, short ("4f2a91c"), "" while none is
+	// read; Often says how big it is and how often it was sent in the last
+	// 30 days ("About 2,300 tokens. Sent with 12 tasks in the last 30
+	// days."), "" when not known.
+	Pin, Often string
 	// Rows and Texts are the version agents get, one that waits, and what
 	// it changes, as the page draws them.
 	Rows  []ui.Row
@@ -180,6 +185,15 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 		p.Groups = append(p.Groups, mustRead("ref_must"+at, d.was("ref_must"+at, onOff(must)) == "on"))
 	}
 	fields := hidden("action", "save", "v", d.Told)
+	if must && above == "" { // off shows nothing more
+		p.Groups = append(p.Groups, version("ref_version"+at, d.was("ref_version"+at, x.Ref.Version), x.Pin))
+		p.Fields = append(p.Fields, ui.PanelField{Name: "ref_files" + at, Label: "Only for tasks that change these files", Area: true,
+			Value: d.was("ref_files"+at, strings.Join(x.Ref.Files, "\n")), Placeholder: "internal/store/**", Hint: "One per line. Empty is every task."})
+		fields = append(fields, hidden("ref_opts"+at, "1")...)
+		if x.Often != "" {
+			p.Cost = strings.TrimSpace(p.Cost + " " + x.Often)
+		}
+	}
 	if x.Ref.MustRead && !x.Ref.IsSkill() {
 		g := readers("ref_role"+at, d.was("ref_role"+at, strings.Join(x.Ref.Roles, ",")))
 		g.Label = "Who must read it?"
@@ -189,6 +203,19 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + x.Ref.Title, Post: d.Base + toldPath, Target: "#panel",
 		Fields: hidden("action", "save", "v", d.Told, "ref_remove"+at, "1")}
+}
+
+// version is the choice of which version agents get: "Follow the source"
+// (the default) or "Stay on 4f2a91c". A newer version never moves a stay.
+func version(name, now, pin string) ui.Choices {
+	stay := "Stay on this version"
+	if pin != "" {
+		stay = "Stay on " + pin
+	}
+	follow := now != agentrules.VersionStay
+	return ui.Choices{Name: name, Label: "Which version?", Items: []ui.Choice{
+		{Value: agentrules.VersionFollow, Title: "Follow the source", On: follow},
+		{Value: agentrules.VersionStay, Title: stay, Line: "A newer version waits until you take it.", On: !follow}}}
 }
 
 func onOff(b bool) string {
