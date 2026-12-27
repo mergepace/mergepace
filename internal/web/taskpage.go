@@ -702,6 +702,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if !merged && !prClosed && pr > 0 {
 		v.AgentChecks = agentChecksOn(ctx, s, r, repo, pr)
 	}
+	if pr > 0 {
+		v.MustRead = mustReadOn(s, repo, pr)
+	}
 
 	// For engineers.
 	if task != "" {
@@ -982,4 +985,31 @@ func taskStartNow(s *Server, w http.ResponseWriter, r *http.Request, repo, id st
 		answer("Started: Mergepace hands "+id+" out now.", "", http.StatusOK)
 	}
 	return true
+}
+
+// mustReadOn are the lines of what an agent read for pull request pr, as
+// its latest check kept them (keepMustRead): "✓ Read: Database guide
+// 4f2a91c", or what is missing. They come from saved facts and memory, never
+// a read of another service, and say nothing about whether the text was
+// followed. nil when the check kept none.
+func mustReadOn(s *Server, repo string, pr int) []string {
+	s.mu.Lock()
+	m := s.merges[rulesFactsKey(repo, pr)]
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	select {
+	case <-m.done:
+	default:
+		return nil
+	}
+	if m.err != nil || m.ans.Head == "" {
+		return nil
+	}
+	var out []string
+	for _, l := range keptMustReadLines(s, repo, pr, m.ans.Head) {
+		out = append(out, strings.TrimLeft(mustReadLineText(l), "· "))
+	}
+	return out
 }

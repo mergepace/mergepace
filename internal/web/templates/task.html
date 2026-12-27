@@ -42,6 +42,11 @@
   {{if .Story.Events}}{{template "mp-timeline" .Story}}{{end}}
 </section>
 {{template "agent-checks" .}}
+{{with .MustRead}}<section class="mp-section" id="must-read" aria-labelledby="must-read-title">
+  <h2 id="must-read-title">What its agent read</h2>
+  <ul class="task-facts">{{range .}}<li>{{.}}</li>{{end}}</ul>
+  <p class="hint">An agent got this text. That doesn't show it was followed.</p>
+</section>{{end}}
 {{with .UndoLater}}<p class="hint">{{.}}</p>{{end}}
 <details class="ui-fold task-eng"><summary>For engineers: files, checks and the raw log</summary>
   <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}</ul>
