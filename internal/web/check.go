@@ -115,6 +115,11 @@ type checkQueue struct {
 	// check found them. Bounded like answers.
 	mustRead       map[string]keptMustRead
 	mustReadUnread map[string][]unreadRef
+	// factReads: when a page last had a repository's own facts (its ID,
+	// owner and whether it is private) read behind it, and whether that
+	// read still runs (factsBehind, taskpage.go). Bounded by
+	// visibilityMost.
+	factReads map[string]factRead
 	// brake is the merge brake's memory (mergebrake.go): use brakeLocked.
 	brake brakeState
 	// lock, when set (LockChecks), keeps each pull request's check to one
