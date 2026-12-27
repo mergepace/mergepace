@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/settings"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Starts offered before a pause, or kept for a worker's lingering wait,

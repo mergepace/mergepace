@@ -1,13 +1,14 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/agenttoken"
 	"html"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
 )
 
 // "Add agents › CI" for an admin: the settings line and the workflow file

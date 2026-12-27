@@ -321,31 +321,6 @@ func TestCanMergeIsCached(t *testing.T) {
 	}
 }
 
-func TestMergeTryBoxStartsEmpty(t *testing.T) {
-	t.Parallel()
-
-	srv, _, _ := mergeSite(t)
-	c := noFollow()
-
-	// A pull request that can be judged: the box is empty, the verdict names it.
-	code, body := get(t, c, srv.URL+"/r/acme/app/rules?pr=42")
-	if box := tryBox(t, body); code != http.StatusOK || strings.Contains(box, "value=") {
-		t.Fatalf("box after a check: %d %s", code, box)
-	}
-	if !strings.Contains(body, "Pull request #42: can't be merged yet") {
-		t.Fatalf("verdict doesn't name #42:\n%s", body)
-	}
-
-	// An unknown number: the box is empty, and the error still names the number.
-	code, body = get(t, c, srv.URL+"/r/acme/app/rules?pr=19")
-	if box := tryBox(t, body); code != http.StatusOK || strings.Contains(box, "value=") || strings.Contains(box, "19") {
-		t.Fatalf("box after a failed check: %d %s", code, box)
-	}
-	if !strings.Contains(body, "Pull request #19: No pull request with that number") {
-		t.Fatalf("error doesn't name #19:\n%s", body)
-	}
-}
-
 // A pull request from a fork never counts as opened by an agent, whatever
 // its branch: anyone can name a branch claude/x in their own fork (#162).
 func TestCanMergeForkIsNeverAnAgent(t *testing.T) {

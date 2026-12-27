@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -278,19 +279,22 @@ func TestTrainPauseShown(t *testing.T) {
 	}
 }
 
-// Rules says it in its merge train part, for admins and readers alike, and
-// only while trains are automatic.
+// Merging says it in the panel of how fast changes merge, for admins and
+// readers alike.
 func TestRulesPageShowsTrainPause(t *testing.T) {
 	t.Parallel()
 	srv, app, _ := mergeSite(t)
 	mem := &pauseTrains{memTrains: &memTrains{next: 1}}
 	app.train().store = mem
-	if page := getPage(t, srv.URL); strings.Contains(page, "never ran on merge train") {
+	panel := func() string {
+		_, _, b := panelHX(t, noFollow(), srv.URL, http.MethodGet, "/r/acme/app/panel/speed", nil)
+		return html.UnescapeString(b)
+	}
+	if strings.Contains(panel(), "never ran on merge train") {
 		t.Fatal("a pause shown with none saved")
 	}
 	mem.mu.Lock()
 	mem.pause = &store.MergeTrainPause{Number: 1, Checks: []string{"cla"}, BaseBranch: "main", Base: "c1"}
 	mem.mu.Unlock()
-	page := getPage(t, srv.URL)
-	inOrder(t, page, `id="more-train"`, "Paused", `id="train"`, "The required check “cla” never ran on merge train #1")
+	has(t, panel(), "Testing changes together is paused. The required check “cla” never ran on merge train #1")
 }

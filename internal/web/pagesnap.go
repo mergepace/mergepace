@@ -48,7 +48,6 @@ func (s *Server) KeepPageSnaps(st PageSnapStore) {
 	s.orgLast.snap.Store = st
 	s.reportFacts.Store = st
 	s.teamFacts.Store = st
-	s.rulesSnapFacts.Store = st
 }
 
 // snapHost is Server as the cache's snap.Host.
@@ -176,14 +175,8 @@ func (p *snapPage[T]) save(s *Server, repo string, d T, unreadable bool, at time
 // kept is snap.Page.Kept.
 func (p *snapPage[T]) kept(s *Server, repo string) (T, bool) { return p.on().Kept(snapHost{s}, repo) }
 
-// known is snap.Page.Known.
-func (p *snapPage[T]) known(s *Server, repo string) bool { return p.on().Known(snapHost{s}, repo) }
-
 // held is snap.Page.Held.
 func (p *snapPage[T]) held(s *Server, repo string) (T, bool) { return p.on().Held(snapHost{s}, repo) }
-
-// put is snap.Page.Put.
-func (p *snapPage[T]) put(s *Server, repo string, d T) { p.on().Put(snapHost{s}, repo, d) }
 
 // savedUpdated is the line over saved data a minute old or more: when it
 // was read ("Updated 3 minutes ago"), and "· updating" while a read runs

@@ -19,32 +19,26 @@ import (
 )
 
 // #3128: a page's save adds exactly one What happened line, with who and
+// #3128: a page's save adds exactly one What happened line, with who and
 // before → after; saving the same value again adds none.
 func TestSettingSavedPageSave(t *testing.T) {
 	t.Parallel()
-	site, app := settingsSite(t)
-	was := app.Settings.Config("acme/app").Pace.DailyStarts
-	save := func(n string) {
-		t.Helper()
-		v := url.Values{"repo": {"acme/app"}, "action": {setBudget}, "daily_starts": {n}, "v": {setVersion(app.Settings.Config("acme/app"))}}
-		if resp, body := sendForm(t, noFollow(), site.URL, v); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save %s: %d\n%s", n, resp.StatusCode, body)
-		}
+	p := newPanelSite(t)
+	if body := p.save("z_pday", url.Values{"planner_daily": {"10"}}); !strings.Contains(body, "Saved: ") {
+		t.Fatalf("not saved:\n%s", panelText(body))
 	}
-	save("12")
-	evs := kindEvents(app, events.SettingChanged)
+	evs := kindEvents(p.app, events.SettingChanged)
 	if len(evs) != 1 {
 		t.Fatalf("%d lines, want 1: %+v", len(evs), evs)
 	}
-	want := "someone on the pages changed Agent starts a day: " + countWords(was) + " → 12"
-	if got := eventText(evs[0]); got != want {
-		t.Fatalf("line %q, want %q", got, want)
+	if got := eventText(evs[0]); !strings.Contains(got, "changed Planner starts a day: ") || !strings.HasSuffix(got, " → 10") {
+		t.Fatalf("line %q", got)
 	}
 	if looser, _ := events.ParseSettingChanged(evs[0].Detail); looser {
-		t.Fatalf("fewer starts counted as looser: %q", evs[0].Detail)
+		t.Fatalf("fewer runs counted as looser: %q", evs[0].Detail)
 	}
-	save("12")
-	if evs := kindEvents(app, events.SettingChanged); len(evs) != 1 {
+	p.save("z_pday", url.Values{"planner_daily": {"10"}})
+	if evs := kindEvents(p.app, events.SettingChanged); len(evs) != 1 {
 		t.Fatalf("a save that changed nothing added a line: %+v", evs)
 	}
 }

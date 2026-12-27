@@ -128,9 +128,6 @@ func TestCustomizeSaved(t *testing.T) {
 
 	srv, _, _ := mergeSite(t)
 	c := noFollow()
-	if !strings.Contains(getPage(t, srv.URL), `<a href="/r/acme/app/rules/customize">Customize your rules</a>`) {
-		t.Error("the Rules page doesn't link to Customize")
-	}
 	b := customizePage(t, c, srv.URL)
 	for _, want := range []string{
 		`<h1>Folders with their own rule</h1>`, "‹ Back to Merging", "Your rules, in order", "The first rule that fits a pull request decides.",

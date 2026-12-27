@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -98,49 +97,6 @@ func TestStricterModeWhileIDUnknown(t *testing.T) {
 	// Only Watch only is stricter now.
 	if v := app.modeViewFor("acme/app", true); !v.CanEdit || len(v.Choices) != 1 || v.Choices[0].Value != settings.ModeWatch {
 		t.Fatalf("page after Hand out work: %+v", v)
-	}
-}
-
-// While the repository's ID can't be read, the Rules page says why only the
-// stricter modes are offered, and "Saved." names the mode picked without
-// saying Mergepace works in it yet (#1316).
-func TestModeCardWhileIDUnknown(t *testing.T) {
-	t.Parallel()
-
-	app, _, _ := launcherServer(t)
-	setModeForTest(t, app, "acme/app", settings.ModeFull)
-	withRepoIDs(app, &repoIDHost{}) // no ID can be read
-	render := func(v *modeView) string {
-		t.Helper()
-		var out bytes.Buffer
-		if err := app.pageTemplates("rules").ExecuteTemplate(&out, "merge-form", pageData{Repo: "acme/app", Merge: &mergeForm{Repo: "acme/app", Mode: v}}); err != nil {
-			t.Fatal(err)
-		}
-		return out.String()
-	}
-	v := app.modeViewFor("acme/app", true)
-	if !v.StricterOnly {
-		t.Fatalf("only the stricter modes are offered, but StricterOnly is false: %+v", v)
-	}
-	if b := render(v); !strings.Contains(b, "only the modes stricter than the one saved can be picked") {
-		t.Fatalf("the page doesn't say why only stricter modes are offered:\n%s", b)
-	}
-	if b := render(app.modeViewFor("acme/app", false)); strings.Contains(b, "stricter than the one saved") {
-		t.Fatalf("someone who can't pick is told about picking:\n%s", b)
-	}
-	if _, err := app.setMode(context.Background(), "acme/app", heldBy{login: "octo"}, settings.ModeHandOut, ""); err != nil {
-		t.Fatal(err)
-	}
-	v = app.modeViewFor("acme/app", true)
-	v.Saved = true
-	b := render(v)
-	if !strings.Contains(b, "Saved: Hand out work.") || strings.Contains(b, "now works in") {
-		t.Fatalf("after picking Hand out work while the ID can't be read:\n%s", b)
-	}
-	// Known: "Saved." says Mergepace now works in it.
-	v = &modeView{Repo: "acme/app", Mode: settings.ModeHandOut, Name: settings.ModeName(settings.ModeHandOut), Known: true, Saved: true}
-	if b := render(v); !strings.Contains(b, "Saved. Mergepace now works in Hand out work.") || strings.Contains(b, "stricter than the one saved") {
-		t.Fatalf("Saved line once known:\n%s", b)
 	}
 }
 

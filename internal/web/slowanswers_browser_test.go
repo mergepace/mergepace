@@ -45,8 +45,6 @@ func slowMerging(t *testing.T, width string) {
 	{
 		t.Parallel()
 		srv, app, _, c := signedInMergeSite(t)
-		app.rulesFlights.keep = 0
-		app.rulesWait = noWait
 		inner := app.GitHub.HTTP.Transport
 		if inner == nil {
 			inner = http.DefaultTransport

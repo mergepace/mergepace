@@ -105,31 +105,3 @@ func TestSetupPageRepoIDUnknown(t *testing.T) {
 		t.Fatalf("ID unknown: other rows missing\n%s", body)
 	}
 }
-
-// "Set for you" on the Merging page shows the settings of the repository
-// with its current ID (#1124), and nothing while the ID can't be read.
-func TestSetForYouRepoID(t *testing.T) {
-	t.Parallel()
-
-	app, h := idApp(t, func(st *settings.Settings) { st.DailyStarts = 3 })
-	ctx := context.Background()
-	budget := func() string {
-		f := &mergeForm{}
-		app.setForYou(ctx, "acme/app", app.Settings.Base.Merge, f)
-		if f.Set.Limits == nil {
-			return ""
-		}
-		return f.Set.Limits.Text
-	}
-	if b := budget(); !strings.HasSuffix(b, " · 3 agent starts a day") {
-		t.Fatalf("own: %q", b)
-	}
-	h.set("acme/app", "43")
-	if b := budget(); strings.Contains(b, " 3 agent starts") || b == "" {
-		t.Fatalf("replaced: %q, want the server's", b)
-	}
-	h.set("acme/app", "")
-	if rows := app.setForYou(ctx, "acme/app", app.Settings.Base.Merge, &mergeForm{}); rows != nil {
-		t.Fatalf("ID unknown: %+v", rows)
-	}
-}

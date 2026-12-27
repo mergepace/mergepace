@@ -252,7 +252,7 @@ func TestPagesShowOnlyYourRepositories(t *testing.T) {
 	app.Router.Leases.Grant("other/secret", "theirs", "#2", nil, time.Hour, now)
 	app.touch("other/secret")
 	c, _ := signIn(t, site, "good")
-	for _, page := range []string{"/", "/r/acme/app/agents", "/r/acme/app/today", "/r/acme/app/live", "/r/acme/app/rules", "/r/acme/app/report"} {
+	for _, page := range []string{"/", "/r/acme/app/agents", "/r/acme/app/today", "/r/acme/app/live", "/r/acme/app/merging", "/r/acme/app/report"} {
 		code, body := get(t, c, site.URL+page)
 		want := http.StatusOK
 		if page == "/" {
@@ -262,7 +262,7 @@ func TestPagesShowOnlyYourRepositories(t *testing.T) {
 			t.Errorf("%s leaked another repository (%d)", page, code)
 		}
 	}
-	for _, page := range []string{"/r/other/secret/today", "/r/other/secret/live", "/r/other/secret/report", "/r/other/secret/report/part", "/r/other/secret/rules", "/r/other/secret/agents",
+	for _, page := range []string{"/r/other/secret/today", "/r/other/secret/live", "/r/other/secret/report", "/r/other/secret/report/part", "/r/other/secret/merging", "/r/other/secret/agents",
 		"/r/other/secret/history", "/r/other/secret/settings", "/r/other/secret/settings/merge"} {
 		code, body := get(t, c, site.URL+page)
 		if code != http.StatusNotFound || strings.Contains(body, "theirs") {

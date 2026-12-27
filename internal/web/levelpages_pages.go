@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -500,7 +501,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		}
 		sum := sha256.Sum256([]byte(r.URL.RequestURI() + "\n" + r.Header.Get("Cookie") + "\n" + r.Header.Get("Authorization")))
 		key := hex.EncodeToString(sum[:])
-		bd, start := s.rulesFlights.soons.join(key, s.Now())
+		bd, start := s.soons.join(key, s.Now())
 		if bd == nil {
 			h(w, r)
 			return
@@ -521,7 +522,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 						fw.status = http.StatusOK
 					}
 					bd.fw = fw
-					s.rulesFlights.soons.finish(bd, s.Now())
+					s.soons.finish(bd, s.Now())
 				}()
 				h(fw, br)
 			})
@@ -534,15 +535,15 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		t := time.NewTimer(wait)
 		defer t.Stop()
 		late := t.C
-		if s.rulesFlights.soons.late != nil {
-			late = s.rulesFlights.soons.late(asked)
+		if s.soons.late != nil {
+			late = s.soons.late(asked)
 		}
 		if bd.over() {
 			late = nil // the page is there: never its frame
 		}
 		select {
 		case <-bd.done:
-			s.rulesFlights.soons.take(key, bd)
+			s.soons.take(key, bd)
 			for k, v := range bd.fw.h {
 				w.Header()[k] = v
 			}
@@ -579,4 +580,24 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)
+}
+
+// flightWriter takes a handler's answer, to be sent later.
+type flightWriter struct {
+	h      http.Header
+	status int
+	b      bytes.Buffer
+}
+
+func (w *flightWriter) Header() http.Header { return w.h }
+
+func (w *flightWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+}
+
+func (w *flightWriter) Write(p []byte) (int, error) {
+	w.WriteHeader(http.StatusOK)
+	return w.b.Write(p)
 }

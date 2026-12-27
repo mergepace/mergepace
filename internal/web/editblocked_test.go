@@ -92,8 +92,4 @@ func TestCustomizeNotAnAdminSaysSo(t *testing.T) {
 	if !strings.Contains(b, htmlText(notAdminLine)) || strings.Contains(b, cantLoadLine) {
 		t.Fatalf("not an admin:\n%s", b)
 	}
-	_, b = get(t, browser, site.URL+"/r/acme/app/rules")
-	if !strings.Contains(b, "Only the repository's admins can change") || strings.Contains(b, cantLoadLine) {
-		t.Fatalf("not an admin, Rules:\n%s", b)
-	}
 }

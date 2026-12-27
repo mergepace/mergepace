@@ -1,14 +1,15 @@
 package web
 
 import (
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
-	"strings"
-	"testing"
-	"time"
 )
 
 // The state sentence, from the facts: quiet hours first, then a plan

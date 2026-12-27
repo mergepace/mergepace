@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -11,11 +17,6 @@ import (
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
-	"net/http"
-	"net/url"
-	"slices"
-	"strconv"
-	"strings"
 )
 
 // The settings API (docs/design/projects/README.md, "API and MCP"; #215):
@@ -125,7 +126,6 @@ func (s *Server) levelsRoutes(mux *http.ServeMux) {
 	}
 	s.workspacesAPIRoutes(mux)
 	s.projectsRoutes(mux)
-	s.ciStatusesRoutes(mux) // the Rules page's form for ci.trusted_statuses (rules_ci.go)
 }
 
 // projectSettingsGone answers 410 to a settings call that names a project

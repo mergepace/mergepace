@@ -3,11 +3,12 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // #1067: a review start's offer says which tasks its pull request closes

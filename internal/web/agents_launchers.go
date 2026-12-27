@@ -248,7 +248,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 	// (dispatch's AddersGone, #5313): from the access answers Mergepace
 	// keeps, so a page load reads nothing new while nothing changes.
 	gone := s.AddersGone(ctx, repo, all)
-	seen := map[string]string{}
+	seen := map[string][]seenLauncher{}
 	for _, l := range all {
 		if l.Kind == launcher.KindWorker {
 			continue
@@ -258,6 +258,9 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		as.Title = launcherTitle(s.kindTitle(string(l.Kind)), l.URL)
 		as.SkillsTold = s.skillsTold(string(l.Kind))
 		as.Same = sameLauncher(seen, l, as.Title)
+		if l.RunsAs != "" {
+			as.Also = append(as.Also, "Runs as "+l.RunsAs)
+		}
 		if in, ok := inherited[l.ID]; ok {
 			as.Inherited = in.info
 		}
@@ -406,25 +409,57 @@ func launcherTitle(kindTitle, addr string) string {
 	return kindTitle
 }
 
+// seenLauncher is a launcher noted by sameLauncher: its title and the
+// account its runs sign in as.
+type seenLauncher struct {
+	title string
+	l     launcher.Launcher
+}
+
+// sameAccount says whether two launchers run as the same account: by ID when
+// both have one, else by login without regard to case. With no account
+// known on both sides, accounts are the same only when neither has one.
+func sameAccount(a, b launcher.Launcher) bool {
+	if a.RunsAsID != 0 && b.RunsAsID != 0 {
+		return a.RunsAsID == b.RunsAsID
+	}
+	if a.RunsAs == "" || b.RunsAs == "" {
+		return a.RunsAs == b.RunsAs
+	}
+	return strings.EqualFold(a.RunsAs, b.RunsAs)
+}
+
 // sameLauncher notes l in seen (by kind, roles and task size) and says, when
-// an earlier launcher is the same, the line that flags the duplicate; "" for
-// the first of its kind.
-func sameLauncher(seen map[string]string, l launcher.Launcher, title string) string {
+// an earlier launcher is the same and runs as the same account, the line that
+// flags the duplicate; "" for the first of its kind. Connections on different
+// accounts are not duplicates: each account has its own usage limit.
+func sameLauncher(seen map[string][]seenLauncher, l launcher.Launcher, title string) string {
 	roles := make([]string, 0, 2)
 	for _, r := range l.Serves() {
 		roles = append(roles, string(r))
 	}
 	slices.Sort(roles)
 	key := string(l.Kind) + "|" + strings.Join(roles, ",") + "|" + launcher.TierOf(l)
-	first, dup := seen[key]
-	if !dup {
-		seen[key] = title
+	var first *seenLauncher
+	for i, e := range seen[key] {
+		if sameAccount(e.l, l) {
+			first = &seen[key][i]
+			break
+		}
+	}
+	seen[key] = append(seen[key], seenLauncher{title: title, l: l})
+	if first == nil {
 		return ""
 	}
-	if first == "" {
-		first = "another connection here"
+	name := first.title
+	if name == "" {
+		name = "another connection here"
 	}
-	return "Same as " + first + ": same kind, role and size. One is enough; remove or change one."
+	acct := ""
+	if l.RunsAs != "" {
+		acct = ", same account (" + l.RunsAs + ")"
+	}
+	return "Same as " + name + ": same kind, role and size" + acct + ". One is enough; remove or change one."
 }
 
 // backoffRow is the status, line and time of a launcher Mergepace holds

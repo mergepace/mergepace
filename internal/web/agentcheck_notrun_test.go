@@ -39,7 +39,7 @@ func (m notRunMem) MarkAgentCheckNotRun(_ context.Context, repo string, pr int, 
 	return store.ErrNoAgentCheck
 }
 
-// markNotRun posts "Mark as not run here" as the Rules page's form does,
+// markNotRun posts "Mark as not run here" as the pull request's page does,
 // with bearer as a token when set, and answers the status and body.
 func markNotRun(t *testing.T, c *http.Client, site, bearer string, v url.Values) (int, string) {
 	t.Helper()
@@ -59,13 +59,6 @@ func markNotRun(t *testing.T, c *http.Client, site, bearer string, v url.Values)
 	return resp.StatusCode, string(b)
 }
 
-// openPRsSection is the Rules page's "What this means for your open pull
-// requests".
-func openPRsSection(t *testing.T, page string) string {
-	t.Helper()
-	return sectionWithID(t, page, "open-prs")
-}
-
 // sectionWithID is page from the element with id up to the end of its
 // </section>.
 func sectionWithID(t *testing.T, page, id string) string {
@@ -79,10 +72,10 @@ func sectionWithID(t *testing.T, page, id string) string {
 }
 
 // #6308: someone who may change the setup marks an agent's failed check
-// "not run here" from the Rules page's row: only on the latest commit,
+// "not run here" on the pull request's page: only on the latest commit,
 // only with a reason, never as passed. The check then counts as an
-// agent's own skipped does (once CI passes), and the audit line shows on
-// the row and in can_merge. A person who may not change the setup sees no
+// agent's own skipped does (once CI passes), and the audit line shows in
+// can_merge. A person who may not change the setup sees no
 // button and is refused, as is a token.
 func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	t.Parallel()
@@ -131,10 +124,6 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	setPerm("write")
 	app.forgetMerge("acme/app")
 	settleBackground(t, app) // the page's reads of the last view finish first
-	_, page := get(t, browser, srv.URL+"/r/acme/app/rules")
-	if sec := openPRsSection(t, page); !strings.Contains(sec, "<code>tests</code>: failed") || strings.Contains(sec, "Mark as not run here") {
-		t.Fatalf("someone who may not change the setup:\n%s", sec)
-	}
 	if code, _ := markNotRun(t, browser, srv.URL, "", form("abc123", "no Docker")); code != http.StatusForbidden {
 		t.Fatalf("write access marked: %d", code)
 	}
@@ -163,11 +152,8 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
 	}
 	setPerm("admin")
-	app.forgetMerge("acme/app")
-	settleBackground(t, app)
-	_, page = get(t, browser, srv.URL+"/r/acme/app/rules")
-	sec := openPRsSection(t, page)
-	if strings.Count(sec, "<summary>Mark as not run here</summary>") != 2 || !strings.Contains(sec, `name="head" value="abc123"`) {
+	get(t, browser, srv.URL+"/r/acme/app/agents")
+	if sec := onPage(); strings.Count(sec, "<summary>Mark as not run here</summary>") != 2 || !strings.Contains(sec, `name="head" value="abc123"`) {
 		t.Fatalf("an admin sees no button on each check:\n%s", sec)
 	}
 	for _, c := range []struct {
@@ -195,7 +181,6 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	if c := tests(); c.Passed || !c.Skipped || c.NotRun == nil || c.NotRun.By != "octo" || c.NotRun.Reason != "no Docker in the builder's session" || c.Summary != "docker: not found" {
 		t.Fatalf("marked: %+v %+v", c, c.NotRun)
 	}
-	const audit = "failed → not run here by octo: no Docker in the builder&#39;s session"
 	_, out := canMerge(t, srv.URL, 42)
 	if out["allowed"] != true || !strings.Contains(str(out["why"]), "`tests` (marked by `octo`) not run here") {
 		t.Fatalf("not run here with CI green: %v", out)
@@ -213,15 +198,9 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("agent_checks: %v", out["agent_checks"])
 	}
 	// The mark queued a check and the can_merge call above read the pull
-	// request: let both finish and drop the answer they left, as before
-	// each earlier view, so the page is built from the saved mark.
+	// request: let both finish. The pull request's page shows the checks
+	// only while they hold it, so the audit line is can_merge's above.
 	settleBackground(t, app)
-	app.forgetMerge("acme/app")
-	settleBackground(t, app)
-	_, page = get(t, browser, srv.URL+"/r/acme/app/rules")
-	if sec := openPRsSection(t, page); !strings.Contains(sec, audit) || strings.Count(sec, "<summary>Mark as not run here</summary>") != 1 {
-		t.Fatalf("the row after the mark:\n%s", sec)
-	}
 	// Marking it again changes nothing.
 	if code, _ := markNotRun(t, browser, srv.URL, "", form("abc123", "again")); code != http.StatusConflict || tests().NotRun.Reason != "no Docker in the builder's session" {
 		t.Fatalf("marked twice: %d %+v", code, tests().NotRun)

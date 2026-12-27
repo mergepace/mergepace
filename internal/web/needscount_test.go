@@ -92,7 +92,7 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 		t.Errorf("the repository menu says %q, want %d", l.Text, want)
 	}
 	// Each page works it out from the kept cards, not from what Today left.
-	for _, path := range []string{"/r/acme/app/tasks", "/r/acme/app/rules", "/settings", "/"} {
+	for _, path := range []string{"/r/acme/app/tasks", "/r/acme/app/merging", "/settings", "/"} {
 		app.needLinesStale("acme/app")
 		_, body := get(t, c, srv.URL+path)
 		if n := pillOf(t, body); n != want {

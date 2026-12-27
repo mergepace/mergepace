@@ -2,15 +2,16 @@ package web
 
 import (
 	"errors"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // webhookFake is a launcher kind whose secret Mergepace makes and shows

@@ -92,19 +92,19 @@ func TestWaitBackgroundChecks(t *testing.T) {
 	}
 }
 
-// A saved-page read (the Rules facts) left running by a view is background
+// A saved-page read (the report's facts) left running by a view is background
 // work too: WaitBackground waits for it, so the next view can't meet its
 // late save (main's flaky web-2 job, TestMarkAgentCheckNotRunFromRules).
 func TestWaitBackgroundWaitsForSavedPageReads(t *testing.T) {
 	t.Parallel()
 	s := &Server{}
-	s.rulesSnapFacts.WG.Add(1)
+	s.reportFacts.WG.Add(1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := s.WaitBackground(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("with a saved-page read running: got %v, want context.Canceled", err)
 	}
-	s.rulesSnapFacts.WG.Done()
+	s.reportFacts.WG.Done()
 	settleBackground(t, s)
 }

@@ -41,7 +41,7 @@ func TestResumeMergingAdmin(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
-	code, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	code, b := get(t, c, srv.URL+"/r/acme/app/merging")
 	if code != http.StatusOK || !strings.Contains(b, "Mergepace stopped merging here") || !strings.Contains(b, "right after #41 merged") ||
 		!strings.Contains(b, "It stays stopped until an admin resumes it.") || !strings.Contains(b, `value="resume_merging"`) {
 		t.Fatalf("page: %d %s", code, b)
@@ -65,7 +65,7 @@ func TestResumeMergingAdmin(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging" {
 		t.Fatalf("again: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, b = get(t, c, srv.URL+"/r/acme/app/merging")
 	if strings.Contains(b, "merge-stop") {
 		t.Fatal("stop card shown with no stop")
 	}
@@ -82,7 +82,7 @@ func TestResumeMergingAStopOnlyShown(t *testing.T) {
 	h.mu.Unlock()
 	setBrake(t, app, 0, mergerule.StopUntilPerson)
 	breakAfter(app, true, time.Minute, 0)
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(b, "Mergepace stopped merging here") || !strings.Contains(b, `value="resume_merging"`) {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/merging?refreshed=1"); !strings.Contains(b, "Mergepace stopped merging here") || !strings.Contains(b, `value="resume_merging"`) {
 		t.Fatalf("page: %s", b)
 	}
 	if stopped(app) {
@@ -96,7 +96,7 @@ func TestResumeMergingAStopOnlyShown(t *testing.T) {
 	if to := "/r/acme/app/merging?resumed=" + resumedKey(st.MergeStop.Ended); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != to {
 		t.Fatalf("resume: %d %s, want %s", resp.StatusCode, resp.Header.Get("Location"), to)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); strings.Contains(b, "Mergepace stopped merging here") {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/merging"); strings.Contains(b, "Mergepace stopped merging here") {
 		t.Fatalf("still stopped: %s", b)
 	}
 	if s, _ := app.mergeStop("acme/app", policyOf(t, app, "acme/app")); s != nil {
@@ -110,7 +110,7 @@ func TestResumeMergingUntilGreen(t *testing.T) {
 	t.Parallel()
 
 	srv, _, c := stoppedRulesSite(t, "admin", mergerule.StopUntilGreen)
-	_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, b := get(t, c, srv.URL+"/r/acme/app/merging")
 	if !strings.Contains(b, "Tests pass on main again, so it merges again by itself at about ") ||
 		!strings.Contains(b, `value="resume_merging"`) {
 		t.Fatalf("page: %s", b)
@@ -123,7 +123,7 @@ func TestResumeMergingNotAdmin(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c := stoppedRulesSite(t, "write", mergerule.StopUntilPerson)
-	_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, b := get(t, c, srv.URL+"/r/acme/app/merging")
 	if !strings.Contains(b, "Mergepace stopped merging here") || strings.Contains(b, `value="resume_merging"`) ||
 		!strings.Contains(b, "Only the repository's admins can resume merging.") {
 		t.Fatalf("page: %s", b)
@@ -142,7 +142,7 @@ func TestResumeMergingSignedOut(t *testing.T) {
 
 	srv, app, _ := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
 	c := noFollow()
-	if code, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); code == http.StatusOK || strings.Contains(b, `value="resume_merging"`) {
+	if code, b := get(t, c, srv.URL+"/r/acme/app/merging"); code == http.StatusOK || strings.Contains(b, `value="resume_merging"`) {
 		t.Fatalf("page: %d", code)
 	}
 	if resp, _ := sendMerge(t, c, srv.URL, url.Values{"action": {"resume_merging"}}); resp.StatusCode != http.StatusUnauthorized {
@@ -186,7 +186,7 @@ func TestResumedShowsForThatStop(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules?resumed=1"); strings.Contains(b, "Merging resumed.") {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/merging?resumed=1"); strings.Contains(b, "Merging resumed.") {
 		t.Fatal("resumed shown while still stopped")
 	}
 	resp, _ := sendMerge(t, c, srv.URL, url.Values{"action": {"resume_merging"}})
@@ -199,7 +199,7 @@ func TestResumedShowsForThatStop(t *testing.T) {
 			t.Fatalf("visit %d: %s", i+1, b)
 		}
 	}
-	for _, link := range []string{"/r/acme/app/rules?resumed=1", "/r/acme/app/rules?resumed=12345", "/r/acme/app/rules"} {
+	for _, link := range []string{"/r/acme/app/merging?resumed=1", "/r/acme/app/merging?resumed=12345", "/r/acme/app/merging"} {
 		if _, b := get(t, c, srv.URL+link); strings.Contains(b, "merge-stop") {
 			t.Fatalf("%s: shown", link)
 		}
@@ -211,7 +211,7 @@ func TestResumedShowsForThatStop(t *testing.T) {
 	}
 	// With no stop ever ended, nothing.
 	srv2, _, _, c2 := signedInMergeSite(t)
-	if _, b := get(t, c2, srv2.URL+"/r/acme/app/rules?resumed=1"); strings.Contains(b, "merge-stop") {
+	if _, b := get(t, c2, srv2.URL+"/r/acme/app/merging?resumed=1"); strings.Contains(b, "merge-stop") {
 		t.Fatal("shown with no stop ended")
 	}
 }
