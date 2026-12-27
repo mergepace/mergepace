@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -340,4 +341,130 @@ func TestPanelsHoldToTheLevelsAboveToo(t *testing.T) {
 			})
 		}
 	}
+}
+
+// panelTwice are panels with two values each, the first saved and the second
+// sent later from the panel as it was opened before: the homes now of the old
+// page's forms that checked the version they were shown at (TestAgentPRsStale,
+// TestBranchNamesStale, TestNoTestsStaleVersion, TestAnswersStaleVersion,
+// TestSetForYouControls, TestRulesSaveStale).
+var panelTwice = []struct {
+	id, key, first, late string
+	set                  levels.Setting
+}{
+	{"z_det", "agent_detection", "bot/", "other/", levels.AgentDetection},
+	{"z_bn", "branch_name", "work/{issue}", "x/{issue}", levels.BranchName},
+	{"z_bt", "branch_types", "bug: fix", "bug: hotfix", levels.BranchTypes},
+	{"notests", "merge.needs_no_tests", "notes", "other", levels.Merge},
+	{"level", "merge", "people_approve", "small_changes", levels.Merge},
+	{"atonce", "agents", "2", "3", levels.Agents},
+	{"broken", "merge.stop_after_break", "until_person", "off", levels.StopAfterBreak},
+	{"z_trusted", "reviewers", "one-bot", "two-bot", levels.Reviewers},
+	{"qa", "qa", "daily", "after_deploy", levels.QA},
+}
+
+// A panel opened before somebody else saved its value saves nothing over it,
+// and says so.
+func TestPanelsRefuseAValueChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, c := range panelTwice {
+		t.Run(c.id, func(t *testing.T) {
+			t.Parallel()
+			p := newPanelSite(t)
+			p.app.Config.Lock.Merge = config.MergeLock{Mode: config.LockOpen} // Needs no tests is offered
+			late := panelForm(p.open(c.id))
+			if body := p.save(c.id, url.Values{c.key: {c.first}}); !strings.Contains(body, "Saved: ") {
+				t.Fatalf("the first save:\n%s", panelText(body))
+			}
+			first := p.saved(c.set)
+			late.Set(c.key, c.late)
+			body := p.pressOnce(c.id, late, nil)
+			if strings.Contains(body, `class="ui-looser"`) {
+				_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, panelUseIt(body))
+			}
+			if strings.Contains(body, "Saved: ") || !strings.Contains(body, "Nothing was saved") || !reflect.DeepEqual(p.saved(c.set), first) {
+				t.Errorf("saved %v over %v:\n%s", p.saved(c.set), first, panelText(body))
+			}
+		})
+	}
+}
+
+// Somebody who isn't an admin, or whose access can't be checked, saves
+// nothing in any of these panels (TestAgentPRsReadOnlyAndAdminCheck,
+// TestBranchNamesNotAdmin, TestNoTestsAdminsOnly, TestAnswersReadOnly,
+// TestSetForYouOnlyAdmins, TestRulesSaveOnlyAdmins).
+func TestPanelsOnlyAdminsSave(t *testing.T) {
+	t.Parallel()
+	for _, c := range panelTwice {
+		for _, perm := range []string{"write", "none", "outage"} {
+			t.Run(c.id+" "+perm, func(t *testing.T) {
+				t.Parallel()
+				p := newPanelSite(t)
+				p.app.Config.Lock.Merge = config.MergeLock{Mode: config.LockOpen}
+				form := panelForm(p.open(c.id))
+				p.setPerm(perm)
+				form.Set(c.key, c.first)
+				body := p.pressOnce(c.id, form, nil)
+				if strings.Contains(body, `class="ui-looser"`) {
+					_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, panelUseIt(body))
+				}
+				if strings.Contains(body, "Saved: ") || !strings.Contains(body, "Nothing was saved") || p.saved(c.set) != nil {
+					t.Errorf("saved %v:\n%s", p.saved(c.set), panelText(body))
+				}
+			})
+		}
+	}
+}
+
+// A panel that shows one part of the merge rules keeps the parts it doesn't
+// show: the folders that need no tests and the code host's queue too
+// (TestNoTestsKeptBySaves), and a ready-made level keeps the trusted accounts
+// and the brake, which are no part of it (TestPresetKeepsTrustedReviewers,
+// TestAnswersKeepServerBrake).
+func TestSmallPanelsKeepWhatTheyDontShow(t *testing.T) {
+	t.Parallel()
+	own := ownFolderRules(t)
+	own.Queue, own.NeedsNoTests = "host", []string{"notes/**"}
+	for id, set := range map[string]url.Values{
+		"approval":   {"merge.other_person": {"on"}},
+		"z_reported": {"merge.agent_checks": {"off"}},
+		"notests":    {"merge.needs_no_tests": {"notes\nother"}},
+	} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			p := newPanelSite(t)
+			p.app.Config.Lock.Merge = config.MergeLock{Mode: config.LockOpen}
+			p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: own})
+			p.app.LevelsChanged()
+			if body := p.save(id, set); !strings.Contains(body, "Saved: ") {
+				t.Fatalf("not saved:\n%s", panelText(body))
+			}
+			got, _ := p.saved(levels.Merge).(mergerule.Policy)
+			if got.Queue != "host" || !slices.Contains(got.NeedsNoTests, "notes/**") {
+				t.Errorf("queue %q, needs no tests %q: want host and notes/** kept", got.Queue, got.NeedsNoTests)
+			}
+			if !slices.ContainsFunc(got.Rules, func(r mergerule.Rule) bool { return r.Name == "Billing" }) {
+				t.Errorf("the folder's own line went: %+v", got.Rules)
+			}
+		})
+	}
+	t.Run("level", func(t *testing.T) {
+		t.Parallel()
+		p := newPanelSite(t)
+		p.save("z_trusted", url.Values{"reviewers": {"some-bot"}})
+		p.save("broken", url.Values{"merge.stop_after_break": {"until_person"}})
+		p.save("speed", url.Values{"merge.max_per_hour": {"10"}})
+		if body := p.save("level", url.Values{"merge": {"people_approve"}}); !strings.Contains(body, "Saved: ") {
+			t.Fatalf("not saved:\n%s", panelText(body))
+		}
+		if got := p.saved(levels.Reviewers); !reflect.DeepEqual(got, []string{"some-bot"}) {
+			t.Errorf("trusted accounts %v", got)
+		}
+		if got := p.saved(levels.StopAfterBreak); got != mergerule.StopUntilPerson {
+			t.Errorf("brake %v", got)
+		}
+		if got := p.saved(levels.MaxPerHour); got != 10 {
+			t.Errorf("merges an hour %v", got)
+		}
+	})
 }
