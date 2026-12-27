@@ -1,0 +1,471 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Knowledge made easy: preview</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap"><meta name=viewport content="width=device-width"><style>
+body{margin:0;background:#F2F4F3}
+a{color:#1F6F5C}a:hover{color:#10241E}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #D9961A;outline-offset:2px}
+h1,h2{font-family:"Barlow Semi Condensed",system-ui,sans-serif;line-height:1.1;margin:0}
+.b{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #7D8E87;background:#fff;font-weight:600}
+.p{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid #1F6F5C;background:#1F6F5C;color:#fff;font-weight:600}
+.lv{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:#B9CCC4;font-weight:500}
+.lv.on{background:#E4ECE8;color:#10241E;font-weight:600}
+.row{display:flex;align-items:center;gap:16px;width:100%;min-height:60px;padding:10px 0;border:0;border-top:1px solid #CBD3CF;background:none;text-align:left}
+.row:hover b{color:#1F6F5C}
+.ch{display:flex;gap:12px;align-items:flex-start;width:100%;box-sizing:border-box;min-height:48px;padding:12px;border:1px solid #7D8E87;border-radius:8px;background:#fff;text-align:left}
+.ch.on{border:2px solid #1F6F5C;padding:11px;background:#DCEFE7}
+.f{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #7D8E87;background:#fff;font-weight:500}
+.f.on{background:#10241E;border-color:#10241E;color:#fff}
+.in{width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;border:1px solid #7D8E87;border-radius:8px;background:#fff}
+@media (max-width:560px){.it{flex-wrap:wrap;gap:4px 16px}.it>span{flex:1 1 100%!important;text-align:left!important}.it>span:last-child br{display:none}}
+</style><div id=r></div><template id=t>
+<div onKeyDown="{{keys}}" style="min-height: 100%; background: #F2F4F3; color: #10241E; font: 400 16px/1.45 Barlow, system-ui, sans-serif">
+
+<div style="background: #FBF1DC; color: #5F3C05; padding: 8px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 15px"><span>Prototype. Try it as:</span><sc-for list="{{sizes}}" as="z" hint-placeholder-count="2"><button class="{{z.cls}}" aria-pressed="{{z.on}}" onClick="{{z.go}}">{{z.name}}</button></sc-for><span style="margin-left: 12px">You are:</span><sc-for list="{{roles}}" as="z" hint-placeholder-count="2"><button class="{{z.cls}}" aria-pressed="{{z.on}}" onClick="{{z.go}}">{{z.name}}</button></sc-for></div>
+<header style="background: #10241E; color: #E4ECE8; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px">
+<strong style="font: 700 20px 'Barlow Semi Condensed', sans-serif">Mergepace</strong>
+<nav aria-label="Where you are" style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px">
+<sc-for list="{{places}}" as="p" hint-placeholder-count="3">
+<sc-if value="{{p.sep}}" hint-placeholder-val="{{true}}"><span aria-hidden="true" style="color: #8FA9A0">›</span></sc-if>
+<button class="{{p.cls}}" onClick="{{p.go}}" aria-pressed="{{p.on}}">{{p.name}}</button>
+</sc-for>
+<button class="lv" style="border: 1px solid #4A5E57; margin-left: 8px" onClick="{{swap}}">{{swapLabel}}</button>
+</nav>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 2px; border-left: 1px solid #4A5E57; padding-left: 18px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+<button class="{{t.cls}}" onClick="{{t.go}}" aria-pressed="{{t.on}}">{{t.name}}</button>
+</sc-for>
+</nav>
+</header>
+
+<main style="max-width: 1040px; margin: 0 auto; padding: 32px 24px 96px; display: flex; flex-direction: column; gap: 20px">
+<div>
+<h1 style="font-size: 38px">{{title}}</h1>
+<p style="margin: 6px 0 0; color: #4A5E57">{{question}}</p>
+</div>
+
+<sc-if value="{{isKnow}}" hint-placeholder-val="{{true}}">
+<section aria-label="Add" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px">
+<label for="add" style="display: block; font-weight: 600; margin-bottom: 8px">What should agents know?</label>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<input id="add" class="in" style="flex: 1 1 320px; width: auto" value="{{text}}" onChange="{{type}}" placeholder="Write a rule, or paste a link">
+<sc-if value="{{hasText}}" hint-placeholder-val="{{false}}"><button class="p" onClick="{{addText}}">Next</button></sc-if>
+<button class="b" style="min-height: 48px" onClick="{{browse}}">Browse files and pages</button>
+</div>
+<p role="status" style="margin: 8px 0 0; color: #4A5E57; font-size: 15px">{{guess}}</p>
+</section>
+
+<sc-if value="{{showFound}}" hint-placeholder-val="{{true}}">
+<section style="background: #DCEFE7; border-radius: 10px; padding: 20px">
+<h2 style="font-size: 20px">{{foundHead}}</h2>
+<p style="margin: 4px 0 12px; color: #33463F">{{foundLine}}</p>
+<sc-for list="{{found}}" as="f" hint-placeholder-count="3">
+<label style="display: flex; align-items: center; gap: 12px; min-height: 44px">
+<input type="checkbox" style="flex: none; width: 20px; height: 20px; accent-color: #1F6F5C" checked="{{f.on}}" onChange="{{f.flip}}">
+<span><b style="font-weight: 600">{{f.name}}</b> <span style="color: #33463F">{{f.line}}</span></span>
+</label>
+</sc-for>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px"><button class="p" onClick="{{addFound}}">{{foundLabel}}</button><sc-if value="{{foundMore}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{browse}}">{{foundMore}}</button></sc-if><button class="b" onClick="{{hideFound}}">Not now</button></div>
+</section>
+</sc-if>
+
+<div>
+<label for="kfind" style="font-weight: 600">{{kfindLabel}}</label>
+<input id="kfind" class="in" style="margin-top: 6px" value="{{kfind}}" onChange="{{setKfind}}" placeholder="security">
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="Show">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="5"><button class="{{f.cls}}" aria-pressed="{{f.on}}" onClick="{{f.go}}">{{f.name}}</button></sc-for>
+</div>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px 20px 6px">
+<h2 style="font-size: 20px">{{g.name}}</h2>
+<p style="margin: 2px 0 10px; color: #4A5E57; font-size: 15px">{{g.line}}</p>
+<sc-for list="{{g.items}}" as="i" hint-placeholder-count="2">
+<button class="row it" onClick="{{i.open}}">
+<span style="flex: 0 0 84px; color: #4A5E57; font-size: 15px">{{i.kind}}</span>
+<span style="flex: 1 1 200px; min-width: 0"><b style="font-weight: 600">{{i.title}}</b><br><span style="color: #4A5E57; font-size: 15px">{{i.line}}</span></span>
+<span style="flex: 0 1 auto; text-align: right; font-weight: 500">{{i.use}}<br> <span style="color: #4A5E57; font-size: 15px; font-weight: 400">{{i.who}}</span></span>
+</button>
+</sc-for>
+<sc-if value="{{g.more}}" hint-placeholder-val="{{false}}"><p style="margin: 0; padding: 12px 0; border-top: 1px solid #CBD3CF; color: #4A5E57">{{g.more}}</p></sc-if>
+</section>
+</sc-for>
+<sc-if value="{{nothing}}" hint-placeholder-val="{{false}}"><p style="margin: 0; color: #4A5E57">{{nothing}}</p></sc-if>
+
+<sc-if value="{{down}}" hint-placeholder-val="{{false}}">
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px 20px 6px">
+<h2 style="font-size: 20px">Further down</h2>
+<p style="margin: 2px 0 10px; color: #4A5E57; font-size: 15px">{{down}}</p>
+<sc-for list="{{downRows}}" as="d" hint-placeholder-count="5">
+<button class="row" onClick="{{d.go}}"><span style="flex: 1"><b style="font-weight: 600">{{d.name}}</b><br><span style="color: #4A5E57; font-size: 15px">{{d.line}}</span></span><span style="font-weight: 500">{{d.count}}</span></button>
+</sc-for>
+<sc-if value="{{downMore}}" hint-placeholder-val="{{false}}"><div style="padding: 12px 0; border-top: 1px solid #CBD3CF"><button class="b" onClick="{{swap}}">{{downMore}}</button></div></sc-if>
+</section>
+</sc-if>
+
+<section style="background: #E3E9E6; border-radius: 10px; padding: 18px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px">
+<div style="flex: 1 1 380px"><h2 style="font-size: 20px">What an agent gets here</h2><p style="margin: 4px 0 0">{{gets}}</p></div>
+<button class="b" onClick="{{see}}">See the exact text</button>
+</section>
+</sc-if>
+
+<sc-if value="{{isSet}}" hint-placeholder-val="{{false}}">
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px 20px 6px">
+<h2 style="font-size: 20px; margin-bottom: 10px">{{setHead}}</h2>
+<sc-for list="{{settings}}" as="s" hint-placeholder-count="4">
+<button class="row" onClick="{{s.open}}">
+<span style="flex: 1 1 240px; min-width: 0"><b style="font-weight: 600">{{s.name}}</b><br><span style="color: #4A5E57; font-size: 15px">{{s.line}}</span></span>
+<span style="text-align: right; font-weight: 500">{{s.value}}<br><span style="color: #4A5E57; font-size: 15px; font-weight: 400">{{s.from}}</span></span>
+</button>
+</sc-for>
+</section>
+</sc-if>
+<sc-if value="{{other}}" hint-placeholder-val="{{false}}"><p style="margin: 0">{{other}}</p></sc-if>
+</main>
+
+<sc-if value="{{panel}}" hint-placeholder-val="{{false}}">
+<div style="position: fixed; inset: 0; z-index: 5; display: flex; justify-content: flex-end; background: rgba(16,36,30,.35)">
+<section role="dialog" aria-modal="true" aria-label="{{panelTitle}}" style="width: min(520px, 100%); height: 100%; box-sizing: border-box; overflow-y: auto; background: #F8FAF9; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: center; gap: 12px"><h2 style="flex: 1; font-size: 24px">{{panelTitle}}</h2><button class="b" onClick="{{close}}">Close</button></div>
+
+<sc-if value="{{pPlaces}}" hint-placeholder-val="{{false}}">
+<div>
+<label for="pfind" style="font-weight: 600">Find a group or repository</label>
+<input id="pfind" class="in" style="margin-top: 6px" value="{{pfind}}" onChange="{{setPfind}}" placeholder="payments">
+<p role="status" style="margin: 8px 0; color: #4A5E57; font-size: 15px">{{placeCount}}</p>
+<sc-for list="{{placeRows}}" as="d" hint-placeholder-count="6"><button class="row" onClick="{{d.go}}"><span style="flex: 1"><b style="font-weight: 600">{{d.name}}</b><br><span style="color: #4A5E57; font-size: 15px">{{d.line}}</span></span><span style="color: #4A5E57; font-size: 15px">{{d.count}}</span></button></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{pBrowse}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="Where is it?">
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="5"><button class="{{s.cls}}" aria-pressed="{{s.on}}" onClick="{{s.go}}">{{s.name}}</button></sc-for>
+</div>
+<sc-if value="{{srcRepo}}" hint-placeholder-val="{{true}}">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 12px 16px">
+<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1">Looking in <b style="font-weight: 600">{{inRepo}}</b></span><button class="b" onClick="{{openRepos}}">{{repoBtn}}</button></div>
+<sc-if value="{{repoOpen}}" hint-placeholder-val="{{false}}">
+<label for="rfind" style="display: block; margin-top: 12px; font-weight: 600">Find a repository</label>
+<input id="rfind" class="in" style="margin-top: 6px" value="{{rfind}}" onChange="{{setRfind}}" placeholder="handbook">
+<sc-for list="{{repoRows}}" as="d" hint-placeholder-count="4"><button class="row" style="min-height: 48px" onClick="{{d.go}}"><span style="flex: 1; font-weight: 500">{{d.name}}</span><span style="color: #4A5E57; font-size: 15px">{{d.line}}</span></button></sc-for>
+<p style="margin: 8px 0 0; color: #4A5E57; font-size: 15px">{{repoCount}}</p>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{srcOn}}" hint-placeholder-val="{{true}}">
+<div>
+<label for="find" style="font-weight: 600">Find by name</label>
+<input id="find" class="in" style="margin-top: 6px" value="{{find}}" onChange="{{setFind}}" placeholder="{{findHint}}">
+<div style="margin-top: 10px">
+<sc-for list="{{files}}" as="f" hint-placeholder-count="4">
+<label style="display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 1px solid #CBD3CF">
+<input type="checkbox" style="flex: none; width: 20px; height: 20px; accent-color: #1F6F5C" checked="{{f.on}}" onChange="{{f.flip}}">
+<span style="flex: 1"><b style="font-weight: 600">{{f.name}}</b><br><span style="color: #4A5E57; font-size: 15px">{{f.line}}</span></span>
+<span style="color: #14573F; font-size: 15px; font-weight: 500">{{f.tag}}</span>
+</label>
+</sc-for>
+<sc-if value="{{fileCount}}" hint-placeholder-val="{{true}}"><p style="margin: 0; padding: 12px 0; border-top: 1px solid #CBD3CF; color: #4A5E57; font-size: 15px">{{fileCount}}</p></sc-if>
+<sc-if value="{{noFiles}}" hint-placeholder-val="{{false}}"><p style="color: #4A5E57">Nothing by that name here. Try another word, or another place above.</p></sc-if>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{srcOff}}" hint-placeholder-val="{{false}}">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px">
+<h2 style="font-size: 20px">{{srcName}} isn't connected yet</h2>
+<p style="margin: 8px 0 16px">Connect it once for acme. You sign in there, pick what Mergepace may read, and come back to this list. Mergepace only reads.</p>
+<button class="p" onClick="{{connect}}">Connect {{srcName}}</button>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{pText}}" hint-placeholder-val="{{false}}">
+<div><p style="margin: 0; color: #4A5E57">{{textKind}}</p><p style="margin: 4px 0 0; font-size: 20px; font-weight: 500; overflow-wrap: anywhere">{{text}}</p></div>
+<sc-if value="{{isWords}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="What is it?"><sc-for list="{{wordKinds}}" as="k" hint-placeholder-count="2"><button class="{{k.cls}}" aria-pressed="{{k.on}}" onClick="{{k.go}}">{{k.name}}</button></sc-for></div>
+</sc-if>
+<sc-if value="{{isRule}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; gap: 8px"><b style="font-weight: 600">If a change breaks it</b>
+<sc-for list="{{breaks}}" as="c" hint-placeholder-count="3"><button class="{{c.cls}}" aria-pressed="{{c.on}}" onClick="{{c.go}}"><span><b style="font-weight: 600">{{c.name}}</b><br><span style="color: #33463F; font-size: 15px">{{c.line}}</span></span></button></sc-for></div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{pItem}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0">{{itemLine}}</p>
+<sc-if value="{{itemAbove}}" hint-placeholder-val="{{false}}"><div style="background: #E3E9E6; border-radius: 8px; padding: 16px"><p style="margin: 0 0 12px">{{itemAboveText}}</p><button class="b" onClick="{{goItem}}">{{goItemLabel}}</button></div></sc-if>
+</sc-if>
+
+<sc-if value="{{pSetting}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0">{{setLine}}</p>
+<sc-if value="{{locked}}" hint-placeholder-val="{{false}}"><div style="background: #E3E9E6; border-radius: 8px; padding: 16px">{{locked}}</div></sc-if>
+<sc-if value="{{canSet}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; gap: 8px">
+<sc-for list="{{opts}}" as="c" hint-placeholder-count="3"><button class="{{c.cls}}" aria-pressed="{{c.on}}" onClick="{{c.go}}"><span><b style="font-weight: 600">{{c.name}}</b><br><span style="color: #33463F; font-size: 15px">{{c.line}}</span></span></button></sc-for></div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{showScope}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; gap: 8px"><b style="font-weight: 600">{{scopeAsk}}</b>
+<sc-for list="{{scopes}}" as="c" hint-placeholder-count="3"><button class="{{c.cls}}" aria-pressed="{{c.on}}" onClick="{{c.go}}"><span><b style="font-weight: 600">{{c.name}}</b><br><span style="color: #33463F; font-size: 15px">{{c.line}}</span></span></button></sc-for>
+<sc-if value="{{picking}}" hint-placeholder-val="{{false}}">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 16px">
+<sc-if value="{{hasChosen}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px"><sc-for list="{{chosen}}" as="d" hint-placeholder-count="2"><button class="f on" onClick="{{d.flip}}" aria-label="{{d.off}}">{{d.name}} ×</button></sc-for></div></sc-if>
+<label for="tfind" style="font-weight: 600">Find a group or repository</label>
+<input id="tfind" class="in" style="margin-top: 6px" value="{{tfind}}" onChange="{{setTfind}}" placeholder="payments">
+<sc-for list="{{targetRows}}" as="d" hint-placeholder-count="4">
+<label style="display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid #CBD3CF"><input type="checkbox" style="flex: none; width: 20px; height: 20px; accent-color: #1F6F5C" checked="{{d.on}}" onChange="{{d.flip}}"><span style="flex: 1; font-weight: 500">{{d.name}}</span><span style="color: #4A5E57; font-size: 15px">{{d.line}}</span></label>
+</sc-for>
+<p style="margin: 8px 0 0; color: #4A5E57; font-size: 15px">{{targetCount}}</p>
+</div>
+</sc-if>
+<p role="status" style="margin: 0; color: #33463F">{{reach}}</p>
+</div>
+</sc-if>
+
+<sc-if value="{{showReads}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr))">
+<label style="font-weight: 600">Who reads it<select class="in" style="margin-top: 6px; font-weight: 400" value="{{who}}" onChange="{{setWho}}"><option>Every agent</option><option>Builders</option><option>Reviewers</option><option>Planner</option></select></label>
+<sc-if value="{{showMust}}" hint-placeholder-val="{{true}}"><label style="font-weight: 600">When<select class="in" style="margin-top: 6px; font-weight: 400" value="{{must}}" onChange="{{setMust}}"><option>When useful</option><option>Must read</option></select></label></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showLock}}" hint-placeholder-val="{{false}}">
+<label style="font-weight: 600">{{lockAsk}}<select class="in" style="margin-top: 6px; font-weight: 400" value="{{lock}}" onChange="{{setLock}}"><option>Yes</option><sc-if value="{{canStrict}}" hint-placeholder-val="{{true}}"><option>Only stricter</option></sc-if><option>No</option></select></label>
+</sc-if>
+
+<sc-if value="{{note}}" hint-placeholder-val="{{false}}"><p role="status" style="margin: 0; background: #FBF1DC; color: #7A4E08; border-radius: 8px; padding: 14px">{{note}}</p></sc-if>
+
+<sc-if value="{{hasOwn}}" hint-placeholder-val="{{false}}">
+<div><b style="font-weight: 600">{{ownHead}}</b>
+<sc-for list="{{ownRows}}" as="d" hint-placeholder-count="3"><button class="row" style="min-height: 48px" onClick="{{d.go}}"><span style="flex: 1; font-weight: 500">{{d.name}}</span><span style="color: #4A5E57; font-size: 15px">{{d.line}}</span></button></sc-for>
+<sc-if value="{{ownMore}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{moreOwn}}">{{ownMore}}</button></sc-if></div>
+</sc-if>
+
+<sc-if value="{{pSee}}" hint-placeholder-val="{{false}}">
+<p style="margin: 0">In order, for a builder working {{whereWords}}:</p>
+<ol style="margin: 0; padding-left: 24px; display: grid; gap: 10px"><sc-for list="{{seeList}}" as="x" hint-placeholder-count="5"><li><b style="font-weight: 600">{{x.title}}</b><br><span style="color: #4A5E57">{{x.line}}</span></li></sc-for></ol>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-if value="{{act}}" hint-placeholder-val="{{true}}"><button class="p" onClick="{{go}}">{{act}}</button></sc-if>
+<sc-if value="{{act2}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{go2}}">{{act2}}</button></sc-if>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{toast}}" hint-placeholder-val="{{false}}">
+<div role="status" style="position: fixed; z-index: 6; left: 24px; bottom: 24px; max-width: calc(100% - 48px); box-sizing: border-box; background: #10241E; color: #E4ECE8; border-radius: 10px; padding: 10px 12px 10px 18px; display: flex; align-items: center; gap: 16px"><span>{{toast}}</span><button class="lv on" onClick="{{undo}}">Undo</button></div>
+</sc-if>
+</div>
+</template><script>
+class DCLogic{constructor(){this.props={}}setState(o){this.state={...this.state,...o};draw()}}
+
+// Made-up companies: one with 312 repositories in 40 groups, one with 3 and no groups.
+const SHOW = 8, MOST = 10;
+const num = (n) => n.toLocaleString('en-US'), pl = (n, w) => `${num(n)} ${n === 1 ? w : w.endsWith('y') ? w.slice(0, -1) + 'ies' : w + 's'}`;
+const GN = 'Backend,Payments,Web,Mobile,Data,Search,Platform,Security,Billing,Checkout,Growth,Identity,Messaging,Reports,Support,Design,Docs,Partners,Shipping,Stock,Pricing,Catalog,Orders,Returns,Fraud,Risk,Legal,Finance,People,Events,Media,Maps,Alerts,Imports,Exports,Labs,Tools,Testing,Network,Storage'.split(',');
+const RN = ['service', 'worker', 'web', 'jobs', 'client', 'admin', 'tools', 'schema'];
+function world(big) {
+  const P = { ws: { id: 'ws', name: 'acme', type: 'ws' } };
+  const repo = (name, g) => { P['r:' + name] = { id: 'r:' + name, name, type: 'r', up: g ? 'g:' + g : 'ws', pub: ['website', 'docs-web', 'docs-client'].includes(name) }; };
+  if (!big) { ['api', 'web', 'handbook'].forEach((n) => repo(n)); return P; }
+  GN.forEach((g) => { P['g:' + g] = { id: 'g:' + g, name: g, type: 'g', up: 'ws' }; });
+  repo('api', 'Backend'); repo('handbook');
+  GN.forEach((g, i) => { for (let n = 0; n < (i < 28 ? 8 : 7); n++) repo(`${g.toLowerCase()}-${RN[n]}`, g); });
+  repo('sandbox'); repo('website');
+  return P;
+}
+const DIRS = ['docs', 'docs/runbooks', 'docs/api', 'docs/guides', 'docs/decisions', 'skills', 'internal/store/docs', 'internal/web/docs'];
+const TOPIC = ['architecture', 'errors', 'security', 'release', 'on-call', 'testing', 'naming', 'logging', 'database', 'migrations', 'retries', 'caching', 'queues', 'metrics', 'alerts', 'access', 'backups', 'limits', 'events', 'search'];
+function filesOf(repo, big) {
+  const out = [['docs/architecture.md', 'Document'], ['docs/security.md', 'Document'], ['docs/runbooks/', 'Folder'], ['skills/fix-failing-test', 'Skill'], ['skills/write-a-migration', 'Skill'], ['docs/errors.md', 'Document']];
+  if (big) for (let v = 1; v <= 8; v++) DIRS.forEach((d) => TOPIC.forEach((t) => { const p = d === 'skills' ? `skills/${t}-${v}` : `${d}/${t}-${v}.md`; out.push([p, d === 'skills' ? 'Skill' : 'Document']); }));
+  return out.map(([p, k]) => ({ key: `acme/${repo}/${p}`, name: p, line: k === 'Folder' ? 'The whole folder, 23 files. Counts as one.' : `acme/${repo}`, tag: k, kind: k === 'Folder' ? 'Document' : k }));
+}
+const PAGES = { Confluence: ['How we release', 'On-call guide', 'Naming things'], Notion: ['Product glossary', 'Support tone of voice'], 'Google Docs': ['Data retention policy'], SharePoint: ['Brand rules.docx'] };
+const PLACE = { Confluence: 'Engineering space', Notion: 'Handbook', 'Google Docs': 'Picked in Google', SharePoint: 'Handbook site' };
+function pagesOf(src, big) {
+  const names = [...(PAGES[src] || [])];
+  if (big && src !== 'Google Docs') for (let v = 1; v <= 12; v++) TOPIC.forEach((t) => names.push(`${t[0].toUpperCase() + t.slice(1)} notes ${v}`));
+  return names.map((n) => ({ key: src + n, name: n, line: `${src}, ${PLACE[src]}`, tag: 'Document', kind: 'Document' }));
+}
+const SRC = { Repositories: 1, 'Web page': 1, Confluence: 1, Notion: 0, 'Google Docs': 0, SharePoint: 0 };
+const FOUND = [['docs/architecture.md', 'Document'], ['skills/fix-failing-test', 'Skill'], ['skills/write-a-migration', 'Skill']];
+// limit: every level counts, for everything below it together. Else the nearest level that sets it wins.
+const SETS = [
+  { k: 'careful', tab: 'Merging', name: 'How careful', line: 'Who reads a change before it joins main.', opts: [['Only people approve', 'A person approves every change.'], ['Careful', 'A reviewer reads every change, except docs.'], ['Balanced', 'Big or risky changes get a reviewer.'], ['Fast', 'Green tests are enough, except for risky files.']] },
+  { k: 'who', tab: 'Merging', name: 'Who merges', line: 'Once the rules are met.', opts: [['A person', 'Mergepace says when it is ready.'], ['Mergepace', 'It merges by itself.']] },
+  { k: 'breaks', tab: 'Merging', name: 'A merge breaks main', line: 'What happens to the changes that wait.', opts: [['Stop until main works', 'And start an agent to fix it.'], ['Only tell me', 'Merging goes on.']] },
+  { k: 'speed', tab: 'Merging', name: 'Speed', line: 'How many changes are tested together.', opts: [['One at a time', 'Slow and simple.'], ['Up to 6 together', 'Split when one fails.']] },
+  { k: 'atonce', tab: 'Agents', name: 'Agents at once', line: 'The most that work at the same time, all together.', limit: { ws: [20, 60, 200], g: [8, 20, 60], r: [2, 8, 20] }, unit: (n) => `${n} at once` },
+  { k: 'budget', tab: 'Agents', name: 'Token budget', line: 'Agents hold when it is used, all together.', limit: { ws: [500, 2000, 8000], g: [100, 200, 500], r: [20, 50, 100] }, unit: (n) => (n < 1000 ? `${n} million a week` : `${n / 1000} billion a week`) },
+  { k: 'rev', tab: 'Agents', name: 'Reviewers', line: 'Agents that read each change.', opts: [['2 reviewers', 'For risky changes.'], ['1 reviewer', 'For most changes.']] },
+  { k: 'hours', tab: 'Agents', name: 'Hours', line: 'When agents start new tasks.', opts: [['Weekdays, 9 to 18', 'Nothing starts at night.'], ['Always', 'Day and night.']] }
+];
+function start(size) {
+  const big = size === 'big', P = world(big), items = []; let n = 0;
+  const add = (kind, title, line, use, who, ...at) => { ++n; items.push({ id: n, kind, title, line, use, who, at, reads: kind === 'Document' || kind === 'Skill' ? (n % 5 === 1 ? 0 : 3 + (n * 7) % 40) : undefined }); };
+  add('Rule', 'Never put secrets in the code', 'Checked by Mergepace', 'Stops the merge', 'Every agent', 'ws');
+  add('Document', 'Engineering handbook', 'Confluence, read today', 'When useful', 'Every agent', 'ws');
+  add('Decision', 'We use Postgres, not SQLite', 'Decided 12 December', 'Settled', 'Every agent', 'ws');
+  add('Rule', 'Every change to code comes with a test', 'Checked by Mergepace', 'Sends it back', 'Builders', 'r:api');
+  const vals = { careful: { ws: 'Careful' }, who: { ws: 'Mergepace' }, breaks: { ws: 'Stop until main works' }, speed: { ws: 'Up to 6 together', 'r:api': 'One at a time' }, atonce: { ws: big ? 60 : 20 }, budget: {}, rev: { ws: '1 reviewer' }, hours: { ws: 'Always' } };
+  if (big) {
+    add('Document', 'API guidelines', 'acme/handbook, docs/api.md', 'Must read', 'Builders', 'g:Backend', 'g:Payments', 'g:Billing');
+    add('Skill', 'review-migrations', 'Before approving a database change', 'When useful', 'Reviewers', 'g:Backend', 'g:Data');
+    GN.forEach((g, i) => { add('Document', `${g} runbook`, `acme/${g.toLowerCase()}-service, docs/runbooks/`, 'When useful', 'Every agent', 'g:' + g); if (i % 3 === 0) add('Rule', `${g}: ask before changing the schema`, 'Told, not checked', 'Told', 'Builders', 'g:' + g); });
+    for (let i = 0; i < 8; i++) add('Document', `Payments: ${TOPIC[i]}`, `acme/handbook, docs/payments/${TOPIC[i]}.md`, 'When useful', 'Builders', 'g:Payments');
+    Object.values(P).filter((p) => p.type === 'r').forEach((p, i) => { if (i % 3 === 1) add('Document', `${p.name}: architecture`, `acme/${p.name}, docs/architecture.md`, 'When useful', 'Every agent', p.id); if (i % 9 === 4) add('Skill', `release-${p.name}`, 'Before a release', 'When useful', 'Builders', p.id); });
+    ['Payments', 'Security', 'Fraud', 'Identity'].forEach((g) => { vals.careful['g:' + g] = 'Only people approve'; });
+    ['Labs', 'Tools'].forEach((g) => { vals.careful['g:' + g] = 'Fast'; }); vals.careful['r:website'] = 'Fast'; vals.careful['r:web-web'] = 'Balanced'; vals.careful['r:docs-web'] = 'Fast';
+    ['Mobile', 'Web', 'Data'].forEach((g) => { vals.speed['g:' + g] = 'One at a time'; });
+    vals.atonce['g:Backend'] = 20; vals.atonce['g:Payments'] = 8; vals.budget.ws = 2000; vals.budget['g:Labs'] = 100;
+  }
+  return { size, role: 'all', P, items, vals, locks: { breaks: { ws: 'No' } }, n, at: 'r:api', foundOff: false, foundPick: [0], panel: null, toast: '', prev: null, kfind: '', picks: [], conn: {}, tab: 'Knowledge', filter: 'All', text: '', settled: false, src: 'Repositories', find: '', repo: 'api', repoOpen: false, rfind: '', pfind: '', tfind: '', scope: 'r:api', picked: [], who: 'Every agent', must: 'When useful', brk: 'Send it back', pick: null, lock: 'Yes', id: null, key: null, ownAll: false };
+}
+class Component extends DCLogic {
+  state = start('big');
+  chain(id) { const P = this.state.P, out = []; for (let p = P[id]; p; p = P[p.up]) out.unshift(p.id); return out; }
+  repos(ids) { return Object.values(this.state.P).filter((p) => p.type === 'r' && this.chain(p.id).some((x) => ids.includes(x))); }
+  under(id) { return Object.values(this.state.P).filter((p) => p.id !== id && this.chain(p.id).includes(id)); }
+  name(id) { return this.state.P[id].name; }
+  // The nearest level wins, unless one above said the levels below may not change it.
+  val(k, id, vals = this.state.vals, locks = this.state.locks) {
+    const o = (SETS.find((x) => x.k === k).opts || []).map((x) => x[0]); let from, floor = false;
+    for (const x of this.chain(id)) { const v = vals[k][x], l = (locks[k] || {})[x]; if (v !== undefined && !(floor && o.indexOf(v) > o.indexOf(vals[k][from]))) from = x; if (l === 'No') break; if (l === 'Only stricter') floor = true; }
+    return { v: vals[k][from], from };
+  }
+  lockedBy(k, id) { return this.chain(id).slice(0, -1).find((x) => (this.state.locks[k] || {})[x] === 'No'); }
+  floorBy(k, id) { return this.chain(id).slice(0, -1).find((x) => (this.state.locks[k] || {})[x] === 'Only stricter'); }
+  can(id) { return this.state.role === 'all' || id === 'r:api'; }
+  targets() { const s = this.state; return s.scope === 'pick' ? s.picked : [s.scope]; }
+  say(ids) { const w = ids.map((x) => (x === 'ws' ? 'everyone' : this.name(x))); return w.length > 2 ? `${w[0]}, ${w[1]} and ${w.length - 2} more` : w.join(' and '); }
+  held(id) { return this.state.items.filter((i) => i.at.includes(id) && (i.kind === 'Document' || i.kind === 'Skill')).length; }
+  kindOf(t) { return /^https?:\/\//.test(t.trim()) ? 'Web page' : this.state.settled ? 'Decision' : 'Rule'; }
+  done(patch, toast) { const s = this.state; this.setState({ ...patch, panel: null, picks: [], toast, prev: { items: s.items, vals: s.vals, locks: s.locks, foundOff: s.foundOff } }); }
+  addItems(list, at, extra) {
+    const s = this.state; let n = s.n;
+    const add = list.map((f) => ({ id: ++n, kind: f.kind, title: f.name, line: f.line, use: f.use || s.must, who: s.who, at }));
+    this.done({ items: [...s.items, ...add], n, ...extra }, `${add.length === 1 ? add[0].title : pl(add.length, 'thing')} added for ${this.say(at)}`);
+  }
+  choice(list, now, set) { return list.map(([name, line, v]) => { const on = (v ?? name) === now; return { name, line, on, cls: on ? 'ch on' : 'ch', go: () => set(v ?? name) }; }); }
+  renderVals() {
+    const s = this.state, P = s.P, big = s.size === 'big', set = (o) => this.setState(o), here = s.at, me = P[here], my = this.chain(here), p = s.panel;
+    const all = Object.values(P).filter((x) => x.type !== 'ws'), total = this.repos(['ws']).length;
+    const nr = (id) => this.repos([id]).length, has = (x, q) => x.toLowerCase().includes(q.trim().toLowerCase());
+    const about = (x) => (x.type === 'g' ? `Group, ${pl(nr(x.id), 'repository')}` : x.type === 'ws' ? pl(total, 'repository') : x.up === 'ws' ? 'Repository' : `Repository in ${this.name(x.up)}`);
+    const showing = (n, of, w) => (of > n ? `Showing ${num(n)} of ${pl(of, w)}. Type to find the rest.` : pl(of, w));
+    const where = me.type === 'ws' ? 'in every repository of acme' : me.type === 'g' ? `in the ${pl(nr(here), 'repository')} of ${me.name}` : `in ${me.name}`;
+    const goTo = (id, o) => set({ at: id, tab: ['Agents', 'Knowledge', 'Merging'].includes(s.tab) ? s.tab : P[id].type === 'r' ? 'Today' : 'Home', panel: null, toast: '', kfind: '', pfind: '', foundPick: [0], ...o });
+    const open = (panel, o) => { this.back = typeof document === 'undefined' ? null : document.activeElement; if (typeof document !== 'undefined') setTimeout(() => { const d = document.querySelector('[role=dialog]'); if (d) (d.querySelector('input:not([type=checkbox])') || d.querySelector('button')).focus(); }, 30); set({ panel, scope: here, picked: [], tfind: '', pfind: '', who: 'Every agent', must: 'When useful', toast: '', ownAll: false, ...o }); };
+    const shut = () => { set({ panel: null }); const b = this.back; if (b && b.isConnected) setTimeout(() => b.focus(), 30); };
+    const finder = (q, list) => list.filter((x) => has(x.name, q)).sort((a, b) => (a.type === b.type ? 0 : a.type === 'g' ? -1 : 1));
+
+    // Knowledge
+    const kinds = { All: null, Rules: 'Rule', Documents: 'Document', Skills: 'Skill', Decisions: 'Decision', 'Not read lately': 'unread' };
+    const seen = s.items.filter((i) => (!kinds[s.filter] || i.kind === kinds[s.filter] || (kinds[s.filter] === 'unread' && i.reads === 0)) && (has(i.title, s.kfind) || has(i.line, s.kfind)));
+    const mk = (i) => { const others = i.at.filter((x) => x !== here); const rd = i.reads === undefined ? '' : i.reads ? `. Read by ${pl(i.reads, 'run')} this week` : '. Not read in 30 days'; return { ...i, line: (i.at.length > 1 ? `${i.line}. For ${this.say(i.at)}` : i.line) + rd, open: () => open('item', { id: i.id, who: i.who, scope: i.at.length > 1 || !i.at.includes(here) ? 'pick' : here, picked: i.at.length > 1 || others.length ? i.at : [] }) }; };
+    const sec = (name, line, list) => ({ name: `${name} (${num(list.length)})`, line, items: list.slice(0, SHOW).map(mk), more: list.length > SHOW ? `Showing ${SHOW} of ${num(list.length)}. Search above to find the rest.` : '' });
+    const own = seen.filter((i) => i.at.includes(here)), taken = new Set(own.map((i) => i.id));
+    const groups = [sec(me.type === 'r' ? `Only for ${me.name}` : me.type === 'g' ? `For ${me.name}` : 'For everyone in acme', me.type === 'r' ? 'Added here.' : 'Every repository below gets these.', own)];
+    [...my].reverse().slice(1).forEach((x) => { const l = seen.filter((i) => i.at.includes(x) && !taken.has(i.id)); l.forEach((i) => taken.add(i.id)); groups.push(sec('From ' + this.name(x), 'Changed there, not here.', l)); });
+    const kids = me.type === 'r' ? [] : this.under(here), kidIds = new Set(kids.map((x) => x.id)), lower = seen.filter((i) => !taken.has(i.id) && i.at.some((x) => kidIds.has(x)));
+    if (s.kfind.trim() && lower.length) groups.push(sec('Further down', 'Found in groups and repositories below.', lower));
+    const heldBy = {}; if (kids.length || p === 'places') s.items.forEach((i) => i.at.forEach((x) => { heldBy[x] = (heldBy[x] || 0) + 1; }));
+    const row = (x) => ({ name: x.name, line: about(x), count: heldBy[x.id] ? pl(heldBy[x.id], 'thing') : '', go: () => goTo(x.id) });
+    const busy = kids.filter((x) => heldBy[x.id] && (me.type === 'g' || x.type === 'g' || x.up === 'ws')).sort((a, b) => heldBy[b.id] - heldBy[a.id]);
+    const mine = s.items.filter((i) => i.at.some((x) => my.includes(x))), cnt = (k) => mine.filter((i) => i.kind === k).length;
+
+    // Panels
+    const item = s.items.find((i) => i.id === s.id) || { at: [], title: '' }, itemAbove = p === 'item' && !item.at.includes(here);
+    const def = SETS.find((x) => x.k === s.key), lim = def && def.limit, lk = def && this.lockedBy(def.k, here), t = this.targets();
+    let looser = 0, tighter = 0, names = [], owners = [], overruled = 0;
+    if (p === 'setting' && !lim) {
+      names = def.opts.map((o) => o[0]);
+      const nv = { ...s.vals[def.k] }, nl = { ...(s.locks[def.k] || {}) }; t.forEach((x) => { nv[x] = s.pick; nl[x] = s.lock; });
+      this.repos(t).forEach((r) => { const a = names.indexOf(this.val(def.k, r.id).v), b = names.indexOf(this.val(def.k, r.id, { [def.k]: nv }, { [def.k]: nl }).v); if (b > a) looser++; if (b < a) tighter++; });
+      const tk = new Set(t); overruled = s.lock === 'No' ? Object.keys(nv).filter((x) => !tk.has(x) && this.chain(x).some((y) => tk.has(y))).length : 0;
+    }
+    if (p === 'setting') owners = Object.keys(s.vals[def.k]).filter((x) => x !== here && this.chain(x).includes(here)).map((x) => P[x]);
+    const looseNote = looser && def.tab === 'Merging';
+    const web = s.src === 'Web page', srcOk = SRC[s.src] || s.conn[s.src], isUrl = /^https?:\/\//.test(s.find);
+    const pool = !p || p !== 'browse' || web ? [] : s.src === 'Repositories' ? filesOf(s.repo, big) : pagesOf(s.src, big);
+    const hits = pool.filter((f) => has(f.name, s.find)), kind = this.kindOf(s.text);
+    const adding = p === 'browse' ? s.picks.length || (web && isUrl ? 1 : 0) : p === 'text' && kind === 'Web page' ? 1 : 0;
+    const full = adding ? t.filter((x) => this.held(x) + adding > MOST) : [];
+    const may = this.can(here), ok = t.length > 0 && !full.length && t.every((x) => this.can(x));
+    const saveSet = () => { const v = { ...s.vals[def.k] }, l = { ...(s.locks[def.k] || {}) }; if (lim) { if (s.pick === 'none') delete v[here]; else v[here] = s.pick; } else t.forEach((x) => { v[x] = s.pick; l[x] = s.lock; }); this.done({ vals: { ...s.vals, [def.k]: v }, locks: { ...s.locks, [def.k]: l } }, lim ? `${def.name} saved for ${this.say([here])}` : `${def.name} is ${s.pick} for ${this.say(t)}`); };
+    const acts = {
+      browse: [srcOk && ok && s.picks.length ? `Add ${pl(s.picks.length, 'item')}` : web && isUrl && ok ? 'Add this page' : '', () => this.addItems(s.picks.length ? s.picks : [{ name: s.find, line: 'Web page, read today', kind: 'Document' }], t)],
+      text: [ok ? 'Add it' : '', () => this.addItems([{ name: s.text, kind: kind === 'Web page' ? 'Document' : kind, line: kind === 'Rule' ? (s.brk === 'Only tell agents' ? 'Told, not checked' : 'Checked by Mergepace') : kind === 'Decision' ? 'Decided today' : 'Web page, read today', use: kind === 'Decision' ? 'Settled' : kind === 'Rule' ? { 'Send it back': 'Sends it back', 'Stop the merge': 'Stops the merge', 'Only tell agents': 'Told' }[s.brk] : null }], t, { text: '' })],
+      item: [!itemAbove && may && ok ? 'Save' : '', () => this.done({ items: s.items.map((i) => (i.id === item.id ? { ...i, at: t, who: s.who } : i)) }, `${item.title} saved for ${this.say(t)}`)],
+      setting: [!lk && may && ok ? (looseNote ? 'Make it looser' : 'Save') : '', saveSet]
+    }[p] || ['', null];
+    const hasOwnVal = def && here !== 'ws' && s.vals[def.k][here] !== undefined;
+    const act2 = !may ? ['', null] : p === 'item' && !itemAbove ? (item.at.length > 1 ? [`Take it off ${me.name} only`, () => this.done({ items: s.items.map((i) => (i.id === item.id ? { ...i, at: i.at.filter((x) => x !== here) } : i)) }, `${item.title} taken off ${me.name}`)] : ['Remove', () => this.done({ items: s.items.filter((i) => i.id !== item.id) }, `${item.title} removed`)])
+      : p === 'setting' && !lim && hasOwnVal && !lk ? [`Use ${this.name(this.val(def.k, me.up).from)}'s value`, () => { const v = { ...s.vals[def.k] }; delete v[here]; this.done({ vals: { ...s.vals, [def.k]: v } }, `${def.name} uses the shared value again`); }] : ['', null];
+    const cap = (k, id) => [...this.chain(id)].reverse().slice(1).find((x) => s.vals[k][x] !== undefined);
+    const settingRow = (x) => {
+      const v = s.vals[x.k]; let value, from;
+      if (x.limit) { const up = cap(x.k, here), n = v[here]; value = n !== undefined ? x.unit(n) : up ? 'No limit of its own' : 'No limit'; const below = kids.filter((y) => v[y.id] !== undefined).length; from = up ? `Shares ${this.name(up)}'s ${x.unit(v[up])}` : below ? `${pl(below, 'place')} below with less` : n !== undefined ? 'Set here' : ''; }
+      else { const c = this.val(x.k, here), d = me.type === 'r' ? 0 : this.repos([here]).filter((r) => this.val(x.k, r.id).v !== c.v).length; value = c.v; from = d ? `${pl(d, 'repository')} differ${d === 1 ? 's' : ''}` : c.from === here ? 'Set here' : 'From ' + this.name(c.from); }
+      return { name: x.name, line: x.line, value, from, open: () => open('setting', { key: x.k, pick: x.limit ? v[here] ?? 'none' : this.val(x.k, here).v, lock: (s.locks[x.k] || {})[here] || 'Yes' }) };
+    };
+    const upCap = lim && cap(def.k, here);
+    const opts = !def ? [] : lim ? [...def.limit[me.type].filter((n) => !upCap || n <= s.vals[def.k][upCap]).map((n) => [def.unit(n), me.type === 'r' ? `For ${me.name}.` : `For ${me.type === 'ws' ? 'all of acme' : me.name} together, ${pl(nr(here), 'repository')}.`, n]), ['No limit of its own', upCap ? `Only ${this.name(upCap)}'s ${def.unit(s.vals[def.k][upCap])}, shared with everyone else there.` : 'Only the plan limits them.', 'none']] : def.opts.filter((o, i, a) => { const f = this.floorBy(def.k, here); return !f || i <= a.findIndex((y) => y[0] === s.vals[def.k][f]); });
+    const showScope = may && (p === 'browse' && adding > 0) || p === 'text' || (p === 'item' && !itemAbove) || (p === 'setting' && !lk && !lim);
+    const tHits = finder(s.tfind, all), flipT = (id) => () => set({ picked: s.picked.includes(id) ? s.picked.filter((x) => x !== id) : [...s.picked, id] });
+    const tr = this.repos(t), reachN = tr.length, pubN = tr.filter((x) => x.pub).length, priv = p === 'browse' ? !web : p === 'item' && item.reads !== undefined, pHits = finder(s.pfind, all), rHits = all.filter((x) => x.type === 'r' && has(x.name, s.rfind));
+    const fl = p === 'setting' && !lim && this.floorBy(def.k, here);
+    const setNote = p !== 'setting' || lk || lim ? '' : [fl ? `${this.name(fl)} lets you only make this stricter than ${s.vals[def.k][fl]}.` : '',looseNote ? `Looser for ${pl(looser, 'repository')}.` : '', tighter && def.tab === 'Merging' ? `Stricter for ${pl(tighter, 'repository')}.` : '', overruled ? `${pl(overruled, 'place')} below lose${overruled === 1 ? 's' : ''} ${overruled === 1 ? 'its' : 'their'} own value.` : ''].filter(Boolean).join(' ');
+    return {
+      sizes: [['small', 'A small team, 3 repositories'], ['big', 'A company, 312 repositories']].map(([k, name]) => ({ name, on: s.size === k, cls: s.size === k ? 'f on' : 'f', go: () => set(start(k)) })), roles: [['all', 'Workspace admin'], ['repo', 'Admin of api only']].map(([k, name]) => ({ name, on: s.role === k, cls: s.role === k ? 'f on' : 'f', go: () => set({ role: k, panel: null, at: k === 'repo' ? 'r:api' : s.at }) })),
+      places: my.map((x, i) => ({ name: this.name(x), sep: i > 0, on: x === here, cls: x === here ? 'lv on' : 'lv', go: () => goTo(x) })), swap: () => open('places'), swapLabel: 'Find',
+      tabs: (me.type === 'r' ? ['Today', 'Work', 'Agents', 'Knowledge', 'Merging', 'Report'] : me.type === 'g' ? ['Home', 'Agents', 'Knowledge', 'Merging'] : ['Home', 'Agents', 'Knowledge', 'Merging', 'People', 'Workspace']).map((x) => ({ name: x, on: x === s.tab, cls: x === s.tab ? 'lv on' : 'lv', go: () => set({ tab: x, panel: null, toast: '' }) })),
+      title: s.tab, question: { Today: '', Agents: `Who works ${where}, and how much may they do?`, Knowledge: `What do agents know before every task ${where}?`, Merging: `How careful are we before a change joins main ${where}?` }[s.tab],
+      isKnow: s.tab === 'Knowledge', isSet: s.tab === 'Agents' || s.tab === 'Merging', other: ['Agents', 'Knowledge', 'Merging'].includes(s.tab) ? '' : `${s.tab} stays as it is today. It isn't part of this prototype.`, setHead: me.type === 'ws' ? 'What everyone starts with' : `What ${me.name} uses`,
+      text: s.text, type: (e) => set({ text: e.target.value }), hasText: !!s.text.trim(), guess: !s.text.trim() ? 'Mergepace works out what it is and suggests the rest.' : /^https?:/.test(s.text.trim()) ? 'This is a web page. Next, pick who gets it.' : 'This is a rule or a decision. Next, say which, and who gets it.',
+      addText: () => open('text', { brk: 'Send it back', settled: false }), browse: () => open('browse', { find: '', picks: [], src: 'Repositories', repo: me.type === 'r' ? me.name : 'handbook', repoOpen: false, rfind: '' }),
+      showFound: !s.foundOff && me.type === 'r', foundHead: `Already in ${me.name}`, foundLine: "Mergepace found these. Agents get them once you add them. Skills aren't ticked for you, because agents act on them.", foundMore: big ? 'See all of them' : '',
+      found: FOUND.map(([name, k], i) => ({ name, line: k, on: s.foundPick.includes(i), flip: () => set({ foundPick: s.foundPick.includes(i) ? s.foundPick.filter((x) => x !== i) : [...s.foundPick, i] }) })),
+      foundLabel: s.foundPick.length ? `Add ${s.foundPick.length} for ${me.name}` : 'Tick what to add', hideFound: () => set({ foundOff: true }),
+      addFound: () => { if (s.foundPick.length && this.held(here) + s.foundPick.length <= MOST) this.addItems(s.foundPick.map((i) => ({ name: FOUND[i][0], kind: FOUND[i][1], line: `acme/${me.name}`, use: 'When useful' })), [here], { foundOff: true }); },
+      kfind: s.kfind, setKfind: (e) => set({ kfind: e.target.value }), kfindLabel: me.type === 'r' ? 'Find in this list' : `Find anything in ${me.name}, also further down`,
+      filters: Object.keys(kinds).map((x) => ({ name: x, on: x === s.filter, cls: x === s.filter ? 'f on' : 'f', go: () => set({ filter: x }) })),
+      groups: groups.filter((g) => g.items.length), nothing: groups.some((g) => g.items.length) ? '' : s.kfind ? 'Nothing by that name.' : 'Nothing here yet.',
+      down: !s.kfind.trim() && lower.length ? `${pl(lower.length, 'thing')} added in groups and repositories below. Open one to see it.` : '', downRows: busy.slice(0, 5).map(row), downMore: kids.length > 5 ? `See all ${pl(kids.length, 'place')}` : '',
+      gets: me.type === 'r' ? `${pl(cnt('Rule'), 'rule')} and ${pl(cnt('Decision'), 'decision')} in full, and the names of ${pl(cnt('Document'), 'document')} and ${pl(cnt('Skill'), 'skill')}. Agents open those only when they need them.` : `Every repository here starts with ${pl(mine.length, 'thing')}. ${this.held(here)} of ${MOST} documents and skills used for ${me.type === 'ws' ? 'everyone' : me.name}.`,
+      see: () => open('see'), settings: SETS.filter((x) => x.tab === s.tab).map(settingRow),
+      panel: !!p, close: shut, keys: (e) => { if (!p) return; if (e.key === 'Escape') shut(); if (e.key === 'Tab') { const f = [...document.querySelectorAll('[role=dialog] button, [role=dialog] input, [role=dialog] select')], a = document.activeElement; if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } } }, panelTitle: { places: 'Find a group or repository', browse: 'Browse files and pages', text: { Rule: 'Add a rule', Decision: 'Record a decision' }[kind] || 'Add a web page', item: item.title, see: 'What an agent gets', setting: def && def.name }[p] || '',
+      pPlaces: p === 'places', pBrowse: p === 'browse', pText: p === 'text', pItem: p === 'item', pSee: p === 'see', pSetting: p === 'setting',
+      pfind: s.pfind, setPfind: (e) => set({ pfind: e.target.value }), placeRows: pHits.slice(0, SHOW).map(row), placeCount: showing(Math.min(SHOW, pHits.length), pHits.length, 'place'),
+      sources: Object.keys(SRC).map((x) => ({ name: x, on: x === s.src, cls: x === s.src ? 'f on' : 'f', go: () => set({ src: x, find: '', picks: [] }) })), srcOn: srcOk, srcOff: !srcOk, srcName: s.src, connect: () => set({ conn: { ...s.conn, [s.src]: 1 } }),
+      srcRepo: s.src === 'Repositories', inRepo: `acme/${s.repo}`, openRepos: () => set({ repoOpen: !s.repoOpen, rfind: '' }), repoBtn: s.repoOpen ? 'Close' : 'Other repository', repoOpen: s.repoOpen, rfind: s.rfind, setRfind: (e) => set({ rfind: e.target.value }),
+      repoRows: rHits.slice(0, 5).map((x) => ({ name: `acme/${x.name}`, line: x.up === 'ws' ? '' : this.name(x.up), go: () => set({ repo: x.name, repoOpen: false, find: '' }) })), repoCount: showing(Math.min(5, rHits.length), rHits.length, 'repository'),
+      find: s.find, setFind: (e) => set({ find: e.target.value }), findHint: web ? 'https://docs.example.com/handbook' : 'architecture', noFiles: srcOk && !web && !hits.length, fileCount: hits.length > SHOW ? showing(SHOW, hits.length, 'file').replace('files', s.src === 'Repositories' ? 'documents and skills' : 'pages') : '',
+      files: hits.slice(0, SHOW).map((f) => { const got = s.items.find((i) => i.title === f.name && i.line === f.line && i.at.some((x) => my.includes(x))), have = !!got, on = s.picks.some((x) => x.key === f.key); return { name: f.name, line: f.line, tag: have ? (got.at.includes(here) ? 'Added' : `From ${this.name(got.at.find((x) => my.includes(x)))}`) : f.tag, on, flip: () => !have && set({ picks: on ? s.picks.filter((x) => x.key !== f.key) : [...s.picks, f] }) }; }),
+      textKind: kind, isRule: kind === 'Rule', isWords: kind !== 'Web page', wordKinds: [['A rule for every change', false], ['A decision we made', true]].map(([name, v]) => ({ name, on: s.settled === v, cls: s.settled === v ? 'f on' : 'f', go: () => set({ settled: v }) })), breaks: this.choice([['Send it back', 'An agent fixes it before it can merge.'], ['Stop the merge', 'Nothing merges until it passes.'], ['Only tell agents', 'Nobody checks.']], s.brk, (v) => set({ brk: v })),
+      itemLine: `${item.kind}. ${item.line}. ${item.use}.`, itemAbove, itemAboveText: item.at.some((x) => my.includes(x)) ? `It comes from ${this.say(item.at)}, so it is changed there. Nothing below can take it off.` : `It was added for ${this.say(item.at)}. Open it there to change it.`, goItemLabel: item.at.length ? `Open it in ${this.name(item.at.find((x) => my.includes(x)) || item.at[0])}` : '', goItem: () => { const x = item.at.find((y) => my.includes(y)) || item.at[0]; set({ at: x, scope: item.at.length > 1 ? 'pick' : x, picked: item.at.length > 1 ? item.at : [] }); },
+      setLine: def ? def.line : '', locked: lk ? `${this.name(lk)} set this to ${this.val(def.k, here).v} for everyone below, and it can't be changed here. Ask an admin of ${this.name(lk)}.` : '', canSet: !lk && may, opts: this.choice(opts, s.pick, (v) => set({ pick: v })),
+      showScope, scopeAsk: p === 'setting' ? 'Use it for' : 'Who gets it?',
+      scopes: this.choice([...[...my].reverse().map((x) => [P[x].type === 'ws' ? 'Everyone in acme' : P[x].type === 'g' ? P[x].name : `Only ${P[x].name}`, P[x].type === 'r' ? 'This repository' : `All ${pl(nr(x), 'repository')}, new ones too`, x]), ['Several places', 'Pick groups and repositories. It stays one thing to keep up to date.', 'pick']].filter((x) => x[2] === 'pick' ? p !== 'setting' && s.role === 'all' : this.can(x[2])), s.scope, (v) => set({ scope: v })),
+      picking: showScope && s.scope === 'pick', hasChosen: s.picked.length > 0, chosen: s.picked.slice(0, 12).map((x) => ({ name: x === 'ws' ? 'Everyone' : this.name(x), off: `Take off ${this.name(x)}`, flip: flipT(x) })), tfind: s.tfind, setTfind: (e) => set({ tfind: e.target.value }),
+      targetRows: tHits.slice(0, 5).map((x) => ({ name: x.name, line: x.type === 'g' ? pl(nr(x.id), 'repository') : x.up === 'ws' ? 'Repository' : `In ${this.name(x.up)}`, on: s.picked.includes(x.id), flip: flipT(x.id) })), targetCount: showing(Math.min(5, tHits.length), tHits.length, 'place'),
+      reach: t.length ? `${p === 'setting' ? 'Covers' : 'Reaches'} ${pl(reachN - (priv ? pubN : 0), 'repository')}.${priv && pubN ? ` ${pl(pubN, 'public repository')} ${pubN === 1 ? "doesn't" : "don't"} get it: private files never go there.` : ''}${s.role === 'all' ? '' : ' A workspace admin can give it to more.'}` : 'Tick at least one place.',
+      showReads: showScope && p !== 'setting', showMust: p === 'browse' || (p === 'text' && kind === 'Web page'), who: s.who, setWho: (e) => set({ who: e.target.value }), must: s.must, setMust: (e) => set({ must: e.target.value }),
+      showLock: p === 'setting' && !lim && !lk && t.length > 0 && t.every((x) => P[x].type !== 'r') && s.size === 'big' || (p === 'setting' && !lim && !lk && s.scope === 'ws'), lockAsk: here === 'ws' && big ? 'Can groups and repositories change it?' : 'Can repositories change it?', canStrict: !!def && def.tab === 'Merging', lock: s.lock, setLock: (e) => set({ lock: e.target.value }),
+      note: p && p !== 'places' && p !== 'see' && !may ? `You can look, but only a workspace admin can change this for ${here === 'ws' ? 'everyone' : me.name}.` : full.length ? `${this.say(full).replace('everyone', 'Everyone')} already ${full.length === 1 ? 'has' : 'have'} ${full.length === 1 ? this.held(full[0]) : 'most'} of ${MOST} documents and skills. Remove one there first, or pick a whole folder: it counts as one.` : setNote,
+      hasOwn: owners.length > 0, ownHead: owners.length ? (lim ? `${pl(owners.length, 'place')} below with a limit of ${owners.length === 1 ? 'its' : 'their'} own` : `${pl(owners.length, 'place')} below with ${owners.length === 1 ? 'its' : 'their'} own value`) : '', ownRows: owners.slice(0, s.ownAll ? 50 : 4).map((x) => ({ name: x.name, line: lim ? def.unit(s.vals[def.k][x.id]) : s.vals[def.k][x.id], go: () => goTo(x.id) })), ownMore: owners.length > 4 && !s.ownAll ? `See all ${owners.length}` : '', moreOwn: () => set({ ownAll: true }),
+      whereWords: where, seeList: [{ title: '5 basics', line: 'Never push to main, ask when unclear, and a few more.' }, ...my.flatMap((x) => mine.filter((i) => i.at.find((y) => my.includes(y)) === x)).filter((i) => i.who === 'Every agent' || i.who === 'Builders').map((i) => ({ title: i.title, line: `${i.kind} from ${this.name(i.at.find((y) => my.includes(y)))}. ${i.use}.` })), { title: 'About the code', line: 'Mostly Go. Tests sit beside the code. Reviews ask for changes most often in internal/store.' }],
+      act: acts[0], go: acts[1], act2: act2[0], go2: act2[1], toast: s.toast, undo: () => set({ ...s.prev, toast: '', prev: null })
+    };
+  }
+}
+
+const c=new Component(),get=(p,s)=>p.split('.').reduce((a,k)=>a==null?a:a[k],s),H=/^\{\{\s*([\w.$]+)\s*\}\}$/;
+function w(n,s,out){for(const x of [...n.childNodes]){if(x.nodeType===3){out.append(x.data.replace(/\{\{\s*([\w.$]+)\s*\}\}/g,(m,p)=>get(p,s)??''));continue}if(x.nodeType!==1)continue;
+if(x.localName==='sc-if'){const m=x.getAttribute('value').match(H);if(get(m[1],s))w(x,s,out);continue}
+if(x.localName==='sc-for'){const l=get(x.getAttribute('list').match(H)[1],s)||[];for(const i of l)w(x,{...s,[x.getAttribute('as')]:i},out);continue}
+const e=x.cloneNode(false);let val;for(const a of [...x.attributes]){const m=a.value.match(H);if(a.name.startsWith('on')){e.removeAttribute(a.name);const f=get(m[1],s);e.addEventListener(a.name==="onclick"?"click":a.name==="onkeydown"?"keydown":(e.localName==='input'&&e.type!=='checkbox'?'input':'change'),ev=>f&&f(ev))}else if(a.name==='checked'){e.removeAttribute('checked');e.checked=get(m[1],s)}else if(a.name==='value'&&m){val=get(m[1],s)}else if(a.value.includes('{{'))e.setAttribute(a.name,a.value.replace(/\{\{\s*([\w.$]+)\s*\}\}/g,(q,p)=>get(p,s)))}
+w(x,s,e);if(val!==undefined)e.value=val;out.append(e)}}
+function draw(){const f=document.activeElement?.id;r.replaceChildren();w(t.content,c.renderVals(),r);if(f)document.getElementById(f)?.focus()}draw()</script>

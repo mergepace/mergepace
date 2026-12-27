@@ -31,6 +31,9 @@ func init() { model.Registry.Register(&Kind{}) }
 // Name is Name.
 func (k *Kind) Name() string { return Name }
 
+// Rank is the place in the provider list (model.Ranked).
+func (k *Kind) Rank() int { return 1 }
+
 // Spec describes the adapter.
 func (k *Kind) Spec() integration.Spec {
 	return integration.Spec{

@@ -16,8 +16,7 @@
 # address (no mergepace.env or app.pem needed, nothing else changes; texts and
 # an address the service already has make no new versions and no new revision):
 #   bash setup.sh PROJECT_ID --pages
-# With no copy of the repository here, LEGAL_DIR=github in front takes the
-# texts from github.com/mergepace/mergepace (default branch) instead.
+# The texts are your own: none come with Mergepace.
 #
 # To see how it reads a "Report a problem" address, without changing anything:
 #   bash setup.sh --check-support ADDRESS
@@ -29,13 +28,10 @@
 #   DATABASE=cloudsql    or DATABASE=none when mergepace.env has DATABASE_URL
 #                        (Neon or any other Postgres)
 #   REPO_ID=<number>     (private repositories)
-#   LEGAL_DIR=<folder>   holding privacy.md and terms.md, the hosted server's
+#   LEGAL_DIR=<folder>   holding privacy.md and terms.md, your server's
 #                        privacy and terms pages (default: legal/ beside this
 #                        script; skipped, and the service's pages left as they
-#                        are, when the two files aren't there), or
-#                        LEGAL_DIR=github for the texts on the default branch
-#                        of github.com/mergepace/mergepace (they replace the
-#                        service's current texts)
+#                        are, when the two files aren't there)
 #   SUPPORT=<address>    where "Report a problem" goes: an https:// page or an
 #                        email address (or MERGEPACE_SUPPORT_URL in
 #                        mergepace.env); without it the service keeps what it
@@ -94,7 +90,7 @@ fi
 if [ -z "${1:-}" ] || [ -z "${2:-}" ]; then
   printf '%s\n' "usage: bash setup.sh PROJECT_ID OWNER/REPO" \
     "   or: bash setup.sh PROJECT_ID --pages   (only the privacy and terms pages and Report a problem)" \
-    "   or: bash setup.sh --check-support ADDRESS   (checks a Report a problem address; with --pages, LEGAL_DIR=github in front takes the texts from github.com)" >&2
+    "   or: bash setup.sh --check-support ADDRESS   (checks a Report a problem address)" >&2
   exit 2
 fi
 PROJECT=$1
@@ -108,9 +104,6 @@ DATABASE=${DATABASE:-cloudsql}
 ENV_FILE=${ENV_FILE:-mergepace.env}
 PEM=${PEM:-app.pem}
 LEGAL_DIR=${LEGAL_DIR:-$(dirname "${BASH_SOURCE[0]}")/legal}
-# Where --pages fetches the texts when there's no legal/ folder here.
-LEGAL_REPO=mergepace/mergepace
-LEGAL_PATH=deploy/cloudrun/legal
 TMP=$(mktemp -d)
 # Any step that fails without saying how to go on (set -e ends the run) still
 # ends with one plain "Stopped" line.
@@ -644,34 +637,8 @@ NAMES=()
 # Sets LEGAL_VOLUMES and LEGAL_ARGS for the service.
 LEGAL_VOLUMES=""
 LEGAL_ARGS=()
-# fetch_legal puts the texts from GitHub's default branch in LEGAL_DIR (asked
-# for with LEGAL_DIR=github, never on its own: the service may show its
-# owner's own texts): with gh when it's signed in (the repository may be
-# private), else (or if that fails) plainly. A failed fetch leaves no file, so
-# an error page is never taken as a text.
-LEGAL_FROM=""
-fetch_legal() {
-  local f dir="$TMP/legal"
-  mkdir -p "$dir"
-  for f in privacy.md terms.md; do
-    rm -f "$dir/$f"
-    if command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1; then
-      gh api --hostname github.com -H 'Accept: application/vnd.github.raw' \
-        "repos/$LEGAL_REPO/contents/$LEGAL_PATH/$f" >"$dir/$f" 2>/dev/null || rm -f "$dir/$f"
-    fi
-    if ! [ -s "$dir/$f" ]; then
-      curl -fsSL "https://raw.githubusercontent.com/$LEGAL_REPO/HEAD/$LEGAL_PATH/$f" -o "$dir/$f" 2>/dev/null || rm -f "$dir/$f"
-    fi
-    [ -s "$dir/$f" ] || die "couldn't fetch $f from github.com/$LEGAL_REPO. Sign in with gh auth login and run this again, or run it from a copy of the repository (or with LEGAL_DIR=<folder holding privacy.md and terms.md> in front)."
-  done
-  LEGAL_FROM="github.com/$LEGAL_REPO (default branch)"
-  echo "Using the privacy and terms texts from $LEGAL_FROM: they replace the ones the service has now."
-  LEGAL_DIR=$dir
-}
 
 legal_pages() {
-  [ "$LEGAL_DIR" != github ] || fetch_legal
-  LEGAL_FROM=${LEGAL_FROM:-$LEGAL_DIR}
   if [ -f "$LEGAL_DIR/privacy.md" ] && [ -f "$LEGAL_DIR/terms.md" ]; then
     say "Privacy and terms pages"
     local keep=${#NAMES[@]}
@@ -690,7 +657,7 @@ legal_pages() {
   else
     if [ -n "$LEGAL_ON" ]; then
       echo "No privacy.md and terms.md in $LEGAL_DIR: the privacy and terms pages are left as they are."
-      echo "To use the texts on github.com/$LEGAL_REPO, run it again with LEGAL_DIR=github in front."
+      echo "To use texts in another folder, run it again with LEGAL_DIR=<folder> in front."
     else
       echo "No privacy.md and terms.md in $LEGAL_DIR: the privacy and terms pages stay off."
     fi
@@ -789,7 +756,7 @@ if [ -n "$PAGES_ONLY" ]; then
     die "no Cloud Run service $SERVICE in $REGION yet. Run bash setup.sh PROJECT_ID OWNER/REPO first."
   legal_pages
   [ -n "$LEGAL_VOLUMES" ] || [ -n "$SUPPORT" ] ||
-    die "nothing to update: add privacy.md and terms.md to $LEGAL_DIR (or run it with LEGAL_DIR=github in front for the texts on github.com/$LEGAL_REPO), or run it with SUPPORT=<https:// page or email address> in front."
+    die "nothing to update: add privacy.md and terms.md to $LEGAL_DIR, or run it with SUPPORT=<https:// page or email address> in front."
   # Only what changed: texts and an address the running service already has
   # make no new revision.
   flags=()
@@ -809,7 +776,7 @@ if [ -n "$PAGES_ONLY" ]; then
   fi
   say "Done"
   if [ -n "$legal_new" ]; then
-    echo "The privacy and terms pages are on, with the texts from $LEGAL_FROM."
+    echo "The privacy and terms pages are on, with the texts from $LEGAL_DIR."
   elif [ -n "$LEGAL_VOLUMES" ]; then
     echo "The privacy and terms pages already have these texts: left as they are."
   fi
