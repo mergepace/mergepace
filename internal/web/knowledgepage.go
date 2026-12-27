@@ -403,7 +403,11 @@ func docVersions(repo, id string, row refRow, mayEdit, stays bool) (rows []ui.Ro
 	if stays { // a must-read that stays: nothing moves before Take it
 		showWords, takeWords = "See what changed", "Take it"
 	}
-	held := ui.Row{Title: "New version of " + row.Title + " waiting", LineHTML: cells(cellText("Agents keep the pinned one until you accept it. Read "), when(row.HeldRead)),
+	keeps := "Agents keep the pinned one until you accept it. Read "
+	if stays {
+		keeps = "A newer version is there. Read "
+	}
+	held := ui.Row{Title: "New version of " + row.Title + " waiting", LineHTML: cells(cellText(keeps), when(row.HeldRead)),
 		Also: []*uiAction{{Label: showWords, Href: knowledgeAt(repo, id) + "&" + changes, Get: repoPath(repo) + "/panel/" + id + "?" + changes, Target: "#panel"}},
 		Action: &uiAction{Label: takeWords, Aria: takeWords + " the new version of " + row.Title, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel",
 			Fields: []uiField{{Name: "accept", Value: strconv.FormatInt(row.ID, 10) + ":" + row.HeldPin}, {Name: "doc_at", Value: strconv.Itoa(row.At)}}}}

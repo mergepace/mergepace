@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The switch's own panel: off shows nothing more; on shows who it is for,
@@ -85,8 +87,39 @@ func TestStayingDocumentNewVersionWords(t *testing.T) {
 	}{{true, "See what changed", "Take it"}, {false, "Show changes", "Accept"}} {
 		rows, _ := docVersions("acme/app", "doc.1", row, true, c.stays)
 		held := rows[len(rows)-1]
+		if got := string(held.LineHTML); strings.Contains(got, "accept it") == c.stays || (c.stays && !strings.Contains(got, "A newer version is there.")) {
+			t.Errorf("stays %v: line %q", c.stays, got)
+		}
 		if held.Action == nil || held.Action.Label != c.take || len(held.Also) != 1 || held.Also[0].Label != c.show {
 			t.Errorf("stays %v: %+v", c.stays, held)
 		}
+	}
+}
+
+// countsStore is a launcher store that also counts saved receipts, as the
+// server's does (cmd/mergepace launcherDB).
+type countsStore struct {
+	LauncherStore
+	n map[int64]int
+}
+
+func (c countsStore) ReferenceReceiptCounts(context.Context, string, time.Time) (map[int64]int, error) {
+	return c.n, nil
+}
+
+// "How often" reads the counts of the store the server runs on: the
+// store's counts reach the panel's words, and a store that can't count
+// leaves them out.
+func TestReceiptCountsReachTheWords(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	s := &Server{Now: func() time.Time { return now }, Launch: launchDeps{Store: countsStore{n: map[int64]int{7: 12}}}}
+	k := &knowledgeRead{s: s, repo: "acme/app"}
+	if got := knowledge.Often(400, k.receiptCounts(context.Background()), 7); got != "About 100 tokens each time it is sent. Sent with 12 tasks in the last 30 days." {
+		t.Errorf("with counts: %q", got)
+	}
+	s.Launch = launchDeps{}
+	if n := k.receiptCounts(context.Background()); n != nil {
+		t.Errorf("without a counting store: %v", n)
 	}
 }
