@@ -282,7 +282,7 @@ func TestPagesNameSettingsOnlyForServerAdmin(t *testing.T) {
 	}{
 		{
 			name: "Settings, starts paused",
-			path: "/r/acme/app/rules",
+			path: "/r/acme/app/merging",
 			setup: func(t *testing.T, app *Server) {
 				app.Settings = &settings.Store{Base: config.Default()}
 				if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {

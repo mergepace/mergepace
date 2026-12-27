@@ -86,25 +86,3 @@ func prRow(t *testing.T, list string, n int) string {
 	j := strings.Index(list[i:], "</li>")
 	return list[i : i+j]
 }
-
-// With a problem in the rules shown, the list says only that, not why
-// approvals aren't counted (#1099): saving wouldn't show those rows.
-func TestRulesPageProblemHidesApprovalsHint(t *testing.T) {
-	t.Parallel()
-
-	_, app, _ := mergeSite(t)
-	for _, problem := range []bool{false, true} {
-		l := &rulesPRList{Rows: []rulesPR{{Number: 42, Title: "x", Unknown: true}}, Total: 1, Unread: 1, Resorted: true}
-		if problem {
-			l.uncheck()
-		}
-		var b strings.Builder
-		if err := app.pageTemplates("rules").ExecuteTemplate(&b, "merge-form", pageData{Merge: &mergeForm{Repo: "acme/app", PRs: l}}); err != nil {
-			t.Fatal(err)
-		}
-		hint := strings.Contains(b.String(), "Approvals count under the saved reviewer settings")
-		if hint == problem || strings.Contains(b.String(), "have a problem") != problem {
-			t.Errorf("problem %v: approvals hint shown %v\n%s", problem, hint, b.String())
-		}
-	}
-}

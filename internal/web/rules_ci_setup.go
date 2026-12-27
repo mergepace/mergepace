@@ -26,9 +26,6 @@ type droppedStatusLister interface {
 	DroppedStatuses(ctx context.Context, repo string) ([]store.DroppedStatus, error)
 }
 
-// ciPrefillName and ciPrefillBy are the Rules page's query fields that
-// fill the fold's Add form (and open the fold).
-
 // droppedStatusRow is Setup's row for the newest saved pair that repo
 // doesn't trust yet; false when none was saved, the saved list can't be
 // read, or the settings can't be read (the row is only an offer: nothing

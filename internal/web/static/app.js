@@ -945,17 +945,6 @@ mpInit(function (root) { mpEach(root, "label[data-pause-date]", function (label)
   show();
 }); });
 
-// Rules: after a pick on the four answers, a question the page asks first
-// ("Looser:", the one-person warning, or the rules having changed) takes
-// the focus, so it is read out and answered; otherwise focus stays on the
-// answer picked (htmx keeps it by its id).
-document.addEventListener("htmx:afterSettle", function (e) {
-  var t = e.detail && e.detail.target;
-  var box = document.getElementById("answers") || document.getElementById("change-merge");
-  if (!box || !t || (t !== box && !box.contains(t) && t.id !== box.id)) return;
-  mpAsk(box);
-});
-
 // Customize your rules: drag a rule onto another to move it there. It posts
 // the move as Move up / Move down do (they work without script), so the
 // page redraws with "Moved:" under "Before you save".

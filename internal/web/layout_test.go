@@ -390,8 +390,8 @@ func TestPhoneLayoutRules(t *testing.T) {
 		`html, body { overflow-x: clip; }`)
 }
 
-// Phones (#5369): hints wrap and the brake fold's controls stay inside the
-// card, so nothing on Rules › Merge safety is cut off or scrolls sideways.
+// Phones (#5369): hints wrap and a row's controls stay inside the card, so
+// nothing is cut off or scrolls sideways.
 func TestBrakeControlsFitPhone(t *testing.T) {
 	t.Parallel()
 
@@ -401,7 +401,6 @@ func TestBrakeControlsFitPhone(t *testing.T) {
 	}
 	has(t, string(css),
 		`.hint { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }`,
-		`.brake-control select { max-width: 100%; min-width: 0; }`,
 		`.ui-row-body details, .ui-row-body details > p { min-width: 0; max-width: 100%; }`)
 }
 
@@ -669,8 +668,7 @@ func TestPhoneTapTargetsAndWrap(t *testing.T) {
 		`:where(label:has(> input[type="checkbox"]), label:has(> input[type="radio"])) { display: flex;`,
 		`min-height: 44px;`,
 		`overflow-wrap: anywhere;`,
-		`width: 24px; height: 24px;`,
-		`.brake-control, .brake-control label { min-width: 0; max-width: 100%;`)
+		`width: 24px; height: 24px;`)
 }
 
 // Dark theme (#4140): every text colour in both themes reads at 4.5:1 on the

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"reflect"
 	"regexp"
 	"slices"
@@ -77,27 +76,6 @@ func TestRuleSentencesOwnRulesAndCantMeet(t *testing.T) {
 	}
 	if again := ruleSentences(p, false); again[2].CantMeet {
 		t.Errorf("a line is flagged as unmeetable with approvers around: %+v", again[2])
-	}
-}
-
-// The page shows the sentences above the answer cards, and the old "don't
-// match any of the answers above" text is gone.
-func TestRulesPageListsEachLine(t *testing.T) {
-	t.Parallel()
-
-	srv, _, _ := mergeSite(t)
-	page := getPage(t, srv.URL)
-	i, j := strings.Index(page, `id="rule-lines"`), strings.Index(page, `id="merge-actions"`)
-	if i < 0 || j < 0 || i > j {
-		t.Fatalf("the lines aren't above the answer cards (%d, %d)", i, j)
-	}
-	for _, want := range []string{"When tests pass:", "Everything else"} {
-		if !strings.Contains(page[i:j], want) {
-			t.Errorf("lines block lacks %q", want)
-		}
-	}
-	if strings.Contains(page, "don't match any of the answers above") {
-		t.Error("the old own-rules text is still there")
 	}
 }
 
@@ -196,68 +174,6 @@ func TestMarkUnreadableFollowsCustomize(t *testing.T) {
 	}
 }
 
-// The "Always" line is there, "Fixed on this server" with it, only while a
-// tests line really is in force: not when lock.merge is open or the floor
-// has no such line. Its own-rules CI-not-green line that doesn't say never
-// is listed next to it, not under "When tests pass:". The block has its
-// heading (#3196).
-func TestRulesWhatsOnNowAlwaysLine(t *testing.T) {
-	t.Parallel()
-
-	testsLine := mergerule.Rule{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}
-	noTests := mergerule.Policy{Rules: []mergerule.Rule{{Name: "Risky files", When: mergerule.Cond{Touches: []string{"auth/**"}}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}}, Default: mergerule.Outcome{Kind: mergerule.AgentMerges}}
-	withTests := mergerule.Policy{Rules: append([]mergerule.Rule{testsLine}, noTests.Rules...), Default: noTests.Default}
-	softCI := mergerule.Policy{Rules: []mergerule.Rule{{When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}}, Default: noTests.Default}
-
-	for _, c := range []struct {
-		name         string
-		lock         config.Lock
-		rules        mergerule.Policy
-		guard, byLck bool
-	}{
-		{name: "default floor", lock: config.DefaultLock(), rules: noTests, guard: true, byLck: true},
-		{name: "floor without the tests line", lock: config.Lock{Merge: config.MergeLock{Mode: config.LockStricter, Floor: noTests}}, rules: noTests},
-		{name: "open, rules without it", lock: config.Lock{Merge: config.MergeLock{Mode: config.LockOpen}}, rules: noTests},
-		{name: "open, own tests line", lock: config.Lock{Merge: config.MergeLock{Mode: config.LockOpen}}, rules: withTests, guard: true},
-	} {
-		srv, app, _ := mergeSite(t)
-		app.Config.Lock = c.lock
-		v := app.answersViewFor(context.Background(), "acme/app", c.rules, true, false, false)
-		if v.Guard != c.guard || v.GuardServer != c.byLck {
-			t.Errorf("%s: guard %v, server %v; want %v, %v", c.name, v.Guard, v.GuardServer, c.guard, c.byLck)
-		}
-		app.Settings.Base.Merge = c.rules
-		page := getPage(t, srv.URL)
-		i := strings.Index(page, `id="rule-lines"`)
-		j := strings.Index(page, `id="merge-actions"`)
-		if i < 0 || j < i {
-			t.Fatalf("%s: no lines block", c.name)
-		}
-		block := page[i:j]
-		if !strings.Contains(block, "What's on now") && !strings.Contains(block, "What&#39;s on now") {
-			t.Errorf("%s: no heading", c.name)
-		}
-		if got := strings.Contains(block, "Always:"); got != c.guard {
-			t.Errorf("%s: Always shown %v, want %v", c.name, got, c.guard)
-		}
-		if got := strings.Contains(block, "Fixed on this server"); got != c.byLck {
-			t.Errorf("%s: From server shown %v, want %v", c.name, got, c.byLck)
-		}
-	}
-
-	got := ruleSentences(softCI, false)
-	if len(got) != 2 || !got[0].Before || !strings.HasPrefix(got[0].Text, "CI isn't green: 1 reviewer agent") || got[1].Before {
-		t.Fatalf("sentences = %+v", got)
-	}
-	srv, app, _ := mergeSite(t)
-	app.Settings.Base.Merge = softCI
-	page := getPage(t, srv.URL)
-	i := strings.Index(page, `ui-row-title">CI isn&#39;t green`)
-	if w := strings.Index(page, "When tests pass:"); i < 0 || w < i {
-		t.Errorf("the CI-not-green line (%d) isn't above \"When tests pass:\" (%d)", i, w)
-	}
-}
-
 // ---- Rule lines are edited only in Customize (#3225) ----
 
 // ownLines saves rule lines of the repository's own (a preset changed by
@@ -297,33 +213,6 @@ func rulesFormFields(t *testing.T, body string) []string {
 		}
 	}
 	return names
-}
-
-// On the built-in rules where nobody else can approve, What's on now says
-// risky files need a reviewer agent, as every decision does, and no longer
-// "1 person · Can't be met now" (#3271). Saved rules keep their words.
-func TestRulesWhatsOnNowSoloRisky(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	app.approversFn = func(context.Context, string, string) ([]string, error) { return []string{"octo"}, nil }
-	b := getPage(t, srv.URL)
-	i := strings.Index(b, `id="rule-lines"`)
-	j := strings.Index(b, `id="merge-actions"`)
-	if i < 0 || j < i {
-		t.Fatalf("no rule lines:\n%s", b)
-	}
-	lines := b[i:j]
-	if !strings.Contains(lines, "Risky files need a reviewer agent here, because nobody else can approve.") || strings.Contains(lines, "Risky files: 1 person approves") {
-		t.Errorf("What's on now doesn't ask a reviewer agent for risky files:\n%s", lines)
-	}
-	// Somebody else can approve: the line says 1 person again.
-	srv, app, _ = mergeSite(t)
-	app.approversFn = func(context.Context, string, string) ([]string, error) { return []string{"octo", "dana"}, nil }
-	b = getPage(t, srv.URL)
-	if i = strings.Index(b, `id="rule-lines"`); strings.Contains(b[i:], "Risky files need a reviewer agent here") {
-		t.Errorf("with another approver the line must not change")
-	}
 }
 
 // Rules names an unnamed line in plain words: no glob shows on What's on

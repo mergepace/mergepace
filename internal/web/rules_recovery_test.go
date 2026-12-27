@@ -3,11 +3,9 @@ package web
 import (
 	"context"
 	"errors"
-	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -117,84 +115,6 @@ func errorsEnv(t *testing.T, offered bool) ciEnv {
 	return ciEnv{t: t, site: site.URL, browser: browser, fl: fl, app: app}
 }
 
-// #574: ask saves at once (it is stricter than fix and only makes tasks a
-// person starts); fix asks "Looser:" first and saves only when Use it
-// sends the lines back; the Saved line has Undo; a stale version and a
-// value that isn't a choice save nothing.
-func TestErrorsQuestionSaves(t *testing.T) {
-	t.Parallel()
-	e := errorsEnv(t, true)
-	post := func(v url.Values) string { t.Helper(); return postErrorsQuestion(t, e, v) }
-	saved := func() (any, bool) {
-		e.fl.mu.Lock()
-		defer e.fl.mu.Unlock()
-		if e.fl.repo == nil {
-			return nil, false
-		}
-		en, ok := e.fl.repo.Level.Settings[levels.AppErrorsAct]
-		return en.Value, ok && en.IsSet()
-	}
-	_, form := e.app.now(), getHXBody(t, e)
-	v := regexp.MustCompile(`name="v" value="(\d+)"`).FindStringSubmatch(form)
-	if v == nil {
-		t.Fatalf("no version:\n%s", form)
-	}
-	body := post(url.Values{"setting": {"app_errors.act"}, "value": {"bogus"}, "v": {v[1]}})
-	if _, ok := saved(); ok || !strings.Contains(body, "pick one of the choices") {
-		t.Fatalf("a value that isn't a choice: %v\n%s", ok, body)
-	}
-	body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}})
-	if _, ok := saved(); ok || !strings.Contains(body, "Looser:") || !strings.Contains(body, errorsLooserText) || !strings.Contains(body, "Use it") {
-		t.Fatalf("fix asks first: saved %v\n%s", ok, body)
-	}
-	key := regexp.MustCompile(`name="confirm" value="([^"]+)"`).FindStringSubmatch(body)
-	if key == nil {
-		t.Fatalf("no key to confirm:\n%s", body)
-	}
-	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}, "confirm": {"wrong"}}); !strings.Contains(body, "Use it") {
-		t.Fatalf("a wrong key must ask again:\n%s", body)
-	}
-	if _, ok := saved(); ok {
-		t.Fatal("a wrong key saved")
-	}
-	body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}, "confirm": {key[1]}})
-	if got, ok := saved(); !ok || got != "fix" || !strings.Contains(body, "Saved:") || !strings.Contains(body, "Undo") {
-		t.Fatalf("Use it: %v %v\n%s", got, ok, body)
-	}
-	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {v[1]}}); !strings.Contains(body, "this changed since you opened the page") {
-		t.Fatalf("a stale version saved or wasn't said:\n%s", body)
-	}
-	v2 := regexp.MustCompile(`name="v" value="(\d+)"`).FindStringSubmatch(getHXBody(t, e))
-	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {v2[1]}}); !strings.Contains(body, "Saved:") {
-		t.Fatalf("a stricter choice saves at once:\n%s", body)
-	}
-	if got, _ := saved(); got != "ask" {
-		t.Fatalf("saved %v, want ask", got)
-	}
-	// #578: issues on the code host is a choice: it writes to the
-	// repository, so it asks "Looser:" first and saves only once confirmed.
-	form = getHXBody(t, e)
-	if strings.Contains(form, "Not available yet") || !strings.Contains(form, `value="issues"`) {
-		t.Fatalf("issues isn't offered:\n%s", form)
-	}
-	v3 := regexp.MustCompile(`name="v" value="(\d+)"`).FindAllStringSubmatch(form, -1)
-	where := func() any {
-		e.fl.mu.Lock()
-		defer e.fl.mu.Unlock()
-		return e.fl.repo.Level.Settings[levels.AppErrorsTasksIn].Value
-	}
-	in := url.Values{"setting": {"app_errors.tasks_in"}, "value": {"issues"}, "v": {v3[len(v3)-1][1]}}
-	body = post(in)
-	key = regexp.MustCompile(`name="confirm" value="([^"]+)"`).FindStringSubmatch(body)
-	if key == nil || !strings.Contains(body, "Looser:") || where() == "issues" {
-		t.Fatalf("issues must ask first: saved %v\n%s", where(), body)
-	}
-	in.Set("confirm", key[1])
-	if body = post(in); !strings.Contains(body, "Saved:") || where() != "issues" {
-		t.Fatalf("Use it: saved %v\n%s", where(), body)
-	}
-}
-
 // postErrorsQuestion posts v to the errors question and answers its
 // body, failing the test on any status but 200.
 func postErrorsQuestion(t *testing.T, e ciEnv, v url.Values) string {
@@ -272,59 +192,6 @@ func (e ciEnv) seesSaved() any {
 		return nil
 	}
 	return e.fl.repo.Level.Settings[levels.AppErrorsHelperSees].Value
-}
-
-// #577: what the helper may see is in the errors question's fold. A
-// repository admin who isn't an organization admin sees names only and
-// why, and a post of text saves nothing; an organization admin is offered
-// the text too, with "A name or a detail can still get through.", asked
-// "Looser:" first naming the helper, and saves it with Use it.
-func TestErrorsQuestionHelperSees(t *testing.T) {
-	t.Parallel()
-	e, host := errorsAdminEnv(t)
-	body := getHXBody(t, e)
-	_, fold, _ := strings.Cut(html.UnescapeString(body), `id="errors-where"`)
-	wantIn(t, "fold", fold, "What the helper may see", "Names from the code", errorsSeesAdminOnly, `name="setting" value="app_errors.helper_sees"`)
-	if strings.Contains(fold, `value="text"`) || strings.Contains(fold, "The error's text too") {
-		t.Fatalf("the text choice is offered to someone who isn't an organization admin:\n%s", fold)
-	}
-	sv := regexp.MustCompile(`name="setting" value="app_errors.helper_sees"><input type="hidden" name="v" value="(\d+)"`).FindStringSubmatch(body)
-	if sv == nil {
-		t.Fatalf("no version for what the helper may see:\n%s", body)
-	}
-	post := func(v url.Values) string { t.Helper(); return postErrorsQuestion(t, e, v) }
-	in := url.Values{"setting": {"app_errors.helper_sees"}, "value": {"text"}, "v": {sv[1]}}
-	if body := post(in); !strings.Contains(body, "Nothing was saved: "+config.AppErrorsNeedsOrgAdmin) || e.seesSaved() != nil {
-		t.Fatalf("text by a repository admin: saved %v\n%s", e.seesSaved(), body)
-	}
-
-	host.set(true)
-	dropPerms(e.app)
-	_, fold, _ = strings.Cut(html.UnescapeString(getHXBody(t, e)), `id="errors-where"`)
-	wantIn(t, "admin's fold", fold, "The error's text too", `value="text"`, "A name or a detail can still get through.")
-	if strings.Contains(fold, errorsSeesAdminOnly) {
-		t.Fatalf("an organization admin is told only an admin can:\n%s", fold)
-	}
-	body = post(in)
-	key := regexp.MustCompile(`name="confirm" value="([^"]+)"`).FindStringSubmatch(body)
-	if key == nil || !strings.Contains(body, "Looser: the helper gets the text of errors from your app") || e.seesSaved() != nil {
-		t.Fatalf("text must ask Looser: first, naming the helper: saved %v\n%s", e.seesSaved(), body)
-	}
-	in.Set("confirm", key[1])
-	if body = post(in); !strings.Contains(body, "Saved: what the helper may see of errors: text") || e.seesSaved() != "text" {
-		t.Fatalf("Use it: saved %v\n%s", e.seesSaved(), body)
-	}
-
-	// Back to names is stricter: anyone who may change rules saves it at once.
-	host.set(false)
-	dropPerms(e.app)
-	body = getHXBody(t, e)
-	_, fold, _ = strings.Cut(html.UnescapeString(body), `id="errors-where"`)
-	wantIn(t, "chosen text, not an admin", fold, `value="text" checked`, `value="names"`, errorsSeesAdminOnly)
-	sv = regexp.MustCompile(`name="setting" value="app_errors.helper_sees"><input type="hidden" name="v" value="(\d+)"`).FindStringSubmatch(body)
-	if body = post(url.Values{"setting": {"app_errors.helper_sees"}, "value": {"names"}, "v": {sv[1]}}); !strings.Contains(body, "Saved:") || e.seesSaved() != "names" {
-		t.Fatalf("names: saved %v\n%s", e.seesSaved(), body)
-	}
 }
 
 // #577: the settings API refuses text from a repository admin who isn't

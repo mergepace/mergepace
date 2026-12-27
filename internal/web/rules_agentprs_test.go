@@ -151,13 +151,12 @@ func TestChangedQueryOnlyWritten(t *testing.T) {
 	}
 }
 
-// One stepper markup: Agents › How much, Customize and Rules › Advanced draw
-// their numbers with the "stepper" block, and none of them types a number
+// One stepper markup: Customize draws its numbers with the "stepper" block, and none of them types a number
 // box of its own.
 func TestOneStepperMarkup(t *testing.T) {
 	t.Parallel()
 
-	for _, f := range []string{"customize.html", "rules.html"} {
+	for _, f := range []string{"customize.html"} {
 		b, err := os.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
@@ -168,28 +167,6 @@ func TestOneStepperMarkup(t *testing.T) {
 		if strings.Contains(string(b), `type="number"`) {
 			t.Errorf("%s draws a number box of its own", f)
 		}
-	}
-}
-
-// #2932: "Under the rules above" (the rules are above the pull requests),
-// "Require Mergepace's check" is not a second heading beside its row, and
-// "Stop using Mergepace" is a link at the bottom of More settings, after the
-// Save bar, not a button.
-func TestRulesPolishWording(t *testing.T) {
-	t.Parallel()
-
-	srv, _, _ := mergeSite(t)
-	b := getPage(t, srv.URL)
-	if strings.Contains(b, "rules below") {
-		t.Errorf("a line still says the rules are below:\n%s", b)
-	}
-	if strings.Contains(b, "<h3>Require Mergepace's check</h3>") {
-		t.Error("Require Mergepace's check is shown as a second heading")
-	}
-	stop := `<a href="/settings?repo=acme/app&amp;open=leave">Stop using Mergepace</a>`
-	i, j := strings.Index(b, `id="save-bar"`), strings.Index(b, stop)
-	if j < 0 || i < 0 || j < i || strings.Contains(b, `class="button danger" href="/settings`) {
-		t.Errorf("Stop using Mergepace isn't a link after the Save bar (%d, %d)", i, j)
 	}
 }
 

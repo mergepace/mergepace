@@ -111,7 +111,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	if p == nil || p.By != "octo" || p.Until.IsZero() {
 		t.Fatalf("saved pause %+v", p)
 	}
-	for _, tab := range []string{"", "/rules", "/agents", "/setup"} {
+	for _, tab := range []string{"", "/merging", "/agents", "/setup"} {
 		b := page(tab)
 		if tab == "" {
 			// Today's paused card: who, until, what stops.
@@ -141,7 +141,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	if code := post("resume", "", nil); code != http.StatusSeeOther || app.Settings.For("acme/app").Paused != nil {
 		t.Fatalf("admin resuming: %d", code)
 	}
-	if b := page("/rules"); strings.Contains(b, "Paused by") {
+	if b := page("/merging"); strings.Contains(b, "Paused by") {
 		t.Fatal("banner after resuming")
 	}
 	evs := pauseEvents(app)
@@ -256,7 +256,7 @@ func TestPausePagesAnswerTheBlockOnly(t *testing.T) {
 		t.Fatalf("bad until: %s", body)
 	}
 	// Resumed from another tab: no Pause form there, just an empty block.
-	code, body, hdr = post("resume", "/rules", nil)
+	code, body, hdr = post("resume", "/merging", nil)
 	onlyBlock(code, body, hdr)
 	if app.Settings.For("acme/app").Paused != nil || strings.Contains(body, "Pause</button>") || strings.Contains(body, "Paused by") {
 		t.Fatalf("resumed from Rules: %s", body)

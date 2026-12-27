@@ -179,24 +179,6 @@ func TestLocalTimesOnTheMergeStop(t *testing.T) {
 	timeTagIn(t, rules, `<h2 id="merge-stop-title">Mergepace stopped merging here</h2>`)
 }
 
-// The "check a pull request" answer shows the times in its Why and Needs
-// in the viewer's time zone. The page's own check adds no pause or stop
-// words today, so the form is drawn with an answer that has times.
-func TestLocalTimesInTheTryAnswer(t *testing.T) {
-	t.Parallel()
-
-	app, _ := tokenServer(t)
-	at := whenText(time.Now().Add(time.Hour))
-	f := &mergeForm{Repo: "acme/app", Answers: &answersView{Repo: "acme/app"}, TryPR: 42, Try: &mergeAnswer{PR: 42,
-		Why: "Everything is paused until " + at + ".", Needs: "Resume, or wait until " + at + "."}}
-	var out strings.Builder
-	if err := app.pageTemplates("rules").ExecuteTemplate(&out, "merge-form", pageData{Repo: "acme/app", Merge: f}); err != nil {
-		t.Fatal(err)
-	}
-	timeTagIn(t, out.String(), "Pull request #42: can't be merged yet.</strong> Everything is paused until ")
-	timeTagIn(t, out.String(), "<p>Resume, or wait until ")
-}
-
 // A pause's "until" shows in the viewer's time zone in What happened.
 func TestLocalTimesInActivity(t *testing.T) {
 	t.Parallel()

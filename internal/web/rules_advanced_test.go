@@ -67,13 +67,13 @@ func changePage(t *testing.T, site string) string {
 // aren't in it until it is opened (#6056).
 func getPlainPage(t *testing.T, site string) string {
 	t.Helper()
-	_, b := get(t, noFollow(), site+"/r/acme/app/rules")
+	_, b := get(t, noFollow(), site+"/r/acme/app/merging")
 	return b
 }
 
-// getPage is the Rules page as it is now.
+// getPage is the Merging page as it is now.
 func getPage(t *testing.T, site string) string {
 	t.Helper()
-	_, b := get(t, noFollow(), site+"/r/acme/app/rules?open=more")
+	_, b := get(t, noFollow(), site+"/r/acme/app/merging")
 	return b
 }
