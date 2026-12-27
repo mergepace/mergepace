@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,12 +14,33 @@ import (
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
+// stoppedRuns keeps the interrupted tasks (route.InterruptedStore) beside
+// the hand-offs, as the database does.
+type stoppedRuns struct {
+	*triedHandoffs
+	mem interrupted.Memory
+}
+
+func (m *stoppedRuns) SaveInterrupted(_ context.Context, repo string, s interrupted.Stop, keep time.Duration, most int) (interrupted.Stop, error) {
+	return m.mem.Save(repo, s, keep, most), nil
+}
+
+func (m *stoppedRuns) InterruptedTasks(_ context.Context, repo string, most int) ([]interrupted.Stop, error) {
+	return m.mem.List(repo, most), nil
+}
+
+func (m *stoppedRuns) EndInterrupted(_ context.Context, repo, task string, through time.Time) error {
+	m.mem.End(repo, task, through)
+	return nil
+}
+
 // endedRun is a server with one claim on #5, made by a start's run.
 type endedRun struct {
 	app   *Server
 	srv   *httptest.Server
 	host  *pullHost
 	saved *triedHandoffs
+	stops *stoppedRuns
 	at    *time.Time
 	named string // the branch Mergepace named for the task
 	claim lease.Lease
@@ -32,6 +55,8 @@ func newEndedRun(t *testing.T) *endedRun {
 	e.srv, e.app = handoffOpenServer(t, e.host, e.saved, true, e.at)
 	e.app.Router.OnHandoffsWaiting(e.app.handoffsWaiting)
 	settleBackground(t, e.app)
+	e.stops = &stoppedRuns{triedHandoffs: e.saved}
+	e.app.Router.Handoffs = e.stops
 	e.app.Router.Leases.OnEvent = e.app.ClaimEvent
 	e.app.Router.Leases.Now = e.app.Now
 	code, out := post(t, e.srv.URL+"/api/v1/next", "secret", `{"repo":"acme/app","agent":"builder-s-00000000a1"}`)
@@ -89,28 +114,7 @@ func (e *endedRun) checkContinued(t *testing.T, branch string) {
 // the work may be half-done (#6510, #1453).
 func TestEndedRunBranchIsContinued(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		end  func(t *testing.T, e *endedRun)
-	}{
-		{"its worker ends the start", func(_ *testing.T, e *endedRun) { e.workerEnds() }},
-		{"its final report", func(t *testing.T, e *endedRun) {
-			e.app.Usage = &fakeUsage{ids: map[string]bool{}}
-			rep := usage.Report{Repo: "acme/app", ReportID: "r1", Kind: "final", StartID: "s-00000000a1"}
-			if code, out := e.app.takeUsage(context.Background(), rep, usageFrom{login: "octo", start: "s-00000000a1"}, e.app.Now()); code >= 400 {
-				t.Fatalf("report: %d %s", code, out)
-			}
-		}},
-		{"its claim runs out", func(_ *testing.T, e *endedRun) {
-			*e.at = e.claim.Expires.Add(time.Second)
-			e.app.Router.Leases.Expire(e.app.Now())
-		}},
-		{"it stops calling in", func(t *testing.T, e *endedRun) {
-			if gone, err := e.app.Router.Leases.ReleaseStalled("acme/app", e.app.Now()); err != nil || len(gone) != 1 {
-				t.Fatalf("stalled: %v %v", gone, err)
-			}
-		}},
-	} {
+	for _, tc := range runEnds() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEndedRun(t)
@@ -121,21 +125,79 @@ func TestEndedRunBranchIsContinued(t *testing.T) {
 	}
 }
 
-// Nothing is saved when the run pushed nothing of its own, or its work has
-// a pull request open or merged already.
+// runEnd is one way a run ends with its claim held, and why Mergepace
+// knows it stopped.
+type runEnd struct {
+	name, why string
+	end       func(t *testing.T, e *endedRun)
+}
+
+// runEnds are the ways a run ends with its claim still held.
+func runEnds() []runEnd {
+	return []runEnd{
+		{"its worker ends the start", "", func(_ *testing.T, e *endedRun) { e.workerEnds() }},
+		{"its final report", interrupted.WhyRunEnded, func(t *testing.T, e *endedRun) {
+			e.app.Usage = &fakeUsage{ids: map[string]bool{}}
+			rep := usage.Report{Repo: "acme/app", ReportID: "r1", Kind: "final", StartID: "s-00000000a1"}
+			if code, out := e.app.takeUsage(context.Background(), rep, usageFrom{login: "octo", start: "s-00000000a1"}, e.app.Now()); code >= 400 {
+				t.Fatalf("report: %d %s", code, out)
+			}
+		}},
+		{"its claim runs out", interrupted.WhyQuiet, func(_ *testing.T, e *endedRun) {
+			*e.at = e.claim.Expires.Add(time.Second)
+			e.app.Router.Leases.Expire(e.app.Now())
+		}},
+		{"it stops calling in", interrupted.WhyStalled, func(t *testing.T, e *endedRun) {
+			if gone, err := e.app.Router.Leases.ReleaseStalled("acme/app", e.app.Now()); err != nil || len(gone) != 1 {
+				t.Fatalf("stalled: %v %v", gone, err)
+			}
+		}},
+	}
+}
+
+// However a run ends with its claim still held, its task is saved as
+// interrupted (#1467): with its start, why it stopped as far as Mergepace
+// knows, the files its claim held and its pushed work's head and time, so
+// the next run continues it.
+func TestEndedRunIsInterrupted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range runEnds() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEndedRun(t)
+			e.push(time.Minute, e.named)
+			tc.end(t, e)
+			settleBackground(t, e.app)
+			list := e.stops.mem.List("acme/app", 10)
+			if len(list) != 1 {
+				t.Fatalf("stops %+v, want one", list)
+			}
+			s := list[0]
+			if s.Task != "#5" || s.Start != "s-00000000a1" || s.Why != tc.why || s.Head != "c2" ||
+				!s.SavedAt.Equal(e.claim.Granted.Add(time.Minute).Truncate(time.Second)) || !slices.Equal(s.Paths, e.claim.Paths) || s.InARow != 1 {
+				t.Fatalf("stop %+v (claim %+v)", s, e.claim)
+			}
+		})
+	}
+}
+
+// No hand-off is saved when the run pushed nothing of its own, or its work
+// has a pull request open or merged already; its task is interrupted unless
+// its work was handed in.
 func TestEndedRunBranchNotSaved(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name string
-		set  func(e *endedRun)
+		name     string
+		handedIn bool
+		set      func(e *endedRun)
 	}{
-		{"nothing pushed", func(*endedRun) {}},
-		{"an older run's branch", func(e *endedRun) { e.push(-time.Hour, e.named) }},
-		{"its pull request is open", func(e *endedRun) {
+		{"nothing pushed", false, func(*endedRun) {}},
+		{"an older run's branch", false, func(e *endedRun) { e.push(-time.Hour, e.named) }},
+		{"its pull request is open", true, func(e *endedRun) {
 			e.push(time.Minute, e.named)
 			e.host.created = []map[string]string{{"head": e.named}}
 		}},
-		{"its pull request merged", func(e *endedRun) {
+		{"its pull request merged", true, func(e *endedRun) {
 			e.push(time.Minute, e.named)
 			e.host.merged = map[string]time.Time{e.named: e.app.Now().Add(2 * time.Minute)}
 		}},
@@ -148,6 +210,11 @@ func TestEndedRunBranchNotSaved(t *testing.T) {
 			settleBackground(t, e.app)
 			if rows, _ := e.saved.Handoffs(context.Background(), "acme/app", 10); len(rows) != 0 {
 				t.Fatalf("saved %+v", rows)
+			}
+			// Interrupted unless its work was handed in (#1467).
+			stops := e.stops.mem.List("acme/app", 10)
+			if handedIn := tc.handedIn; handedIn != (len(stops) == 0) {
+				t.Fatalf("stops %+v, handed in %v", stops, handedIn)
 			}
 		})
 	}
