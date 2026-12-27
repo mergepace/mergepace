@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +21,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/panels"
@@ -37,189 +34,6 @@ func levelsOnSite(t *testing.T) (*httptest.Server, *Server, *fakeLevels) {
 	fl := heldLevels(app)
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
 	return site, app, fl
-}
-
-// The Rules page shows the repository's own values at its level, not the
-// saved row's (kept as it was at the copy), and a save writes the level
-// only: the row's copies of the settings levels hold stay as they were.
-func TestLevelsOnPagesReadAndWriteLevels(t *testing.T) {
-	t.Parallel()
-
-	site, app, fl := levelsOnSite(t)
-	row := settings.From("acme/app", app.Settings.Base)
-	row.Label, row.ClaimMinutes = "at-the-copy", 45
-	if err := app.Settings.Set(row); err != nil {
-		t.Fatal(err)
-	}
-	fl.set(&fl.repo, levelsRepo, levels.Label, levels.Entry{Value: "since-the-copy"})
-	c := noFollow()
-	v := openRules(t, c, site.URL)
-	if shown := formLabel(v, "label"); shown != "since-the-copy" {
-		t.Fatalf("the page shows label %q, want the level's", shown)
-	}
-	if v.Get("claim_minutes") != strconv.Itoa(app.Settings.Base.Leases.TTLMinutes) {
-		t.Errorf("the page shows claim minutes %q, want the server's (the level sets none)", v.Get("claim_minutes"))
-	}
-	v.Set("claim_minutes", "90")
-	if resp, body := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d\n%s", resp.StatusCode, body)
-	}
-	got := heldWritten(fl)
-	if got[levels.ClaimMinutes] != 90 {
-		t.Errorf("level got %+v, want claim minutes 90", got)
-	}
-	if _, ok := got[levels.Label]; ok {
-		t.Errorf("the label was written though it didn't change: %+v", got)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Label != "at-the-copy" || st.ClaimMinutes != 45 {
-		t.Errorf("the saved row changed: label %q, claim minutes %d; want them as at the copy", st.Label, st.ClaimMinutes)
-	}
-	if v := openRules(t, c, site.URL); v.Get("claim_minutes") != "90" || formLabel(v, "label") != "since-the-copy" {
-		t.Errorf("after the save the page shows %q / %q", v.Get("claim_minutes"), formLabel(v, "label"))
-	}
-	// A save over a newer version at the level (saved again meanwhile, here
-	// with the same value, so only the version tells) saves nothing, with
-	// the design's sentence.
-	v = openRules(t, c, site.URL)
-	fl.set(&fl.repo, levelsRepo, levels.ClaimMinutes, levels.Entry{Value: 90})
-	v.Set("claim_minutes", "60")
-	resp, body := sendForm(t, c, site.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Someone else changed this at 14:02. Reload to see their change, then make yours again.") {
-		t.Fatalf("conflict: %d\n%s", resp.StatusCode, body)
-	}
-	if fl.repo.Level.Settings[levels.ClaimMinutes].Value != 90 {
-		t.Errorf("the level after a conflict: %+v", fl.repo.Level.Settings[levels.ClaimMinutes])
-	}
-}
-
-// While the copy hasn't moved a repository's saved settings, a save of a
-// setting levels hold is refused with the design's sentence and saves
-// nothing; while that can't be told, it waits too (fail closed).
-func TestLevelsStillBeingMoved(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	fl := heldLevels(app)
-	var moving atomic.Int32 // 0 no, 1 yes, 2 can't tell
-	app.UseLevelsMoving(func(context.Context, string) (bool, error) {
-		switch moving.Load() {
-		case 1:
-			return true, nil
-		case 2:
-			return false, errors.New("database down")
-		}
-		return false, nil
-	})
-	c := noFollow()
-	// The page was opened before the move started (once it has, the page
-	// is read-only: TestLevelsBeingMovedShownBeforeSave).
-	v := openRules(t, c, site.URL)
-	v.Set("label", "go")
-	moving.Store(1)
-	resp, body := sendForm(t, c, site.URL, v)
-	// The page it answers with says so, read-only (the Save bar, which
-	// would show the refusal, isn't drawn while moving).
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "Your settings are being moved; you can change them again in a minute.") {
-		t.Fatalf("still moving: %d\n%s", resp.StatusCode, body)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok || len(fl.savesMade()) != 0 {
-		t.Fatal("saved while still being moved")
-	}
-	moving.Store(2)
-	if resp, _ := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("can't tell: %d", resp.StatusCode)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok || len(fl.savesMade()) != 0 {
-		t.Fatal("saved while it couldn't be told whether it is moving")
-	}
-	moving.Store(0)
-	if resp, body := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("moved: %d\n%s", resp.StatusCode, body)
-	}
-	if heldWritten(fl)[levels.Label] != "go" {
-		t.Fatal("not saved once moved")
-	}
-}
-
-// While a repository's saved settings are still being moved, the Rules
-// page says so before anyone presses Save, and draws the settings forms
-// read-only with no Save bar; once moved, they are editable again. When
-// it can't be told, the page stays as it is (a save waits and says so).
-func TestLevelsBeingMovedShownBeforeSave(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	heldLevels(app)
-	var moving atomic.Int32 // 0 no, 1 yes, 2 can't tell
-	moving.Store(1)
-	app.UseLevelsMoving(func(context.Context, string) (bool, error) {
-		switch moving.Load() {
-		case 1:
-			return true, nil
-		case 2:
-			return false, errors.New("database down")
-		}
-		return false, nil
-	})
-	const notice = "Your settings are being moved; you can change them again in a minute."
-	c := noFollow()
-	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(body, notice) {
-		t.Errorf("no notice while moving:\n%s", body)
-	}
-	if strings.Contains(body, `id="save-bar"`) {
-		t.Error("the Save bar shows while moving")
-	}
-	handout := regexp.MustCompile(`<details[^>]*id="more-labels"[^>]*>`)
-	if d := handout.FindString(body); !strings.Contains(d, "open") {
-		t.Errorf("the section holding the notice is closed while moving: %q", d)
-	}
-	if n := strings.Count(body, "<fieldset {{"); n != 0 {
-		t.Fatalf("template not executed: %d", n)
-	}
-	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-conflicts"`)], -1)
-	if len(open) == 0 {
-		t.Fatal("no settings fieldsets")
-	}
-	for _, f := range open {
-		if !strings.Contains(f, "disabled") {
-			t.Errorf("an editable fieldset while moving: %s", f)
-		}
-	}
-	// The merge rules' fields and answer buttons are read-only too.
-	for _, id := range []string{"approvers", "agent-checks", "merge-brake-choices"} {
-		if !safetyRowDisabled(body, id) {
-			t.Errorf("merge safety row %s editable while moving", id)
-		}
-	}
-	// And posts no markers: reviewer_pick or brake alone would empty the
-	// reviewers or zero the brake on save.
-	for _, name := range []string{"reviewer_pick", "brake"} {
-		if m := regexp.MustCompile(`<input type="hidden" name="` + name + `"[^>]*>`).FindString(body); !strings.Contains(m, "disabled") {
-			t.Errorf("marker %s still posts while moving: %q", name, m)
-		}
-	}
-	// Change who may merge's choices too (#3353).
-	if _, b := get(t, c, site.URL+"/r/acme/app/rules/merge"); !strings.Contains(b, `<fieldset class="answer-list" disabled>`) ||
-		!strings.Contains(b, "Your settings are being moved; you can pick again in a minute.") {
-		t.Errorf("choices editable while moving:\n%s", b)
-	}
-	for _, state := range []int32{0, 2} {
-		moving.Store(state)
-		_, body = get(t, c, site.URL+"/r/acme/app/rules?open=more")
-		if strings.Contains(body, notice) || !strings.Contains(body, `id="save-bar"`) {
-			t.Errorf("moving state %d: notice shown or no Save bar", state)
-		}
-		if d := handout.FindString(body); strings.Contains(d, "open") {
-			t.Errorf("moving state %d: the section is open: %q", state, d)
-		}
-		if safetyRowDisabled(body, "approvers") {
-			t.Errorf("moving state %d: merge fields stay read-only", state)
-		}
-		if f := regexp.MustCompile(`<fieldset[^>]*>`).FindString(body[strings.Index(body, `id="handout-fields"`):]); strings.Contains(f, "disabled") {
-			t.Errorf("moving state %d: the forms stay read-only: %s", state, f)
-		}
-	}
 }
 
 // Once the switch is on, the mode decisions read is the one at levels:
@@ -314,25 +128,9 @@ func TestModeStaysTheWorkspacesUnlessPicked(t *testing.T) {
 	}
 }
 
-// formPick posts the Rules form as the page shows it with field set to
-// pick, confirming "Looser:" lines, and gives the values the page showed
-// and the answer's status.
-func formPick(t *testing.T, site, field, pick string) (shown []string, code int) {
-	t.Helper()
-	c := noFollow()
-	v := openRules(t, c, site)
-	shown = slices.Clone(v[field])
-	v.Set(field, pick)
-	resp, body := sendForm(t, c, site, v)
-	if confirm, action, ok := confirmIn(body); resp.StatusCode != http.StatusSeeOther && ok {
-		v.Set("confirm", confirm)
-		v.Set("action", action)
-		resp, _ = sendForm(t, c, site, v)
-	}
-	return shown, resp.StatusCode
-}
-
-// panelPick is formPick in the panel that asks for field.
+// panelPick posts the panel that asks for field with it set to pick,
+// confirming "Looser:" lines, and gives the values the panel showed and the
+// answer's status.
 func panelPick(t *testing.T, site, panel, field, pick string) (shown []string, code int) {
 	t.Helper()
 	c, at := noFollow(), "/r/acme/app/panel/"+panel
@@ -349,14 +147,13 @@ func panelPick(t *testing.T, site, panel, field, pick string) (shown []string, c
 	return shown, code
 }
 
-// A value picked on the Rules form holds over the one its workspace sets,
-// also when it is the server's own (#1449): before, it was saved as "follow
-// the level above", so the workspace's stayed in force. A repository that
-// follows the workspace sees the workspace's value on the form, whether the
-// workspace sets it for all its repositories or on this one.
-//
-// The planner, who accepts ideas, the improver and the QA tester are picked in
-// their panels on Agents.
+// A value picked in a panel holds over the one its workspace sets, also when
+// it is the server's own (#1449): before, it was saved as "follow the level
+// above", so the workspace's stayed in force. A repository that follows the
+// workspace sees the workspace's value in the panel, whether the workspace
+// sets it for all its repositories or on this one. The planner, who accepts
+// ideas, the improver and the QA tester are picked in their panels on
+// Agents.
 func TestFormPickOverTheWorkspaces(t *testing.T) {
 	t.Parallel()
 
@@ -368,16 +165,10 @@ func TestFormPickOverTheWorkspaces(t *testing.T) {
 		shown, pick string
 		want        any
 	}{
-		{levels.ClaimMinutes, "claim_minutes", 33, "33", "120", 120},
-		{levels.AimHours, "target_merge_hours", 7.0, "7", "2", 2.0},
 		{levels.Planner, "planner", config.PlannerAll, config.PlannerAll, config.PlannerOff, config.PlannerOff},
 		{levels.Improver, "improver", config.ImproverOnceADay, config.ImproverOnceADay, config.ImproverOff, config.ImproverOff},
 		{levels.Ideas, "ideas", config.IdeasDecide, config.IdeasDecide, config.IdeasAsk, config.IdeasAsk},
 		{levels.QA, "qa", config.QADaily, config.QADaily, config.QAOff, config.QAOff},
-		{levels.Train, "train", config.TrainOff, config.TrainOff, config.TrainAuto, config.TrainAuto},
-		{levels.TrainSize, "train_size", 3, "3", "6", 6},
-		{levels.TrainsAtOnce, "trains_at_once", "2", "2", config.TrainsAtOnceAuto, config.TrainsAtOnceAuto},
-		{levels.SkillsOnly, "skills_only", true, "yes", "no", false},
 	} {
 		for _, from := range []string{"own", "workspace", "set on it"} {
 			t.Run(tc.field+" "+from, func(t *testing.T) {
@@ -392,17 +183,11 @@ func TestFormPickOverTheWorkspaces(t *testing.T) {
 					fl.set(&fl.repo, levelsRepo, tc.set, levels.Entry{Value: tc.workspace})
 				}
 				app.LevelsChanged()
-				shown, code, saved := []string(nil), 0, http.StatusSeeOther
-				if id := inPanel[tc.set]; id != "" {
-					saved = http.StatusOK // the panel, in place
-					shown, code = panelPick(t, site.URL, id, tc.field, tc.pick)
-				} else {
-					shown, code = formPick(t, site.URL, tc.field, tc.pick)
-				}
+				shown, code := panelPick(t, site.URL, inPanel[tc.set], tc.field, tc.pick)
 				if !slices.Contains(shown, tc.shown) {
-					t.Errorf("the form shows %q, want the workspace's %s", shown, tc.shown)
+					t.Errorf("the panel shows %q, want the workspace's %s", shown, tc.shown)
 				}
-				if code != saved {
+				if code != http.StatusOK { // the panel, in place
 					t.Fatalf("save: %d", code)
 				}
 				if got := heldInForce(t, app, tc.set); got != tc.want {
@@ -461,36 +246,6 @@ func TestUsagePickOverTheWorkspaces(t *testing.T) {
 	}
 }
 
-// Saving one field gives the repository a value of its own for that field
-// only; what the form shows from the workspace keeps following it, and an
-// emptied text follows it again.
-func TestFormSaveKeepsFollowingTheWorkspace(t *testing.T) {
-	t.Parallel()
-
-	site, app, fl := levelsOnSite(t)
-	for set, v := range map[levels.Setting]any{levels.AimHours: 7.0, levels.Ideas: config.IdeasDecide, levels.Agents: levels.AgentRange{Fewest: 1, Most: 4},
-		levels.Instructions: "Build {task} the workspace's way."} {
-		fl.set(&fl.org, levelsOrg, set, levels.Entry{Value: v})
-	}
-	fl.set(&fl.repo, levelsRepo, levels.Instructions, levels.Entry{Value: "Build {task} here."})
-	app.LevelsChanged()
-	if _, code := formPick(t, site.URL, "claim_minutes", "90"); code != http.StatusSeeOther {
-		t.Fatalf("save: %d", code)
-	}
-	if got := heldWritten(fl); len(got) != 1 || got[levels.ClaimMinutes] != 90 {
-		t.Errorf("the save wrote %v, want claim minutes only", got)
-	}
-	if _, code := formPick(t, site.URL, "instructions", ""); code != http.StatusSeeOther {
-		t.Fatalf("empty the text: %d", code)
-	}
-	if fl.repo.Level.Settings[levels.Instructions].IsSet() {
-		t.Error("the emptied text is still the repository's own")
-	}
-	if got := heldInForce(t, app, levels.Instructions); got != "Build {task} the workspace's way." {
-		t.Errorf("text in force: %v, want the workspace's", got)
-	}
-}
-
 // The reset goes back to following the workspace, not to the server's own
 // values, and asks first when the workspace's are looser.
 func TestResetFollowsTheWorkspace(t *testing.T) {
@@ -544,42 +299,6 @@ func TestLevelsChangedBeatsOlderRead(t *testing.T) {
 	app.levels.cache.Put("k", levelsRead{key: "new"}, 1, app.levels.cache.Generation())
 	if lr, ok := app.levels.cache.Get("k"); !ok || lr.key != "new" {
 		t.Fatalf("a read after LevelsChanged = %+v, %v", lr, ok)
-	}
-}
-
-// The Settings form's reset ("Use the server's settings") removes the
-// repository's own values at its level too, keeping the merge rules, agent
-// detection and the mode, as it keeps them in the saved row.
-func TestLevelsResetRemovesLevelValues(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	fl := heldLevels(app)
-	c := noFollow()
-	v := openRules(t, c, site.URL)
-	v.Set("label", "go")
-	v.Set("claim_minutes", "90")
-	sendLines(t, app, v) // the page sends none: Customize edits them
-	v.Set("default_then", mergerule.Never)
-	if resp, body := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d\n%s", resp.StatusCode, body)
-	}
-	reset := url.Values{"repo": {"acme/app"}, "action": {"reset"}}
-	resp, body := sendForm(t, c, site.URL, reset)
-	if m := regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindStringSubmatch(body); resp.StatusCode == http.StatusOK && m != nil {
-		// "Looser:" first: confirm it.
-		reset.Set("confirm", html.UnescapeString(m[1]))
-		resp, body = sendForm(t, c, site.URL, reset)
-	}
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("reset: %d\n%s", resp.StatusCode, body)
-	}
-	lvl := fl.repo.Level.Settings
-	if lvl[levels.Label].IsSet() || lvl[levels.ClaimMinutes].IsSet() {
-		t.Errorf("the level keeps %+v after the reset", lvl)
-	}
-	if !lvl[levels.Merge].IsSet() {
-		t.Error("the reset dropped the merge rules at the level")
 	}
 }
 

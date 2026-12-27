@@ -206,7 +206,6 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("agent check marked not run here", "repo", repo, "pr", pr, "head", p.Head.SHA, "check", name, "by", by)
 	s.forgetPR(repo, pr)
 	s.dropRulesFacts(repo, pr)
-	rulesSnap.stale(s, repo)
 	s.queueCheck(repo, pr)
 	if r.Header.Get("HX-Target") == "agent-checks" { // on its page or panel: the checks as saved now
 		checks := &agentChecksView{Head: p.Head.SHA, List: s.rulesRowChecks(ctx, repo, pr, p.Head.SHA), MayMark: true}

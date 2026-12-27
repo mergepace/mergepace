@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -351,47 +349,5 @@ func TestOneTrainWhenSetTo1(t *testing.T) {
 	}
 	if why := gatherHeldWhy(app, 4); why != waitsTrainWhy(runningOf(r)) {
 		t.Errorf("#4 says %q", why)
-	}
-}
-
-// The Rules page shows the trains at once, saves fewer at once, asks with
-// its "Looser:" line before more, and refuses a value it doesn't offer.
-func TestRulesTrainsAtOnce(t *testing.T) {
-	t.Parallel()
-	site, app := settingsSite(t)
-	inForce := func() config.Config { return app.Settings.For("acme/app").Apply(app.Settings.Base) }
-	c := noFollow()
-	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if want := `<input type="radio" name="trains_at_once" value="auto" checked form="rules-form">`; !strings.Contains(body, want) {
-		t.Fatalf("no %s", want)
-	}
-	// Fewer: saved at once.
-	v := openRules(t, c, site.URL)
-	v.Set("trains_at_once", "1")
-	if resp, body := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("1: %d\n%s", resp.StatusCode, body)
-	}
-	if got := inForce().TrainsAtOnce(); got != 1 {
-		t.Fatalf("after 1: %d at once", got)
-	}
-	// More is looser: its line first, nothing saved until Use it.
-	v = openRules(t, c, site.URL)
-	v.Set("trains_at_once", "3")
-	resp, body := sendForm(t, c, site.URL, v)
-	confirm, action, ok := confirmIn(body)
-	if resp.StatusCode != http.StatusConflict || !ok || action != saveAllAction || !strings.HasPrefix(confirm, "Looser: up to 3 merge trains") {
-		t.Fatalf("3: %d, %q\n%s", resp.StatusCode, confirm, body)
-	}
-	if got := inForce().TrainsAtOnce(); got != 1 {
-		t.Fatalf("saved before Use it: %d", got)
-	}
-	// A value the page doesn't offer: refused, nothing saved.
-	v = openRules(t, c, site.URL)
-	v.Set("trains_at_once", "9")
-	if resp, _ := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("9: %d", resp.StatusCode)
-	}
-	if got := inForce().TrainsAtOnce(); got != 1 {
-		t.Errorf("after 9: %d at once", got)
 	}
 }

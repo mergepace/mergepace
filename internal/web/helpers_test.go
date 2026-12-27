@@ -99,23 +99,6 @@ func pressSignOut(t *testing.T, c *http.Client, site string, form url.Values) (i
 	return resp.StatusCode, string(b)
 }
 
-// onlyAdminsSave checks that a person with write access can't save setting
-// name as value with Rules' form, and that nothing is saved.
-func onlyAdminsSave(t *testing.T, name, value string) {
-	t.Helper()
-	site, app := connectorApp(t, "write")
-	browser, _ := signIn(t, site, "good")
-
-	v := url.Values{"repo": {"acme/app"}, "action": {saveAllAction}, "label": {"agent-ready"}, "min_agents": {"1"},
-		"target_merge_hours": {"2"}, "claim_minutes": {"120"}, "handout": {"1"}, name: {value}}
-	if resp, _ := sendForm(t, browser, site.URL, v); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("write access: %d", resp.StatusCode)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok {
-		t.Fatal("saved without admin access")
-	}
-}
-
 // agentSeen notes agent name of acme/app as seen just now, on its own key.
 func agentSeen(t *testing.T, app *Server, name string) {
 	t.Helper()

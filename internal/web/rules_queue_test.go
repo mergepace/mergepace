@@ -1,9 +1,7 @@
 package web
 
 import (
-	"html"
 	"net/http"
-	"net/url"
 	"reflect"
 	"testing"
 
@@ -11,59 +9,20 @@ import (
 )
 
 // queueSaves are the saves from a page that rebuild a repository's merge
-// rules. merge.queue is on none of their forms, so each must keep it as
+// rules (the panels keep it too: TestSmallPanelsKeepWhatTheyDontShow).
+// merge.queue is on none of their forms, so each must keep it as
 // saved (#4719). Each makes a change that is saved (stricter, or confirmed
 // with "Use it"), so a save that rebuilds the rules really happens.
 var queueSaves = []struct {
 	name string
 	save func(t *testing.T, site string, app *Server)
 }{
-	{"answer on Rules", func(t *testing.T, site string, app *Server) {
-		resp, b := pick(t, site, "people_approve", rulesVersionOn(t, getPageWith(t, noFollow(), site)))
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("pick: %d\n%s", resp.StatusCode, b)
-		}
-	}},
 	{"Customize", func(t *testing.T, site string, app *Server) {
 		c := noFollow()
 		v := customizeFields(t, customizePage(t, c, site))
 		v.Set("default_then", mergerule.Never)
 		if resp, b := postCustomize(t, c, site, v, "save"); resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"preset, then Save on the rules form", func(t *testing.T, site string, app *Server) {
-		c := noFollow()
-		v := rulesForm()
-		v.Set("action", "preset:people_approve")
-		if resp, b := sendMerge(t, c, site, v); resp.StatusCode != http.StatusOK {
-			t.Fatalf("preset: %d\n%s", resp.StatusCode, b)
-		}
-		v.Set("action", "save")
-		v.Set("default_then", mergerule.Never)
-		if resp, b := sendMergeConfirmed(t, c, site, v); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"Save on Rules", func(t *testing.T, site string, app *Server) {
-		c := noFollow()
-		v := openRules(t, c, site)
-		sendLines(t, app, v)
-		v.Set("default_then", mergerule.Never)
-		if resp, b := sendForm(t, c, site, v); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"Needs no tests", func(t *testing.T, site string, app *Server) {
-		app.pickerHost = noTestsTree()
-		c := noFollow()
-		resp, b := noTestsSend(t, c, site, noTestsAdd, nil, "docs/**")
-		m := noTestsConfirm.FindStringSubmatch(b)
-		if resp.StatusCode != http.StatusConflict || m == nil {
-			t.Fatalf("add: %d\n%s", resp.StatusCode, b)
-		}
-		if resp, b := noTestsSend(t, c, site, noTestsAdd, url.Values{"confirm": {html.UnescapeString(m[1])}}, "docs/**"); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("Use it: %d\n%s", resp.StatusCode, b)
 		}
 	}},
 }

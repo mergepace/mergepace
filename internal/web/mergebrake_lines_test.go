@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -52,56 +51,6 @@ func TestBrakeLineLoadingAndCap(t *testing.T) {
 	app.SettingsReady = nil
 	if l := app.brakeLineFor(context.Background(), "acme/app"); l != nil {
 		t.Fatalf("nothing to say: %+v", l)
-	}
-}
-
-// Every page drawn again from the rules form (Add, a preset, the "Looser:"
-// lines) keeps the brake's picks, and "Use it" sent as a browser sends it
-// (line breaks as CRLF) saves the picks shown.
-func TestBrakePicksKeptOnEveryPage(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _, c := signedInMergeSite(t)
-	setBrake(t, app, 100, mergerule.StopUntilPerson)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules")
-	for _, action := range []string{"add", "preset:" + mergerule.PresetNames[0]} {
-		v := rulesForm()
-		for k, vals := range brakeFields(t, page) {
-			v[k] = vals
-		}
-		v.Set("action", action)
-		_, b := sendMerge(t, c, srv.URL, v)
-		got := brakeFields(t, b)
-		if got.Get("max_per_hour") != "100" || got.Get("stop_after_break") != mergerule.StopUntilPerson {
-			t.Fatalf("%s: brake picks %v", action, got)
-		}
-	}
-
-	// Two lines looser at once, confirmed from the page as a browser would.
-	setBrake(t, app, 5, mergerule.StopUntilPerson)
-	v := rulesForm()
-	v.Set("action", "save")
-	v.Set("brake", "1")
-	v.Set("max_per_hour", "60")
-	v.Set("stop_after_break", mergerule.StopOff)
-	resp, b := sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, ">Use it</button>") {
-		t.Fatalf("looser: %d %s", resp.StatusCode, b)
-	}
-	f := brakeFields(t, b)
-	if !strings.Contains(f.Get("confirm"), "\r\n") || f.Get("stop_after_break") != mergerule.StopOff || f.Get("max_per_hour") != "60" {
-		t.Fatalf("looser page fields: %q", f)
-	}
-	v = rulesForm()
-	for k, vals := range f {
-		v[k] = vals
-	}
-	v.Set("action", "confirm_looser")
-	if resp, b := sendMerge(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("Use it: %d %s", resp.StatusCode, b)
-	}
-	if got := policyOf(t, app, "acme/app"); got.MaxPerHour != 60 || got.StopAfterBreak != mergerule.StopOff {
-		t.Fatalf("saved %+v", got)
 	}
 }
 

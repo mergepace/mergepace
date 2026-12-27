@@ -19,7 +19,6 @@ func (s *Server) WaitBackground(ctx context.Context) error {
 		// whose count is zero must not get its first Add while another
 		// goroutine is already in Wait (a race on main otherwise).
 		for range 2 {
-			s.rulesSnapFacts.WG.Wait()
 			s.reportFacts.WG.Wait()
 			s.teamFacts.WG.Wait()
 			s.live.WG.Wait()

@@ -48,7 +48,6 @@ func (s *Server) KeepPageSnaps(st PageSnapStore) {
 	s.orgLast.snap.Store = st
 	s.reportFacts.Store = st
 	s.teamFacts.Store = st
-	s.rulesSnapFacts.Store = st
 }
 
 // snapHost is Server as the cache's snap.Host.

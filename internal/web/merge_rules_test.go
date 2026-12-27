@@ -13,167 +13,11 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
-
-// Saving the merge rules changes them in one step: another settings change
-// saved while the save is under way (here while the repository's ID is
-// read) isn't lost.
-func TestMergeRulesSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	changed := false
-	app.Settings.CurrentID = func(context.Context, string) (string, string) {
-		if !changed { // the first read: another change is saved meanwhile
-			changed = true
-			if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.MaxAgents = 7 }); err != nil {
-				t.Error(err)
-			}
-		}
-		return "github", "123"
-	}
-	v := rulesForm(url.Values{"name": {"Docs"}, "labels": {"docs"}, "lines": {"100"}, "then": {"agent_merges"}})
-	v.Set("action", "save")
-	if resp, _ := sendMergeConfirmed(t, noFollow(), srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d", resp.StatusCode)
-	}
-	st, ok := app.Settings.Get("acme/app")
-	if !ok || st.Merge == nil || len(st.Merge.Rules) != 1 || st.MaxAgents != 7 {
-		t.Fatalf("saved %+v (merge %+v), want the rule and MaxAgents 7", st, st.Merge)
-	}
-}
-
-func TestMergeRulesPage(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	code, body := get(t, c, srv.URL+"/r/acme/app/rules?pr=42")
-	// The default rules are the only_docs set since #137 (they were
-	// low_risk, whose line 5 decided #42): its 4 lines leave #42 to
-	// "Everything else".
-	if code != http.StatusOK || !strings.Contains(body, `class="chip on" aria-pressed="true"`) || !strings.Contains(body, `href="/r/acme/app/rules/merge">Change who may merge</a>`) ||
-		!strings.Contains(body, "can&#39;t be merged yet") || !strings.Contains(body, "Everything else") || strings.Contains(body, "Low-risk by agents") {
-		t.Fatalf("page: %d\n%s", code, body)
-	}
-
-	// A post that changes lines without saving (a preset, Add) saves
-	// nothing; the page shows no rule lines to change (Customize does).
-	for _, v := range []url.Values{
-		{"action": {"preset:people_approve"}, "n": {"0"}, "default_then": {"never"}},
-		{"action": {"add"}, "n": {"0"}, "default_then": {"people"}, "default_people": {"1"}},
-	} {
-		if resp, body := sendMerge(t, c, srv.URL, v); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Not saved yet") || strings.Contains(body, `name="r1_`) {
-			t.Fatalf("%s: %d", v.Get("action"), resp.StatusCode)
-		}
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok {
-		t.Fatal("a preset or Add saved")
-	}
-
-	// Save a custom rule: docs labelled PRs under 100 lines are merged by agents.
-	v := rulesForm(url.Values{"name": {"Docs"}, "labels": {"docs"}, "lines": {"100"}, "then": {"agent_merges"}})
-	v.Set("action", "save")
-	resp, _ := sendMergeConfirmed(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/r/acme/app/rules?saved=rules&changed=merge") {
-		t.Fatalf("save: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	st, ok := app.Settings.Get("acme/app")
-	if !ok || st.Merge == nil || len(st.Merge.Rules) != 1 || st.Merge.Rules[0].When.MaxLines != 100 || st.Merge.Preset != "" {
-		t.Fatalf("saved: %+v", st.Merge)
-	}
-	if _, out := canMerge(t, srv.URL, 42); out["allowed"] != true || out["rule_name"] != "Docs" {
-		t.Fatalf("custom rule: %v", out)
-	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/rules?saved=rules"); !strings.Contains(body, "Saved. The next question") || strings.Contains(body, "Nothing changed") {
-		t.Fatalf("saved notice:\n%s", body)
-	}
-	// Saving the same rules again says nothing changed, not "Saved.".
-	resp, _ = sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=rules&unchanged=1" {
-		t.Fatalf("same save: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if _, body := get(t, c, srv.URL+resp.Header.Get("Location")); !strings.Contains(body, "Nothing changed.") || strings.Contains(body, "Saved. The next question") {
-		t.Fatalf("unchanged notice:\n%s", body)
-	}
-	// The general Settings page keeps the merge rules, on save and on reset.
-	if resp, _ := sendForm(t, c, srv.URL, goodForm()); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("general save: %d", resp.StatusCode)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Merge == nil || st.Label != "ready" {
-		t.Fatalf("general save dropped the merge rules: %+v", st)
-	}
-	sendForm(t, c, srv.URL, url.Values{"repo": {"acme/app"}, "action": {"reset"}})
-	if st, ok := app.Settings.Get("acme/app"); !ok || st.Merge == nil || st.Label != "agent-ready" {
-		t.Fatalf("general reset dropped the merge rules: %+v", st)
-	}
-
-	// Bad input is explained and not saved.
-	for name, r := range map[string]url.Values{
-		"bad number": {"lines": {"many"}, "then": {"never"}},
-		"no people":  {"then": {"people"}, "people": {"0"}},
-		"bad choice": {"ci": {"maybe"}, "then": {"never"}},
-		"space":      {"touches": {"a b"}, "only": {"x y"}, "then": {"never"}},
-	} {
-		v := rulesForm(r)
-		v.Set("action", "save")
-		resp, body := sendMerge(t, c, srv.URL, v)
-		if resp.StatusCode != http.StatusUnprocessableEntity && name != "space" {
-			t.Errorf("%s: %d", name, resp.StatusCode)
-		}
-		if name == "space" && resp.StatusCode != http.StatusSeeOther {
-			t.Errorf("spaces separate patterns: %d %s", resp.StatusCode, body)
-		}
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Merge == nil {
-		t.Fatal("rules lost")
-	}
-
-	// Back to the server's rules.
-	resp, _ = sendMergeConfirmed(t, c, srv.URL, url.Values{"action": {"reset"}})
-	if st, _ := app.Settings.Get("acme/app"); resp.StatusCode != http.StatusSeeOther || st.Merge != nil {
-		t.Fatalf("reset: %d %+v", resp.StatusCode, st.Merge)
-	}
-}
-
-func TestMergeRulesOnlyAdmins(t *testing.T) {
-	t.Parallel()
-
-	for _, perm := range []string{"write", "admin"} {
-		site, app := connectorApp(t, perm)
-		browser, _ := signIn(t, site, "good")
-		code, body := get(t, browser, site.URL+"/r/acme/app/rules?open=more")
-		if code != http.StatusOK || strings.Contains(body, `value="save_all" class="secondary">Save</button>`) == (perm != "admin") {
-			t.Fatalf("%s page: %d", perm, code)
-		}
-		// The Only another person hint says how builders are found (#1991).
-		if !strings.Contains(body, "the people whose agents took a task on the files it changes") || !strings.Contains(body, "not by their own GitHub review") ||
-			!strings.Contains(body, "needs another person") || strings.Contains(body, "built outside a claim") {
-			t.Errorf("%s page: the Only another person hint is out of date", perm)
-		}
-		v := rulesForm()
-		v.Set("action", "save")
-		resp, _ := sendMergeConfirmed(t, browser, site.URL, v)
-		want := http.StatusForbidden
-		if perm == "admin" {
-			want = http.StatusSeeOther
-		}
-		if resp.StatusCode != want {
-			t.Fatalf("%s save: %d", perm, resp.StatusCode)
-		}
-		if _, saved := app.Settings.Get("acme/app"); saved != (perm == "admin") {
-			t.Fatalf("%s saved=%v", perm, saved)
-		}
-		if code, _ := get(t, browser, site.URL+"/r/other/secret/rules"); code != http.StatusNotFound {
-			t.Fatalf("hidden repo: %d", code)
-		}
-	}
-}
 
 // enforcePanelOf is the panel of Merging that has the code host require
 // Mergepace's check, as read from the host now.
@@ -450,62 +294,6 @@ func TestRequireCheckAdminBypass(t *testing.T) {
 	}
 }
 
-// A preset's lines typed over on the page keep the hidden preset field,
-// but the rules saved are no longer that preset's, so they are saved
-// without its name; the preset's own lines keep it.
-func TestHandEditedPresetDropsName(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	pre, _ := mergerule.Preset("small_changes")
-	form := func(edit bool) url.Values {
-		v := url.Values{"n": {fmtInt(len(pre.Rules))}, "preset": {"small_changes"}, "action": {"save"}}
-		for i, r := range pre.Rules {
-			n := "r" + fmtInt(i+1) + "_"
-			v.Set(n+"name", r.Name)
-			v.Set(n+"touches", strings.Join(r.When.Touches, " "))
-			v.Set(n+"only", strings.Join(r.When.OnlyIn, " "))
-			if r.When.MaxLines > 0 {
-				v.Set(n+"lines", fmtInt(r.When.MaxLines))
-			}
-			if r.When.MaxFiles > 0 {
-				v.Set(n+"files", fmtInt(r.When.MaxFiles))
-			}
-			v.Set(n+"labels", strings.Join(r.When.Labels, ","))
-			v.Set(n+"ci", r.When.CI)
-			v.Set(n+"alerts", r.When.Alerts)
-			v.Set(n+"by", r.When.OpenedBy)
-			if r.When.OutsidePaths {
-				v.Set(n+"outside", "1")
-			}
-			v.Set(n+"then", r.Then.Kind)
-			v.Set(n+"people", fmtInt(max(r.Then.People, 1)))
-			v.Set(n+"reviewers", fmtInt(max(r.Then.Reviewers, 1)))
-		}
-		d := pre.Default
-		v.Set("default_then", d.Kind)
-		v.Set("default_people", fmtInt(max(d.People, 1)))
-		v.Set("default_reviewers", fmtInt(max(d.Reviewers, 1)))
-		if edit {
-			v.Set("r1_name", "Typed over")
-		}
-		return v
-	}
-	for _, tc := range []struct {
-		edit bool
-		want string
-	}{{true, ""}, {false, "small_changes"}} {
-		if resp, body := sendMergeConfirmed(t, c, srv.URL, form(tc.edit)); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("edit %v: %d %s", tc.edit, resp.StatusCode, body)
-		}
-		st, _ := app.Settings.Get("acme/app")
-		if st.Merge == nil || st.Merge.Preset != tc.want {
-			t.Fatalf("edit %v: saved %+v", tc.edit, st.Merge)
-		}
-	}
-}
-
 // Entries found in the repository's own files join the risky-files list
 // in force (ui design, "Lists found in each repository"): a pull request
 // touching one gets the Risky files outcome, a task touching one is strong,
@@ -550,29 +338,6 @@ func TestFoundEntriesJoinTheRiskyList(t *testing.T) {
 	}
 	if !slices.Contains(app.RiskyPaths(context.Background(), "acme/app"), "CODEOWNERS") {
 		t.Errorf("turning one off dropped another: %v", app.RiskyPaths(context.Background(), "acme/app"))
-	}
-}
-
-// The Rules page's open pull requests list decides as the rules in force
-// do: with the found entries joined in, minus risky_found_off.
-func TestRulesPageListSeesFoundEntries(t *testing.T) {
-	t.Parallel()
-
-	src := &pullSource{pulls: []github.PullRequest{openPull(42, "abc123", 1)}}
-	app, _, now, _, page, _ := rulesSite(t, src)
-	app.pickerHost = foundHost{&pickerFake{head: "c1", paths: []string{"ledger/books.go", "web/app.ts", "CODEOWNERS"}}, "/ledger/ @acme/money\n"}
-	keepFacts(app, 42, "abc123", mergerule.Facts{Files: []string{"ledger/books.go"}, Lines: 3, CI: mergerule.Passing}, now.Now())
-	if r := prRow(t, page("/r/acme/app/rules?open=more"), 42); !strings.Contains(r, "Risky files") {
-		t.Errorf("a found entry: %s", r)
-	}
-
-	st := settings.From("acme/app", app.Settings.Base)
-	st.RiskyFoundOff, st.UpdatedAt = []string{"ledger/**"}, time.Now()
-	if err := app.Settings.Set(st); err != nil {
-		t.Fatal(err)
-	}
-	if r := prRow(t, page("/r/acme/app/rules?open=more"), 42); strings.Contains(r, "Risky files") || !strings.Contains(strings.ToLower(r), "reviewer agent") {
-		t.Errorf("turned off: %s", r)
 	}
 }
 
@@ -665,47 +430,5 @@ func TestAgentChecksRequiredByTheRules(t *testing.T) {
 	}
 	if out := ask(); out["allowed"] == true {
 		t.Fatalf("no database, rule on: %v", out)
-	}
-}
-
-// merge.agent_checks is a checkbox in the rules page's advanced options
-// (#154): it saves, a preset keeps it as ticked, and turning it off saves
-// only once its "Looser:" line is confirmed.
-func TestRulesAgentChecks(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	form := func(on bool) url.Values {
-		v := rulesForm()
-		v.Set("action", "save")
-		if on {
-			v.Set("agent_checks", "1")
-		}
-		return v
-	}
-	saved := func() bool {
-		st, _ := app.Settings.Get("acme/app")
-		return st.Merge != nil && st.Merge.AgentChecks
-	}
-	if resp, _ := sendMergeConfirmed(t, c, srv.URL, form(true)); resp.StatusCode != http.StatusSeeOther || !saved() {
-		t.Fatalf("turn on: %d, saved %v", resp.StatusCode, saved())
-	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, `name="agent_checks" value="1" checked`) {
-		t.Fatal("the box isn't ticked after the save")
-	}
-	v := rulesForm()
-	v.Set("action", "preset:people_approve")
-	v.Set("agent_checks", "1")
-	if _, body := sendMerge(t, c, srv.URL, v); !strings.Contains(body, `name="agent_checks" value="1" checked`) {
-		t.Fatalf("a preset cleared the box:\n%s", body)
-	}
-	// Off is looser: nothing is saved until the line is confirmed.
-	resp, body := sendMerge(t, c, srv.URL, form(false))
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Looser: a pull request no longer needs the checks agents report on it to pass.") || !saved() {
-		t.Fatalf("turn off unconfirmed: %d, saved %v", resp.StatusCode, saved())
-	}
-	if resp, _ := sendMergeConfirmed(t, c, srv.URL, form(false)); resp.StatusCode != http.StatusSeeOther || saved() {
-		t.Fatalf("turn off confirmed: %d, saved %v", resp.StatusCode, saved())
 	}
 }

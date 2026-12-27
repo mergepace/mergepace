@@ -2,22 +2,18 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
@@ -46,8 +42,6 @@ func settingsSite(t *testing.T) (*httptest.Server, *Server) {
 	app.Settings = &settings.Store{Base: cfg}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, ConfigFor: byName(app.Settings), Now: time.Now}
 	app.APIToken = "tok"
-	app.rulesFlights.keep = -1  // these tests change settings directly, not through a save (#4200)
-	app.rulesWait = time.Minute // the first visit is the whole build: a slow runner must not get the quick fallback page
 	srv := serveApp(t, app)
 	return srv, app
 }
@@ -64,219 +58,6 @@ func sendForm(t *testing.T, c *http.Client, site string, v url.Values) (*http.Re
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
-}
-
-func goodForm() url.Values {
-	return url.Values{"repo": {"acme/app"}, "action": {"save"}, "label": {"ready"},
-		"target_merge_hours": {"1.5"}, "claim_minutes": {"45"}, "instructions": {"Do {task} in {repo}, then stop."}}
-}
-
-// sendSet posts one of the "Set for you" controls (action budget,
-// most_agents or merges) with field=value and the version the page shows
-// now; confirm sends "Use it".
-func sendSet(t *testing.T, c *http.Client, site string, app *Server, action, field, value string, confirm bool) (*http.Response, string) {
-	t.Helper()
-	v := url.Values{"repo": {"acme/app"}, "action": {action}, field: {value}, "v": {setVersion(app.Settings.Config("acme/app"))}}
-	if confirm {
-		v.Set("confirm", "1")
-	}
-	return sendForm(t, c, site, v)
-}
-
-func TestSettingsChangeWhatAgentsGet(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-
-	code, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if code != http.StatusOK || !strings.Contains(body, `value="agent-ready"`) || !strings.Contains(body, "Using the defaults") || !strings.Contains(body, `id="task-tiers"`) ||
-		!strings.Contains(body, "no database") || formDisabled(body) {
-		t.Fatalf("form: %d\n%s", code, body)
-	}
-
-	resp, _ := sendForm(t, c, site.URL, goodForm())
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=settings#handout" {
-		t.Fatalf("save: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?saved=settings#handout"); !strings.Contains(body, "Saved.") || !strings.Contains(body, `value="ready"`) {
-		t.Fatalf("after save:\n%s", body)
-	}
-	// The budget is picked under "Set for you": more starts is looser,
-	// so it asks first.
-	resp, body = sendSet(t, c, site.URL, app, setBudget, "daily_starts", "70", false)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser: up to 70 agent starts a day, instead of 24.") {
-		t.Fatalf("budget up: %d\n%s", resp.StatusCode, body)
-	}
-	if got := routerCfg(t, app.Router, "acme/app").Pace.DailyStarts; got != 24 {
-		t.Fatalf("saved before Use it: %d", got)
-	}
-	if resp, _ := sendSet(t, c, site.URL, app, setBudget, "daily_starts", "70", true); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=set#set-for-you" {
-		t.Fatalf("budget, Use it: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "70 agent starts a day") || !strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
-		t.Fatalf("starts a day not shown as saved:\n%s", body)
-	}
-	if got := routerCfg(t, app.Router, "acme/app").Pace.DailyStarts; got != 70 {
-		t.Fatalf("starts a day %d, want 70", got)
-	}
-	if got := routerTTL(t, app.Router, "ACME/app"); got != 45*time.Minute {
-		t.Fatalf("claim length %v, want 45m (names ignore case)", got)
-	}
-	start := time.Now()
-	code, out := post(t, site.URL+"/api/v1/next", "tok", `{"repo":"acme/app","agent":"b1"}`)
-	if code != http.StatusOK || out["status"] != "assigned" ||
-		out["instructions"] != "Do #6 in acme/app, then stop. Your claim lasts 45 minutes: renew it about every 22 minutes while you work." {
-		t.Fatalf("next: %d %v", code, out)
-	}
-	exp, _ := time.Parse(time.RFC3339Nano, out["lease"].(map[string]any)["expires"].(string))
-	if d := exp.Sub(start); d < 44*time.Minute || d > 46*time.Minute {
-		t.Fatalf("claim lasts %v, want 45m", d)
-	}
-	// Renewing uses the repository's claim length too.
-	id := out["lease"].(map[string]any)["id"].(string)
-	code, out = post(t, site.URL+"/api/v1/renew", "tok", `{"lease_id":"`+id+`"}`)
-	exp, _ = time.Parse(time.RFC3339Nano, str(out["expires"]))
-	if d := time.Until(exp); code != http.StatusOK || d < 44*time.Minute || d > 46*time.Minute {
-		t.Fatalf("renew: %d %v (%v)", code, out, d)
-	}
-	// A task the agent chose gets the instructions as well.
-	code, out = post(t, site.URL+"/api/v1/claim", "tok", `{"repo":"acme/app","agent":"b2","task":"tidy","paths":["docs/**"]}`)
-	if code != http.StatusOK || !strings.HasPrefix(str(out["instructions"]), "Do tidy in acme/app") {
-		t.Fatalf("claim: %d %v", code, out)
-	}
-
-	// Bad values are explained and nothing changes.
-	bad := goodForm()
-	bad.Set("claim_minutes", "x")
-	resp, body = sendForm(t, c, site.URL, bad)
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Type a whole number of claim minutes") {
-		t.Fatalf("bad save: %d\n%s", resp.StatusCode, body)
-	}
-	for _, v := range []string{"0", "-3", "100001", "x"} {
-		if resp, body := sendSet(t, c, site.URL, app, setBudget, "daily_starts", v, true); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "must be from 1 to 100,000") {
-			t.Fatalf("starts a day %q: %d", v, resp.StatusCode)
-		}
-	}
-	for _, v := range []string{"two", "NaN", "Inf", ""} {
-		bad = goodForm()
-		bad.Set("target_merge_hours", v)
-		if resp, _ := sendForm(t, c, site.URL, bad); resp.StatusCode != http.StatusUnprocessableEntity {
-			t.Fatalf("hours %q: %d", v, resp.StatusCode)
-		}
-	}
-	for _, label := range []string{"a\x00b", "a,b", "a\u202eb"} {
-		bad = goodForm()
-		bad.Set("label", label)
-		if resp, _ := sendForm(t, c, site.URL, bad); resp.StatusCode != http.StatusUnprocessableEntity {
-			t.Fatalf("label %q: %d", label, resp.StatusCode)
-		}
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.MinAgents != 1 || st.DailyStarts != 70 {
-		t.Fatalf("a bad save changed the settings: %+v", st)
-	}
-
-	// Cross-site posts are refused.
-	req, _ := http.NewRequest(http.MethodPost, site.URL+"/r/acme/app/settings", strings.NewReader(goodForm().Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", "https://evil.example")
-	if r, _ := c.Do(req); r.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-site save: %d", r.StatusCode)
-	}
-
-	// Back to the defaults: 24 starts a day instead of 70 loosens
-	// nothing, so no "Looser:".
-	resp, _ = sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {"reset"}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("reset: %d", resp.StatusCode)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok || routerTTL(t, app.Router, "acme/app") != 2*time.Hour {
-		t.Fatal("reset didn't bring back the defaults")
-	}
-
-	// Until saved settings are read, nothing can be changed.
-	app.SettingsReady = func() bool { return false }
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "still loading") {
-		t.Fatal("the page doesn't say settings are loading")
-	}
-	resp, body = sendForm(t, c, site.URL, goodForm())
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "Try again in a minute") {
-		t.Fatalf("save while loading: %d", resp.StatusCode)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok {
-		t.Fatal("saved while loading")
-	}
-
-}
-
-func TestSettingsClearKeepsReferences(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	refs := []agentrules.Reference{{Source: "web", Address: "https://docs.example.com/handbook", Title: "Handbook", AddedBy: "42"}}
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = refs }); err != nil {
-		t.Fatal(err)
-	}
-	resp, _ := sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {"reset"}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("clear: %d", resp.StatusCode)
-	}
-	st, ok := app.Settings.Get("acme/app")
-	if !ok || !reflect.DeepEqual(st.AgentReferences, refs) {
-		t.Fatalf("clear dropped the references: %+v (saved %v)", st.AgentReferences, ok)
-	}
-}
-
-func TestSettingsOnlyAdminsChange(t *testing.T) {
-	t.Parallel()
-
-	for _, perm := range []string{"write", "admin"} {
-		t.Run(perm, func(t *testing.T) {
-			site, app := connectorApp(t, perm)
-			browser, _ := signIn(t, site, "good")
-			code, body := get(t, browser, site.URL+"/r/acme/app/rules?open=more")
-			if code != http.StatusOK || formDisabled(body) != (perm != "admin") {
-				t.Fatalf("form for %s: %d\n%s", perm, code, body)
-			}
-			resp, _ := sendForm(t, browser, site.URL, goodForm())
-			want := http.StatusSeeOther
-			if perm != "admin" {
-				want = http.StatusForbidden
-			}
-			if resp.StatusCode != want {
-				t.Fatalf("save as %s: %d, want %d", perm, resp.StatusCode, want)
-			}
-			if perm != "admin" {
-				if resp, _ := sendForm(t, browser, site.URL, url.Values{"repo": {"acme/app"}, "action": {"reset"}}); resp.StatusCode != http.StatusForbidden {
-					t.Fatalf("reset as %s: %d", perm, resp.StatusCode)
-				}
-			}
-			st, saved := app.Settings.Get("acme/app")
-			if saved != (perm == "admin") || (saved && st.UpdatedBy != "octo") {
-				t.Fatalf("saved %v %+v", saved, st)
-			}
-			if saved {
-				// renew_claim uses the repository's claim length (45 minutes).
-				l, _ := app.Router.Leases.Grant("acme/app", "octo/b1", "#6", nil, time.Minute, time.Now())
-				ctx := context.WithValue(context.Background(), mcpUserKey{}, &oauth.User{Login: "octo", ID: 1})
-				out, err := app.mcpLeaseOp(ctx, json.RawMessage(`{"lease_id":"`+l.ID+`"}`), false)
-				nl, ok := out.(lease.Lease)
-				if err != nil || !ok || time.Until(nl.Expires) < 44*time.Minute || time.Until(nl.Expires) > 46*time.Minute {
-					t.Fatalf("renew_claim: %+v %v", out, err)
-				}
-			}
-			// Repositories the person can't open are refused either way.
-			other := goodForm()
-			other.Set("repo", "other/secret")
-			if resp, _ := sendForm(t, browser, site.URL, other); resp.StatusCode != http.StatusNotFound {
-				t.Fatalf("other repo: %d", resp.StatusCode)
-			}
-			if code, _ := get(t, browser, site.URL+"/r/other/secret/rules"); code != http.StatusNotFound {
-				t.Fatalf("other repo page: %d", code)
-			}
-		})
-	}
 }
 
 func str(v any) string { s, _ := v.(string); return s }
@@ -626,136 +407,6 @@ func oneAtATimeSaved(fl *fakeLevels) ([]string, bool) {
 	return l, e.IsSet()
 }
 
-// Rules › One pull request at a time: empty by default; adding a file saves
-// at once at the repository's level; removing one is looser, so it asks
-// first and saves only on "Use it"; a file Mergepace can't use and a page
-// out of date save nothing.
-func TestOneAtATimeFoldSaves(t *testing.T) {
-	t.Parallel()
-	site, _, fl := levelsOnSite(t)
-	c := noFollow()
-	if _, page := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "None yet: a task waits only") || !strings.Contains(page, `id="one-at-a-time-add"`) {
-		t.Fatalf("default fold:\n%s", page)
-	}
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeAdd, "api/*.yaml", ""); code != http.StatusSeeOther {
-		t.Fatalf("add: %d\n%s", code, body)
-	}
-	if l, set := oneAtATimeSaved(fl); !set || !slices.Equal(l, []string{"api/*.yaml"}) {
-		t.Fatalf("saved %v (set %v), want [api/*.yaml]", l, set)
-	}
-	if _, page := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "<code>api/*.yaml</code>") || !strings.Contains(page, `aria-label="Remove api/*.yaml`) {
-		t.Fatalf("after add:\n%s", page)
-	}
-	// The same file again changes nothing.
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeAdd, "api/*.yaml", ""); code != http.StatusOK || !strings.Contains(body, "Nothing changed.") {
-		t.Fatalf("add again: %d\n%s", code, body)
-	}
-	// Remove asks first.
-	code, body := oneAtATimePost(t, c, site.URL, oneAtATimeRemove, "api/*.yaml", "")
-	if code != http.StatusOK || !strings.Contains(body, "Looser: one pull request at a time: 1 file is no longer on the list") || !strings.Contains(body, ">Use it</button>") {
-		t.Fatalf("remove: %d\n%s", code, body)
-	}
-	if l, _ := oneAtATimeSaved(fl); len(l) != 1 {
-		t.Fatalf("saved before Use it: %v", l)
-	}
-	key := html.UnescapeString(fieldAfter(body[strings.Index(body, `id="one-at-a-time-looser"`):], `name="confirm" value="`, `"`))
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeRemove, "api/*.yaml", key); code != http.StatusSeeOther {
-		t.Fatalf("use it: %d\n%s", code, body)
-	}
-	if l, set := oneAtATimeSaved(fl); !set || len(l) != 0 {
-		t.Fatalf("after Use it %v (set %v), want none here", l, set)
-	}
-	// Refused: a path outside the repository, and a page out of date.
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeAdd, "/etc/passwd", ""); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") {
-		t.Fatalf("bad path: %d\n%s", code, body)
-	}
-	resp, body := sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {oneAtATimeAdd}, "path": {"go.sum"}, "v": {"1"}})
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "the list changed since the page was shown") {
-		t.Fatalf("stale: %d\n%s", resp.StatusCode, body)
-	}
-	if l, _ := oneAtATimeSaved(fl); len(l) != 0 {
-		t.Fatalf("a refused change saved %v", l)
-	}
-}
-
-// A lock above leaves no control and refuses a post; a file an "only
-// stricter" level keeps has no Remove and can't be removed; the list in
-// force is what next_task reads.
-func TestOneAtATimeFoldLocks(t *testing.T) {
-	t.Parallel()
-	site, app, fl := levelsOnSite(t)
-	c := noFollow()
-	fl.set(&fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Stricter})
-	_, page := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(page, "go.sum</span><span class=\"ui-row-line\">from the workspace</span>") || strings.Contains(page, `aria-label="Remove go.sum`) {
-		t.Fatalf("stricter:\n%s", page)
-	}
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeRemove, "go.sum", ""); code != http.StatusConflict || !strings.Contains(body, "keeps go.sum on the list") {
-		t.Fatalf("remove a kept file: %d\n%s", code, body)
-	}
-	// Adding keeps the organization's file on top.
-	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeAdd, "api/*.yaml", ""); code != http.StatusSeeOther {
-		t.Fatalf("add under stricter: %d\n%s", code, body)
-	}
-	if l, _ := oneAtATimeSaved(fl); !slices.Equal(l, []string{"api/*.yaml"}) {
-		t.Fatalf("saved %v, want only the repository's own", l)
-	}
-	cfg, err := app.routerEffective("acme/app", app.Config)
-	if err != nil || !slices.Equal(cfg.Routing.OneAtATime, []string{"go.sum", "api/*.yaml"}) {
-		t.Fatalf("in force for next_task: %v, %v", cfg.Routing.OneAtATime, err)
-	}
-	fl.set(&fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Locked})
-	_, page = get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(page, "Set by the workspace, so it can&#39;t be changed here.") || strings.Contains(page, `id="one-at-a-time-add"`) {
-		t.Fatalf("locked:\n%s", page)
-	}
-	resp, body := sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {oneAtATimeAdd}, "path": {"docs/x.md"}, "v": {fieldAfter(page[strings.Index(page, `id="more-one-at-a-time"`):], `name="v" value="`, `"`)}})
-	if resp.StatusCode == http.StatusSeeOther || !strings.Contains(body, "Nothing was saved") {
-		t.Fatalf("add under a lock: %d\n%s", resp.StatusCode, body)
-	}
-	if l, _ := oneAtATimeSaved(fl); !slices.Equal(l, []string{"api/*.yaml"}) {
-		t.Fatalf("a refused change saved %v", l)
-	}
-}
-
-// Only an admin may change the list, asked fresh with the code host:
-// someone with write access is refused and nothing is saved.
-func TestOneAtATimeFoldNeedsAdmin(t *testing.T) {
-	t.Parallel()
-	srv, app, h, c := signedInMergeSite(t)
-	fl := heldLevels(app)
-	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	fl.set(&fl.repo, levelsRepo, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}})
-	h.mu.Lock()
-	h.octo = "write"
-	h.mu.Unlock()
-	resp, body := sendForm(t, c, srv.URL, url.Values{"repo": {"acme/app"}, "action": {oneAtATimeRemove}, "path": {"go.sum"},
-		"v": {strconv.FormatInt(fl.repo.Version(levels.OneAtATime), 10)}})
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Only the repository&#39;s admins can change its settings.") {
-		t.Fatalf("not an admin: %d\n%s", resp.StatusCode, body)
-	}
-	if l, _ := oneAtATimeSaved(fl); !slices.Equal(l, []string{"go.sum"}) {
-		t.Fatalf("saved %v after a refusal", l)
-	}
-}
-
-// Without settings at levels the fold shows the server's list, with no
-// control, and a post saves nothing.
-func TestOneAtATimeFoldLevelsOff(t *testing.T) {
-	t.Parallel()
-	site, app := settingsSite(t)
-	app.Config.Routing.OneAtATime = []string{"go.sum"}
-	c := noFollow()
-	_, page := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(page, "Not available yet: settings at levels aren&#39;t in use on this server.") || strings.Contains(page, `id="one-at-a-time-add"`) || !strings.Contains(page, "go.sum") {
-		t.Fatalf("levels off:\n%s", page)
-	}
-	resp, body := sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {oneAtATimeAdd}, "path": {"api.yaml"}, "v": {"0"}})
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "Nothing was saved") {
-		t.Fatalf("post with levels off: %d\n%s", resp.StatusCode, body)
-	}
-}
-
 // The server's file's list is the server's level value, with its lock.
 func TestOneAtATimeServerLevel(t *testing.T) {
 	t.Parallel()
@@ -1059,4 +710,11 @@ func TestEffectiveConfigTriage(t *testing.T) {
 			t.Errorf("%s: %q, %d, want %q, 4", c.name, out.TriageLevel(), out.TriageDailyStarts(), c.want)
 		}
 	}
+}
+
+// goodForm is what the old Rules page's settings form sent: a post of it
+// now saves nothing (TestOldRulesPostsSaveNothing).
+func goodForm() url.Values {
+	return url.Values{"repo": {"acme/app"}, "action": {"save"}, "label": {"ready"},
+		"target_merge_hours": {"1.5"}, "claim_minutes": {"45"}, "instructions": {"Do {task} in {repo}, then stop."}}
 }

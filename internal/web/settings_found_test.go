@@ -66,55 +66,6 @@ func TestAnswerLinesFailClosed(t *testing.T) {
 	}
 }
 
-// #1234: with script, a problem with the Advanced preview (here, no admin
-// access) answers 200 with the problem above the open pull requests, the
-// part htmx swaps in; without script it stays a 403.
-func TestAdvancedPreviewProblemWithScript(t *testing.T) {
-	t.Parallel()
-
-	srv, app, h, c := signedInMergeSite(t)
-	h.mu.Lock()
-	h.octo = "write"
-	h.mu.Unlock()
-	v := url.Values{"action": {"preview"}, "n": {"0"}, "default_then": {"agent"}}
-	resp, b := sendMergeHX(t, c, srv.URL, v)
-	i := strings.Index(b, `id="merge-problem"`)
-	if resp.StatusCode != http.StatusOK || i < 0 || !strings.Contains(b[i:], "Only the repository&#39;s admins can change its merge rules.") || savedMerge(app) != nil {
-		t.Fatalf("preview without admin, with script: %d\n%s", resp.StatusCode, b)
-	}
-	if resp, _ := sendMerge(t, c, srv.URL, v); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("preview without admin, no script: %d", resp.StatusCode)
-	}
-}
-
-// #1234: Change who may merge says why an admin can't pick when that isn't
-// admin access: saved settings still loading, or the repository's ID
-// can't be read.
-func TestAnswersCardSaysWhyNotNow(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	app.SettingsReady = func() bool { return false }
-	card := answersCard(t, changePage(t, srv.URL))
-	if !strings.Contains(card, "Saved settings are still loading. You can pick in a minute.") || strings.Contains(card, "Only the repository&#39;s admins") {
-		t.Fatalf("loading:\n%s", card)
-	}
-	app.SettingsReady = nil
-	// Saved rules, and the code host can't say which repository is at the
-	// name now.
-	h := &repoIDHost{}
-	withRepoIDs(app, h)
-	st := settings.From("acme/app", app.Settings.Base)
-	people := mustPreset(t, "people_approve")
-	st.Merge, st.Host, st.RepoID = &people, app.GitHub.Host(), "42"
-	saveWithID(t, app, h, st)
-	card = answersCard(t, changePage(t, srv.URL))
-	// #3120: the real reason, not "admins only" and not the old generic hint.
-	if !strings.Contains(card, "Settings can&#39;t load right now, so they can&#39;t be changed.") || strings.Contains(card, "Only the repository&#39;s admins") {
-		t.Fatalf("ID unknown:\n%s", card)
-	}
-}
-
 // Every "Use it" form (Settings, the mode, the brake, the admin bypass)
 // reads confirm through postedConfirm, so lines a browser sends back with
 // "\r\n" still match, and other lines still don't.

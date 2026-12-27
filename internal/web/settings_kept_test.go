@@ -156,36 +156,6 @@ func TestLevelsGivenUpRowUnreadableFailsClosed(t *testing.T) {
 	}
 }
 
-// A save of a setting levels hold is refused for a repository whose saved
-// row the copy gave up, saving nothing: the row stays in force as it is
-// until a later start moves it (#2838).
-func TestLevelsGivenUpRowReadOnly(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	fl := heldLevels(app)
-	kl := &keptLevels{fakeLevels: fl}
-	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return kl })
-	kl.setKept(givenUpRow(app))
-	c := noFollow()
-	v := openRules(t, c, site.URL)
-	v.Set("label", "go")
-	resp, body := sendForm(t, c, site.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "can&#39;t be changed yet") {
-		t.Fatalf("given up: %d\n%s", resp.StatusCode, body)
-	}
-	if st, ok := app.Settings.Get("acme/app"); ok && st.Label == "go" || len(fl.savesMade()) != 0 {
-		t.Fatal("saved while given up")
-	}
-	// Copied at a later start: saves work again.
-	kl.setKept(nil)
-	v = openRules(t, c, site.URL)
-	v.Set("label", "go")
-	if resp, body := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("copied: %d\n%s", resp.StatusCode, body)
-	}
-}
-
 // A given-up row that can't be put at a level stays read-only for the
 // settings levels hold, saying what unblocks it (never "try again in a
 // minute"), while a save of the others still works (#2838).
@@ -244,48 +214,6 @@ func TestHeldSaveNotesTheRepositorysOwner(t *testing.T) {
 	}
 	if fmt.Sprint(got) != "[acme/person acme/server]" {
 		t.Errorf("below the organization: %q, want both repositories", got)
-	}
-}
-
-// A repository whose saved settings the copy gave up shows the same
-// read-only forms and hint as one being moved, saying they stay in force
-// and Mergepace tries again at each start; it is editable again once
-// copied (#4329).
-func TestLevelsGivenUpShownReadOnly(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	kl := &keptLevels{fakeLevels: heldLevels(app)}
-	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return kl })
-	kl.setKept(givenUpRow(app))
-	c := noFollow()
-	const note = "They stay in force and can&#39;t be changed yet. It tries again each time it starts"
-	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(body, note) || strings.Contains(body, `id="save-bar"`) {
-		t.Errorf("rules page given up: no note, or a Save bar:\n%s", body)
-	}
-	if strings.Contains(body, "being moved") || !strings.Contains(body, "check that Mergepace can still see this repository") {
-		t.Error("says it is being moved")
-	}
-	// The merge part of the Rules page draws read-only too, as while moving.
-	for _, id := range []string{"approvers", "agent-checks", "merge-brake-choices"} {
-		if !safetyRowDisabled(body, id) {
-			t.Errorf("rules page given up: #%s editable:\n%s", id, body)
-		}
-	}
-	if _, b := get(t, c, site.URL+"/r/acme/app/rules/merge"); !strings.Contains(b, `<fieldset class="answer-list" disabled>`) || !strings.Contains(b, note) {
-		t.Errorf("choices editable or no note while given up:\n%s", b)
-	}
-	kl.setKept(nil)
-	app.LevelsChanged()
-	_, body = get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if strings.Contains(body, note) || !strings.Contains(body, `id="save-bar"`) {
-		t.Errorf("rules page after the copy still read-only:\n%s", body)
-	}
-	for _, id := range []string{"approvers", "agent-checks", "merge-brake-choices"} {
-		if safetyRowDisabled(body, id) {
-			t.Errorf("rules page after the copy: #%s still read-only:\n%s", id, body)
-		}
 	}
 }
 

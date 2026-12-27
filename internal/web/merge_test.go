@@ -53,16 +53,6 @@ func mergeSite(t *testing.T) (*httptest.Server, *Server, *prHost) {
 	app.Settings = &settings.Store{Base: cfg}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, ConfigFor: byName(app.Settings), Now: time.Now}
 	app.APIToken = "tok"
-	// Rules builds aren't kept between loads here (#4200): the page tests
-	// that count reads, or change what the page reads in the fakes without
-	// an event, expect each load to read afresh. rulesSavedSite turns
-	// keeping back on.
-	app.rulesFlights.keep = -1
-	// A first load of Rules waits for its whole build, not the page's
-	// quick wait: on a busy CI runner the build can take longer, and the
-	// page tests would then see "still reading" instead of the page.
-	// Tests of that state set a short rulesWait themselves.
-	app.rulesWait = time.Minute
 	// The saved log of keys' claims, empty: a server with a database sets
 	// it with AgentClaimed, and the server-wide access key's approvals read
 	// it (#1633). Tests that need it missing set it to nil.

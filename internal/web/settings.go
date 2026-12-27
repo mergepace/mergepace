@@ -295,7 +295,6 @@ func (s *Server) settingsReady() bool { return s.SettingsReady == nil || s.Setti
 
 // afterSettings makes the router use new settings at once.
 func (s *Server) afterSettings(repo string) {
-	s.dropRules(repo)    // the Rules page shows them: no kept build may outlive a save (#4200)
 	s.setupChanged(repo) // the Setup rows may show it (the label, who merges)
 	if s.Router != nil {
 		s.Router.Invalidate(repo)

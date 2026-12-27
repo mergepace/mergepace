@@ -1,97 +1,17 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 )
 
-// rulesQuickWait is how long a load of the Rules tab waits for the page
-// before it answers the saved rules and asks again by itself (#3426, #4200):
-// the page reads the code host in many places, and each read keeps going in
-// the background, so the next load finds them kept.
+// rulesQuickWait is how long a page waits for the person's role on a
+// repository before it draws from what is kept (rulesRoleReady).
 const rulesQuickWait = 700 * time.Millisecond
-
-// rulesFlight is one build of the Rules page for one viewer: the answer is
-// kept as written (status, headers, body) once done closes.
-type rulesFlight struct {
-	done   chan struct{}
-	status int
-	header http.Header
-	body   []byte
-	// finished and at (under the set's lock): the build is over, and when.
-	finished bool
-	at       time.Time
-	// canEdit is what the access answers kept for the viewer said when the
-	// build ran (keptCanEdit): a kept build is used only while they still
-	// say it, so a fresh answer that took a right away shows at once.
-	canEdit bool
-}
-
-// rulesFlightSet keeps the builds of the Rules page by repository, viewer
-// and address: those running, and for rulesFlightKeep those finished, so
-// the refresh that comes after "Checking…" gets the answer at once.
-type rulesFlightSet struct {
-	mu      sync.Mutex
-	m       map[string]*rulesFlight
-	running int
-	// keep is how long a finished build is kept; 0 is rulesFlightKeep, and
-	// below 0 nothing finished is kept (tests that change what the page
-	// reads without an event set it).
-	keep time.Duration
-	// soons are every page's builds behind their frame (soon.go).
-	soons soonSet
-}
-
-// drop forgets every build of the repositories matching scope, a repository
-// ("owner/name") or every repository of an owner ("owner/"), finished or
-// running: a running one still answers those already waiting for it, but
-// nobody after the change gets it (it isn't kept when it finishes).
-func (set *rulesFlightSet) drop(scope string) {
-	scope = strings.ToLower(scope)
-	prefix := scope + "|"
-	if strings.HasSuffix(scope, "/") {
-		prefix = scope
-	}
-	set.mu.Lock()
-	defer set.mu.Unlock()
-	for k := range set.m {
-		if strings.HasPrefix(k, prefix) {
-			delete(set.m, k)
-		}
-	}
-}
-
-// dropRules forgets the kept Rules builds of scope (see rulesFlightSet.drop):
-// something that Rules shows changed, so no page may show a build from
-// before it.
-func (s *Server) dropRules(scope string) { s.rulesFlights.drop(scope) }
-
-// flightWriter takes a handler's answer, to be sent later.
-type flightWriter struct {
-	h      http.Header
-	status int
-	b      bytes.Buffer
-}
-
-func (w *flightWriter) Header() http.Header { return w.h }
-
-func (w *flightWriter) WriteHeader(code int) {
-	if w.status == 0 {
-		w.status = code
-	}
-}
-
-func (w *flightWriter) Write(p []byte) (int, error) {
-	w.WriteHeader(http.StatusOK)
-	return w.b.Write(p)
-}
 
 // keptHostKey marks a context whose reads never go to the code host: the
 // Rules page drawn from what Mergepace keeps (#5658).

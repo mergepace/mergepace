@@ -1,67 +1,18 @@
 package web
 
 import (
-	"context"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 func keepFacts(app *Server, pr int, head string, f mergerule.Facts, at time.Time) {
 	f.Number, f.Head = pr, head
 	app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: pr, Head: head, Checked: at, facts: f, hasFacts: true})
-}
-
-// A pull request with more changed files than are kept is never decided
-// from a shorter list: rules on files would decide otherwise than the merge
-// check.
-func TestKeptFactsCapFiles(t *testing.T) {
-	t.Parallel()
-
-	files := make([]string, keptFactsFiles+500)
-	for i := range files {
-		files[i] = "src/f" + strconv.Itoa(i) + ".go"
-	}
-	full := mergerule.Facts{Number: 42, Head: "abc123", Files: files, Lines: 10, CI: mergerule.Passing}
-	kept, cut := keptFacts(full)
-	if !cut || kept.Files != nil {
-		t.Errorf("kept %d files, cut %v", len(kept.Files), cut)
-	}
-	if _, cut := keptFacts(mergerule.Facts{Files: []string{"a"}}); cut {
-		t.Error("a short list is cut")
-	}
-
-	for name, cond := range map[string]mergerule.Cond{
-		"at most 600 files": {MaxFiles: 600},
-		"touches docs":      {Touches: []string{"docs/**"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			src := &pullSource{pulls: []github.PullRequest{openPull(42, "abc123", 1)}}
-			app, _, now, _, page, _ := rulesSite(t, src)
-			policy := mergerule.Policy{Rules: []mergerule.Rule{{Name: "Wide", When: cond, Then: mergerule.Outcome{Kind: mergerule.AgentMerges}}},
-				Default: mergerule.Outcome{Kind: mergerule.People, People: 1}}
-			if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Merge = &policy }); err != nil {
-				t.Fatal(err)
-			}
-			if d := policy.Decide(full); d.Allowed {
-				t.Fatalf("the merge check allows it: %+v", d)
-			}
-			ans := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", Checked: now.Now(), hasFacts: true, sortedBy: approvalsKey(policy)}
-			ans.facts, ans.cut = keptFacts(full)
-			app.keepAnswer(ans)
-			if r := prRow(t, page("/r/acme/app/rules"), 42); strings.Contains(strings.ToLower(r), "merges now") || !strings.Contains(r, "Can't check right now") {
-				t.Errorf("decided from a cut file list: %s", r)
-			}
-		})
-	}
 }
 
 // A full map of the page's reads drops the oldest finished ones only,
@@ -110,19 +61,6 @@ func TestEvictRulesFacts(t *testing.T) {
 		if !has(i) {
 			t.Fatalf("a newer read (%d) was dropped", i)
 		}
-	}
-}
-
-// Picking a preset keeps the accounts typed as trusted reviewer agents:
-// they aren't part of a preset.
-func TestPresetKeepsTrustedReviewers(t *testing.T) {
-	t.Parallel()
-
-	_, _, _, _, _, send := rulesSite(t, &pullSource{})
-	body := send(url.Values{"action": {"preset:low_risk"}, "n": {"0"}, "default_then": {mergerule.People}, "default_people": {"1"}, "reviewers": {"coderabbitai[bot] review-bot"}})
-	if !strings.Contains(body, `name="reviewer" value="coderabbitai[bot]" checked`) || !strings.Contains(body, `name="reviewer" value="review-bot" checked`) {
-		i := strings.Index(body, `name="reviewers"`)
-		t.Errorf("trusted reviewer accounts dropped by the preset: %s", body[i:min(len(body), i+120)])
 	}
 }
 
@@ -256,84 +194,6 @@ func TestDropHeadRulesFactsUnderWay(t *testing.T) {
 	}
 	if ok := app.rulesFacts.get("acme/app", 2) != nil; ok {
 		t.Error("a read with too many marks kept")
-	}
-}
-
-// Item 17 (#1075): a read under way that was marked (its CI or reviews
-// changed at another head) is dropped when it ends only if it found a
-// marked head, and never drops an entry that replaced it meanwhile.
-func TestRulesFactsMarkedReadEnds(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name    string
-		changed string // the head whose CI or reviews change during the read
-		replace bool   // a newer entry takes the read's place meanwhile
-		kept    bool   // the read's own entry stays once it ends
-	}{
-		{name: "found the marked head", changed: "abc123"},
-		{name: "found a head nobody marked", changed: "def456", kept: true},
-		{name: "replaced meanwhile", changed: "abc123", replace: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			src := &pullSource{pulls: []github.PullRequest{openPull(42, "abc123", 1)}}
-			app, h, _, _, _, _ := rulesSite(t, src)
-			started, release := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			h.mu.Lock()
-			h.onRead = func() { // the fake GitHub reads pull request 42
-				once.Do(func() { close(started); <-release })
-			}
-			h.mu.Unlock()
-			done := make(chan heldFact)
-			go func() {
-				f, _ := app.readRulesFacts(context.Background(), "acme/app", 42, "old")
-				done <- f
-			}()
-			select {
-			case <-started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the read didn't start")
-			}
-			app.mu.Lock()
-			e := app.rulesFacts.get("acme/app", 42)
-			app.mu.Unlock()
-			if e == nil {
-				t.Fatal("no read under way")
-			}
-			app.dropHeadRulesFacts("acme/app", tc.changed)
-			app.mu.Lock()
-			if app.rulesFacts.get("acme/app", 42) != e || !slices.Contains(e.changed, tc.changed) {
-				t.Errorf("the read under way wasn't kept and marked: %v", e.changed)
-			}
-			newer := &rulesFactsEntry{done: make(chan struct{}), listed: "abc123"}
-			close(newer.done)
-			if tc.replace {
-				app.rulesFacts.put("acme/app", 42, newer)
-			}
-			app.mu.Unlock()
-			close(release)
-			var f heldFact
-			select {
-			case f = <-done:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the read didn't end")
-			}
-			if f.facts.Head != "abc123" {
-				t.Fatalf("the read found %q, want abc123", f.facts.Head)
-			}
-			app.mu.Lock()
-			defer app.mu.Unlock()
-			got := app.rulesFacts.get("acme/app", 42)
-			switch {
-			case tc.replace && got != newer:
-				t.Error("the newer entry was dropped or changed when the old read ended")
-			case !tc.replace && tc.kept && got != e:
-				t.Error("a read that found a head nobody marked was dropped")
-			case !tc.replace && !tc.kept && got != nil:
-				t.Error("a read that found the marked head was kept")
-			}
-		})
 	}
 }
 

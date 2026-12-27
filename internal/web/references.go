@@ -1388,6 +1388,15 @@ func (m mustReader) keep(ctx context.Context, repo, usedBy string, in []mustread
 	}
 }
 
+// assigned is the must-read list of an answer that hands out (or renews)
+// a task to a builder, its versions kept for the task; nothing for an
+// answer with no task. kinds are the kinds of work the task was given
+// (builderkinds.Names): a reference naming builder/<kind> is listed on those
+// tasks only.
+func (m mustReader) assigned(ctx context.Context, repo string, res route.Result) mustReadPart {
+	return m.assignedKinds(ctx, repo, res, nil)
+}
+
 // assignedKinds is assigned for a task given kinds of work.
 func (m mustReader) assignedKinds(ctx context.Context, repo string, res route.Result, kinds []string) mustReadPart {
 	if res.Status != route.Assigned || res.Task == nil {

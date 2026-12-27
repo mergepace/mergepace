@@ -53,71 +53,6 @@ func listReads(calls []string) int {
 	return n
 }
 
-// A switch on Rules saves and answers from the list kept for the rules
-// shown, with a git host that never lists the pull requests again. The
-// fresh check of who may change it stays. The save itself starts a new read
-// of the list behind the answer, which is the event's, not the answer's.
-func TestRulesSwitchAnswersWithoutReadingThePullRequests(t *testing.T) {
-	t.Parallel()
-	srv, app, _, c := signedInMergeSite(t)
-	app.KeepPageSnaps(&MemoryPageSnaps{})
-	calls := &hostCalls{next: app.GitHub.HTTP.Transport}
-	hold := make(chan struct{})
-	t.Cleanup(func() { close(hold) })
-	held := &holdListReads{next: calls, hold: hold}
-	hc := *app.GitHub.HTTP
-	hc.Transport = calls
-	app.GitHub.HTTP = &hc
-	app.App.HTTP = &hc
-
-	// A visit builds the page and keeps its list.
-	get(t, c, srv.URL+"/r/acme/app/rules")
-	app.WaitRulesReads()
-	if listReads(calls.take()) == 0 {
-		t.Fatal("the visit read no pull requests: the test proves nothing")
-	}
-
-	hc.Transport = held
-	app.GitHub.HTTP = &hc
-	app.App.HTTP = &hc
-	v := url.Values{"repo": {"acme/app"}, "action": {setBudget}, "daily_starts": {"12"}, "v": {setVersion(app.Settings.Config("acme/app"))}}
-	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/settings", v)
-	if code != http.StatusOK || !strings.Contains(body, "12 agent starts a day") {
-		t.Fatalf("the switch: %d\n%s", code, body)
-	}
-	if !strings.Contains(body, "What this means for your open pull requests") || strings.Contains(body, "Reading your open pull requests") {
-		t.Errorf("the answer lost the kept list of pull requests:\n%s", body)
-	}
-	permission := false
-	for _, g := range calls.take() {
-		permission = permission || strings.Contains(g, "/permission")
-	}
-	if !permission {
-		t.Error("the fresh check of who may change it was dropped")
-	}
-}
-
-// With no list kept yet, a switch still answers at once: the list says it
-// is being read and the page asks again by itself.
-func TestRulesSwitchWithNothingKeptSaysItIsReading(t *testing.T) {
-	t.Parallel()
-	srv, app, _, c := signedInMergeSite(t)
-	app.KeepPageSnaps(&MemoryPageSnaps{})
-	hold := make(chan struct{})
-	t.Cleanup(func() { close(hold) })
-	calls := &holdListReads{next: app.GitHub.HTTP.Transport, hold: hold}
-	hc := *app.GitHub.HTTP
-	hc.Transport = calls
-	app.GitHub.HTTP = &hc
-	app.App.HTTP = &hc
-
-	v := url.Values{"repo": {"acme/app"}, "action": {setBudget}, "daily_starts": {"12"}, "v": {setVersion(app.Settings.Config("acme/app"))}}
-	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/settings", v)
-	if code != http.StatusOK || !strings.Contains(body, "Reading your open pull requests") {
-		t.Fatalf("the switch with a git host that never lists pull requests: %d\n%s", code, body)
-	}
-}
-
 // What a save says, with its Undo, stays when the page's own refresh lands
 // (#1132): the refresh asks for the page that says it too.
 func TestRulesSavedLineStaysAfterTheRefresh(t *testing.T) {
@@ -154,7 +89,6 @@ func TestRulesSavedLineStaysAfterTheRefresh(t *testing.T) {
 			t.Errorf("no target of its own: %s", tag)
 		}
 	}
-	app.WaitRulesReads()
 	b := ask(http.MethodGet, html.UnescapeString(m[1]), nil)
 	if !strings.Contains(b, `id="saved-line"`) || !strings.Contains(b, "Undo") {
 		t.Errorf("the refresh %s lost what was saved:\n%s", m[1], b)

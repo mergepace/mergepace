@@ -580,8 +580,7 @@ type Server struct {
 	baseReads    map[string]baseEntry                                       // "repo#pr" → the last read of when its base branch changed (under mu, see keepBaseRead)
 	checks       *checkQueue                                                // the merge rules check (see check.go)
 	requires     *listcache.LRU[string, requireEntry]                       // repo → is the check required (under mu)
-	rulesFlights rulesFlightSet                                             // the Rules page's builds under way, by repository and viewer (rulesquick, merge.go)
-	rulesWait    time.Duration                                              // how long a first load of Rules waits for its build; 0 is rulesQuickWait (tests set it)
+	soons        soonSet                                                    // every page's builds behind their frame (levelpages_pages.go)
 	rulesFacts   rulesFactsIndex                                            // repo, then pr → the Rules page's last read of its facts (a lock per repository, see rulesprs.go)
 	repoLists    map[string]*repoListEntry                                  // person → last list of repositories (under mu, see repos.go)
 	frameSetups  map[string]*frameSetup                                     // repo → last Setup numbers for the page frame (under mu, see hoststate.go)
@@ -700,7 +699,6 @@ type Server struct {
 	// teamFacts is the Agents page's saved git-host facts per repository (teamsnap.go).
 	teamFacts snapCache[teamPageFacts]
 	// rulesFacts is the Rules page's saved git-host facts per repository (rulessnap.go).
-	rulesSnapFacts snapCache[rulesPageFacts]
 	// readTeamFactsFn replaces the read of those facts (tests).
 	readTeamFactsFn func(ctx context.Context, repo string) (teamPageFacts, bool)
 	// readReportFacts replaces the router read of those facts (tests).
@@ -1291,6 +1289,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
 	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
+	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
+	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Agents page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
 	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.agentsPage))

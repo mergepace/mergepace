@@ -117,35 +117,6 @@ func errorsEnv(t *testing.T, offered bool) ciEnv {
 	return ciEnv{t: t, site: site.URL, browser: browser, fl: fl, app: app}
 }
 
-// #574: where the server doesn't offer the choice there is no question;
-// where it does, the page leaves a frame that loads it, with Nothing
-// first, the estimate from saved counts, and where tasks go folded.
-func TestErrorsQuestionShows(t *testing.T) {
-	t.Parallel()
-	e := errorsEnv(t, false)
-	if code, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors"); code != http.StatusOK || strings.TrimSpace(body) != "" {
-		t.Fatalf("not offered: %d %q", code, body)
-	}
-	e = errorsEnv(t, true)
-	now := e.app.now()
-	day := now.UTC().Format(time.DateOnly)
-	e.app.TaskHooks = errorsSeen{seen: []apperrors.Seen{{Fatal: true, Days: map[string]int64{day: 1}}, {Days: map[string]int64{day: 5}}, {Days: map[string]int64{day: 1}}}}
-	_, page := get(t, e.browser, e.site+"/r/acme/app/rules")
-	wantIn(t, "Rules", page, `hx-get="/r/acme/app/rules/errors"`)
-	code, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors")
-	if code != http.StatusOK {
-		t.Fatalf("question: %d\n%s", code, body)
-	}
-	wantIn(t, "question", body, "What should happen with errors from your app?", "Nothing", "Make tasks, I start them", "Make tasks and let agents fix them",
-		"would have made 2 tasks", "Where tasks go", "own list")
-	if strings.Index(body, "Nothing") > strings.Index(body, "Make tasks, I start them") || !strings.Contains(body, `value="off" checked`) {
-		t.Fatalf("Nothing isn't first and chosen:\n%s", body)
-	}
-	if _, page := get(t, e.browser, e.site+"/r/acme/app/rules"); strings.Contains(page, "would have made") {
-		t.Fatalf("the page itself holds the estimate: it must load behind the page")
-	}
-}
-
 // #574: ask saves at once (it is stricter than fix and only makes tasks a
 // person starts); fix asks "Looser:" first and saves only when Use it
 // sends the lines back; the Saved line has Undo; a stale version and a
@@ -241,33 +212,6 @@ func getHXBody(t *testing.T, e ciEnv) string {
 	e.app.LevelsChanged()
 	_, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors")
 	return body
-}
-
-// #574: someone who can't change rules sees the question and the
-// estimate, no form, and a post saves nothing.
-func TestErrorsQuestionReadOnly(t *testing.T) {
-	t.Parallel()
-	site, app := connectorApp(t, "read")
-	app.Config.AppErrors.Orgs = []string{"acme"}
-	fl := &fakeLevels{version: 1}
-	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
-		return store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
-	}
-	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	browser, _ := signIn(t, site, "good")
-	_, body := getHX(t, browser, site.URL+"/r/acme/app/rules/errors")
-	if !strings.Contains(body, "What should happen") || strings.Contains(body, `hx-post=`) || !strings.Contains(body, "admins can change") {
-		t.Fatalf("read-only view:\n%s", body)
-	}
-	code, _, body := postHX(t, browser, site.URL, "/r/acme/app/"+errorsQuestionPost, url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {"0"}})
-	if code != http.StatusOK || !strings.Contains(body, "Nothing was saved") {
-		t.Fatalf("read-only post: %d\n%s", code, body)
-	}
-	fl.mu.Lock()
-	defer fl.mu.Unlock()
-	if fl.repo != nil && fl.repo.Level.Settings[levels.AppErrorsAct].IsSet() {
-		t.Fatal("a read-only person saved")
-	}
 }
 
 // orgAdminHost answers the code host's membership read for octo in acme
@@ -418,28 +362,6 @@ func TestAppErrorsTextSettingsAPI(t *testing.T) {
 	for i, q := range []string{"repo=acme%2Fapp", "org=acme"} {
 		if code, out := put(q, "text"); code != http.StatusOK || out["value"] != "text" || len(fl.savesMade()) != 2+i {
 			t.Fatalf("text by an organization admin at %s: %d %v", q, code, out)
-		}
-	}
-}
-
-// #577: an organization's and a project's page save no text for someone
-// who isn't an organization admin: a member, or a repository admin the
-// code host doesn't name as one, saves nothing. A workspace offers no such
-// setting at all.
-func TestAppErrorsTextOrgAndProjectPages(t *testing.T) {
-	t.Parallel()
-	for path, said := range map[string]string{"/w/acme/panel/z_sees": "There's nothing to save by that name here", projectPage + "/rules": "Nothing was saved"} {
-		for _, role := range []string{acmeMember, `{"message":"Not Found"}`} {
-			o, _ := newProjectPageSite(t)
-			o.role(role, http.StatusOK)
-			_, page := o.post(path, form("setting", "app_errors.helper_sees", "app_errors.helper_sees", "text", "v.app_errors.helper_sees", "0"), asPanel)
-			if n := len(o.fl.savesMade()); n != 0 || !strings.Contains(page, said) {
-				t.Fatalf("%s as %s: %d saves\n%s", path, role, n, page)
-			}
-			_, page = o.post(path, form("lock_of", "app_errors.helper_sees", "lock", "locked", "v", "0"), asPanel)
-			if n := len(o.fl.savesMade()); n != 0 {
-				t.Fatalf("%s as %s: a lock copied text (%d saves)\n%s", path, role, n, page)
-			}
 		}
 	}
 }

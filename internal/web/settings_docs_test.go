@@ -5,14 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 func mustURL(t *testing.T, s string) *url.URL {
@@ -47,38 +45,6 @@ func teamSite(t *testing.T) (*httptest.Server, *Server, *atomic.Int64) {
 	site, app := settingsSite(t)
 	app.GitHub = &github.Client{BaseURL: front.URL, HTTP: githubtest.HTTP(front)}
 	return site, app, &trees
-}
-
-// Rules' one Save carries what is changed on Agents now, so changing something
-// else there never turns off docs tasks or drops what agents are told.
-func TestRulesSaveKeepsWhatAgentsHolds(t *testing.T) {
-	t.Parallel()
-
-	site, app, _ := teamSite(t)
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
-		st.DocsTasks, st.DocsWatch, st.ReleaseNotes, st.Instructions = "on", []string{"internal/**", "gone/**"}, "weekly", "Be brief."
-		st.ClaimMinutes, st.TargetMergeHours, st.Planner, st.QA = 90, 3.5, "questions", "daily"
-	}); err != nil {
-		t.Fatal(err)
-	}
-	before := app.Settings.For("acme/app")
-	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
-	lacks(t, page, `name="planner"`, `name="qa"`, `name="improver"`, "More roles")
-	has(t, page, `href="/r/acme/app/agents"`)
-	f := openRules(t, noFollow(), site.URL)
-	f.Set("label", "todo")
-	if resp, body := sendForm(t, noFollow(), site.URL, f); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d\n%s", resp.StatusCode, body)
-	}
-	got := app.Settings.For("acme/app")
-	if got.Label != "todo" {
-		t.Fatalf("the label wasn't saved: %q", got.Label)
-	}
-	got.Label, got.UpdatedAt, got.UpdatedBy = before.Label, before.UpdatedAt, before.UpdatedBy
-	if !slices.Equal(got.DocsWatch, before.DocsWatch) || got.DocsTasks != "on" || got.ReleaseNotes != "weekly" || got.Instructions != "Be brief." || got.ClaimMinutes != 90 ||
-		got.TargetMergeHours != 3.5 || got.Planner != "questions" || got.QA != "daily" {
-		t.Errorf("a save on Rules changed what is on Agents:\n%+v\nwas\n%+v", got, before)
-	}
 }
 
 // Turning docs tasks or release notes on shows "Looser:" first and saves

@@ -16,8 +16,6 @@ func oldRulesRoutes(s *Server, mux *http.ServeMux) {
 		"GET /r/{owner}/{name}/rules",
 		"GET /r/{owner}/{name}/rules/fold",
 		"GET /r/{owner}/{name}/rules/more",
-		"GET /r/{owner}/{name}/rules/pickers/folders",
-		"GET /r/{owner}/{name}/rules/pickers/labels",
 		"POST /r/{owner}/{name}/rules/agents",
 		"GET /r/{owner}/{name}/" + errorsQuestionPost,
 		"POST /r/{owner}/{name}/" + errorsQuestionPost,

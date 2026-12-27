@@ -3,63 +3,10 @@ package web
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/settings"
 )
-
-// "Mergepace merges" under "Set for you" turns merging off at once and on
-// only after "Use it" (looser), for one repository, and shows the
-// setting in force.
-func TestSettingsTurnMergingOnAndOff(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	on := `role="switch" aria-checked="true"`
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules"); !strings.Contains(body, on) {
-		t.Fatalf("on by default, the switch should be on:\n%s", body)
-	}
-	if resp, _ := sendSet(t, c, site.URL, app, setMerges, "mergepace_merges", "off", false); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("off: %d", resp.StatusCode)
-	}
-	if app.mergingOn(context.Background(), "acme/app") || !app.mergingOn(context.Background(), "acme/other") {
-		t.Fatal("merging should be off for acme/app only")
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules"); !strings.Contains(body, `role="switch" aria-checked="false"`) {
-		t.Fatalf("the switch should be off:\n%s", body)
-	}
-	// Off again: nothing to save.
-	if resp, _ := sendSet(t, c, site.URL, app, setMerges, "mergepace_merges", "off", false); resp.Header.Get("Location") != "/r/acme/app/rules?saved=set&unchanged=1#set-for-you" {
-		t.Fatalf("off twice: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	// On is looser: nothing is saved until "Use it".
-	resp, body := sendSet(t, c, site.URL, app, setMerges, "mergepace_merges", "on", false)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser: Mergepace merges") || app.mergingOn(context.Background(), "acme/app") {
-		t.Fatalf("on without Use it: %d\n%s", resp.StatusCode, body)
-	}
-	if resp, _ := sendSet(t, c, site.URL, app, setMerges, "mergepace_merges", "on", true); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("on: %d", resp.StatusCode)
-	}
-	// On stores nothing, so the server's setting keeps applying: turned
-	// off there, it's off here too.
-	if st, _ := app.Settings.Get("acme/app"); st.MergepaceMerges != nil || !app.mergingOn(context.Background(), "acme/app") {
-		t.Fatalf("on stored %v", st.MergepaceMerges)
-	}
-	settleBackground(t, app)
-	app.Settings.Base.Merging.Enabled = false
-	if app.mergingOn(context.Background(), "acme/app") {
-		t.Fatal("the server's off should apply")
-	}
-	// Then the switch can't turn it on.
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules"); !strings.Contains(body, `aria-label="Mergepace merges" class="chip" disabled`) {
-		t.Fatalf("the switch should be disabled:\n%s", body)
-	}
-	if resp, _ := sendSet(t, c, site.URL, app, setMerges, "mergepace_merges", "on", true); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("on while the server has it off: %d", resp.StatusCode)
-	}
-}
 
 // The server's "off" holds for every repository: a repository's settings
 // can't turn merging back on, and the Rules page keeps a repository's "off".

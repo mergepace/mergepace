@@ -138,8 +138,7 @@ var ownTaskKinds = map[string]bool{events.TaskAdded: true, events.TaskChanged: t
 func pagesStale(s *Server, repo string) {
 	s.homeStale(repo)
 	s.needLinesStale(repo)
-	teamSnap.stale(s, repo)  // Team's "Needs you" is read again (teamsnap.go)
-	rulesSnap.stale(s, repo) // Rules' pull request list too (rulessnap.go)
+	teamSnap.stale(s, repo) // Team's "Needs you" is read again (teamsnap.go)
 	if !s.liveStale(repo) {
 		s.changes.notify(repo)
 	}

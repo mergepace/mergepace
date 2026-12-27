@@ -2,7 +2,6 @@ package web
 
 import (
 	"html"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -104,19 +103,6 @@ func sendLines(t *testing.T, app *Server, v url.Values) {
 	}
 }
 
-// openRules reads the Rules page and what its Save would send.
-func openRules(t *testing.T, c *http.Client, site string) url.Values {
-	t.Helper()
-	code, body := get(t, c, site+"/r/acme/app/rules?open=more")
-	if code != http.StatusOK {
-		t.Fatalf("rules page: %d", code)
-	}
-	v := pageForm(t, body)
-	v.Set("repo", "acme/app")
-	v.Set("action", saveAllAction)
-	return v
-}
-
 // confirmIn is the "Use it" of the Save/Discard bar in body: the confirm
 // value and the action it sends, or ok false.
 func confirmIn(body string) (confirm, action string, ok bool) {
@@ -144,41 +130,6 @@ func rulesFormButtons(body string) []string {
 		}
 	}
 	return out
-}
-
-// The Rules page has one Save/Discard bar, at the bottom; both parts'
-// fields belong to the one form it saves, and Discard reloads the page.
-func TestRulesPageOneSaveBar(t *testing.T) {
-	t.Parallel()
-
-	site, _ := settingsSite(t)
-	_, body := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
-	if n := strings.Count(body, `value="save_all" class="secondary">Save</button>`); n != 1 {
-		t.Fatalf("%d Save buttons for the whole page, want 1:\n%s", n, body)
-	}
-	// Enter in any field presses the same Save: the form's first submit
-	// button in the page (its default) is an off-screen one with the same
-	// action, not a "Start from" choice or "Show all". Off-screen, not
-	// hidden: a hidden default button may not answer Enter.
-	if first := rulesFormButtons(body)[0]; !strings.Contains(first, `value="save_all"`) || !strings.Contains(first, `class="sr-only"`) || strings.Contains(first, " hidden") {
-		t.Errorf("the rule lines' first button is %s, want the off-screen Save", first)
-	}
-	for _, old := range []string{">Save rules<", `value="save">Save</button>`, `<form class="card settings"`} {
-		if strings.Contains(body, old) {
-			t.Errorf("still there: %s", old)
-		}
-	}
-	bar := strings.Index(body, `id="save-bar"`)
-	if bar < strings.Index(body, `id="handout"`) || bar < strings.Index(body, `id="rules-form"`) {
-		t.Error("the Save/Discard bar isn't at the bottom")
-	}
-	for _, want := range []string{`<a class="button secondary" href="/r/acme/app/rules">Discard</a>`,
-		`<option value="agent-ready" selected>agent-ready (not on the repository yet)</option>`,
-		`<input type="hidden" form="rules-form" name="hv" value="`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %s", want)
-		}
-	}
 }
 
 // customRules saves rules and hand-out settings of the repository's own,

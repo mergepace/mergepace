@@ -2,15 +2,12 @@ package web
 
 import (
 	"fmt"
-	"html"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 func TestMergeCheckFollowsEvents(t *testing.T) {
@@ -174,30 +171,5 @@ func TestMergeCheckRetriesAndRunsOnePerPR(t *testing.T) {
 	h.mu.Unlock()
 	if !strings.Contains(last, "failure") {
 		t.Fatalf("after tightening the rules: %s", last)
-	}
-}
-
-// While the repository's ID can't be read, the rules form says so
-// (mergeFormFor), and a redraw with no problem of its own (a preview, Add)
-// keeps that text rather than clearing it.
-func TestRenderMergeKeepsIDUnknownText(t *testing.T) {
-	t.Parallel()
-
-	_, app := settingsSite(t)
-	withRepoIDs(app, &repoIDHost{})
-	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil)
-	f := app.mergeFormFor(r, "acme/app", true)
-	if f.Problem != settings.ErrRepoIDUnknown.Error() {
-		t.Fatalf("form problem %q", f.Problem)
-	}
-	w := httptest.NewRecorder()
-	app.renderMerge(w, r, "acme/app", f, "")
-	if f.Problem != settings.ErrRepoIDUnknown.Error() || !strings.Contains(w.Body.String(), html.EscapeString(settings.ErrRepoIDUnknown.Error())) {
-		t.Fatalf("after a redraw: problem %q\n%s", f.Problem, w.Body.String())
-	}
-	// A problem of the redraw's own replaces it.
-	app.renderMerge(httptest.NewRecorder(), r, "acme/app", f, "Only the repository's admins can change its merge rules.")
-	if !strings.HasPrefix(f.Problem, "Only the repository's admins") {
-		t.Fatalf("own problem: %q", f.Problem)
 	}
 }

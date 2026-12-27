@@ -355,33 +355,6 @@ func TestPickerTreeTruncation(t *testing.T) {
 	}
 }
 
-// "Set for you" counts the files the risky-files list matches from the
-// same cached tree, "at least" when cut short.
-func TestRiskyFilesCount(t *testing.T) {
-	t.Parallel()
-
-	fake := &pickerFake{head: "c1", paths: []string{".github/workflows/ci.yml", "internal/auth/login.go", "docs/readme.md", "web/app.ts", "internal/auth"}}
-	_, app, _ := pickerSite(t, fake)
-	p := policyOf(t, app, "acme/app")
-	want := p.RiskyFiles(codehost.NewTree(fake.paths, true).Files)
-	if want == 0 {
-		t.Fatal("the risky-files list matches none of the fake's files: pick others")
-	}
-	row := app.riskyRow(context.Background(), "acme/app", p)
-	if row.Text != fmt.Sprintf("Found %s in this repository that the risky-files list matches: %s", plural(want, "file", "files"), riskyGroups) {
-		t.Fatalf("row: %q", row.Text)
-	}
-	app.riskyRow(context.Background(), "acme/app", p)
-	if _, _, trees, _ := fake.counts(); trees != 1 {
-		t.Errorf("tree read %d times for two rows", trees)
-	}
-	fake2 := &pickerFake{head: "c1", paths: fake.paths, truncated: true}
-	app.pickerHost, app.pickers = fake2, pickerCache{}
-	if row := app.riskyRow(context.Background(), "acme/app", p); !strings.HasPrefix(row.Text, "Found at least ") {
-		t.Errorf("cut short: %q", row.Text)
-	}
-}
-
 // Labels are cached for 10 minutes: opening the picker twice reads once.
 func TestLabelPickerCached(t *testing.T) {
 	t.Parallel()

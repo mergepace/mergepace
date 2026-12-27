@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -264,6 +266,84 @@ const (
 	pickerLabelsErr  = "Mergepace couldn't read this repository's labels just now. Try again in a minute."
 	pickerBadFolder  = "That folder isn't in this repository's default branch. Pick one from the list."
 )
+
+// foldersAnswer is GET …/rules/pickers/folders.
+type foldersAnswer struct {
+	Under   string         `json:"under"`
+	Folders []pickerFolder `json:"folders"`
+	// More is how many folders weren't kept ("and N more"); AtLeast is
+	// set when the code host cut its list short.
+	More    int  `json:"more"`
+	AtLeast bool `json:"at_least"`
+	// Note is the same in words, for the line under the tree.
+	Note string `json:"note,omitempty"`
+}
+
+// pickerFolders answers the folder picker: the folders inside under (the
+// top when empty), pickerLevels deep; more come by asking again with under.
+// Admins only (with sign-in on), since only they change rules.
+func (s *Server) pickerFolders(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pickerRepo(w, r)
+	if !ok {
+		return
+	}
+	t, ok := s.pickerTree(r.Context(), repo)
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": pickerFoldersErr})
+		return
+	}
+	under := strings.Trim(r.URL.Query().Get("under"), "/")
+	if under != "" {
+		if _, found := slices.BinarySearch(t.Folders, under); !found {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": pickerBadFolder})
+			return
+		}
+	}
+	a := foldersAnswer{Under: under, Folders: t.under(under, pickerLevels), More: t.MoreFolders(), AtLeast: !t.Complete}
+	if a.Folders == nil {
+		a.Folders = []pickerFolder{}
+	}
+	switch {
+	case a.More > 0 && a.AtLeast:
+		a.Note = "and at least " + strconv.Itoa(a.More) + " more folders"
+	case a.More > 0:
+		a.Note = "and " + strconv.Itoa(a.More) + " more folders"
+	case a.AtLeast:
+		a.Note = "This repository is too big to list whole: some folders may be missing. Type a pattern for them."
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// pickerLabelList answers the label picker: the repository's labels.
+func (s *Server) pickerLabelList(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pickerRepo(w, r)
+	if !ok {
+		return
+	}
+	labels, ok := s.pickerLabels(r.Context(), repo)
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": pickerLabelsErr})
+		return
+	}
+	if labels == nil {
+		labels = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"labels": labels})
+}
+
+// pickerRepo is the repository a picker request is for, once the person
+// may open it and change its rules; otherwise it answers and ok is false.
+func (s *Server) pickerRepo(w http.ResponseWriter, r *http.Request) (string, bool) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return "", false
+	}
+	if !s.canEdit(r.Context(), r, repo) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": pickerAdminOnly})
+		return "", false
+	}
+	return repo, true
+}
 
 // Trusted reviewer accounts, picked (ui design, "Customize: pick, don't
 // type"): the accounts that gave a review on this repository's pull

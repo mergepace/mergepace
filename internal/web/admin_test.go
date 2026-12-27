@@ -59,7 +59,6 @@ func adminSite(t *testing.T, ownerJSON string) (site *httptest.Server, app *Serv
 		t.Fatal(err)
 	}
 	key := testAppKey(t)
-	app.rulesFlights.keep = -1 // tests here change who runs the server between loads (#4200)
 	app.App = ghapp.New(1, key, host.URL)
 	app.App.HTTP = githubtest.HTTP(host)
 	site = httptest.NewUnstartedServer(nil)

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -9,31 +8,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
-
-// After a pick on Change who may merge, Rules' rule lines (Advanced) carry
-// the version the pick just saved, so their Save is checked against it.
-func TestAnswersRefreshAdvanced(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	b := getPage(t, srv.URL)
-	v := rulesVersionOn(t, b)
-	if !strings.Contains(b, `id="rules-form"`) || !strings.Contains(advancedPart(t, b), `name="v" value="`+v+`"`) {
-		t.Fatalf("the rule lines don't carry the version %s:\n%s", v, b)
-	}
-	if resp, _ := pick(t, srv.URL, "people_approve", v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("pick: %d", resp.StatusCode)
-	}
-	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?saved=answer")
-	nv := rulesVersionOn(t, b)
-	adv := advancedPart(t, b)
-	if nv == v || !strings.Contains(adv, `name="v" value="`+nv+`"`) {
-		t.Fatalf("Advanced after the pick (version %s):\n%s", nv, adv)
-	}
-	if got := savedMerge(app); got == nil || got.Preset != "people_approve" {
-		t.Fatalf("saved %+v", got)
-	}
-}
 
 // advancedPart is the "Advanced" section of page, the part a pick swaps in.
 func advancedPart(t *testing.T, page string) string {
@@ -82,61 +56,6 @@ func rulesLines(p mergerule.Policy) url.Values {
 	return f
 }
 
-// Saving the rule lines under Advanced from a page shown before the rules
-// changed (here: an answer picked since, in this tab with script or in
-// another) saves nothing, so it can't quietly undo the pick; "Use the
-// defaults" too. From an up-to-date page it saves.
-func TestAdvancedSaveStaleVersion(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=more")
-	old := rulesVersionOn(t, b)
-	if resp, _ := pick(t, srv.URL, "tests_pass", old, "confirm", "1"); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("Use it: %d", resp.StatusCode)
-	}
-	if resp, _ := pick(t, srv.URL, "people_approve", rulesVersionOn(t, getPage(t, srv.URL))); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("stricter pick: %d", resp.StatusCode)
-	}
-	want := mustPreset(t, "people_approve")
-
-	// The lines the page showed before: "tests pass", looser.
-	f := rulesLines(mustPreset(t, "tests_pass"))
-	f.Set("action", "save")
-	f.Set("v", old)
-	resp, b := sendMerge(t, noFollow(), srv.URL, f)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Nothing was saved: these rules changed since you opened the page.") ||
-		rulesVersionOn(t, b) == old || !strings.Contains(b, `id="advanced"`) {
-		t.Fatalf("stale save: %d\n%s", resp.StatusCode, b)
-	}
-	if got := savedMerge(app); got == nil || !sameRules(*got, want) {
-		t.Fatalf("stale save saved %+v", got)
-	}
-	// Changing the lines on the page (Add) keeps the version it was shown
-	// with, so the Save after it is still checked against it.
-	f.Set("action", "add")
-	_, b = sendMerge(t, noFollow(), srv.URL, f)
-	if !strings.Contains(advancedPart(t, b), `name="v" value="`+old+`"`) {
-		t.Fatalf("Add dropped the version:\n%s", advancedPart(t, b))
-	}
-	if resp, _ := sendMerge(t, noFollow(), srv.URL, url.Values{"action": {"reset"}, "v": {old}}); resp.StatusCode != http.StatusConflict {
-		t.Fatalf("stale reset: %d", resp.StatusCode)
-	}
-	if got := savedMerge(app); got == nil || !sameRules(*got, want) {
-		t.Fatalf("stale reset saved %+v", got)
-	}
-
-	// From the page as it is now, the same lines save.
-	f.Set("action", "save")
-	f.Set("v", rulesVersionOn(t, getPage(t, srv.URL)))
-	if resp, b := sendMergeConfirmed(t, noFollow(), srv.URL, f); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-	}
-	if got := savedMerge(app); got == nil || !sameRules(*got, mustPreset(t, "tests_pass")) {
-		t.Fatalf("save saved %+v", got)
-	}
-}
-
 // changePage is Change who may merge as it is now.
 func changePage(t *testing.T, site string) string {
 	t.Helper()
@@ -157,36 +76,4 @@ func getPage(t *testing.T, site string) string {
 	t.Helper()
 	_, b := get(t, noFollow(), site+"/r/acme/app/rules?open=more")
 	return b
-}
-
-// Saving the rule lines under Advanced goes through the same "Looser:" check
-// as Customize (mergerule.ChangesLines): dropping the tests line saves
-// nothing until "Use it" sends those lines back; a stricter save saves at
-// once (#283).
-func TestAdvancedSaveAsksFirstWhenLooser(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	v := url.Values{"action": {"save"}, "n": {"0"}, "default_then": {"people"}, "default_people": {"2"}, "v": {rulesVersionOn(t, getPage(t, srv.URL))}}
-	resp, b := sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Nothing is saved yet. This change is looser:") ||
-		!strings.Contains(b, "Looser: line 1 &#34;Tests not passing&#34;") {
-		t.Fatalf("looser Advanced save: %d\n%s", resp.StatusCode, advancedPart(t, b))
-	}
-	if savedMerge(app) != nil {
-		t.Fatal("saved looser lines without Use it")
-	}
-	if resp, _ := sendMergeConfirmed(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("Use it: %d", resp.StatusCode)
-	}
-	if got := savedMerge(app); got == nil || len(got.Rules) != 0 || got.Default.People != 2 {
-		t.Fatalf("saved %+v", got)
-	}
-	// Stricter (3 people for everything): saved at once.
-	v.Set("default_people", "3")
-	v.Set("v", rulesVersionOn(t, getPage(t, srv.URL)))
-	if resp, b := sendMerge(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("stricter: %d\n%s", resp.StatusCode, advancedPart(t, b))
-	}
 }

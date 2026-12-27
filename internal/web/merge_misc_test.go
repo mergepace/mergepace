@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -69,78 +66,6 @@ func TestCIStoppedFirstSeen(t *testing.T) {
 	}
 	if ans := decide("stale"); !ans.ciStoppedAt.Equal(first) {
 		t.Fatalf("after a webhook: since %v, want the first time it was seen (%v)", ans.ciStoppedAt, first)
-	}
-}
-
-// #1537 item 1: while only starts are paused, Rules shows admins a Resume
-// starts button beside the note; it resumes starts in one press. Anyone
-// else, a key, or an access check that fails is refused (fail closed).
-func TestResumeStartsButton(t *testing.T) {
-	t.Parallel()
-
-	srv, app, h, c := signedInMergeSite(t)
-	set := func(perm string) {
-		h.mu.Lock()
-		h.octo = perm
-		h.mu.Unlock()
-		app.permMu.Lock()
-		app.perms = nil
-		app.permMu.Unlock()
-	}
-	press := func(bearer string) (int, string) {
-		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/resume-starts", nil)
-		req.Header.Set("Origin", srv.URL)
-		if bearer != "" {
-			req.Header.Set("Authorization", "Bearer "+bearer)
-		}
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		resp, err := c.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b)
-	}
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, perm := range []string{"write", "outage"} {
-		set(perm)
-		if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, `id="starts-paused"`) || strings.Contains(b, "Resume starts</button>") {
-			t.Fatalf("%s: want the note without the button:\n%s", perm, b)
-		}
-		if code, b := press(""); code == http.StatusSeeOther || !app.Settings.For("acme/app").StartsPaused {
-			t.Fatalf("%s resumed starts: %d %s", perm, code, b)
-		}
-	}
-	set("admin")
-	if code, _ := press("tok"); code != http.StatusForbidden || !app.Settings.For("acme/app").StartsPaused {
-		t.Fatalf("a key on the page address: %d", code)
-	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, `action="/r/acme/app/resume-starts"`) || !strings.Contains(b, "Resume starts</button>") {
-		t.Fatalf("an admin isn't offered Resume starts:\n%s", b)
-	}
-	if code, b := press(""); code != http.StatusSeeOther || app.Settings.For("acme/app").StartsPaused {
-		t.Fatalf("admin resuming starts: %d %s", code, b)
-	}
-	resumed := 0
-	for _, e := range app.Events.Recent("acme/app", 50) {
-		if e.Kind == events.LaunchResumed && e.Agent == "octo" {
-			resumed++
-		}
-	}
-	if resumed != 1 {
-		t.Fatalf("%d launch_resumed events by octo, want 1", resumed)
-	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); strings.Contains(b, `id="starts-paused"`) {
-		t.Fatal("the note is still shown after resuming")
-	}
-	// Pressing it again changes and records nothing.
-	if code, _ := press(""); code != http.StatusSeeOther {
-		t.Fatalf("second press: %d", code)
 	}
 }
 
