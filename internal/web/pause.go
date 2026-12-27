@@ -544,6 +544,7 @@ func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 			p.Locked = cmp.Or(problem, "Only people with write access to "+sp.repo+" can pause it. Ask someone who has it.")
 			return
 		}
+		p.About = "" // the form says what stops
 		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils()})
 	}
 }

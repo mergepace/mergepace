@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,20 @@ type Item struct {
 	// repos are the repositories a Shared item is about, in lower case;
 	// none when it is about the server.
 	repos []string
+}
+
+// numbers are the "#70" and punctuation a title has and its reason hasn't.
+var numbers = regexp.MustCompile(`[^\pL\pN]*#\d+|[^\pL\pN]+`)
+
+// Reason is Why, or "" when it only says the title again.
+func (i Item) Reason() string {
+	words := func(s string) string {
+		return strings.Join(strings.Fields(strings.ToLower(numbers.ReplaceAllString(s, " "))), " ")
+	}
+	if words(i.Why) == words(i.Title) {
+		return ""
+	}
+	return i.Why
 }
 
 // List is what needs one person, over the repositories it was made for.
