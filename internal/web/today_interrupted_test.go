@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -102,5 +103,20 @@ func TestInterruptedTasksHaveNoSeparateItem(t *testing.T) {
 	got := s.pendingHandoffs(context.Background(), "acme/app", now)
 	if len(got) != 2 || got[0].Task != "#8" || got[1].Task != "#20" {
 		t.Fatalf("an unfinished hand-off of an interrupted task is in the line, not its own item: %+v", got)
+	}
+}
+
+// While starts are held, the held reason wins: the line never promises an
+// agent start the hold prevents.
+func TestTodayHeldReasonBeatsInterruptedLine(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s, _ := interruptedServer(t, now, nil)
+	s.Launch.Held = func(string) []dispatch.HeldReason {
+		return []dispatch.HeldReason{{Why: "No agents start: the usage budget is used up.", Since: now}}
+	}
+	n := s.nextFor(context.Background(), "acme/app", route.Status{}, route.Queue{}, "", false, now)
+	if n == nil || !strings.Contains(n.Text, "usage budget") || strings.Contains(n.Text, "start again") || strings.Contains(n.Text, "continues it") {
+		t.Fatalf("held reason must win and promise no start: %+v", n)
 	}
 }

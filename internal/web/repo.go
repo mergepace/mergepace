@@ -1813,10 +1813,6 @@ type nextLine struct {
 // gap that has lasted, as on Setup), main to fix, or tasks to add or hand
 // out. nil while agents work and nothing is held.
 func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q route.Queue, label string, connect bool, now time.Time) *nextLine {
-	// Agents stopped with work saved (#1469): one line for all of them.
-	if line := s.interruptedLine(ctx, repo, now); line != "" {
-		return &nextLine{Lead: "Waiting:", Text: line}
-	}
 	dispatcherOn := s.Launch.Held != nil
 	if dispatcherOn {
 		var newest *dispatch.HeldReason
@@ -1859,6 +1855,12 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 			text += " " + stuck.ResumeStartsFix
 		}
 		return &nextLine{Lead: "Waiting:", Text: text}
+	}
+	// Agents stopped with work saved (#1469): one line for all of them. It
+	// comes after the held reasons and the pause, which say no agent starts.
+	// Agents stopped with work saved (#1469): one line for all of them.
+	if line := s.interruptedLine(ctx, repo, now); line != "" {
+		return &nextLine{Lead: "Waiting:", Text: line}
 	}
 	if st.Agents > 0 {
 		return nil
