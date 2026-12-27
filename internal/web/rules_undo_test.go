@@ -91,17 +91,6 @@ func undoPost(t *testing.T, c *http.Client, site, path string, form url.Values) 
 	return resp.StatusCode, resp.Header.Get("Location")
 }
 
-// undoPick presses answer name on the Merging page as it is now.
-func undoPick(t *testing.T, c *http.Client, site, name string, extra url.Values) (int, string) {
-	t.Helper()
-	_, b := get(t, c, site+"/r/acme/app/rules?open=more")
-	form := url.Values{"action": {"answer:" + name}, "v": {rulesVersionOn(t, b)}}
-	for k, v := range extra {
-		form[k] = v
-	}
-	return undoPost(t, c, site, "/r/acme/app/settings/merge", form)
-}
-
 var undoForm = regexp.MustCompile(`(?s)<form method="post" action="/r/acme/app/rules/undo"[^>]*>(.*?)</form>`)
 
 // undoFields are the hidden fields of the Undo (or "Use it") form on page.
@@ -145,42 +134,6 @@ func TestWasLink(t *testing.T) {
 	if _, ok := wasFromLink(levels.Label, "ready"); ok {
 		t.Fatal("free text read from a link")
 	}
-}
-
-// normalSaveLooser is the "Looser:" lines a normal save at the repository's
-// level (the settings API's PUT or DELETE, changeLevel) shows for change.
-func normalSaveLooser(t *testing.T, app *Server, change store.Change) []string {
-	t.Helper()
-	ctx := context.Background()
-	c := app.undoCall(ctx, httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil), "acme/app")
-	d, ok := levels.Lookup(change.Setting)
-	if c == nil || !ok {
-		t.Fatalf("no level for %s", change.Setting)
-	}
-	ck, p := app.checkLevelChange(ctx, c, d, change)
-	if p != nil {
-		t.Fatalf("normal save of %s: %s", change.Setting, p.detail)
-	}
-	return ck.allLooser()
-}
-
-// assertAsksOnce checks that page asks with exactly lines, each shown once,
-// and that "Use it" confirms exactly them.
-func assertAsksOnce(t *testing.T, page string, lines []string) url.Values {
-	t.Helper()
-	if len(lines) == 0 {
-		t.Fatal("a normal save shows no Looser: lines")
-	}
-	for _, l := range lines {
-		if n := strings.Count(page, html.EscapeString(l)); n != 1 {
-			t.Fatalf("line %q shown %d times:\n%s", l, n, page)
-		}
-	}
-	use := undoFields(page)
-	if use.Get("confirm") != undoKey(lines) {
-		t.Fatalf("Use it confirms other lines than %q: %v", lines, use)
-	}
-	return use
 }
 
 // undoFailClosed adds a line whenever an undo may be looser and the checked

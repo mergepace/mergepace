@@ -4,31 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/apperrors"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
-
-// errorsSeen is a task webhook store that only knows the saved counts the
-// question's estimate reads.
-type errorsSeen struct {
-	TaskHookStore
-	seen []apperrors.Seen
-}
-
-func (e errorsSeen) AppErrorsSeen(context.Context, string, time.Time) ([]apperrors.Seen, error) {
-	return e.seen, nil
-}
 
 // errorIssues knows the issues made from errors, and is told each merged fix.
 type errorIssues struct {
@@ -98,100 +82,12 @@ func TestMergedErrorFixIsWatched(t *testing.T) {
 	}
 }
 
-// errorsEnv is a site where acme is offered the choice, with an admin
-// signed in.
-func errorsEnv(t *testing.T, offered bool) ciEnv {
-	t.Helper()
-	site, app := connectorApp(t, "admin")
-	if offered {
-		app.Config.AppErrors.Orgs = []string{"acme"}
-	}
-	fl := &fakeLevels{version: 1}
-	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
-		return store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
-	}
-	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	browser, _ := signIn(t, site, "good")
-	return ciEnv{t: t, site: site.URL, browser: browser, fl: fl, app: app}
-}
-
-// postErrorsQuestion posts v to the errors question and answers its
-// body, failing the test on any status but 200.
-func postErrorsQuestion(t *testing.T, e ciEnv, v url.Values) string {
-	t.Helper()
-	e.app.LevelsChanged()
-	code, _, body := postHX(t, e.browser, e.site, "/r/acme/app/"+errorsQuestionPost, v)
-	if code != http.StatusOK {
-		t.Fatalf("post %v: %d\n%s", v, code, body)
-	}
-	return body
-}
-
-func getHXBody(t *testing.T, e ciEnv) string {
-	t.Helper()
-	e.app.LevelsChanged()
-	_, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors")
-	return body
-}
-
-// orgAdminHost answers the code host's membership read for octo in acme
-// as an organization admin (account ID 1, organization ID 5), while on;
-// every other request goes on to the site's own fake host.
-type orgAdminHost struct {
-	inner http.RoundTripper
-	mu    sync.Mutex
-	on    bool
-}
-
-func (h *orgAdminHost) set(on bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.on = on
-}
-
-func (h *orgAdminHost) RoundTrip(r *http.Request) (*http.Response, error) {
-	h.mu.Lock()
-	on := h.on
-	h.mu.Unlock()
-	routes := githubtest.Routes{}
-	if on {
-		routes["/orgs/acme/memberships/octo"] = `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"acme","id":5}}`
-	}
-	if _, ok := routes[r.URL.Path]; !ok {
-		return h.inner.RoundTrip(r)
-	}
-	w := httptest.NewRecorder()
-	routes.ServeHTTP(w, r)
-	res := w.Result()
-	res.Request = r
-	return res, nil
-}
-
 // dropPerms forgets the kept answers about who may do what, between
 // requests, after the code host's answer changed.
 func dropPerms(s *Server) {
 	s.permMu.Lock()
 	defer s.permMu.Unlock()
 	s.perms = nil
-}
-
-// errorsAdminEnv is errorsEnv (offered) with octo, a repository admin, an
-// admin of acme as host says.
-func errorsAdminEnv(t *testing.T) (ciEnv, *orgAdminHost) {
-	t.Helper()
-	e := errorsEnv(t, true)
-	host := &orgAdminHost{inner: e.app.GitHub.HTTP.Transport}
-	e.app.GitHub.HTTP = &http.Client{Transport: host, CheckRedirect: e.app.GitHub.HTTP.CheckRedirect}
-	return e, host
-}
-
-func (e ciEnv) seesSaved() any {
-	e.fl.mu.Lock()
-	defer e.fl.mu.Unlock()
-	if e.fl.repo == nil {
-		return nil
-	}
-	return e.fl.repo.Level.Settings[levels.AppErrorsHelperSees].Value
 }
 
 // #577: the settings API refuses text from a repository admin who isn't

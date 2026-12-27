@@ -64,30 +64,6 @@ func TestEvictRulesFacts(t *testing.T) {
 	}
 }
 
-// shortRulesWait makes a view wait for reads at most d in this test.
-func shortRulesWait(t *testing.T, d time.Duration) {
-	t.Helper()
-	was := rulesPageWait
-	rulesPageWait = d
-	t.Cleanup(func() { rulesPageWait = was })
-}
-
-// underWay is pull request pr's read entry, and whether it is under way.
-func underWay(app *Server, pr int) (e *rulesFactsEntry, busy bool) {
-	app.mu.Lock()
-	e = app.rulesFacts.get("acme/app", pr)
-	app.mu.Unlock()
-	if e == nil {
-		return nil, false
-	}
-	select {
-	case <-e.done:
-		return e, false
-	default:
-		return e, true
-	}
-}
-
 // A head whose CI or reviews changed marks the reads under way that may be
 // of it, not those of other pull requests when it is known as another's
 // head (#1086).

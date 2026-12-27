@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -215,25 +214,4 @@ func TestHeldSaveNotesTheRepositorysOwner(t *testing.T) {
 	if fmt.Sprint(got) != "[acme/person acme/server]" {
 		t.Errorf("below the organization: %q, want both repositories", got)
 	}
-}
-
-// safetyRowDisabled: the Merge safety row with this id has controls, and
-// every one is read-only (#4181: rows, no fieldsets).
-func safetyRowDisabled(body, id string) bool {
-	i := strings.Index(body, `<li class="ui-row ui-row-wrap" id="`+id+`"`)
-	if i < 0 {
-		return false
-	}
-	controls := regexp.MustCompile(`<(?:input|select)\b[^>]*>`).FindAllString(body[i:i+strings.Index(body[i:], "</li>")], -1)
-	n := 0
-	for _, c := range controls {
-		if strings.Contains(c, `type="hidden"`) {
-			continue
-		}
-		n++
-		if !strings.Contains(c, " disabled") {
-			return false
-		}
-	}
-	return n > 0
 }

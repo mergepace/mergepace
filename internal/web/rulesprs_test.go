@@ -8,10 +8,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 
-	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
 func (p *pullSource) DefaultBranch(context.Context, string, string) (string, error) {
@@ -64,12 +62,6 @@ func (c *testClock) Add(d time.Duration) {
 	c.at = c.at.Add(d)
 }
 
-type setupLatest struct{ rows []setupcheck.Row }
-
-func (s setupLatest) Latest(string) ([]setupcheck.Row, time.Time, bool) {
-	return s.rows, time.Now(), s.rows != nil
-}
-
 func TestHours(t *testing.T) {
 	t.Parallel()
 
@@ -78,15 +70,6 @@ func TestHours(t *testing.T) {
 			t.Errorf("hours(%v) = %q", h, got)
 		}
 	}
-}
-
-// onEnterprise points the server's code host at a GitHub Enterprise address,
-// so links to it can't be told from github.com's by luck.
-func onEnterprise(t *testing.T, app *Server) string {
-	t.Helper()
-	key := testAppKey(t)
-	app.App = ghapp.New(99, key, "https://ghe.example.com/api/v3")
-	return app.webBase()
 }
 
 // oneRule is a policy with one rule, name: when → then, and def otherwise.

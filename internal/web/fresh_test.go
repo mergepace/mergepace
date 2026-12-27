@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -270,11 +269,3 @@ func TestLeaseOpsDontLeakDuringOutage(t *testing.T) {
 		t.Fatal("another login's claim was released")
 	}
 }
-
-// disabledAttr matches a disabled attribute inside a tag, not the word
-// "disabled" in the page's text.
-var disabledAttr = regexp.MustCompile(`<(?:input|select|textarea|button|fieldset)\b[^>]*\sdisabled\b`)
-
-// formDisabled says whether the page's form is read-only: a form control
-// or fieldset carries the disabled attribute.
-func formDisabled(body string) bool { return disabledAttr.MatchString(body) }

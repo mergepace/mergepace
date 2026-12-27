@@ -2,7 +2,6 @@ package web
 
 import (
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Rules lists one plain sentence per rule line, in order, under "When
@@ -175,45 +173,6 @@ func TestMarkUnreadableFollowsCustomize(t *testing.T) {
 }
 
 // ---- Rule lines are edited only in Customize (#3225) ----
-
-// ownLines saves rule lines of the repository's own (a preset changed by
-// hand, with a line added and a stricter last line), so a grid would have
-// shown fields for each, and returns them as saved.
-func ownLines(t *testing.T, app *Server) mergerule.Policy {
-	t.Helper()
-	p, _ := mergerule.Preset("people_approve")
-	p.Rules = append(p.Rules, mergerule.Rule{Name: "Migrations", When: mergerule.Cond{Touches: []string{"migrations/**"}, MaxLines: 40},
-		Then: mergerule.Outcome{Kind: mergerule.People, People: 2}})
-	p.Default = mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}
-	p.Preset = ""
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Merge = &p }); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := app.Settings.Get("acme/app")
-	return *st.Merge
-}
-
-// rulesFormFields are the names of the fields a person can change in
-// #rules-form (every fold open: folds hide nothing from the markup).
-func rulesFormFields(t *testing.T, body string) []string {
-	t.Helper()
-	i := strings.Index(body, `id="rules-form"`)
-	if i < 0 {
-		t.Fatalf("no rules form:\n%s", body)
-	}
-	form := body[i:]
-	form = form[:strings.Index(form, "</form>")]
-	var names []string
-	for _, f := range regexp.MustCompile(`<(?:input|select|textarea)\b[^>]*>`).FindAllString(form, -1) {
-		if strings.Contains(f, `type="hidden"`) {
-			continue
-		}
-		if m := regexp.MustCompile(`name="([^"]*)"`).FindStringSubmatch(f); m != nil {
-			names = append(names, m[1])
-		}
-	}
-	return names
-}
 
 // Rules names an unnamed line in plain words: no glob shows on What's on
 // now (#4137).

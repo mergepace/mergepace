@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,16 +100,6 @@ func canMerge(t *testing.T, srv string, pr int) (int, map[string]any) {
 	return post(t, srv+"/api/v1/can-merge", "tok", `{"repo":"acme/app","pr":`+fmtInt(pr)+`}`)
 }
 
-func rulesForm(rules ...url.Values) url.Values {
-	v := url.Values{"n": {fmtInt(len(rules))}, "default_then": {"people"}, "default_people": {"1"}}
-	for i, r := range rules {
-		for k, vals := range r {
-			v["r"+fmtInt(i+1)+"_"+k] = vals
-		}
-	}
-	return v
-}
-
 func sendMerge(t *testing.T, c *http.Client, site string, v url.Values) (*http.Response, string) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, site+"/r/acme/app/settings/merge", strings.NewReader(v.Encode()))
@@ -124,26 +112,6 @@ func sendMerge(t *testing.T, c *http.Client, site string, v url.Values) (*http.R
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
-}
-
-// sendMergeConfirmed is sendMerge for a save of looser rules: when the page
-// lists "Looser:" lines first (409, "Use it"), it presses "Use it" with
-// those lines, as a person does.
-func sendMergeConfirmed(t *testing.T, c *http.Client, site string, v url.Values) (*http.Response, string) {
-	t.Helper()
-	resp, b := sendMerge(t, c, site, v)
-	m := regexp.MustCompile(`name="confirm" value="([^"]*)">\s*<input type="hidden" name="looser_action" value="([^"]*)">`).FindStringSubmatch(b)
-	if resp.StatusCode != http.StatusConflict || m == nil {
-		return resp, b
-	}
-	w := url.Values{}
-	for k, vals := range v {
-		w[k] = vals
-	}
-	w.Set("action", "confirm_looser")
-	w.Set("looser_action", m[2])
-	w.Set("confirm", html.UnescapeString(m[1]))
-	return sendMerge(t, c, site, w)
 }
 
 // signedInMergeSite is mergeSite with GitHub sign-in and the GitHub App
@@ -164,17 +132,6 @@ func signedInMergeSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.
 	mountApp(t, srv, app)
 	browser, _ := signIn(t, srv, "good")
 	return srv, app, h, browser
-}
-
-// tryBox returns the "Pull request #" input of the Try it form.
-func tryBox(t *testing.T, body string) string {
-	t.Helper()
-	i := strings.Index(body, `<input id="try-pr"`)
-	if i < 0 {
-		t.Fatalf("no Try it box:\n%s", body)
-	}
-	j := strings.Index(body[i:], ">")
-	return body[i : i+j+1]
 }
 
 func testCanMergeIgnoresChangesAsked(t *testing.T, trusted bool) {

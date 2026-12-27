@@ -4,8 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,44 +71,6 @@ func ciEnvOf(t *testing.T, perm string) ciEnv {
 	return ciEnv{t: t, site: site.URL, browser: browser, fl: fl, app: app, users: users}
 }
 
-// fold is the Trusted CI statuses fold of the Rules page.
-func (e ciEnv) fold() string {
-	e.t.Helper()
-	e.app.LevelsChanged()
-	code, body := get(e.t, e.browser, e.site+"/r/acme/app/rules?open="+ciStatusesJump)
-	if code != http.StatusOK {
-		e.t.Fatalf("Rules page: %d\n%s", code, body)
-	}
-	return ciFoldOf(e.t, body)
-}
-
-func ciFoldOf(t *testing.T, body string) string {
-	t.Helper()
-	_, after, ok := strings.Cut(body, `id="ci-statuses"`)
-	if !ok {
-		t.Fatalf("no Trusted CI statuses fold:\n%s", body)
-	}
-	fold, _, _ := strings.Cut(after, "</details>")
-	return fold
-}
-
-// version is the version the fold's form sends.
-func (e ciEnv) version() string {
-	e.t.Helper()
-	m := regexp.MustCompile(`name="v" value="(\d+)"`).FindStringSubmatch(e.fold())
-	if m == nil {
-		e.t.Fatal("the fold has no form")
-	}
-	return m[1]
-}
-
-func (e ciEnv) post(v url.Values) (int, string) {
-	e.t.Helper()
-	e.app.LevelsChanged()
-	code, _, body := postHX(e.t, e.browser, e.site, "/r/acme/app/"+ciStatusesPost, v)
-	return code, body
-}
-
 // saved is the repository's own ci.trusted_statuses, and whether it has one.
 func (e ciEnv) saved() ([]config.TrustedStatus, bool) {
 	e.fl.mu.Lock()
@@ -121,8 +81,4 @@ func (e ciEnv) saved() ([]config.TrustedStatus, bool) {
 	en, ok := e.fl.repo.Level.Settings[levels.TrustedStatuses]
 	l, _ := en.Value.([]config.TrustedStatus)
 	return l, ok && en.IsSet()
-}
-
-func ciAdd(name, by, v string) url.Values {
-	return url.Values{"act": {ciActAdd}, "name": {name}, "by": {by}, "v": {v}}
 }

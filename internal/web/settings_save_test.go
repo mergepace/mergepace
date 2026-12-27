@@ -50,16 +50,3 @@ func TestSaveErrCode(t *testing.T) {
 }
 
 // ---- The switch on: the pages read and write levels (#210) ----
-
-// formLabel is a label field of a read page form. The choice and the folded
-// typed box share the name; the last non-empty value is the one the server
-// saves.
-func formLabel(v url.Values, name string) string {
-	out := ""
-	for _, x := range v[name] {
-		if x != "" {
-			out = x
-		}
-	}
-	return out
-}

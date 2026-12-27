@@ -2,9 +2,6 @@ package web
 
 import (
 	"context"
-	"html"
-	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -137,36 +134,6 @@ func (m slowHost) CIRuns(ctx context.Context, owner, repo, branch string, n int)
 		<-m.release
 	})
 	return m.brakeHost.CIRuns(ctx, owner, repo, branch, n)
-}
-
-// brakeFields are the brake's fields as a browser sends them from page: each
-// select's selected option (or its first; an empty select isn't sent), and,
-// under "Looser:", the confirmation with its line breaks as CRLF.
-func brakeFields(t *testing.T, page string) url.Values {
-	t.Helper()
-	v := url.Values{}
-	if strings.Contains(page, `id="merge-brake-choices"`) {
-		v.Set("brake", "1")
-	}
-	opt := regexp.MustCompile(`<option value="([^"]*)"( selected)?`)
-	for _, name := range []string{"max_per_hour", "stop_after_break"} {
-		m := regexp.MustCompile(`(?s)<select name="` + name + `">(.*?)</select>`).FindStringSubmatch(page)
-		if m == nil {
-			t.Fatalf("no %s select: %s", name, page)
-		}
-		for i, o := range opt.FindAllStringSubmatch(m[1], -1) {
-			if i == 0 || o[2] != "" {
-				v.Set(name, html.UnescapeString(o[1]))
-			}
-		}
-	}
-	if m := regexp.MustCompile(`name="confirm" value="(Looser:[^"]*)"`).FindStringSubmatch(page); m != nil {
-		v.Set("confirm", strings.ReplaceAll(html.UnescapeString(m[1]), "\n", "\r\n"))
-	}
-	if m := regexp.MustCompile(`name="looser_action" value="([^"]*)"`).FindStringSubmatch(page); m != nil {
-		v.Set("looser_action", m[1])
-	}
-	return v
 }
 
 // holdStore is a MergeHoldStore whose reads (readErr) or saves (noteErr)

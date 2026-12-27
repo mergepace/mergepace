@@ -8,34 +8,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 )
-
-// taskRow is the Setup checks' task label row in state st, with the
-// question label's answer.
-func taskRow(st setupcheck.State, question string, exists setupcheck.Check) *fakeSetup {
-	return &fakeSetup{ok: true, rows: []setupcheck.Row{{Key: setupcheck.KeyTaskLabel, State: st, Label: "agent-ready", Question: question, QuestionExists: exists}}}
-}
-
-// problemRow is the Setup checks' task label row as a problem card named
-// problem, about the task label label, with the question label's answer.
-func problemRow(problem, label, question string, exists setupcheck.Check) *fakeSetup {
-	return &fakeSetup{ok: true, rows: []setupcheck.Row{{Key: setupcheck.KeyTaskLabel, State: setupcheck.Problem, Problem: problem,
-		Label: label, Question: question, QuestionExists: exists}}}
-}
-
-// slowLabels is pickerFake whose label list doesn't come back until the
-// test ends: a code host too slow for the Rules page.
-type slowLabels struct {
-	*pickerFake
-	done chan struct{}
-}
-
-func (f slowLabels) ListLabels(ctx context.Context, owner, name string) ([]string, error) {
-	<-f.done
-	return f.pickerFake.ListLabels(ctx, owner, name)
-}
 
 // foundLevelsSite is pickerSite with found entries and settings at levels
 // read from a fakeLevels (levelsSite), so levels above acme/app can lock
@@ -49,17 +23,6 @@ func foundLevelsSite(t *testing.T) (string, *Server, *fakeLevels) {
 	}
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
 	return site, app, fl
-}
-
-// ownFoundOff is the repository level's own risky_found_off.
-func ownFoundOff(fl *fakeLevels) []string {
-	fl.mu.Lock()
-	defer fl.mu.Unlock()
-	if fl.repo == nil {
-		return nil
-	}
-	v, _ := fl.repo.Level.Settings[levels.RiskyFoundOff].Value.([]string)
-	return v
 }
 
 // #1199: a locked level's list decides at merge time, even when the

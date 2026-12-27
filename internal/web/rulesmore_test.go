@@ -1,9 +1,6 @@
 package web
 
 import (
-	"html"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/settings"
@@ -12,17 +9,6 @@ import (
 // #3354: each setting under Rules › More is a fold whose summary line says its
 // value, so nobody opens a fold to find out. Settings are saved by the same
 // handlers as before (their tests are unchanged).
-
-// moreSummary is the summary line of the fold id on page, tags stripped.
-func moreSummary(t *testing.T, page, id string) string {
-	t.Helper()
-	re := regexp.MustCompile(`(?s)<details[^>]*id="` + id + `"[^>]*>\s*<summary>(.*?)</summary>`)
-	m := re.FindStringSubmatch(page)
-	if m == nil {
-		t.Fatalf("no fold %s with a summary line", id)
-	}
-	return strings.Join(strings.Fields(html.UnescapeString(anyTag.ReplaceAllString(m[1], " "))), " ")
-}
 
 // Each value follows its setting.
 func TestSettingsFormMoreValue(t *testing.T) {

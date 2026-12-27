@@ -12,17 +12,14 @@ import (
 
 // oldRulesRoutes are the addresses only the old Rules page called.
 func oldRulesRoutes(s *Server, mux *http.ServeMux) {
-	for _, a := range []string{
-		"GET /r/{owner}/{name}/rules",
-		"GET /r/{owner}/{name}/rules/fold",
-		"GET /r/{owner}/{name}/rules/more",
-		"POST /r/{owner}/{name}/rules/agents",
-		"GET /r/{owner}/{name}/" + errorsQuestionPost,
-		"POST /r/{owner}/{name}/" + errorsQuestionPost,
-		"POST /r/{owner}/{name}/rules/ci-statuses",
-	} {
-		mux.Handle(a, s.ui(rulesGone(s)))
-	}
+	gone := s.ui(rulesGone(s))
+	mux.Handle("GET /r/{owner}/{name}/rules", gone)
+	mux.Handle("GET /r/{owner}/{name}/rules/fold", gone)
+	mux.Handle("GET /r/{owner}/{name}/rules/more", gone)
+	mux.Handle("GET /r/{owner}/{name}/"+errorsQuestionPost, gone)
+	mux.Handle("POST /r/{owner}/{name}/"+errorsQuestionPost, gone)
+	mux.Handle("POST /r/{owner}/{name}/rules/agents", gone)
+	mux.Handle("POST /r/{owner}/{name}/"+ciStatusesPost, gone)
 }
 
 // rulesGone answers an address of the old Rules page: the browser goes to the

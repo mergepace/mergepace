@@ -39,35 +39,6 @@ func (c *hostCalls) take() []string {
 	return p
 }
 
-// listReads is how many of calls read the open pull requests or their CI.
-func listReads(calls []string) int {
-	n := 0
-	for _, c := range calls {
-		if strings.Contains(c, "/pulls") || strings.Contains(c, "/actions/runs") || strings.Contains(c, "/check-runs") || strings.Contains(c, "/status") {
-			n++
-		}
-	}
-	return n
-}
-
-// holdListReads never answers a read of the pull requests or their CI
-// until hold is closed (or the caller gives up).
-type holdListReads struct {
-	next http.RoundTripper
-	hold chan struct{}
-}
-
-func (c *holdListReads) RoundTrip(r *http.Request) (*http.Response, error) {
-	if listReads([]string{r.URL.Path}) > 0 {
-		select {
-		case <-c.hold:
-		case <-r.Context().Done():
-			return nil, r.Context().Err()
-		}
-	}
-	return c.next.RoundTrip(r)
-}
-
 // pressSetupHost is the code host's side of Setup's check: it counts the reads
 // of the check a press makes.
 type pressSetupHost struct{ reads atomic.Int32 }

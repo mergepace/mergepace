@@ -377,23 +377,6 @@ func TestStaticFolderNeedsSignIn(t *testing.T) {
 	}
 }
 
-// oneAtATimePost posts a change to Rules › One pull request at a time with
-// the version the page shows now; confirm is "Use it"'s value.
-func oneAtATimePost(t *testing.T, c *http.Client, site, action, path, confirm string) (int, string) {
-	t.Helper()
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	i := strings.Index(page, `id="more-one-at-a-time"`)
-	if i < 0 {
-		t.Fatalf("no One pull request at a time fold:\n%s", page)
-	}
-	v := url.Values{"repo": {"acme/app"}, "action": {action}, "path": {path}, "v": {fieldAfter(page[i:], `name="v" value="`, `"`)}}
-	if confirm != "" {
-		v.Set("confirm", confirm)
-	}
-	resp, body := sendForm(t, c, site, v)
-	return resp.StatusCode, body
-}
-
 // oneAtATimeSaved is the list saved at the repository's level, and whether
 // one is set there.
 func oneAtATimeSaved(fl *fakeLevels) ([]string, bool) {

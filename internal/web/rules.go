@@ -22,12 +22,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// rulesAdvanced is the Rules page's "Merge safety" section (trusted reviewer
-// accounts, agent checks, the brake, "Only known agents", the required
-// check; merge.html's <h2>), as messages name it. Rule lines aren't in it:
-// they are changed only in Customize (#3225).
-const rulesAdvanced = "Merge safety"
-
 // stopView is the Rules tab's card for the stop after a bad merge (#1141):
 // what stopped merging, how it ends, and "Resume merging" for admins.
 type stopView struct {

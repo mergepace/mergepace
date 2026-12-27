@@ -2,12 +2,8 @@ package web
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 )
@@ -42,8 +38,6 @@ func (h *heldHost) RoundTrip(r *http.Request) (*http.Response, error) {
 	return h.inner.RoundTrip(r)
 }
 
-func bufCopy(sb *strings.Builder, resp *http.Response) (int64, error) { return io.Copy(sb, resp.Body) }
-
 // Someone whose access isn't kept yet (or kept too long ago) is never
 // offered Resume merging on a guess, and nothing is asked of the code host.
 func TestKeptRolesNeverAsk(t *testing.T) {
@@ -76,16 +70,4 @@ func TestKeptRolesNeverAsk(t *testing.T) {
 	if h.total != before {
 		t.Fatalf("%d code host calls", h.total-before)
 	}
-}
-
-// limitHost answers every call with GitHub's used-up hourly limit.
-type limitHost struct{ reset time.Time }
-
-func (l limitHost) RoundTrip(r *http.Request) (*http.Response, error) {
-	h := http.Header{}
-	h.Set("X-RateLimit-Limit", "5000")
-	h.Set("X-RateLimit-Remaining", "0")
-	h.Set("X-RateLimit-Reset", strconv.FormatInt(l.reset.Unix(), 10))
-	return &http.Response{StatusCode: http.StatusForbidden, Header: h, Request: r,
-		Body: io.NopCloser(strings.NewReader(`{"message":"API rate limit exceeded for installation ID 77 ghs_secrettoken"}`))}, nil
 }

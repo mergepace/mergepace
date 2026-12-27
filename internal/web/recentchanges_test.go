@@ -7,7 +7,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -185,28 +184,6 @@ func savePerHour(t *testing.T, hl *histLevels, n int) {
 	if _, err := hl.Save(context.Background(), levelsRepo, store.Who{Login: "octo", ID: "1"}, []store.Change{{Setting: levels.MaxPerHour, Op: store.SetValue, Value: n, Version: v}}); err != nil {
 		t.Fatal(err)
 	}
-}
-
-var restoreForm = regexp.MustCompile(`(?s)<form method="post" action="/r/acme/app/rules/undo"[^>]*>(.*?)</form>`)
-
-// restoreForms are the hidden fields of each Restore in Recent changes.
-func restoreForms(t *testing.T, page string) []url.Values {
-	t.Helper()
-	i := strings.Index(page, `id="recent-changes"`)
-	if i < 0 {
-		t.Fatalf("no Recent changes:\n%s", page)
-	}
-	section := page[i:]
-	section = section[:strings.Index(section, "</section>")]
-	var out []url.Values
-	for _, m := range restoreForm.FindAllStringSubmatch(section, -1) {
-		f := url.Values{}
-		for _, h := range regexp.MustCompile(`<input type="hidden" name="(\w+)" value="([^"]*)">`).FindAllStringSubmatch(m[1], -1) {
-			f.Set(h[1], html.UnescapeString(h[2]))
-		}
-		out = append(out, f)
-	}
-	return out
 }
 
 // #3661: a launcher set to run as an account shows in Recent changes with

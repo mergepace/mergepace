@@ -178,30 +178,11 @@ func (st *sourcesTest) post(t *testing.T, form url.Values, hx bool) (int, string
 	return resp.StatusCode, string(b)
 }
 
-func (st *sourcesTest) turn(t *testing.T, source, to string) (int, string) {
-	t.Helper()
-	return st.post(t, url.Values{"action": {sourcesAction}, "source": {source}, "to": {to}}, source != "hook")
-}
-
 // sources is acme/app's saved sources.
 func (st *sourcesTest) sources() settings.Sources {
 	s, _ := st.app.Settings.Get("acme/app")
 	return s.SourcesOn()
 }
-
-// settingEvents are the SettingChanged events recorded so far.
-func settingEvents(app *Server) []events.Event {
-	all, _ := app.Events.Pending()
-	var out []events.Event
-	for _, e := range all {
-		if e.Kind == events.SettingChanged {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-var hookSecretField = regexp.MustCompile(`id="task-hook-secret" [^>]*|value="([0-9a-f]{64})" aria-label="Webhook secret"`)
 
 // plannerTasksSite is sourcesSite with settings at levels on, read from a
 // fakeLevels, and acme/app's visibility as public says.
@@ -225,33 +206,6 @@ func plannerTasksSaved(fl *fakeLevels) (any, bool) {
 	e := fl.repo.Level.Settings[levels.PlannerTasks]
 	return e.Value, e.IsSet()
 }
-
-// plannerTasksRow is the row on page.
-func plannerTasksRow(t *testing.T, page string) string {
-	t.Helper()
-	row := between(page, `id="planner-tasks"`, "</ul>")
-	if row == "" {
-		t.Fatalf("no Who writes the planner's tasks row:\n%s", page)
-	}
-	return row
-}
-
-// pickPlannerTasks picks value on the row, with the version the page shows
-// now and confirm when it isn't empty.
-func (st *sourcesTest) pickPlannerTasks(t *testing.T, value, confirm string) (int, string) {
-	t.Helper()
-	m := sourcesVersionField.FindStringSubmatch(plannerTasksRow(t, st.page(t)))
-	if m == nil {
-		t.Fatal("no version on the row")
-	}
-	form := url.Values{"action": {plannerTasksAction}, plannerTasksAction: {value}, "v": {m[1]}}
-	if confirm != "" {
-		form.Set("confirm", confirm)
-	}
-	return st.post(t, form, true)
-}
-
-const plannerTasksLooserLine = "Looser: Mergepace may create tasks in GitHub issues, and agents may build them without a person adding the label."
 
 // Without script, every press answers with a page that says why it did
 // nothing.
