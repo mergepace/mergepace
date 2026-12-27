@@ -487,7 +487,7 @@ func TestPanelsDontWaitForTheHost(t *testing.T) {
 		}()
 		select {
 		case body := <-done:
-			if late := strings.Contains(body, "live=1"); late != (id == "enforce" && p.app.checksOn() || id == "risky") {
+			if late := strings.Contains(body, "live=1"); late != (id == "enforce" && p.app.checksOn() || id == "risky" || id == "helper") { // helper: who runs the organization
 				t.Errorf("%s asks again: %v", id, late)
 			}
 		case <-time.After(5 * time.Second):
