@@ -23,27 +23,19 @@ const (
 // setting is the setting's key in a form's version field (levels.Kinds).
 const setting = "kinds"
 
-// The fields of the two forms.
+// The fields of the two forms: which kind and which pull requests, the
+// builders' half, then the reviewers'. foundField and a kind's ID hold the
+// files Mergepace found for it.
 const (
-	kindField   = "kind"
-	callsField  = "calls"
-	filesField  = "files"
-	foundField  = "found." // and a kind's ID: the files Mergepace found for it
-	labelsField = "labels"
-	toldField   = "told"
-	tellField   = "tell" // what builders are told
-	leastField  = "least"
-	firstField  = "first"
-	neededField = "needed"
-	textField   = "text" // what its reviewer looks for
-	sizeField   = "size"
+	kindField, callsField, filesField, labelsField, foundField = "kind", "calls", "files", "labels", "found."
+	toldField, tellField, leastField, firstField               = "told", "tell", "least", "first"
+	neededField, textField, sizeField                          = "needed", "text", "size"
+)
 
-	byFiles = "files"
-	byEvery = "every"
-	on      = "on"
-	needed  = "needed"
-	advice  = "advice"
-	off     = "off"
+// What a question of theirs answers.
+const (
+	byFiles, byEvery        = "files", "every"
+	on, off, needed, advice = "on", "off", "needed", "advice"
 )
 
 // Is reports whether panel id is one of these.
