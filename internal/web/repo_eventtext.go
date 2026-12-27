@@ -238,6 +238,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return map[string]string{"success": "Merge check green on ", "failure": "Merge check red on ", "in_progress": "Merge check waiting on "}[e.Detail] + pr
 	case events.Approved:
 		return who + " approved " + pr + " at " + short(e.Detail)
+	case events.KindApproved:
+		head, kind, _ := strings.Cut(e.Detail, " ")
+		return who + " approved " + pr + " at " + short(head) + " for the " + kind + " review"
 	case events.ReviewHandedOut:
 		head, _, _ := strings.Cut(e.Detail, " ")
 		if e.Agent == "" {

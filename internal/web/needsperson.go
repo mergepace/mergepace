@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -312,6 +313,15 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?open=addagent&role=builder&tier=strong")
 		r.Also = nil
 	}
+	if kind, pr, ok := kindWaits(l); ok {
+		// A needed kind's review that no agent can do (#1234): connect
+		// one, or a person approves (that counts for the kind).
+		r.Title = kind + " review of #" + strconv.Itoa(pr) + " waits"
+		r.Details = []string{l.Why, "Or approve it yourself on the code host: a person's approval counts for the " + kind + " review."}
+		r.Action = needLink("Add a strong reviewer", repoPath(repo)+"/agents?open=addagent&role=reviewer&tier=strong")
+		r.Also = []*uiAction{needLink("Open it", whyPRPath(repo, pr))}
+		return r
+	}
 	switch ref := strings.TrimSpace(l.Ref); {
 	case l.SetAside != "":
 		r.Href = whyTaskPath(repo, l.SetAside)
@@ -359,6 +369,31 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 // errorAgainNext is what a person does with a task whose error came back
 // after a second fix.
 const errorAgainNext = "Decide what to do next: look at the error yourself, hand it out again for an agent, or close it."
+
+// kindWaits reports whether l is the dispatcher's hold for a needed kind
+// of reviewer that no agent can do (dispatch.KindNoStrongWhy: no strong
+// reviewer connection works), and for which kind and pull request: its
+// words are made again from those to be sure.
+func kindWaits(l stuckLine) (kind string, pr int, ok bool) {
+	if l.Kind != stuck.StartBlocked {
+		return "", 0, false
+	}
+	at := strings.Index(l.Why, " review of #")
+	if at < 0 {
+		return "", 0, false
+	}
+	from := strings.LastIndex(l.Why[:at], "The ")
+	if from < 0 {
+		return "", 0, false
+	}
+	kind = l.Why[from+len("The ") : at]
+	num, _, _ := strings.Cut(l.Why[at+len(" review of #"):], " ")
+	pr, err := strconv.Atoi(num)
+	if err != nil || pr <= 0 || kind == "" || !strings.Contains(l.Why, dispatch.KindNoStrongWhy(kind, pr)) {
+		return "", 0, false
+	}
+	return kind, pr, true
+}
 
 // strongWaits reports whether l says strong work waits because no
 // connection of that size or stronger works (the dispatcher's tier-only

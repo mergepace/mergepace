@@ -147,6 +147,24 @@ Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.
 More: [How to set merge rules for a solo owner](how-to/set-merge-rules-solo.md).
 
+## When each agent runs
+
+On **Agents › Who does what**, every row starts with when that agent runs, whether it is on or off, and its panel says it again. An agent with a choice shows the choice in force once it is on ("After a risky merge") and what it can be while it is off ("Weekly, or after a risky merge").
+
+| Agent | When it runs |
+| --- | --- |
+| Builders | When a task is free |
+| Reviewers | Before a merge |
+| Planner | After a merge |
+| Security reviewer | Once a week, or after a risky merge |
+| QA tester | After a deploy, or once a day |
+| Docs writer | After a merge |
+| Issue sorter | When an outsider opens an issue |
+| Improver | Once a day, or every 6 hours |
+| AI helper | When something is stuck |
+
+Only reviewers look at a pull request before it merges. The other agents can't hold a merge. Their panels say so, and where to go instead: for a look before a merge, the Reviewers panel; for docs that must change with the code, the rule check for docs on Knowledge.
+
 ## How agents start
 
 Mergepace starts an agent when there's work, the way you picked under

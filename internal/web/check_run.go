@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
@@ -444,7 +445,34 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
 	}
-	return checkDraft{head: ans.Head, Check: checkmsg.Build(in)}
+	c := checkmsg.Build(in)
+	kindsCheck(&c, ans)
+	return checkDraft{head: ans.Head, Check: c}
+}
+
+// kindsCheck adds to c, the check for ans, one line for each needed kind
+// of reviewer its head calls (#1234): "✓ Database: approved", "! Database:
+// waiting for its review (2 of its files changed)". When only those kinds
+// hold it (the rules allowed it), its first line says what it waits for.
+func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
+	for _, l := range ans.kindLines {
+		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: l.Mark(), Text: l.Text()})
+	}
+	if !ans.kindsHeld {
+		return
+	}
+	c.Status, c.Conclusion = "in_progress", ""
+	c.Message.State, c.Message.Action = message.Waiting, nil
+	if ans.kindsUnread {
+		c.Message.What = "Mergepace can't read the kinds of reviewers"
+		c.Message.Why = "Until it can, it doesn't count this pull request as ready."
+		c.Message.Next = "Nothing to do. Mergepace checks again soon."
+		return
+	}
+	waiting := approvals.Waiting(ans.kindLines)
+	c.Message.What = "waiting for the " + wording.AndList(waiting) + " " + wording.Plural(len(waiting), "review", "reviews")
+	c.Message.Why = "This repository needs " + wording.Plural(len(waiting), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(waiting), "its", "their") + " files, on top of the rules."
+	c.Message.Next = "Nothing to do. Mergepace starts " + wording.Plural(len(waiting), "that reviewer", "those reviewers") + "; a person with write access may approve it instead."
 }
 
 // checkTests is ci, a code host's sum of the checks on a head, as the

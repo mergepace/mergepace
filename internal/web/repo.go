@@ -2335,7 +2335,7 @@ func (s *Server) agentsListData(r *http.Request, d *pageData, withIdle bool) {
 		}
 		d.AgentRows = append(d.AgentRows, agentRow{Name: a.Name, Status: a.Status, Class: statusClass(a.Status), Detail: a.Detail, Now: a.Now, Paused: a.Paused, Runs: a.Runs, Also: a.Also, StillRuns: a.StillRuns, Slot: slotText(a.Role, a.Tier), IsLauncher: a.IsLauncher,
 			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, MoreStarts: a.MoreStarts, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same, SkillsTold: a.SkillsTold,
-			Older: agentOlder(a, s.Now()), Connector: a.Connector, RanAs: a.RanAs, Where: agentWhere(a)})
+			Older: agentOlder(a, s.Now()), Past: agentPast(a, s.Now()), Connector: a.Connector, RanAs: a.RanAs, Where: agentWhere(a)})
 		if a.Status == statusTesting {
 			d.AgentsTesting = true
 		}
@@ -2634,6 +2634,24 @@ func agentOlder(a agentStatus, now time.Time) bool {
 		return true
 	}
 	return !a.LastSeen.IsZero() && now.Sub(a.LastSeen) > agentsOlderAfter
+}
+
+// agentsPastAfter is how long a session that came in through the connector
+// has been quiet before the Agents page lists it under "Past sessions".
+const agentsPastAfter = 24 * time.Hour
+
+// agentPast says whether a belongs under "Past sessions" (#1508): a session
+// that came in through the connector, that no connection started, that isn't
+// working, holds no task, isn't paused and was last seen over agentsPastAfter
+// before now. Nothing can start it again. Every other row keeps agentOlder's
+// rule, and which jobs count as having an agent doesn't change (it still
+// reads Older, so a reviewer on a weekly schedule counts for 7 days).
+func agentPast(a agentStatus, now time.Time) bool {
+	if !a.Connector || a.IsLauncher || a.Launcher != "" || a.Paused || a.Status == statusWorking || a.Status == statusPaused ||
+		a.Runs > 0 || a.Now != "" || a.RunStart != "" || len(a.MoreStarts) > 0 {
+		return false
+	}
+	return !a.LastSeen.IsZero() && now.Sub(a.LastSeen) > agentsPastAfter
 }
 
 // launcherLabel is a launcher row's name by role and task size, "Builder ·

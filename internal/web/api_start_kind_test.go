@@ -34,6 +34,13 @@ func (d kindStartsDB) KindsOnHead(_ context.Context, repo string, pr int, head s
 	return out, nil
 }
 
+// databaseStart is s-00000000e1, a Database reviewer start on pull
+// request 42's head abc123 through launcher l-1, made a minute ago.
+func databaseStart() launcher.Start {
+	return launcher.Start{ID: "s-00000000e1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleReviewer, Rule: "review_kind", Kind: "Database",
+		PR: 42, Head: "abc123", At: time.Now().Add(-time.Minute), Result: launcher.ResultSent}
+}
+
 // kindStartApp is startInfoApp's server with the Database kind in force
 // for acme/app, and s-00000000e1 a reviewer start made for it on pull
 // request 42's head abc123, beside the general reviewer's s-00000000a1. A
@@ -41,8 +48,7 @@ func (d kindStartsDB) KindsOnHead(_ context.Context, repo string, pr int, head s
 func kindStartApp(t *testing.T) (*Server, *kindStartsDB) {
 	t.Helper()
 	_, app, db, _ := startInfoApp(t)
-	db.starts = append(db.starts, launcher.Start{ID: "s-00000000e1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleReviewer, Rule: "review_kind", Kind: "Database",
-		PR: 42, Head: "abc123", At: time.Now().Add(-time.Minute), Result: launcher.ResultSent})
+	db.starts = append(db.starts, databaseStart())
 	kdb := &kindStartsDB{db}
 	app.Launch.Store = kdb
 	app.Settings = &settings.Store{Base: app.Router.Config}
@@ -59,7 +65,8 @@ func kindStartApp(t *testing.T) (*Server, *kindStartsDB) {
 }
 
 // A reviewer started for one kind gets that kind's text, its files and
-// the rules naming reviewer/<kind> or reviewer, and no approval key; the
+// the rules naming reviewer/<kind> or reviewer, told to approve when its
+// approval is needed (#1234); the
 // general reviewer is told which kinds also look, and gets no kind's own
 // rules (#1233).
 func TestStartInfoKind(t *testing.T) {
@@ -71,11 +78,11 @@ func TestStartInfoKind(t *testing.T) {
 			t.Errorf("kind's text doesn't say %q:\n%s", want, ans.RoleText)
 		}
 	}
-	if ans.Kind != "Database" || ans.Why.Rule != "review_kind" || ans.Role != "reviewer" || ans.ApprovalKey != "" || len(ans.KindsAlsoLook) != 0 {
-		t.Fatalf("kind's answer: kind %q, why %+v, role %q, key given %v, also %v", ans.Kind, ans.Why, ans.Role, ans.ApprovalKey != "", ans.KindsAlsoLook)
+	if ans.Kind != "Database" || ans.Why.Rule != "review_kind" || ans.Role != "reviewer" || len(ans.KindsAlsoLook) != 0 {
+		t.Fatalf("kind's answer: kind %q, why %+v, role %q, also %v", ans.Kind, ans.Why, ans.Role, ans.KindsAlsoLook)
 	}
-	if strings.Contains(ans.RoleText, "approve it with approve_pr") {
-		t.Fatal("the kind's run is told to approve")
+	if !strings.Contains(ans.RoleText, "approve it with approve_pr, naming that head") {
+		t.Fatal("a needed kind's run isn't told to approve (#1234)")
 	}
 
 	general := startInfoAs(t, app, "s-00000000a1")
@@ -102,22 +109,35 @@ func TestStartInfoKindGone(t *testing.T) {
 	}
 }
 
-// A kind can't approve yet: approve_pr refuses its run, with what to do
-// instead, and can_merge never hands it a head, so nothing waits for it.
-// The general reviewer's start still approves and is handed heads.
+// A needed kind's run may approve (#1234); an advice-only kind's or one no
+// longer on is refused, with what to do instead. can_merge never hands a
+// kind's run a head. The general reviewer's start still approves and is
+// handed heads.
 func TestKindCantApprove(t *testing.T) {
 	t.Parallel()
 	app, _ := kindStartApp(t)
 	ctx := context.Background()
+	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a-s-00000000e1", "", "", useApprove); err != nil || why != "" {
+		t.Fatalf("needed kind's approval: %q %v", why, err)
+	}
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Kinds[0].Advice = true }); err != nil {
+		t.Fatal(err)
+	}
 	why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a-s-00000000e1", "", "", useApprove)
 	if err != nil || why != KindCantApprove("Database", "s-00000000e1") {
-		t.Fatalf("kind's approval: %q %v", why, err)
+		t.Fatalf("advice kind's approval: %q %v", why, err)
 	}
 	if !strings.Contains(why, "Post your findings as one comment on the pull request") {
 		t.Fatalf("the refusal doesn't say what to do: %q", why)
 	}
 	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a", "s-00000000e1", "", useApprove); err != nil || why == "" {
-		t.Fatalf("kind's start key: %q %v", why, err)
+		t.Fatalf("advice kind's start key: %q %v", why, err)
+	}
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Kinds = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a-s-00000000e1", "", "", useApprove); err != nil || why != KindGoneCantApprove("Database", "acme/app") {
+		t.Fatalf("a kind no longer on: %q %v", why, err)
 	}
 	if why, err := app.roleRefusal(ctx, "acme/app", "reviewer-a-s-00000000a1", "", "", useApprove); err != nil || why != "" {
 		t.Fatalf("general reviewer refused: %q %v", why, err)

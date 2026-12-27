@@ -31,6 +31,12 @@ type carryFrom struct {
 	// base head is unknown (#5110), so a forced push to the base branch
 	// whose webhook was missed can't leave a stale "carries" standing.
 	base, baseSHA string
+	// kind is the kind of reviewer whose approvals are read (#1234): ""
+	// for the general reviewer. Only approvals given as that kind are
+	// read (approvals.OfKind), so one kind's never counts as another's
+	// or as the general reviewer's, and a kind's approvals never carry
+	// over to a new commit yet (#1235).
+	kind string
 }
 
 // carryFrom is what ans was decided with, for the reads after it.
@@ -47,20 +53,53 @@ func (a mergeAnswer) carryFrom() carryFrom {
 // their own SHA. An error reading head's own approvals is an error, as
 // before; anything about the carry-over that can't be read or told means
 // no carry (no error: head's own read was fine, and has none).
+//
+// Only approvals given as c.kind are read: the general reviewer's when it
+// is "", and a kind's own, never carried over, when it isn't.
 func (s *Server) headApprovals(ctx context.Context, repo string, pr int, head string, c carryFrom) (list []approvals.Approval, from string, err error) {
 	list, err = s.Approvals.Lookup(ctx, repo, pr, head)
-	if err != nil || !c.on || slices.ContainsFunc(list, approvals.Approval.Counts) {
-		return list, "", err
+	if err != nil {
+		return approvals.OfKind(list, c.kind), "", err
+	}
+	list, from = s.standFor(ctx, repo, pr, head, c, approvals.OfKind(list, c.kind))
+	return list, from, nil
+}
+
+// standFor is headApprovals once head's own approvals of c.kind (own) are
+// read: own, or for the general reviewer, those carried over to head.
+func (s *Server) standFor(ctx context.Context, repo string, pr int, head string, c carryFrom, own []approvals.Approval) ([]approvals.Approval, string) {
+	if !c.on || c.kind != "" || slices.ContainsFunc(own, approvals.Approval.Counts) {
+		return own, ""
 	}
 	approved, ok := s.carriedOver(ctx, repo, pr, head, c)
 	if !ok {
-		return list, "", nil
+		return own, ""
 	}
 	carried, err := s.Approvals.Lookup(ctx, repo, pr, approved)
+	carried = approvals.OfKind(carried, "")
 	if err != nil || len(carried) == 0 {
-		return list, "", nil
+		return own, ""
 	}
-	return carried, approved, nil
+	return carried, approved
+}
+
+// headApprovalsAll is headApprovals for the general reviewer (c), with the
+// approvals every kind of reviewer gave on head itself (#1234), from one
+// read of head's approvals: what a kept merge decision compares to tell
+// that an approval of any kind came in since (approvedSince).
+func (s *Server) headApprovalsAll(ctx context.Context, repo string, pr int, head string, c carryFrom) ([]approvals.Approval, error) {
+	own, err := s.Approvals.Lookup(ctx, repo, pr, head)
+	if err != nil {
+		return nil, err
+	}
+	c.kind = ""
+	list, _ := s.standFor(ctx, repo, pr, head, c, approvals.OfKind(own, ""))
+	for _, a := range own {
+		if a.Kind != "" {
+			list = append(list, a)
+		}
+	}
+	return list, nil
 }
 
 // carriedOver is the pull request's newest approved head on c.base, when

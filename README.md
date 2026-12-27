@@ -124,4 +124,6 @@ Copyright (C) 2026 SJNC Inc.
 
 GNU Affero General Public License v3.0 (AGPL-3.0): free to use, change and self-host. If you offer a changed copy to others over a network, you must share your changes under the same license. See [LICENSE](LICENSE).
 
+Can't use the AGPL? SJNC Inc. also offers Mergepace under a commercial license: write to support@mergepace.com.
+
 Outside pull requests need the [contributor agreement](CLA.md).

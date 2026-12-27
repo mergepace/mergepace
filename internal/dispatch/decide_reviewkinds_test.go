@@ -239,3 +239,30 @@ func TestReviewKindUsageBudget(t *testing.T) {
 		t.Errorf("reservation %+v, want %d reserved as a review", it, est[RuleReviewKind])
 	}
 }
+
+// A head whose rules allow it but that waits for a needed kind's approval
+// (WaitingKinds, #1234) gets only the reviewers of the kinds it calls,
+// once per kind and commit: never the general reviewer again.
+func TestReviewKindsWaitingKindsOnly(t *testing.T) {
+	t.Parallel()
+	f := kindsFacts()
+	f.WaitingReview = nil
+	f.WaitingKinds = []PRHead{{PR: 9, Head: "ccc", Changes: &reviewkinds.Changes{Files: []string{"db/migrations/0002.sql"}, Whole: true}}}
+	d := Decide(f)
+	if got := strings.Join(kindsOf(d), " "); got != "review_kind:Database" {
+		t.Fatalf("starts: %s (held %+v)", got, d.Held)
+	}
+	if s := d.Starts[0]; s.PR != 9 || s.Head != "ccc" || s.Tier != TierStrong {
+		t.Fatalf("Database start: %+v", s)
+	}
+	f.Starts = []Start{{ID: "s-4", Role: RoleReviewer, Rule: RuleReviewKind, PR: 9, Head: "ccc", Kind: "Database", At: ago(0), Ended: true}}
+	if d := Decide(f); len(d.Starts) != 0 {
+		t.Fatalf("started again for the same commit: %v", kindsOf(d))
+	}
+	// Changes asked on the head: its builder's push gives a new commit.
+	f.Starts = nil
+	f.WaitingKinds[0].ChangesAsked = true
+	if d := Decide(f); len(d.Starts) != 0 {
+		t.Fatalf("started while changes are asked: %v", kindsOf(d))
+	}
+}

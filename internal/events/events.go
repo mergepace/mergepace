@@ -53,6 +53,12 @@ const (
 	StuckSeen = "stuck_seen"
 	CanMerge  = "can_merge" // an agent asked and the answer changed: Detail is yes or not_yet, then the login that asked, if any
 	Approved  = "approved"  // a reviewer agent approved through Mergepace: Detail is the commit
+	// KindApproved: a reviewer run of one kind approved through Mergepace
+	// (docs/design/kinds/README.md, "Approving"; #1234). Detail is the
+	// commit, a space, and the kind. Its own kind, so nothing that reads
+	// Approved (hand-outs, holds, fixers) takes it for the general
+	// reviewer's approval.
+	KindApproved = "kind_approved"
 	// ReviewHandedOut: a pull request head was handed to one reviewer run
 	// (#664, internal/dispatch's review hand-outs). PR is the pull
 	// request; Agent is the run it was handed to ("" for a reviewer start

@@ -128,6 +128,12 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 	if p.About == "" {
 		p.About = f.Line
 	}
+	if when, held := When(f, l.Values), f.Holding(); when != "" {
+		p.About = WithWhen(f, l.Values, p.About)
+		if held != "" {
+			p.About += " " + held
+		}
+	}
 	if f.Of != "" {
 		p.Back = &ui.Action{Label: "Back", Href: l.Page.Open(f.Of), Get: l.Page.Panel(f.Of)}
 	}
@@ -204,7 +210,29 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 // whole row opens its panel.
 func Row(f featurelist.Feature, v Values, at Page) ui.Row {
 	f = f.For(v.Names())
-	return ui.Row{ID: "feature-" + f.ID, Title: f.Name, Line: f.Line, Value: Now(f, v), Href: at.Open(f.ID), Panel: at.Panel(f.ID)}
+	return ui.Row{ID: "feature-" + f.ID, Title: f.Name, Line: WithWhen(f, v, f.Line), Value: Now(f, v), Href: at.Open(f.ID), Panel: at.Panel(f.ID)}
+}
+
+// When is when feature f's agent runs, in force now: its choice once it is
+// on, what it can be while it is off. "" for what is no agent.
+func When(f featurelist.Feature, v Values) string {
+	f = f.For(v.Names())
+	if len(f.Asks) == 0 {
+		return f.When("", true)
+	}
+	b := builder{f: f, l: Look{Values: v}, codec: v.Codec()}
+	a := f.Asks[0]
+	text := b.text(a.Key, v.Value(a.Key))
+	return f.When(text, !b.isOff())
+}
+
+// WithWhen is line led by when f's agent runs ("Before a merge. Read each
+// change…"); line alone for what is no agent.
+func WithWhen(f featurelist.Feature, v Values, line string) string {
+	if when := When(f, v); when != "" {
+		return when + ". " + line
+	}
+	return line
 }
 
 // Rows are the features of a page's section as one card of rows.
