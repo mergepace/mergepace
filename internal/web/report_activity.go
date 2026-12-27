@@ -78,7 +78,7 @@ func inFilter(e events.Event, show string) bool {
 		return e.Kind == events.CIFailed || e.Kind == events.ClaimExpired || e.Kind == events.MainRed ||
 			(e.Kind == events.MergeCheck && e.Detail == "failure")
 	case "reviews":
-		return e.Kind == events.Approved || e.Kind == events.Review
+		return events.IsApproval(e.Kind) || e.Kind == events.Review
 	case "tasks":
 		return e.Kind == events.ClaimGranted
 	case "changes":

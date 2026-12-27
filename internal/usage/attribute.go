@@ -144,18 +144,20 @@ func (r Run) Usage(w Weights) (float64, bool) {
 // lower is s trimmed and in lower case.
 func lower(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-// runCall says whether e is an agent's call to Mergepace that makes or
-// extends a run (as stats counts them). Mergepace's own release of a
+// RunCall says whether e is an agent's call to Mergepace that makes or
+// extends a run, here and in the stats. Mergepace's own release of a
 // silent start's claim isn't.
-func runCall(e events.Event) bool {
+func RunCall(e events.Event) bool {
 	switch e.Kind {
-	case events.TaskAsked, events.CanMerge, events.Approved, events.ClaimGranted:
+	case events.TaskAsked, events.CanMerge, events.ClaimGranted:
 	case events.ClaimReleased:
 		if strings.TrimSpace(e.Detail) == "start_silent" {
 			return false
 		}
 	default:
-		return false
+		if !events.IsApproval(e.Kind) {
+			return false
+		}
 	}
 	return strings.TrimSpace(e.Agent) != ""
 }
@@ -230,14 +232,13 @@ func Attribute(starts []Start, evs []events.Event, reports []StoredReport, now t
 	tookTask, approved := map[string]bool{}, map[string]bool{}
 	visits := map[string]*tally{}
 	for _, e := range list {
-		if !runCall(e) {
+		if !RunCall(e) {
 			continue
 		}
 		stable := agentname.Stable(e.Agent)
-		switch e.Kind {
-		case events.ClaimGranted:
+		if e.Kind == events.ClaimGranted {
 			tookTask[stable] = true
-		case events.Approved:
+		} else if events.IsApproval(e.Kind) {
 			approved[stable] = true
 		}
 		repo := lower(e.Repo)
@@ -506,14 +507,16 @@ func (f facts) callsOf(t *tally, r *Run) runCalls {
 				seenTask[lower(task)] = true
 				r.Tasks = append(r.Tasks, task)
 			}
-		case events.Approved:
-			c.approved = true
-			addPR(e.PR)
 		case events.CanMerge:
 			c.asked = true
 			addPR(e.PR)
 		case events.TaskAsked:
 			c.lastAnswer, _, _ = strings.Cut(strings.TrimSpace(e.Detail), " ")
+		default:
+			if events.IsApproval(e.Kind) {
+				c.approved = true
+				addPR(e.PR)
+			}
 		}
 	}
 	for _, g := range c.claims {
