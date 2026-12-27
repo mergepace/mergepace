@@ -437,6 +437,7 @@ type webhookRepo struct {
 	Owner *struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
+		Type  string `json:"type"` // Organization or User
 	} `json:"owner"`
 }
 
