@@ -122,6 +122,15 @@ never who may merge.
 A task needs a **light**, **standard** or **strong** agent, by its size and
 risk. An agent takes tasks at its own size or below.
 
+A kind of work (Database, Design and so on) can ask for at least a strong
+agent for the tasks on its files or with its label. It only ever raises a
+task's size, never lowers it. A kind can also name a connection to try
+first, such as the one that can open a browser for page work. When that
+connection is free, the new agent starts there, and the start says why.
+When it isn't free, or it is paused or gone, any other connection starts
+the agent at once, so nothing waits for it. Either way the start counts
+in the same limits and budgets as any other.
+
 ## Merge rules and reviewer agents
 
 Merge rules decide who may merge each pull request. **Merging › How careful** asks one question, how careful Mergepace should be:

@@ -743,7 +743,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 			held.add(fmt.Sprintf("no %s connection is left to start with in this run", req.Role), "rule", string(req.Rule))
 			continue
 		}
-		r.start(ctx, repo, s, req, p, now, freed, u, held)
+		r.start(ctx, repo, s, req.Through(s.l.ID), p, now, freed, u, held)
 	}
 	return nil
 }

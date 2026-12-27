@@ -570,7 +570,8 @@ func (p *pool) usableRefs(role launcher.Role, now time.Time) []LauncherRef {
 
 // pickFor is the launcher req starts through: the one it names
 // (StartRequest.Launcher) while it is still usable for its role, else, for
-// a request that names none, pick's.
+// a request that names none or only prefers it (StartRequest.Preferred),
+// pick's for the work's tier.
 func (p *pool) pickFor(req StartRequest, now time.Time) (*slot, bool) {
 	role := launcher.Role(req.Role)
 	if req.Role == RoleRecovery {
@@ -585,6 +586,9 @@ func (p *pool) pickFor(req StartRequest, now time.Time) (*slot, bool) {
 			s.hour++
 			return s, true
 		}
+	}
+	if req.Preferred != "" {
+		return p.pick(role, req.Tier, now)
 	}
 	return nil, false
 }
