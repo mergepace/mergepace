@@ -653,6 +653,40 @@ says so instead of "Everything it needs is connected". Mergepace tries the
 launcher again on its own when the wait ends: you don't have to press
 anything.
 
+## When an account runs out of credits
+
+Credits belong to the account an agent signs in as, so when one run says it
+stopped because that account's plan is used up (its final usage report ends
+with `plan_limit`), Mergepace holds **every** launcher whose runs sign in as
+that account, in every repository, for builders and reviewers alike. You
+don't have to press anything, and none of them is marked broken:
+
+- **One start checks whether the credits are back.** It comes at the reset
+  time the run reported for its plan, or, with none, 30 minutes after the
+  stop and then once an hour. A reset more than a day away is checked once a
+  day until then. The check is one builder start, made only when there is
+  builder work to start, so a run with nothing to do doesn't use it up. The
+  repository whose run stopped gets the first few minutes to make it, so the
+  interrupted task is the one continued first; after that any repository
+  whose launchers sign in as the account may make it, so the check still
+  comes when that repository can't start a builder.
+- **One run that calls in frees them all.** Once a run of that account,
+  started after the stop, calls Mergepace, its launchers start again over
+  the next few minutes, each at its own time, never all at once.
+- **Nothing gets looser.** The check is an ordinary start: the starts a day,
+  the pace, a pause and Watch only still decide it, and it never counts
+  toward a launcher being broken.
+- Mergepace keeps what the launcher's service answered to each check (its
+  status in Mergepace's own words, never a token or the answer's body), so
+  what a service says when credits are out can be learned.
+
+A launcher's account is the connector account of its newest start that
+called in, or its **runs as** account. While it waits, the reason on the
+Agents page and in repo_status says when Mergepace checks next. Waiting
+workers are held per worker key, as for the code host's limit, not here.
+The hold is for the account itself, so a stop in one workspace also holds
+the same account's launchers in another workspace.
+
 ## When the person who added a launcher leaves
 
 A launcher works only while the person who added it still has write access
@@ -734,7 +768,9 @@ minutes old and never called in, Mergepace marks the launcher **broken**:
 the list shows `"broken": "Its last 3 starts never called Mergepace."`, the
 event log gets `launcher_broken`, and Mergepace no longer starts agents
 through it. A start that calls in resets the count; starts the launcher
-refused (`failed` or `limited`) don't count either way.
+refused (`failed` or `limited`) don't count either way, and neither do the
+starts that check whether an account's credits are back
+([When an account runs out of credits](#when-an-account-runs-out-of-credits)).
 
 When the runs did call but `start_info` refused each of those 3 starts,
 the reason says why, with the fix, instead of "never called Mergepace".

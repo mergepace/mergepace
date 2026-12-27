@@ -268,6 +268,11 @@ type Runner struct {
 	// the API, launcher.Start.MCPLogin "") can't be tied to one and hold
 	// nothing. nil means never. It must not call the code host.
 	AccountWritesHeld func(login string) (until time.Time, held bool)
+	// Credits keeps the accounts held for credits (#1468;
+	// Runner.creditHolds): the launchers whose runs sign in as a held
+	// account start nothing but its one try. nil means none is held; an
+	// error stops the run (fail closed).
+	Credits CreditStore
 	// ReviewersCantApprove says which of repo's launchers (by ID) start
 	// reviewers whose approvals can't count there: its newest reviewer run
 	// that asked for a review was refused one because it signed in
@@ -604,6 +609,9 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 	}
 	if r.AccountWritesHeld != nil {
 		p.codeHostLimits(starts, accountLimits(starts, r.AccountWritesHeld))
+	}
+	if err := r.creditHolds(ctx, repo, p, poolStarts, now); err != nil {
+		return fmt.Errorf("Couldn't read which accounts of %s's connections are out of credits: %w", repo, err)
 	}
 	if r.ReviewersCantApprove != nil {
 		p.reviewersCantApprove(r.ReviewersCantApprove(ctx, repo, launchers, starts))

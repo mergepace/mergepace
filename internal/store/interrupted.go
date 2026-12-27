@@ -2,11 +2,15 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // Interrupted tasks (#1467; internal/interrupted): one row per task whose
@@ -94,4 +98,226 @@ func (db *DB) EndInterrupted(ctx context.Context, repo, task string, through tim
 func (db *DB) endTaskRow(ctx context.Context, del, repo, task string, through time.Time) error {
 	_, err := db.pool.Exec(ctx, del, strings.ToLower(repo), strings.ToLower(task), through.UTC())
 	return err
+}
+
+// Account holds (#1468; interrupted.AccountHold): one row per account held
+// for credits, read by every repository whose launchers' runs sign in as
+// it.
+
+// maxCreditStops caps the stops CreditStops reads, and maxAccountHolds the
+// holds one AccountHolds reads.
+const (
+	maxCreditStops  = 200
+	maxAccountHolds = 500
+)
+
+// CreditStops is repo's runs that stopped for credits in reports received
+// from since on: each final report with end plan_limit of a start
+// Mergepace made, as a fresh hold of the account its run signed in as (the
+// start's connector login, else the report's sender; a report with neither
+// is left out), with the latest reset its plan windows named (zero: none).
+// The newest first, at most maxCreditStops.
+func (db *DB) CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error) {
+	rows, err := db.pool.Query(ctx, `SELECT lower(coalesce(nullif(s.mcp_login, ''), u.login)), u.start_id, u.received_at, u.plan
+		FROM usage_reports u
+		LEFT JOIN launcher_starts s ON lower(s.repo) = lower(u.repo) AND s.id = u.start_id
+		WHERE lower(u.repo) = lower($1) AND u.received_at >= $2 AND u.end_reason = 'plan_limit' AND u.kind <> 'snapshot'
+			AND u.start_id <> '' AND u.ignored_at IS NULL AND coalesce(nullif(s.mcp_login, ''), u.login) <> ''
+		ORDER BY u.received_at DESC, u.id DESC LIMIT $3`, repo, since.UTC(), maxCreditStops)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []interrupted.AccountHold
+	for rows.Next() {
+		h := interrupted.AccountHold{Repo: strings.ToLower(repo)}
+		var plan []byte
+		if err := rows.Scan(&h.Account, &h.Start, &h.Since, &plan); err != nil {
+			return nil, err
+		}
+		h.ResetsAt = latestReset(plan)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// latestReset is the latest resets_at among a report's plan windows (as
+// saved: [{window, used_percent, resets_at}]); zero when none can be read.
+func latestReset(plan []byte) time.Time {
+	var windows []usage.PlanWindow
+	if json.Unmarshal(plan, &windows) != nil {
+		return time.Time{}
+	}
+	var at time.Time
+	for _, w := range windows {
+		if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil && t.After(at) {
+			at = t.UTC()
+		}
+	}
+	return at
+}
+
+// HoldAccount keeps stop s for its account (interrupted.MergeStop, read
+// and written under a row lock, so two server copies merge the same) and
+// returns the hold as kept. In the same write it deletes holds freed more
+// than interrupted.AccountKeep before s.Since.
+func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error) {
+	if s.Account == "" || s.Repo == "" || s.Since.IsZero() {
+		return s, errors.New("store: an account hold needs an account, a repository and a time")
+	}
+	s.Account, s.Repo = strings.ToLower(s.Account), strings.ToLower(s.Repo)
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	h, _ := interrupted.MergeStop(nil, s)
+	tag, err := tx.Exec(ctx, `INSERT INTO account_holds (account, repo, start_id, since, resets_at) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (account) DO NOTHING`, h.Account, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt))
+	if err != nil {
+		return s, err
+	}
+	if tag.RowsAffected() == 0 {
+		// Held already (or another copy made it just now): merge under the
+		// row's lock.
+		prev, err := scanAccountHold(tx.QueryRow(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = $1 FOR UPDATE`, s.Account))
+		if err != nil {
+			return s, err
+		}
+		var changed bool
+		if h, changed = interrupted.MergeStop(&prev, s); !changed {
+			return h, tx.Commit(ctx)
+		}
+		answers, err := json.Marshal(notNilList(h.Answers))
+		if err != nil {
+			return s, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE account_holds SET repo = $2, start_id = $3, since = $4, resets_at = $5,
+				tried_at = $6, freed_at = $7, answers = $8, launchers = $9 WHERE account = $1`,
+			h.Account, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), nullTime(h.TriedAt), nullTime(h.FreedAt), answers, notNil(h.Launchers)); err != nil {
+			return s, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM account_holds WHERE freed_at < $1`, s.Since.Add(-interrupted.AccountKeep).UTC()); err != nil {
+		return s, err
+	}
+	return h, tx.Commit(ctx)
+}
+
+// AccountHolds is the holds of accounts (any case) and those that keep one
+// of launchers (interrupted.AccountHold.Launchers), in no order, at most
+// maxAccountHolds.
+func (db *DB) AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error) {
+	lower := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		if a != "" {
+			lower = append(lower, strings.ToLower(a))
+		}
+	}
+	if len(lower) == 0 && len(launchers) == 0 {
+		return nil, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = ANY($1) OR launchers && $2::text[] LIMIT $3`,
+		lower, notNil(launchers), maxAccountHolds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []interrupted.AccountHold
+	for rows.Next() {
+		h, err := scanAccountHold(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// TakeAccountTry records a try at now on account's hold since since, only
+// while it is still held and its latest try is still prev (zero: none), in
+// one statement: two server copies never both take the same try. It says
+// whether this call took it. Swapping now and prev gives a try back (now
+// zero: none was made).
+func (db *DB) TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `UPDATE account_holds SET tried_at = $4
+		WHERE account = $1 AND since = $2 AND freed_at IS NULL AND tried_at IS NOT DISTINCT FROM $3`,
+		strings.ToLower(account), since.UTC(), nullTime(prev), nullTime(now))
+	return tag.RowsAffected() > 0, err
+}
+
+// FreeAccount frees account's hold since since at at, if it is still held,
+// and says whether this call freed it.
+func (db *DB) FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `UPDATE account_holds SET freed_at = $3 WHERE account = $1 AND since = $2 AND freed_at IS NULL`,
+		strings.ToLower(account), since.UTC(), at.UTC())
+	return tag.RowsAffected() > 0, err
+}
+
+// NoteAccountAnswer keeps a on account's hold since since
+// (interrupted.AccountHold.WithAnswer: cleaned, the newest
+// interrupted.MaxAnswers).
+func (db *DB) NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error {
+	b, err := json.Marshal([]interrupted.Answer{interrupted.AccountHold{}.WithAnswer(a).Answers[0]})
+	if err != nil {
+		return err
+	}
+	_, err = db.pool.Exec(ctx, `UPDATE account_holds SET answers = (
+			SELECT coalesce(jsonb_agg(x.e ORDER BY x.n), '[]') FROM (
+				SELECT e, n FROM jsonb_array_elements(answers || $3::jsonb) WITH ORDINALITY AS t(e, n)
+				ORDER BY n DESC LIMIT $4) x)
+		WHERE account = $1 AND since = $2`, strings.ToLower(account), since.UTC(), b, interrupted.MaxAnswers)
+	return err
+}
+
+// NoteAccountLaunchers adds ids to the launchers of account's hold since
+// since (interrupted.AccountHold.WithLaunchers), under the row's lock.
+func (db *DB) NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	h, err := scanAccountHold(tx.QueryRow(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = $1 AND since = $2 FOR UPDATE`,
+		strings.ToLower(account), since.UTC()))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	h, added := h.WithLaunchers(ids)
+	if !added {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE account_holds SET launchers = $3 WHERE account = $1 AND since = $2`, h.Account, since.UTC(), h.Launchers); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// accountHoldCols are the columns scanAccountHold reads, in its order.
+const accountHoldCols = `account, repo, start_id, since, resets_at, tried_at, freed_at, answers, launchers`
+
+// scanAccountHold reads one row of accountHoldCols.
+func scanAccountHold(row interface{ Scan(...any) error }) (interrupted.AccountHold, error) {
+	var h interrupted.AccountHold
+	var resets, tried, freed *time.Time
+	var answers []byte
+	if err := row.Scan(&h.Account, &h.Repo, &h.Start, &h.Since, &resets, &tried, &freed, &answers, &h.Launchers); err != nil {
+		return h, err
+	}
+	h.Since = h.Since.UTC()
+	for _, p := range []struct {
+		from *time.Time
+		to   *time.Time
+	}{{resets, &h.ResetsAt}, {tried, &h.TriedAt}, {freed, &h.FreedAt}} {
+		if p.from != nil {
+			*p.to = p.from.UTC()
+		}
+	}
+	if err := json.Unmarshal(answers, &h.Answers); err != nil {
+		return h, err
+	}
+	return h, nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
@@ -2372,6 +2373,47 @@ func (d handoffsDB) InterruptedTasks(ctx context.Context, repo string, most int)
 
 func (d handoffsDB) EndInterrupted(ctx context.Context, repo, task string, through time.Time) error {
 	_, err := readOnDB(d.conn, func(db *store.DB) (struct{}, error) { return struct{}{}, db.EndInterrupted(ctx, repo, task, through) })
+	return err
+}
+
+// The accounts held for credits (dispatch.CreditStore, #1468): the
+// dispatcher finds them on its launcherDB by a type assertion, so this
+// keeps a changed signature from turning the hold off silently. Without a
+// database every call fails, which stops the dispatcher's run (fail
+// closed).
+var _ dispatch.CreditStore = launcherDB{}
+
+func (l launcherDB) CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error) {
+	return readOnDB(l.conn.Load, func(db *store.DB) ([]interrupted.AccountHold, error) { return db.CreditStops(ctx, repo, since) })
+}
+
+func (l launcherDB) HoldAccount(ctx context.Context, h interrupted.AccountHold) (interrupted.AccountHold, error) {
+	return readOnDB(l.conn.Load, func(db *store.DB) (interrupted.AccountHold, error) { return db.HoldAccount(ctx, h) })
+}
+
+func (l launcherDB) AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error) {
+	return readOnDB(l.conn.Load, func(db *store.DB) ([]interrupted.AccountHold, error) {
+		return db.AccountHolds(ctx, accounts, launchers)
+	})
+}
+
+func (l launcherDB) TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error) {
+	return readOnDB(l.conn.Load, func(db *store.DB) (bool, error) { return db.TakeAccountTry(ctx, account, since, prev, now) })
+}
+
+func (l launcherDB) FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error) {
+	return readOnDB(l.conn.Load, func(db *store.DB) (bool, error) { return db.FreeAccount(ctx, account, since, at) })
+}
+
+func (l launcherDB) NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error {
+	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) { return struct{}{}, db.NoteAccountAnswer(ctx, account, since, a) })
+	return err
+}
+
+func (l launcherDB) NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error {
+	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.NoteAccountLaunchers(ctx, account, since, ids)
+	})
 	return err
 }
 
