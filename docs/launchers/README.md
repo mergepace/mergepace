@@ -334,7 +334,7 @@ open **Change** and press Remove there to confirm.
 
 A reviewer launcher with no `runs_as` gets no approval key for its reviewer
 runs, so their approvals don't count. Its row says so and offers **Use my
-account for the reviewer launchers**, the same button as on Setup: it sets
+account for the reviewer connections**, the same button as on Setup: it sets
 your GitHub account as the launcher's `runs_as`.
 
 That change is recorded with who made it and what it was before. It shows in
@@ -798,7 +798,7 @@ refused run alone doesn't stop it (see below). Without
 the setup line (a hand-written prompt that never calls `start_info`),
 everything below still applies.
 
-**Use my account for the reviewer launchers.** A routine or webhook that
+**Use my account for the reviewer connections.** A routine or webhook that
 starts reviewers but has no `runs_as` gives its runs no approval key, so
 their approvals don't count. Once one of its reviewer runs has its approval
 refused, **Setup** says "Your reviewer launcher doesn't
@@ -887,7 +887,7 @@ the launcher's `runs_as` (anyone can name a start ID, so naming one proves
 nothing). For a reviewer launcher without `runs_as`, it ties a run to the
 account that took its start with `start_info` (only the first caller gets
 it). Once one of its runs' approvals is refused, **Setup** warns
-about it with **Use my account for the reviewer launchers** (see above).
+about it with **Use my account for the reviewer connections** (see above).
 When two of its runs in a row are refused that way, Mergepace also starts
 no more reviewers through that launcher, and the board's held reason says
 so, until you press that button, make a reviewer key, or pause and resume

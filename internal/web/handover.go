@@ -33,7 +33,7 @@ const (
 	// setUpAgainKeptOld is what the page and the API say when the new
 	// launcher was added but the old one couldn't be removed: it stays
 	// stopped until someone presses Remove.
-	setUpAgainKeptOld = "The new launcher works. Couldn't remove the old one: press Remove on it."
+	setUpAgainKeptOld = "The new connection works. Couldn't remove the old one: press Remove on it."
 	// setUpAgainRest ends the Detail of the one launcher_added event Set
 	// up again records, before the old adder's login (eventText reads it).
 	setUpAgainRest = " · set up again, replacing the one added by "

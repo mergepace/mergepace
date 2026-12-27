@@ -180,7 +180,7 @@ func TestActivityShowsTakeOver(t *testing.T) {
 		texts = append(texts, eventText(e))
 	}
 	got := strings.Join(texts, " | ")
-	for _, want := range []string{"b2 took #7, taken over from b1", "b1's claim on #7 was taken over"} {
+	for _, want := range []string{"b2 took #7, taken over from b1", "b1's work on #7 was taken over"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("activity lacks %q: %s", want, got)
 		}

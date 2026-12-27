@@ -131,7 +131,7 @@
         <li>Keep a <strong>Schedule</strong> trigger on each too (every hour for the builder, every 2 hours for the reviewer): GitHub events past the hourly limits are dropped. Press <strong>Save changes</strong>.</li>
       </ol>
       <p class="hint">These runs aren't started by Mergepace, so they show as visits and don't use the daily start budget.</p>
-      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder claims a task. Give the reviewer its own access key (Agents › Access keys) and use it in the reviewer's task.</p>
+      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder takes a task. Give the reviewer its own access key (Agents › Access keys) and use it in the reviewer's task.</p>
     </details>
     {{end}}
   </details>{{end}}
@@ -488,7 +488,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>
     </form>{{end}}
     {{if .RunsAsFix}}<form method="post" action="/r/{{.Repo}}/setup/reviewers-run-as-me">
-      <button type="submit" class="primary"{{if not .CanAdmin}} disabled title="Only the repository's admins can change a connection"{{end}}>Use my account for the reviewer launchers</button>
+      <button type="submit" class="primary"{{if not .CanAdmin}} disabled title="Only the repository's admins can change a connection"{{end}}>Use my account for the reviewer connections</button>
     </form>{{end}}
     {{if not .Inherited}}<details class="conn-more"><summary class="button">Pause, change or remove<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-more-body">

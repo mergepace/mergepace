@@ -34,7 +34,7 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    the API instead, with your GitHub login as `runs_as`
    ([README.md](README.md#add-a-launcher)). Without `runs_as`, its reviewer
    runs get no approval key: **Setup** then offers **Use
-   my account for the reviewer launchers**, which sets it to your login in
+   my account for the reviewer connections**, which sets it to your login in
    one press
    ([README.md](README.md#when-reviewers-sign-in-as-the-builders-account)).
 

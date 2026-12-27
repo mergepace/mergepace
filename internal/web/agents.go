@@ -388,7 +388,7 @@ type agentStatus struct {
 	SetUpAgain string
 	// RunsAsFix: a launcher's row whose reviewer runs get no approval key
 	// only because it runs as no one (runsAsFixes), so the row offers
-	// "Use my account for the reviewer launchers" (#2911).
+	// "Use my account for the reviewer connections" (#2911).
 	RunsAsFix bool
 	// Connector: its latest call came through the connector, so it has no
 	// machine or launcher; the page lists it under "Your scheduled tasks

@@ -75,7 +75,7 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`) != 3 /* the card, step 5 and "Other ways" */ {
 			t.Fatalf("want the message and the note once with one link to Add an agent\n%s", body)
 		}
-		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Agents"} {
+		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer connections", "Open Agents"} {
 			if strings.Contains(body, old) {
 				t.Fatalf("the card still says %q\n%s", old, body)
 			}
@@ -310,7 +310,7 @@ func TestSetupReviewersOnBuildersAccountOnlyHeld(t *testing.T) {
 }
 
 // #2908: a reviewer routine that runs as no one gets no approval key, so
-// Setup shows it with "Use my account for the reviewer launchers". An
+// Setup shows it with "Use my account for the reviewer connections". An
 // admin's press gives it their login, account ID and makes them its
 // maker; its next reviewer start's run gets a key from start_info, and
 // the card goes at once. A launcher that runs as another login, and one
@@ -324,11 +324,11 @@ func TestSetupUseMyAccountForReviewers(t *testing.T) {
 
 	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Waiting for you", `id="setup-`+keyReviewerNoKey+`"`, "doesn&#39;t say which GitHub account its runs sign in as",
-		action, "Use my account for the reviewer launchers", "Open Agents")
+		action, "Use my account for the reviewer connections", "Open Agents")
 	// Its handler answers a whole page, so the button stays a plain post
 	// (no hx-post, #2981): the form in front of it has none.
 	_, form, _ := strings.Cut(body, `id="setup-`+keyReviewerNoKey+`"`)
-	form, _, _ = strings.Cut(form, "Use my account for the reviewer launchers")
+	form, _, _ = strings.Cut(form, "Use my account for the reviewer connections")
 	if i := strings.LastIndex(form, "<form"); i < 0 || strings.Contains(form[i:], "hx-post") {
 		t.Fatalf("the button's form posts with script:\n%s", form)
 	}
@@ -454,7 +454,7 @@ func TestSetupReviewersWithoutRunsAs(t *testing.T) {
 // #2948: a reviewer launcher without runs_as whose runs took their start
 // through start_info as the builders' account, and were refused for it, is
 // held after two such runs in a row, and Setup shows the card that fixes
-// it ("Use my account for the reviewer launchers"). A refusal of another
+// it ("Use my account for the reviewer connections"). A refusal of another
 // account under a run's public name records nothing. Pressing the button
 // gives the launcher runs_as, which lifts the hold.
 func TestSetupHoldsReviewersWithoutRunsAs(t *testing.T) {
@@ -508,7 +508,7 @@ func TestSetupHoldsReviewersWithoutRunsAs(t *testing.T) {
 	app.forgetSameAccount("acme/app")
 	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="setup-`+keyReviewerNoKey+`"`, "doesn&#39;t say which GitHub account its runs sign in as",
-		`action="/r/acme/app/setup/reviewers-run-as-me"`, "Use my account for the reviewer launchers")
+		`action="/r/acme/app/setup/reviewers-run-as-me"`, "Use my account for the reviewer connections")
 	if strings.Contains(body, `id="setup-`+keyReviewerAccount+`"`) {
 		t.Fatalf("the reviewer-key card shows for a launcher that runs as no one\n%s", body)
 	}

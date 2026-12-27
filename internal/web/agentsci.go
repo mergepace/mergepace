@@ -75,7 +75,7 @@ type ciFileView struct {
 	// Offer is what Mergepace does once both changes land (cioffer.go):
 	// "" (nothing offered yet, or offers can't be kept here: the step
 	// says how to add the launcher by hand), "waiting" (it adds it by
-	// itself) or "failed" (Setup shows "Add the launcher"); OfferRoles are
+	// itself) or "failed" (Setup shows "Add the connection"); OfferRoles are
 	// the roles the saved offer adds, which the waiting line names.
 	Offer      string
 	OfferRoles []string

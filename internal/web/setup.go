@@ -466,7 +466,7 @@ const (
 	// setupUsageReport is "Add the usage report" (#2993): Mergepace opens
 	// a pull request with the hook and the merged settings.
 	setupUsageReport = "usage-report"
-	// setupRunsAsMe is "Use my account for the reviewer launchers"
+	// setupRunsAsMe is "Use my account for the reviewer connections"
 	// (#2908), registered with the launcher routes (reviewersRunAsMe).
 	setupRunsAsMe = "reviewers-run-as-me"
 )
@@ -523,7 +523,7 @@ var reviewerNoKeyRow = setupcheck.Row{
 // reviewerRunsAsRow is the no-key row (keyReviewerNoKey) shown when a
 // reviewer launcher that runs as no one had its last run's approval
 // refused, so its runs get no approval key (reviewersWithoutRunsAs,
-// #2908). Its card leads with "Use my account for the reviewer launchers".
+// #2908). Its card leads with "Use my account for the reviewer connections".
 var reviewerRunsAsRow = setupcheck.Row{
 	Key:    keyReviewerNoKey,
 	State:  setupcheck.Problem,
@@ -700,7 +700,7 @@ type setupData struct {
 	// Progress is the progress bar's words ("6 of 9 done, 1 put off").
 	Progress string
 	// Notice is what a button just did, when its row left the page
-	// ("Use my account for the reviewer launchers", #2908).
+	// ("Use my account for the reviewer connections", #2908).
 	Notice string
 	// Error is what went wrong when a button was just pressed, for a
 	// row no longer on the page (shown at the top).
@@ -945,7 +945,7 @@ func (s *Server) setupTab(ctx context.Context, repo string) (todo int, putOff bo
 	if s.plannerAgentNeeded(ctx, repo) {
 		todo++
 	}
-	if s.ciOfferFailed(repo) { // "Add the launcher", as last seen here
+	if s.ciOfferFailed(repo) { // "Add the connection", as last seen here
 		todo++
 	}
 	return todo, putOff
