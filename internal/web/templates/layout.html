@@ -49,7 +49,7 @@
   <div class="spacer"></div>
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
-  {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
+  {{if and (not .Head.Who) .Repo .Tab (not .Elsewhere)}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
   {{with .Head.Report}}<a class="help-link{{if $.Head.Who}} wide-only{{end}}" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
@@ -60,7 +60,7 @@
     <div id="account-menu" class="menu menu-right" hidden>
       <div class="who-box"><div class="who-name">{{.Head.Who}}</div><div class="hint">{{.Head.How}}</div></div>
       <ul role="menu" aria-label="Account">
-        {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
+        {{if and .Repo .Tab (not .Elsewhere)}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>

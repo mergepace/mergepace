@@ -16,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/safe"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/featurelist"
@@ -162,6 +163,7 @@ type hotRow struct {
 // runs (reportBodyPart).
 type reportBody struct {
 	uiMsg
+	host *codehost.Info // the repository's own code host; nil on the main one
 	Repo string
 	Days int
 	Show string // the activity filter's key
@@ -388,7 +390,7 @@ func (s *Server) storedRedDays(ctx context.Context, repo string, rep *replay.Rep
 // reportBodyFor reads the stored report (starting one when start is set
 // and there is none) and builds what the Report shows under its header.
 func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show string, limit int, before string, start, seeUsage, changeBack bool, mayUndo func() bool, facts *reportFacts) *reportBody {
-	b := &reportBody{Repo: repo, Days: days, Show: show, Limit: limit, Before: before}
+	b := &reportBody{Repo: repo, Days: days, Show: show, Limit: limit, Before: before, host: hostInfo(s.Router, repo)}
 	c, ok, busy := s.latestOrStart(repo, days, start)
 	b.Busy = busy
 	switch {
@@ -692,6 +694,7 @@ const slowestPulls = 5
 // can't be read, the sections say why instead.
 type reportStatsView struct {
 	uiMsg
+	host *codehost.Info // as reportBody's
 	// Trains is "CI runs saved by trains" (#5872); nil when trains ran
 	// none in the period or can't be read.
 	Trains *reportTrains
@@ -1308,8 +1311,14 @@ func (b *reportBody) ReadingNotice() *uiNotice {
 	if p == "" {
 		p = "Starting"
 	}
-	return &uiNotice{Text: fmt.Sprintf("Reading the last %d days from GitHub: %s. This takes about a minute the first time.", b.Days, p)}
+	return &uiNotice{Text: fmt.Sprintf("Reading the last %d days from %s: %s. This takes about a minute the first time.", b.Days, b.HostTitle(), p)}
 }
+
+// HostTitle is what the repository's own code host is called on screen.
+func (b *reportBody) HostTitle() string { return inWordsOf(b.host, hostName) }
+
+// HostTitle is reportBody.HostTitle, for the parts drawn from the stats.
+func (v *reportStatsView) HostTitle() string { return inWordsOf(v.host, hostName) }
 
 // NoReportsNotice says no agent reports usage yet, with Setup's step.
 func (u *reportUsage) NoReportsNotice() *uiNotice {

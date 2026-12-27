@@ -160,8 +160,8 @@ func TestReportCallsText(t *testing.T) {
 	}
 }
 
-// #3312: the card's source: a source that doesn't count says so in one
-// line; one that keeps no past hours (no database) sets the note with its
+// #3312: the card's source: a source that doesn't count has no card (#1537);
+// one that keeps no past hours (no database) sets the note with its
 // How link; with past hours there is no note. No git host: no card.
 func TestReportCallsFor(t *testing.T) {
 	t.Parallel()
@@ -175,8 +175,7 @@ func TestReportCallsFor(t *testing.T) {
 	}
 	type noCount struct{ route.Source }
 	s := &Server{Router: &route.Router{Src: noCount{}}, Now: time.Now}
-	if v := s.reportCallsFor(context.Background(), "acme/app"); v == nil || len(v.Lines) != 1 || v.NoDatabase ||
-		v.Lines[0] != "Mergepace doesn't count the calls of this connection, so there is nothing to show here." {
+	if v := s.reportCallsFor(context.Background(), "acme/app"); v != nil {
 		t.Fatalf("not counting: %+v", v)
 	}
 	use := github.HourUse{Calls: map[string]int{"page": 3}, Remaining: -1}

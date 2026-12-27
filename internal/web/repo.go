@@ -1139,7 +1139,9 @@ func (s *Server) repoLive(w http.ResponseWriter, r *http.Request) {
 		// Trying again won't help: say what to check, and stop the
 		// page's polling (htmx stops on status 286).
 		msg := "Mergepace can't read " + repo + ". Check the name, and that the GitHub App has access to it."
-		if s.App == nil {
+		if host := hostInfo(s.Router, repo); host != nil {
+			msg = "Mergepace can't read " + repo + ". Check the name, and that Mergepace still has access to it on " + host.Title + "."
+		} else if s.App == nil {
 			// The token is a server setting: name it only to whoever
 			// runs the server.
 			if s.serverAdmin(r) {
@@ -1206,7 +1208,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 		if cantRead(err) && s.repoUnreadable(ctx, repo) {
 			return d, true
 		}
-		d.Err = "Couldn't read this repository from GitHub just now. It will try again in a few seconds."
+		d.Err = inWordsOf(hostInfo(s.Router, repo), "Couldn't read this repository from GitHub just now. It will try again in a few seconds.")
 		if settingsUnknown(err) {
 			// Not GitHub: the settings in force can't be told just now,
 			// and the error says why and what to do.
@@ -1292,6 +1294,13 @@ func (d *liveData) needsMore(n int) {
 		d.Top = &top
 	}
 }
+
+// HostTitle is what d's repository's own code host is called on screen.
+func (d liveData) HostTitle() string { return inWordsOf(d.host, hostName) }
+
+// Elsewhere is whether the page's repository is on another code host than the
+// main one: what it needs isn't the app on that one.
+func (d pageData) Elsewhere() bool { return hostWords(d.Repo, "from GitHub") != "from GitHub" }
 
 // liveForViewer adds to a cached d what depends on who looks: the agents
 // seen (and whether their fold is open) and whether "Allow" shows.
