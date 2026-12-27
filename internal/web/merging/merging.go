@@ -48,10 +48,61 @@ type Facts struct {
 	Enforce Enforce
 	// OnMain, OnPulls: tests that fail at random run again there.
 	OnMain, OnPulls bool
+	// RerunWaits: the code host refused the last run again on main.
+	RerunWaits bool
+	// TrainPause is why changes aren't tested together just now, "" when
+	// they are.
+	TrainPause string
+	// Short says, for the row of a feature, why a rule of it can't be met or
+	// read now (Lines).
+	Short map[string]string
+	// AskWho: a rule needs a person, and who can approve isn't kept yet.
+	AskWho bool
 }
 
 // Enforce is whether the code host refuses a merge the rules don't allow.
-type Enforce struct{ Value, Tone, Line string }
+type Enforce struct {
+	Value, Tone, Line string
+	// Refused: the code host doesn't take the check at all, so requiring it
+	// would hold every merge.
+	Refused bool
+}
+
+// CheckRefused is Enforce while host refuses Mergepace's check.
+func CheckRefused(host string) Enforce {
+	return Enforce{Value: "Needs fixing", Tone: ui.ToneWarn, Refused: true,
+		Line: host + " refuses Mergepace's check here. In the app's settings on " + host + ", give it Checks: Read and write, then accept the new permission on the installation."}
+}
+
+// Line is one rule in force, for Short.
+type Line struct {
+	Name string // its own name, "" for none
+	// CantMeet: nobody here can give what it asks. Unreadable: it holds a
+	// pattern that can't be read, so nothing it decides merges.
+	CantMeet, Unreadable bool
+}
+
+// ShortOf says on which row each rule that can't be met or read shows: risky
+// files on their own, a ready-made answer's (ready) on How careful, and the
+// repository's own on Folders with their own rule.
+func ShortOf(lines []Line, ready bool) map[string]string {
+	out := map[string]string{}
+	for _, l := range lines {
+		row := "folders"
+		switch {
+		case l.Name == mergerule.LineRisky || l.Name == mergerule.LineAlerts:
+			row = "risky"
+		case ready:
+			row = "level"
+		}
+		if l.Unreadable {
+			out[row] = "A rule can't be read, so nothing it decides merges. Open it to fix it."
+		} else if l.CantMeet && out[row] == "" {
+			out[row] = "Can't be met now: nobody here can give the approval it asks for. Open it to fix it."
+		}
+	}
+	return out
+}
 
 // EnforceOf says state (Server.requireState's answers) in words. checks is
 // false on a server that posts no check.
@@ -144,6 +195,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		row.Value = strconv.Itoa(f.Policy.MergesPerHour()) + " an hour"
 		if row.Line = "Each change is tested and merged on its own."; f.Train > 1 {
 			row.Line = "Up to " + strconv.Itoa(f.Train) + " changes are tested together."
+			if f.TrainPause != "" {
+				row.Line, row.Tone = "Testing changes together is paused. Open it to see why.", ui.ToneWarn
+			}
 		}
 	case "broken":
 		row.Value = "Stop merging"
@@ -166,6 +220,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		default:
 			row.Value = "Off"
 		}
+		if f.RerunWaits {
+			row.Line, row.Tone = "It waits for a permission. Open it to see which.", ui.ToneWarn
+		}
 	case "conflict":
 		if row.Line = "Someone brings it up to date, so it can merge."; row.Value == "Yes" {
 			row.Value, row.Tone = "A builder", ui.ToneOK
@@ -180,6 +237,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		}
 	case "eng":
 		row.Value = "All values"
+	}
+	if why := f.Short[id]; why != "" {
+		row.Line, row.Tone = why, ui.ToneWarn
 	}
 }
 

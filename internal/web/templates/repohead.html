@@ -42,22 +42,6 @@
 {{/* The first run's next step, on Overview and Agents until it is done (firstrun.go). */}}
 {{define "firstnext"}}{{with .FirstNext}}<p class="card first-next" role="status">Get started, step {{.N}} of 4: <a href="{{.Link}}">{{.Title}}</a></p>{{end}}{{end}}
 
-{{/* The first run's next step on the Setup tab: the step with the same button as on the first run (ui design, section 1). */}}
-{{define "firstnext-step"}}{{with .FirstNext}}<section class="card first-next" aria-labelledby="first-next-title">
-  <h2 id="first-next-title">Get started, step {{.N}} of 4: {{.Title}}</h2>
-  <p role="status">{{.Text}}</p>
-  {{if .Task}}<form class="inline" method="get" action="/start/task" target="_blank">
-    <input type="hidden" name="repo" value="{{.Repo}}">
-    <label for="first-folder">Which folder may it change?</label>
-    <select id="first-folder" name="folder">
-      {{range .Task.Folders}}<option value="{{.}}">{{.}}</option>{{end}}
-      <option value="">The whole repository</option>
-    </select>
-    <button type="submit" class="primary">Write a first task ↗</button>
-  </form>
-  {{else}}{{with .Button}}<p class="actions"><a class="button primary" href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Text}}</a></p>{{end}}{{end}}
-  <p class="hint"><a href="{{.Link}}">All the steps</a></p>
-</section>{{end}}{{end}}
 
 {{/* pauseblock is the header's pause banner or "Pause" form (a nil .Pause gives an empty block). Resume, Change and Pause post with htmx and swap only this block; a problem is said inside it (pause.go pauseHX). Without script the forms post and redirect as before. */}}
 {{define "pauseblock"}}<div id="pause-block">{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}

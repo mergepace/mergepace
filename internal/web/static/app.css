@@ -102,9 +102,7 @@ h1, h2, h3 { font-family: var(--display); }
 h1 { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
 h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
 .lede { color: var(--muted); margin-top: 0; max-width: 60ch; }
-.hero { margin-bottom: 2rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-5); margin: var(--sp-4) 0; }
-.form { display: grid; gap: .5rem; max-width: 420px; }
 label { font-weight: 500; }
 input, select { font: inherit; max-width: 100%; padding: .6rem .7rem; border: 1px solid var(--ctl); border-radius: 8px; background: var(--bg); color: var(--fg); }
 input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--bad); }
@@ -168,13 +166,9 @@ td .n, td.n { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 .code { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .85rem; margin: 0; }
 code { font-family: var(--mono); font-size: .9em; }
-.soon ul { margin: .5rem 0 1rem; }
-
 
 /* Live board */
 .panel h2 { margin-top: 0; }
-.stats { list-style: none; padding: 0; }
-.stats li { margin: .3rem 0; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 form.inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
@@ -183,10 +177,6 @@ p.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2
 p.actions > .button, p.actions > button { margin: 0; }
 
 /* All repositories */
-ul.cards { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
-.card.repo { display: flex; flex-direction: column; gap: .4rem; }
-.card.repo .actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
-.card.repo form { margin: 0; }
 ul.inline-list { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
 form.settings fieldset { border: 0; padding: 0; margin: 0 0 1.1rem; display: grid; gap: .4rem; }
 form.settings legend { font-weight: 600; margin-bottom: .4rem; }
@@ -196,9 +186,7 @@ textarea { font: inherit; padding: .6rem .7rem; border: 1px solid var(--line); b
 button.secondary { margin-left: .5rem; }
 .page-head h1 { margin: 0; font-family: var(--display); font-size: var(--fs-2xl); line-height: 1.05; font-weight: 700; }
 .page-head, .section-head { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
-.page-head .links, .section-head .periods { margin-left: auto; display: flex; gap: 1rem; color: var(--muted); font-size: .95rem; }
 .section-head { margin-top: 2rem; }
-.periods a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
 .tile .num small { font-size: 1rem; color: var(--muted); font-weight: 400; }
 ul.rows, ol.rows { list-style: none; padding: 0; margin: 0; }
 ul.rows li, ol.rows li { display: flex; gap: 1rem; align-items: baseline; padding: .55rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -223,7 +211,6 @@ ol.steps li { margin: .5rem 0; }
 .copyline button { margin-top: 0; }
 details.card summary { cursor: pointer; font-weight: 600; }
 details.card { padding-block: var(--sp-2); }
-.crumb { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .skel { display: block; border-radius: 6px; background: var(--line); background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
 .skel-num { width: 3.5rem; height: 1.9rem; margin-bottom: .5rem; }
@@ -238,7 +225,6 @@ details.card { padding-block: var(--sp-2); }
 .chip.on { border: 2px solid var(--accent); padding: calc(.4rem - 1px) calc(.8rem - 1px); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 fieldset.presets { border: 0; padding: 0; margin: 0 0 1rem; }
 fieldset.presets legend { font-weight: 600; margin-bottom: .5rem; }
-ol.rule-list { list-style: none; padding: 0; margin: 0; }
 .rule details { border-bottom: 1px solid var(--line); }
 .rule summary { display: flex; flex-wrap: wrap; gap: .8rem; align-items: baseline; padding: .7rem 0; cursor: pointer; list-style: none; }
 .rule summary::-webkit-details-marker { display: none; }
@@ -249,15 +235,12 @@ ol.rule-list { list-style: none; padding: 0; margin: 0; }
 .rule details fieldset { border: 0; padding: 0 0 1rem 2rem; margin: 0; }
 .pill { white-space: nowrap; font-size: .85rem; padding: .15rem .6rem; border-radius: 6px; }
 .pill.agent_merges { background: color-mix(in srgb, var(--good) 14%, transparent); }
-.pill.reviewer_agent { background: var(--warn-bg); }
-.pill.people, .pill.never { background: var(--bad-bg); }
 fieldset.rule, .rule fieldset { min-width: 0; }
 fieldset.rule { border: 0; border-top: 1px solid var(--line); padding: .8rem 0 0; margin: .8rem 0 0; }
 .rule legend, fieldset.rule legend { font-weight: 600; padding: 0 .3rem; }
 .rule .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: .6rem .9rem; }
 .rule label, fieldset.rule label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; font-weight: 500; font-size: .9rem; }
 .rule .then, fieldset.rule .then { display: flex; gap: .9rem; flex-wrap: wrap; margin-top: .7rem; }
-.row-actions { display: flex; gap: 1rem; margin-top: .4rem; }
 button.link { background: none; border: 0; padding: .2rem 0; margin: 0; color: var(--accent); font-weight: 500; text-decoration: underline; }
 .verdict { border-radius: 8px; padding: .6rem .8rem; margin-top: .7rem; }
 .verdict.good { background: color-mix(in srgb, var(--good) 12%, transparent); color: inherit; }
@@ -393,7 +376,6 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 .org-ws-head > .hint { flex: 1 1 10rem; margin: 0; }
 .org-ws-head > a { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
 .org-numbers { margin-top: var(--sp-3); }
-.ws-group { margin: var(--sp-5) 0; }
 .ws-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
 .org-numbers > summary { padding: var(--sp-3) 0; color: var(--muted); cursor: pointer; }
 .org-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-4); }
@@ -500,10 +482,6 @@ progress { accent-color: var(--accent); }
 .just-made { padding: .9rem; border: 2px solid var(--highlight); border-radius: 10px; margin: .75rem 0; }
 .note { padding: .75rem .9rem; border-radius: 10px; background: var(--neutral-bg); }
 
-/* The page title of a sub-page (the repository's name is the page's h1), and the bell's count, which stays visible on phones. */
-h2.page-title { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
-.bell { white-space: nowrap; flex: none; }
-.bell .tag { display: inline-block; flex: none; }
 
 /* The Overview's status card: the worst item decides its colour. */
 .card.status.ok { background: var(--good-bg); }
@@ -530,8 +508,8 @@ a.back { display: inline-block; margin-top: 1rem; }
 p > a.back { margin-top: 0; }
 a.chip { text-decoration: none; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; margin-bottom: 0; }
 a.chip[aria-current="true"] { font-weight: 600; }
-.periods-group, .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
-.periods-group a.chip, .filters a.chip { margin: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: .4rem; }
+.filters a.chip { margin: 0; }
 .daystrip { display: flex; gap: 3px; height: 22px; }
 .daystrip span { flex: 1; border-radius: 4px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .daystrip span.red { background: var(--bad); }
@@ -590,8 +568,6 @@ summary { min-height: 44px; box-sizing: border-box; padding-block: .6rem; }
 #more > summary { cursor: pointer; }
 #more > .card, #more > details.card { border: 0; box-shadow: none; padding: 0; margin: .75rem 0 0; background: none; }
 
-/* The Agents page's "Add an agent" button, first on the page, at the right (#2997). */
-.agents-add { display: flex; justify-content: flex-end; margin: .75rem 0; }
 
 /* The chosen place stays outlined and bold: the page's one filled button is "Add an agent" (#2997). */
 .where a.button[aria-current="true"] { font-weight: 600; border-color: var(--accent); }
@@ -724,9 +700,6 @@ label > .pill { flex: none; white-space: nowrap; }
   .ui-table.stack .going, .ui-table.stack .pill { white-space: normal; display: inline-block; }
 }
 
-/* A choice card that posts or loads on its own (the Team page's "Who works
-   here"): its form takes no space of its own, so the cards stay a grid. */
-.choice-form { display: contents; }
 
 /* A launcher's row: Pause and Change folded under More (#4136). */
 .agent-row > details.conn-more { flex-basis: auto; }

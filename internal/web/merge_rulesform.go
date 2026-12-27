@@ -270,7 +270,6 @@ func (s *Server) mergeFormFor(r *http.Request, repo string, canEdit bool) *merge
 	if f.Answers.LockText = f.hold.lockText(repo); f.Answers.LockText != "" && f.Custom {
 		f.Answers.KeptNote = "This repository's own rules are kept but don't apply while " + heldPlace(*f.hold.lock) + " locks them. They apply again if they're unlocked."
 	}
-	s.markReviewersShort(r.Context(), repo, f.Answers.Lines)
 	// Why an admin can't pick now, so the card never says only admins can
 	// when that isn't why.
 	f.Answers.Loading = f.CanEdit && f.Loading

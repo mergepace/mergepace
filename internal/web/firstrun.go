@@ -574,8 +574,13 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 	c := &firstCareful{Action: repoPath(repo) + "/settings/merge", Next: firstRunHref(repo, stepTour)}
 	cfg, err := s.repoConfigSaved(ctx, repo)
 	known := !settingsStop(err)
+	own := false // the rules are the repository's own, as the save reads them (saveAnswer)
 	if known {
 		cfg, known = s.teamRules(ctx, repo, cfg)
+	}
+	if known && s.Settings != nil {
+		st, _, err := s.editChecked(ctx, repo)
+		own, known = st.Merge != nil, !editStop(err)
 	}
 	on, riskyReviewer := "", false
 	switch {
@@ -596,7 +601,7 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 	}
 	if known {
 		on, riskyReviewer = answerOf(cfg.Merge)
-		c.Version = rulesVersion(cfg.Merge, s.Settings != nil && s.Settings.For(repo).Merge != nil)
+		c.Version = rulesVersion(cfg.Merge, own)
 		c.Held = s.heldShown(ctx, repo)
 	}
 	if known && cfg.Merge.CarryOn() {
