@@ -365,8 +365,12 @@ func TestBuilderKindRoles(t *testing.T) {
 	if got := BuilderKindRole(" Data  Base "); got != "builder/data base" || BuilderKindRole(" ") != "" {
 		t.Fatalf("BuilderKindRole: %q", got)
 	}
-	if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{"builder/database"}}}); err != nil {
-		t.Fatalf("builder/database refused: %v", err)
+	// A rule naming one kind of builder would be saved and never sent: refused.
+	if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{"builder/database"}}}); err == nil || !strings.Contains(err.Error(), "skills and documents") {
+		t.Fatalf("a rule for builder/database: %v", err)
+	}
+	if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{"builder", "reviewer/database"}}}); err != nil {
+		t.Fatalf("builder or reviewer/<kind> rule refused: %v", err)
 	}
 	db := Reference{Kind: KindSkill, Name: "db", Roles: []string{"builder/database"}}
 	all := Reference{Kind: KindSkill, Name: "all", Roles: []string{"builder"}}
@@ -404,5 +408,24 @@ func TestCheckKindRoles(t *testing.T) {
 	refs := []Reference{{Title: "Guide", Source: "git", Address: "acme/handbook:doc.md", Roles: []string{"builder/gone"}}}
 	if err := CheckReferenceKinds("this level", refs, []string{"Database"}); err == nil || !strings.Contains(err.Error(), "Guide") {
 		t.Fatalf("reference: %v", err)
+	}
+}
+
+// Only references whose roles are new or changed are checked against kinds.
+func TestChangedRoleReferences(t *testing.T) {
+	t.Parallel()
+	a := Reference{Title: "A", Source: "git", Address: "acme/h:a.md", Roles: []string{"builder/db"}}
+	b := Reference{Title: "B", Source: "git", Address: "acme/h:b.md"}
+	b2 := b
+	b2.Roles = []string{"builder/gone"}
+	got := ChangedRoleReferences([]Reference{a, b}, []Reference{a, b2})
+	if len(got) != 1 || got[0].Title != "B" {
+		t.Fatalf("changed: %+v", got)
+	}
+	if got := ChangedRoleReferences(nil, []Reference{a}); len(got) != 1 {
+		t.Fatalf("new: %+v", got)
+	}
+	if got := ChangedRoleReferences([]Reference{a}, []Reference{a}); len(got) != 0 {
+		t.Fatalf("same: %+v", got)
 	}
 }

@@ -161,6 +161,24 @@ func knownRole(r string) bool {
 	return false
 }
 
+// ChangedRoleReferences is the references of now whose roles are new or
+// differ from the same reference in was: the only ones a save checks
+// against the kinds in force (CheckReferenceKinds), so a kind turned off
+// later never blocks an unrelated save.
+func ChangedRoleReferences(was, now []Reference) []Reference {
+	byKey := map[string][]string{}
+	for _, w := range CleanReferences(was) {
+		byKey[w.Key()] = w.Roles
+	}
+	var changed []Reference
+	for _, r := range now {
+		if old, ok := byKey[r.Key()]; !ok || !slices.Equal(old, r.Roles) {
+			changed = append(changed, r)
+		}
+	}
+	return changed
+}
+
 // Block is one rule: a short title and its text. Roles, when set, limits
 // the block to starts of those roles; none means every role. A block that
 // sets any of Principle's fields is a principle (principle.go); one that
@@ -458,6 +476,8 @@ func Check(where string, blocks []Block) error {
 			return fmt.Errorf("%s at %s has a title of %s characters; the most is %d. Shorten it.", name, where, wording.Thousands(utf8.RuneCountInString(b.Title)), MaxTitleChars)
 		case unknownRole(b.Roles) != "":
 			return fmt.Errorf("%s at %s names the role %q, which isn't one of %s. Use those names, or leave roles out for every role.", name, where, clip(unknownRole(b.Roles)), RolesList())
+		case builderKindRole(b.Roles) != "":
+			return fmt.Errorf("%s at %s names the role %q. A role for one kind of builder works only on skills and documents, not on rules. Use builder to reach every builder, or move this to a skill or document.", name, where, clip(builderKindRole(b.Roles)))
 		case b.Chars() > MaxBlockChars:
 			return fmt.Errorf("%s at %s is %s characters; the most is %s. Shorten it, or split it into two rules.", name, where, wording.Thousands(b.Chars()), wording.Thousands(MaxBlockChars))
 		}
@@ -476,6 +496,18 @@ func Check(where string, blocks []Block) error {
 		return fmt.Errorf("Rules for agents at %s would be %s characters; the most is %s. Shorten or remove a block.", where, wording.Thousands(total), wording.Thousands(MaxLevelChars))
 	}
 	return nil
+}
+
+// builderKindRole is the first of roles that names one kind of builder
+// (builder/<kind>), "" if none does. Only skills and documents are offered
+// by builder kind; a rule naming one would be saved and never sent.
+func builderKindRole(roles []string) string {
+	for _, r := range cleanRoles(roles) {
+		if strings.HasPrefix(r, RoleBuilder+"/") {
+			return r
+		}
+	}
+	return ""
 }
 
 // unknownRole is the first of roles that isn't an allowed name ("" if all are).

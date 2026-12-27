@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -853,5 +854,25 @@ func TestReferenceKindRolesRefusedOnSave(t *testing.T) {
 	c.own = &store.StoredLevel{Level: levels.Level{Settings: map[levels.Setting]levels.Entry{levels.References: {Value: doc("builder/gone")}}}}
 	if p := app.checkReferenceKinds(context.Background(), c, doc("builder/gone")); p != nil {
 		t.Fatalf("an unchanged role was refused: %s", p.detail)
+	}
+}
+
+// A repository's own save of references checks kinds too, not only an
+// organization's or a project's (#1249).
+func TestRepoReferenceKindRolesRefusedOnSave(t *testing.T) {
+	t.Parallel()
+	app, _ := refsApp(t, "write")
+	c := &levelCall{ref: levels.Ref{Kind: levels.Repo}, repo: "acme/app", own: &store.StoredLevel{}}
+	save := func(role string) *levelProblem {
+		ck := &checkedChange{change: store.Change{Setting: levels.References, Op: store.SetValue, Value: []agentrules.Reference{
+			{Source: "web", Address: "https://docs.example.com/db", Title: "Database guide", Roles: []string{role}},
+		}}}
+		return app.checkLevelReferences(httptest.NewRequest(http.MethodPut, "/", nil), c, ck)
+	}
+	if p := save("builder/databse"); p == nil || p.code != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown kind on a repository: %+v", p)
+	}
+	if p := save("builder"); p != nil {
+		t.Fatalf("builder refused: %s", p.detail)
 	}
 }

@@ -1115,10 +1115,15 @@ func (s *Server) checkLevelReferences(r *http.Request, c *levelCall, ck *checked
 	if ck.change.Setting != levels.References || ck.change.Op != store.SetValue {
 		return nil
 	}
+	refs, _ := ck.change.Value.([]agentrules.Reference)
 	if _, _, ok := levelRefSpot(c); !ok {
+		// A repository's own references have no stored copy to fill, but
+		// their roles are checked against the kinds in force like the others.
+		if c.ref.Kind == levels.Repo {
+			return s.checkReferenceKinds(r.Context(), c, refs)
+		}
 		return nil
 	}
-	refs, _ := ck.change.Value.([]agentrules.Reference)
 	out, p := s.levelReferencesFor(r, c, refs)
 	if p != nil {
 		return p
@@ -1139,16 +1144,7 @@ func (s *Server) checkLevelReferences(r *http.Request, c *levelCall, ck *checked
 // repository's include what it reads for its own (kindReadsOf).
 func (s *Server) checkReferenceKinds(ctx context.Context, c *levelCall, refs []agentrules.Reference) *levelProblem {
 	was, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
-	byKey := map[string][]string{}
-	for _, w := range agentrules.CleanReferences(was) {
-		byKey[w.Key()] = w.Roles
-	}
-	var changed []agentrules.Reference
-	for _, r := range refs {
-		if old, ok := byKey[r.Key()]; !ok || !slices.Equal(old, r.Roles) {
-			changed = append(changed, r)
-		}
-	}
+	changed := agentrules.ChangedRoleReferences(was, refs)
 	if len(changed) == 0 {
 		return nil
 	}
