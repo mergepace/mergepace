@@ -230,3 +230,50 @@ func TestPanelAgentBranchesAddToTheServers(t *testing.T) {
 		}
 	}
 }
+
+// panelRefuses are values the old Rules page's forms refused, each with what
+// the panel says, posted to the panel that saves them now.
+var panelRefuses = []struct{ id, key, value, says string }{
+	{"z_det", "agent_detection", "bot/\n/bad", `The branch prefix "/bad" can't be used`},
+	{"z_det", "agent_detection.accounts", "not a name", `The account "not a name" can't be used`},
+	{"z_bn", "branch_name", "{type}/{slug}", "must have {issue} or {task}"},
+	{"z_bn", "branch_name", "{nope}-{issue}", "{nope} is not a placeholder"},
+	{"z_bt", "branch_types", "enhancement: Feat!", "must be 1 to 20 characters"},
+	{"z_bt", "branch_types", "enhancement", "Write each line as a name, a colon and its value"},
+	{"z_size", "merge.train_size.other", "50", "from 2 to 20"},
+	{"z_train", "merge.train", "sometimes", "Pick one of the choices"},
+	{"planner", "planner", "sometimes", "Pick one of the choices"},
+	{"z_ideas", "ideas", "maybe", "Pick one of the choices"},
+	{"improver", "improver", "hourly", "Pick one of the choices"},
+	{"qa", "qa", "always", "Pick one of the choices"},
+	{"qa", "qa_url", "not a url", "Give the app's https:"},
+	{"z_labels", "plan_label", "a,b", "without commas"},
+	{"speed", "merge.max_per_hour.other", "-5", "from 1 to 1000"},
+	{"z_alone", "merging.standalone_folders", "a/[b", "has a wildcard"},
+	{"z_found", "risky_found_off", "nothing/found", "isn't one of the files Mergepace found"},
+}
+
+// A value the old page refused is refused in its panel too, with what is
+// wrong: nothing is saved, and no yes to a "Looser:" question saves it.
+func TestPanelRefusesWhatTheOldPageRefused(t *testing.T) {
+	t.Parallel()
+	for _, c := range panelRefuses {
+		t.Run(c.key+"="+c.value, func(t *testing.T) {
+			t.Parallel()
+			p := newPanelSite(t)
+			form := panelForm(p.open(c.id))
+			form.Set(c.key, c.value)
+			body := p.pressOnce(c.id, form, nil)
+			if strings.Contains(body, `class="ui-looser"`) {
+				t.Errorf("asked first instead of refusing:\n%s", panelText(body))
+				_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, panelUseIt(body))
+			}
+			if strings.Contains(body, "Saved: ") || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, c.says) {
+				t.Errorf("want %q refused with %q:\n%s", c.value, c.says, panelText(body))
+			}
+			if n := len(p.hl.savesMade()); n != 0 {
+				t.Errorf("%d saves at levels", n)
+			}
+		})
+	}
+}
