@@ -110,6 +110,12 @@ func TestDeleteOrgApprovalCarries(t *testing.T) {
 		if err := db.SaveApprovalCarry(ctx, repo, 1, "a", "b", approvals.Carry{Base: "main", Saved: now}); err != nil {
 			t.Fatal(err)
 		}
+		if err := db.Approvals().SaveKindMove(ctx, approvals.KindMoveAsk{Repo: repo, PR: 1, Approved: "a", Head: "b"}, approvals.KindMove{Saved: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Approvals().SaveKindVersion(ctx, approvals.Approval{Repo: repo, PR: 1, SHA: "a", Agent: "rev/r1", Kind: "Database", At: now}, "v1"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := db.AskOrgDelete(ctx, OrgDelete{Org: "acme", Host: "github.com", OwnerID: "7", By: "octo"}, now); err != nil {
 		t.Fatal(err)
@@ -123,13 +129,14 @@ func TestDeleteOrgApprovalCarries(t *testing.T) {
 			break
 		}
 	}
-	rows, err := db.pool.Query(ctx, `SELECT repo FROM approval_carries ORDER BY repo`)
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT repo FROM (SELECT repo FROM approval_carries
+		UNION ALL SELECT repo FROM approval_kind_moves UNION ALL SELECT repo FROM approval_kind_versions) kept ORDER BY repo`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || !slices.Equal(left, []string{"acme-two/app"}) {
-		t.Errorf("approval_carries left = %v, %v; want only acme-two/app's", left, err)
+		t.Errorf("saved approval facts left = %v, %v; want only acme-two/app's", left, err)
 	}
 }
 
@@ -346,5 +353,75 @@ func TestNewestApprovedHead(t *testing.T) {
 	}
 	if got, ok, err := db.ApprovalCarry(ctx, "acme/app", 5, sha("e"), sha("0")); err != nil || !ok || !got.Carries {
 		t.Errorf("saved through the approvals' store: %+v %v (%v)", got, ok, err)
+	}
+}
+
+// #1235: what a kind's approval needs to stay after a new commit is kept
+// by repository in any case: its kind's newest approved commit (never
+// another kind's or the general reviewer's), what changed since, saved
+// once, and the version of the kind it was given for. All of it goes with
+// old approvals.
+func TestApprovalKindFacts(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	r := db.Approvals()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	old := strings.Repeat("a", 40)
+	newer := strings.Repeat("b", 40)
+	head := strings.Repeat("c", 40)
+	for i, a := range []approvals.Approval{
+		{SHA: old, Kind: "Database"}, {SHA: newer}, {SHA: head, Kind: "Database"},
+	} {
+		a.Repo, a.PR, a.Agent, a.MakerID, a.Base, a.At = "Acme/App", 5, "rev/r1", 7, "main", now.Add(time.Duration(i-10)*time.Minute)
+		if _, _, err := r.Add(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sha, ok, err := r.NewestKindApproved(ctx, "acme/APP", 5, "main", head, "database", now); err != nil || !ok || sha != old {
+		t.Errorf("the kind's newest: %q %v %v, want %q", sha, ok, err, old)
+	}
+	if sha, ok, err := r.NewestApproved(ctx, "acme/app", 5, "main", head); err != nil || !ok || sha != newer {
+		t.Errorf("the general reviewer's newest: %q %v %v, want %q", sha, ok, err, newer)
+	}
+	for _, kind := range []string{"Security", ""} {
+		if sha, ok, err := r.NewestKindApproved(ctx, "acme/app", 5, "main", head, kind, now); err != nil || ok {
+			t.Errorf("kind %q: %q %v, want none", kind, sha, err)
+		}
+	}
+
+	ask := approvals.KindMoveAsk{Repo: "Acme/App", PR: 5, Approved: old, Head: head}
+	if _, ok, err := r.KindMove(ctx, ask); err != nil || ok {
+		t.Fatalf("nothing saved yet: %v %v", ok, err)
+	}
+	want := approvals.KindMove{Builds: true, Whole: true, Files: []string{"a.go", "b.go"}, Saved: now}
+	for _, m := range []approvals.KindMove{want, {Saved: now}} { // the first stands
+		if err := r.SaveKindMove(ctx, ask, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask.Repo = "acme/app"
+	if m, ok, err := r.KindMove(ctx, ask); err != nil || !ok || !m.Known() || !slices.Equal(m.Files, want.Files) || !m.Saved.Equal(now) {
+		t.Errorf("read back %+v %v %v, want %+v", m, ok, err, want)
+	}
+
+	a := approvals.Approval{Repo: "Acme/App", PR: 5, SHA: old, Agent: "rev/r1", Kind: "Database", At: now}
+	if v, err := r.KindVersion(ctx, a); err != nil || v != "" {
+		t.Errorf("no version saved: %q %v", v, err)
+	}
+	for _, v := range []string{"v1", "v2"} {
+		if err := r.SaveKindVersion(ctx, a, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, err := r.KindVersion(ctx, a); err != nil || v != "v2" {
+		t.Errorf("version %q %v, want v2", v, err)
+	}
+
+	if n, err := db.DeleteOldApprovalCarries(ctx, now.Add(approvals.Keep-time.Hour)); err != nil || n != 0 {
+		t.Errorf("deleted %d, %v before their time", n, err)
+	}
+	if n, err := db.DeleteOldApprovalCarries(ctx, now.Add(approvals.Keep+time.Hour)); err != nil || n != 2 {
+		t.Errorf("deleted %d, %v; want both", n, err)
 	}
 }

@@ -287,6 +287,10 @@ type RepoFacts struct {
 	// docs/design/kinds/README.md, "Approving"): only the reviewers of
 	// those kinds are started for them (reviewKinds), never the general one.
 	WaitingKinds []PRHead
+	// KindsStay are, by pull request, the kinds whose approval of an
+	// earlier commit still stands on its head (#1235): none of their files
+	// changed since, so they aren't started again for it.
+	KindsStay map[int][]string
 	// Kinds are the kinds of reviewers in force for the repository
 	// (levels.Kinds, docs/design/kinds): each head in WaitingReview whose
 	// Changes call one gets a reviewer of that kind too. None: no kind

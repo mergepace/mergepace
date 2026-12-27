@@ -144,8 +144,8 @@ func TestAdviceKindHoldsNothing(t *testing.T) {
 	}
 }
 
-// A kind's approvals don't carry over to a new commit yet (#1235): after a
-// push, the new head waits for the kind again.
+// The general reviewer's carry-over never reads a kind's approvals, even
+// when it is on: a kind's have their own way to stay (kindStays, #1235).
 func TestKindApprovalNotCarried(t *testing.T) {
 	t.Parallel()
 	app, h, can := kindKeySite(t, false)

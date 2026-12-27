@@ -115,3 +115,33 @@ func TestCovers(t *testing.T) {
 		t.Error("a kind called by labels alone can't be shown unchanged by files")
 	}
 }
+
+// Version changes with what the kind asks of its reviewer (its text, files,
+// labels and size), and with nothing else (#1235).
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	base := func() Kind {
+		return Kind{Name: "Database", Files: []string{"a/**", "b/**"}, Labels: []string{"db"}, Text: "Locks.", Size: SizeStandard}
+	}
+	v := base().Version()
+	for _, tc := range []struct {
+		name string
+		edit func(*Kind)
+		same bool
+	}{
+		{"files in another order, one twice", func(k *Kind) { k.Files = []string{"b/**", "a/**", "b/**"} }, true},
+		{"what it tells builders", func(k *Kind) { k.Builders = &Builders{On: true} }, true},
+		{"spaces around its text", func(k *Kind) { k.Text = " Locks.\n" }, true},
+		{"its text", func(k *Kind) { k.Text = "Locks and indexes." }, false},
+		{"a file more", func(k *Kind) { k.Files = append(k.Files, "c/**") }, false},
+		{"a label more", func(k *Kind) { k.Labels = append(k.Labels, "sql") }, false},
+		{"a file as a label", func(k *Kind) { k.Files, k.Labels = k.Labels, k.Files }, false},
+		{"its size", func(k *Kind) { k.Size = SizeStrong }, false},
+	} {
+		k := base()
+		tc.edit(&k)
+		if got := k.Version() == v; got != tc.same {
+			t.Errorf("%s: same version %v, want %v", tc.name, got, tc.same)
+		}
+	}
+}
