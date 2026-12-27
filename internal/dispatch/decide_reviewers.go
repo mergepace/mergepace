@@ -371,7 +371,7 @@ func (d *decider) reviewKinds() {
 			c = *w.Changes
 		}
 		for _, k := range reviewkinds.Called(f.Kinds, c) {
-			if d.kindStarted(w.PR, w.Head, k.Name) {
+			if d.kindStarted(w.PR, w.Head, k.Name) || slices.ContainsFunc(f.KindsStay[w.PR], func(n string) bool { return strings.EqualFold(n, strings.TrimSpace(k.Name)) }) {
 				continue
 			}
 			tier := reviewTier(w)

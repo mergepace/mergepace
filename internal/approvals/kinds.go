@@ -43,15 +43,20 @@ const (
 	KindApproved
 	// KindPerson: a person's approval stands in for the kind.
 	KindPerson
+	// KindStays: a reviewer run of that kind approved an earlier commit
+	// (KindLine.At), and none of the kind's files changed since (#1235).
+	KindStays
 )
 
 // KindLine is one needed kind a pull request calls, for the merge check's
 // list: its name, where it stands, and how many of the head's changed files
 // call it (Files; Whole is false when the file list wasn't whole, so the
-// number may be short or the kind was called for that reason).
+// number may be short or the kind was called for that reason). At is, for
+// KindStays, the earlier commit its approval was given for.
 type KindLine struct {
 	Kind  string
 	State KindState
+	At    string
 	Files int
 	Whole bool
 }
@@ -60,14 +65,17 @@ type KindLine struct {
 func (l KindLine) Approved() bool { return l.State != KindWaiting }
 
 // Text is the line as the merge check shows it, after its mark: "Database:
-// approved", "Database: approved by a person", or "Database: waiting for
-// its review (2 of its files changed)".
+// approved", "Database: approved 4f2a91c, none of its files changed since",
+// "Database: approved by a person", or "Database: waiting for its review (2
+// of its files changed)".
 func (l KindLine) Text() string {
 	switch l.State {
 	case KindApproved:
 		return l.Kind + ": approved"
 	case KindPerson:
 		return l.Kind + ": approved by a person"
+	case KindStays:
+		return l.Kind + ": approved " + l.At[:min(len(l.At), 7)] + ", none of its files changed since"
 	}
 	switch {
 	case !l.Whole:
@@ -97,16 +105,23 @@ type NeededKind struct {
 }
 
 // KindLines is where each needed kind in called stands on a head: approved
-// when approved(name) says a run of that kind approved it, by a person when
-// person is true (a person's approval counts for every kind), waiting
-// otherwise. files are the head's changed files, whole when that list is
+// when approved(name) says a run of that kind approved it (at is "" for the
+// head itself, else the earlier commit whose approval stays, #1235), by a
+// person when person is true (a person's approval counts for every kind),
+// waiting otherwise. files are the head's changed files, whole when that list is
 // complete. The order is called's.
-func KindLines(called []NeededKind, files []string, whole bool, person bool, approved func(kind string) bool) []KindLine {
+func KindLines(called []NeededKind, files []string, whole bool, person bool, approved func(kind string) (ok bool, at string)) []KindLine {
 	out := make([]KindLine, 0, len(called))
 	for _, k := range called {
 		l := KindLine{Kind: strings.TrimSpace(k.Name), Whole: whole, Files: countMatching(k.Files, files)}
+		ok, at := false, ""
+		if approved != nil {
+			ok, at = approved(k.Name)
+		}
 		switch {
-		case approved != nil && approved(k.Name):
+		case ok && at != "":
+			l.State, l.At = KindStays, at
+		case ok:
 			l.State = KindApproved
 		case person:
 			l.State = KindPerson
@@ -122,6 +137,18 @@ func Waiting(lines []KindLine) []string {
 	var out []string
 	for _, l := range lines {
 		if !l.Approved() {
+			out = append(out, l.Kind)
+		}
+	}
+	return out
+}
+
+// Staying is the names of the kinds in lines whose approval of an earlier
+// commit stays (KindStays), in their order: they aren't asked again.
+func Staying(lines []KindLine) []string {
+	var out []string
+	for _, l := range lines {
+		if l.State == KindStays {
 			out = append(out, l.Kind)
 		}
 	}

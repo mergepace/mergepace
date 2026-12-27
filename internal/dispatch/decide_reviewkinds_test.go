@@ -259,6 +259,17 @@ func TestReviewKindsWaitingKindsOnly(t *testing.T) {
 	if d := Decide(f); len(d.Starts) != 0 {
 		t.Fatalf("started again for the same commit: %v", kindsOf(d))
 	}
+	// Its approval of an earlier commit stays: it isn't asked again (#1235).
+	f.Starts = nil
+	f.KindsStay = map[int][]string{9: {"database"}}
+	if d := Decide(f); len(d.Starts) != 0 {
+		t.Fatalf("started a kind whose approval stays: %v", kindsOf(d))
+	}
+	f.KindsStay = map[int][]string{9: {"Security"}, 8: {"Database"}}
+	if d := Decide(f); len(d.Starts) != 1 {
+		t.Fatalf("another kind's or pull request's approval stays: starts %v", kindsOf(d))
+	}
+	f.KindsStay = nil
 	// Changes asked on the head: its builder's push gives a new commit.
 	f.Starts = nil
 	f.WaitingKinds[0].ChangesAsked = true

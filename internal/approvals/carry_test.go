@@ -574,3 +574,87 @@ func TestCarryWaitsBounded(t *testing.T) {
 		t.Error("a nil carryWaits waits")
 	}
 }
+
+// NewestOf looks at the general reviewer's approvals only and NewestOfKind
+// at one kind's, so neither hides or stands in for the other (#1235).
+func TestNewestOfKind(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	of := func(sha, kind string, ago time.Duration) Approval {
+		return Approval{SHA: sha, Kind: kind, Agent: "rev/r1", MakerID: 7, At: now.Add(-ago), Base: "main"}
+	}
+	list := []Approval{of("a", "", 3*time.Hour), of("b", "Database", 2*time.Hour), of("c", "Security", time.Hour), of("h", "Database", 0)}
+	if sha, ok := NewestOf(list, "main", "h", now); !ok || sha != "a" {
+		t.Errorf("general: %q %v, want a", sha, ok)
+	}
+	if sha, ok := NewestOfKind(list, "main", "h", " database", now); !ok || sha != "b" {
+		t.Errorf("database: %q %v, want b", sha, ok)
+	}
+	for _, c := range []struct{ base, kind string }{{"main", ""}, {"main", "Docs"}, {"release", "Database"}} {
+		if sha, ok := NewestOfKind(list, c.base, "h", c.kind, now); ok {
+			t.Errorf("%+v: %q, want none", c, sha)
+		}
+	}
+}
+
+// kindMoves is a KindStore for tests that keeps moves in memory.
+type kindMoves struct {
+	Backend
+	KindStore
+	m     map[KindMoveAsk]KindMove
+	saves int
+}
+
+func (k *kindMoves) KindMove(_ context.Context, ask KindMoveAsk) (KindMove, bool, error) {
+	m, ok := k.m[ask]
+	return m, ok, nil
+}
+
+func (k *kindMoves) SaveKindMove(_ context.Context, ask KindMoveAsk, m KindMove) error {
+	k.m[ask] = m
+	k.saves++
+	return nil
+}
+
+// What changed between two commits is read once and saved; a read that
+// failed isn't tried again before its wait has passed, and meanwhile
+// nothing is known. Commits without their full SHA aren't read (#1235).
+func TestKindMoved(t *testing.T) {
+	t.Parallel()
+	be := &kindMoves{m: map[KindMoveAsk]KindMove{}}
+	st := &Store{}
+	if err := st.UseBackend(context.Background(), be); err != nil {
+		t.Fatal(err)
+	}
+	ctx, now := context.Background(), time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	ask := KindMoveAsk{Repo: "acme/app", PR: 5, Approved: shaA, Head: shaH}
+	reads := 0
+	var fail error
+	read := func(context.Context) (KindMove, error) {
+		reads++
+		return KindMove{Builds: true, Whole: true, Files: []string{"a.go"}}, fail
+	}
+	fail = errors.New("refused")
+	if m, err := st.KindMoved(ctx, ask, read, now); err == nil || m.Known() {
+		t.Fatalf("a failed read: %+v %v", m, err)
+	}
+	fail = nil
+	if m, err := st.KindMoved(ctx, ask, read, now.Add(time.Minute)); err != nil || m.Known() || reads != 1 {
+		t.Fatalf("during the wait: %+v %v, %d reads", m, err, reads)
+	}
+	for range 2 {
+		m, err := st.KindMoved(ctx, ask, read, now.Add(CarryRetryFirst))
+		if err != nil || !m.Known() || len(m.Files) != 1 || reads != 2 || be.saves != 1 {
+			t.Fatalf("after the wait: %+v %v, %d reads, %d saves", m, err, reads, be.saves)
+		}
+	}
+	for _, a := range []KindMoveAsk{{Repo: "acme/app", PR: 5, Approved: "abc123", Head: shaH}, {Repo: "acme/app", PR: 5, Approved: shaH, Head: shaH}} {
+		if m, err := st.KindMoved(ctx, a, read, now); err != nil || m.Known() || reads != 2 {
+			t.Errorf("%+v: %+v %v, %d reads; want nothing known and no read", a, m, err, reads)
+		}
+	}
+	// Approvals in memory have nowhere to save it.
+	if m, err := (&Store{}).KindMoved(ctx, ask, read, now); err != nil || m.Known() || reads != 2 {
+		t.Errorf("in memory: %+v %v, %d reads", m, err, reads)
+	}
+}

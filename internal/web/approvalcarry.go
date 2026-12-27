@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/mergequeue"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // Approval carry-over, part 2 (#5062): with merge.approval_carries_over on,
@@ -35,7 +37,7 @@ type carryFrom struct {
 	// for the general reviewer. Only approvals given as that kind are
 	// read (approvals.OfKind), so one kind's never counts as another's
 	// or as the general reviewer's, and a kind's approvals never carry
-	// over to a new commit yet (#1235).
+	// over here: they have their own way to stay (kindStays, #1235).
 	kind string
 }
 
@@ -165,4 +167,72 @@ func carriedText(approved, base string) string {
 		base = "the base branch"
 	}
 	return "Approved on " + short(approved) + "; since then only `" + base + "` was merged in."
+}
+
+// noteKindVersion saves which version of its kind a, just recorded, was
+// given for, so it can stay after a new commit (kindStays). When it can't
+// be read or saved, the approval counts as before and the next commit asks
+// the kind again.
+func (s *Server) noteKindVersion(ctx context.Context, a approvals.Approval) {
+	st := s.Approvals.Kinds()
+	if st == nil {
+		return
+	}
+	kinds, err := kindReadsOf(ctx, s, a.Repo).kinds(a.Repo)
+	if err == nil {
+		i := slices.IndexFunc(kinds, func(k reviewkinds.Kind) bool { return approvals.SameKind(k.Name, a.Kind) })
+		if i < 0 {
+			return
+		}
+		err = st.SaveKindVersion(ctx, a, kinds[i].Version())
+	}
+	if err != nil {
+		s.Log.Warn("couldn't save which version of its kind an approval was given for; the next commit asks that kind again", "repo", a.Repo, "pr", a.PR, "kind", a.Kind, "err", err)
+	}
+}
+
+// kindStays is the earlier commit whose approval by kind k still stands on
+// pull request pr's head (#1235), "" when there is none: the kind's newest
+// approved commit on base, when head builds on it, every file changed
+// between the two is known, none of them is one of the kind's
+// (reviewkinds.Covers), and counts says that an approval there counts now
+// and was given for the kind as it is. Anything that can't be told or read
+// asks the kind again.
+func (s *Server) kindStays(ctx context.Context, repo string, pr int, base, head string, k reviewkinds.Kind, counts func(sha string, ok func(approvals.Approval) bool) bool) string {
+	st := s.Approvals.Kinds()
+	if st == nil || base == "" {
+		return ""
+	}
+	unread := func(err error) string {
+		s.Log.Warn("couldn't tell whether a kind's approval of an earlier commit stays; that kind is asked again", "repo", repo, "pr", pr, "kind", k.Name, "err", err)
+		return ""
+	}
+	approved, found, err := st.NewestKindApproved(ctx, repo, pr, base, head, k.Name)
+	if err != nil {
+		return unread(err)
+	} else if !found {
+		return ""
+	}
+	m, err := s.Approvals.KindMoved(ctx, approvals.KindMoveAsk{Repo: repo, PR: pr, Approved: approved, Head: head}, func(ctx context.Context) (approvals.KindMove, error) {
+		owner, name, _ := strings.Cut(repo, "/")
+		c, err := pullReads(s, repo).CompareCommits(ctx, owner, name, approved, head)
+		return approvals.KindMove{Builds: c.Status == "ahead", Files: c.Files, Whole: c.FilesComplete}, err
+	}, s.Now())
+	if err != nil {
+		return unread(err)
+	}
+	if !reviewkinds.Covers(k, m.Files, m.Known()) {
+		return ""
+	}
+	same := func(a approvals.Approval) bool {
+		v, err := st.KindVersion(ctx, a)
+		if err != nil {
+			unread(err)
+		}
+		return err == nil && v == k.Version()
+	}
+	if !counts(approved, same) {
+		return ""
+	}
+	return approved
 }

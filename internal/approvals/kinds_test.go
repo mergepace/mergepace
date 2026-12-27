@@ -2,6 +2,7 @@ package approvals
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,7 +59,7 @@ func TestKindLines(t *testing.T) {
 	t.Parallel()
 	called := []NeededKind{{Name: "Database", Files: []string{"**/*.sql"}}, {Name: "Security", Files: []string{"auth/**"}}}
 	files := []string{"db/1.sql", "db/2.sql", "auth/login.go", "web/page.go"}
-	lines := KindLines(called, files, true, false, func(k string) bool { return k == "Security" })
+	lines := KindLines(called, files, true, false, func(k string) (bool, string) { return k == "Security", "" })
 	if got := Waiting(lines); !slices.Equal(got, []string{"Database"}) {
 		t.Fatalf("waiting: %v", got)
 	}
@@ -78,5 +79,13 @@ func TestKindLines(t *testing.T) {
 	}
 	if one := KindLines(called[1:], files, true, false, nil); one[0].Text() != "Security: waiting for its review (1 of its files changed)" {
 		t.Errorf("one file: %q", one[0].Text())
+	}
+	// An earlier commit's approval that stays says which commit (#1235).
+	stays := KindLines(called, files, true, true, func(k string) (bool, string) { return k == "Database", "4f2a91c0" + strings.Repeat("0", 32) })
+	if len(Waiting(stays)) != 0 || stays[0].Text() != "Database: approved 4f2a91c, none of its files changed since" || stays[0].Mark() != '✓' {
+		t.Errorf("an approval that stays: %c %q", stays[0].Mark(), stays[0].Text())
+	}
+	if got := Staying(stays); !slices.Equal(got, []string{"Database"}) || len(Staying(lines)) != 0 {
+		t.Errorf("staying: %v, and %v with none", got, Staying(lines))
 	}
 }

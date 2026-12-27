@@ -5,6 +5,9 @@
 package reviewkinds
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -82,6 +85,25 @@ func (k Kind) Validate() error {
 		}
 	}
 	return k.Builders.validate(name)
+}
+
+// Version is a short hash of what k asks of its reviewer: its text, the
+// files and labels that call it, and its size. It changes whenever one of
+// them does, so an approval can record which version of its kind it was
+// given for (#1235). The order of files and labels, their repeats, and what
+// k tells builders don't count.
+func (k Kind) Version() string {
+	list := func(in []string) []string {
+		out := make([]string, 0, len(in))
+		for _, s := range in {
+			out = append(out, strings.TrimSpace(s))
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	b, _ := json.Marshal([]any{strings.TrimSpace(k.Text), list(k.Files), list(k.Labels), k.Size})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // ValidateList checks every kind and the list: at most MaxKinds, no name twice.
