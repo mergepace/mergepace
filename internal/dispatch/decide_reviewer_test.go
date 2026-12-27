@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/interrupted"
 )
 
 func TestDecideReviewer(t *testing.T) {
@@ -603,5 +604,63 @@ func TestDecideReviewerStartsPerHeadAreCapped(t *testing.T) {
 	d = Decide(old)
 	if got := notCounted(d); len(got) != 1 || got[0].Why != ReviewNotCountedWhy(2953, head, time.Time{}) || strings.Contains(got[0].Why, "refused") {
 		t.Errorf("held %+v, want no refusal named (an older one is from an earlier head)", d.Held)
+	}
+}
+
+// docs/design/resume/README.md, section 3: a review that was interrupted
+// (its run called in, then stopped without its final report) is handed
+// out again at once: it isn't counted toward MaxReviewerStarts. Only
+// interrupted.Most stops on one head hold it, with their own words.
+func TestDecideStoppedReviewIsHandedOutAgain(t *testing.T) {
+	t.Parallel()
+	const head = "7459363aaaaaaaaaaaa"
+	stopped := func(id string, minutesAgo int) Start {
+		return Start{ID: id, Role: RoleReviewer, Rule: RuleReview, PR: 2953, Head: head,
+			At: ago(time.Duration(minutesAgo) * time.Minute), CalledIn: true, LastSeen: ago(time.Duration(minutesAgo-5) * time.Minute)}
+	}
+	ended := func(id string, minutesAgo int) Start {
+		s := stopped(id, minutesAgo)
+		s.Ended = true
+		return s
+	}
+	facts := func(starts ...Start) Facts {
+		f := base()
+		f.WaitingReview = []PRHead{{PR: 2953, Head: head, WaitingSince: ago(5 * time.Hour)}}
+		f.Starts = starts
+		return f
+	}
+	held := func(d Decision) []Hold {
+		var out []Hold
+		for _, h := range d.Held {
+			if h.Reason == HeldReviewNotCounted {
+				out = append(out, h)
+			}
+		}
+		return out
+	}
+
+	// Two stopped reviews: a third reviewer is started at once.
+	if d := Decide(facts(stopped("s-0000000001", 180), stopped("s-0000000002", 120))); len(d.Starts) != 1 || len(held(d)) != 0 {
+		t.Fatalf("two stopped reviews: starts %+v held %+v, want a start", d.Starts, d.Held)
+	}
+	// One ended without a verdict and one stopped: still started.
+	if d := Decide(facts(ended("s-0000000001", 180), stopped("s-0000000002", 120))); len(d.Starts) != 1 || len(held(d)) != 0 {
+		t.Fatalf("one ended, one stopped: starts %+v held %+v, want a start", d.Starts, d.Held)
+	}
+	// A start that never called in isn't a stopped review: it counts.
+	never := stopped("s-0000000002", 120)
+	never.CalledIn, never.LastSeen = false, time.Time{}
+	if d := Decide(facts(ended("s-0000000001", 180), never)); len(d.Starts) != 0 || len(held(d)) != 1 {
+		t.Fatalf("never called in: starts %+v held %+v, want it counted", d.Starts, d.Held)
+	}
+	// interrupted.Most stops on the head: no other, and the hold says the runs stopped.
+	var starts []Start
+	for i := range interrupted.Most {
+		starts = append(starts, stopped(fmt.Sprintf("s-000000001%d", i), 300-60*i))
+	}
+	d := Decide(facts(starts...))
+	got := held(d)
+	if len(d.Starts) != 0 || len(got) != 1 || got[0].Why != ReviewsStoppedWhy(2953, head) || !strings.Contains(got[0].Why, "stopped") {
+		t.Fatalf("%d stops: starts %+v held %+v, want none and the stopped words", interrupted.Most, d.Starts, d.Held)
 	}
 }

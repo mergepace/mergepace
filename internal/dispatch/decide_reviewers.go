@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -192,8 +193,8 @@ func (d *decider) reviewer() {
 			// No verdict yet: after MaxReviewerStarts reviewers ended
 			// without one that counts, a new reviewer would only repeat
 			// them (#3077). A new head starts the count again.
-			if d.reviewsNotCounted(w.PR, w.Head) {
-				d.holdReason(HeldReviewNotCounted, w.PR, "", ReviewNotCountedWhy(w.PR, w.Head, d.lastRefusal(w.PR, d.firstReviewerStart(w.PR, w.Head))))
+			if why := d.reviewsNotCounted(w.PR, w.Head); why != "" {
+				d.holdReason(HeldReviewNotCounted, w.PR, "", why)
 				return reviewSkip, false, false
 			}
 		case !w.approvedAt.IsZero():
@@ -450,11 +451,20 @@ func (d *decider) unhandedReviewer(pr int, head string, handed map[string]bool) 
 	return false
 }
 
-// reviewsNotCounted reports whether MaxReviewerStarts reviewer starts for
-// pull request pr at head have ended (or gone quiet) without leaving a
-// verdict on it. Only starts still in Facts.Starts count.
-func (d *decider) reviewsNotCounted(pr int, head string) bool {
-	n := 0
+// reviewsNotCounted reports why no other reviewer is started for pull
+// request pr at head, empty when one may be: MaxReviewerStarts reviewer
+// starts ended without leaving a verdict on it (ReviewNotCountedWhy), or
+// interrupted.Most reviewer runs stopped before giving one
+// (ReviewsStoppedWhy). Only starts still in Facts.Starts count.
+//
+// A review that was interrupted is handed out again at once
+// (docs/design/resume/README.md, section 3): a run that called in and then
+// stopped (crashed, was killed, ran out of credits or time) without
+// sending its final report isn't counted toward MaxReviewerStarts. Its
+// own bound, interrupted.Most, keeps a review whose runs always stop
+// from starting reviewers forever, as for a builder's task.
+func (d *decider) reviewsNotCounted(pr int, head string) string {
+	ended, stopped := 0, 0
 	for _, s := range d.f.Starts {
 		if s.Role != RoleReviewer || s.Rule != RuleReview || s.PR != pr || s.Head != head || d.running(s) {
 			continue
@@ -462,9 +472,31 @@ func (d *decider) reviewsNotCounted(pr int, head string) bool {
 		if s.ID != "" && GaveVerdictCounting(d.f.ReviewEvents, Handout{PR: pr, Head: head, StartID: s.ID}, d.f.ReviewCounts) {
 			continue
 		}
-		n++
+		if reviewStopped(s) {
+			stopped++
+			continue
+		}
+		ended++
 	}
-	return n >= MaxReviewerStarts
+	switch {
+	case ended >= MaxReviewerStarts:
+		return ReviewNotCountedWhy(pr, head, d.lastRefusal(pr, d.firstReviewerStart(pr, head)))
+	case stopped >= interrupted.Most:
+		return ReviewsStoppedWhy(pr, head)
+	}
+	return ""
+}
+
+// reviewStopped says reviewer start s, no longer running, was interrupted:
+// its run called in, so it got to work, but never sent its final report.
+// A start that never called in (it may never have run) and one that
+// reported its end both count toward MaxReviewerStarts as before.
+func reviewStopped(s Start) bool { return s.CalledIn && !s.Ended }
+
+// ReviewsStoppedWhy is the HeldReviewNotCounted hold's sentence for pull
+// request pr at head when its reviewer runs kept stopping.
+func ReviewsStoppedWhy(pr int, head string) string {
+	return fmt.Sprintf("#%d: %d reviewer runs for %s stopped before giving a verdict, so no other is started for it.", pr, interrupted.Most, wording.ShortSHA(head, 7))
 }
 
 // firstReviewerStart is when the first reviewer start for pull request pr at
