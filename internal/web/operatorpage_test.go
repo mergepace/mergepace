@@ -151,6 +151,7 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 		}
 	}
 
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Config.WeakSpots.Own = []string{"acme"}
 	db.weak = []weakspot.Day{{Workspace: "acme", Repo: "acme/app", Date: weakspot.Today(time.Now()).AddDate(0, 0, -1), Own: true,
 		Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Count: 3, Chances: 40}}
@@ -161,7 +162,8 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 		t.Errorf("the page names whose work it was:\n%s", body)
 	}
 
-	app.Hosted = true // nobody signed in runs the hosted server
+	settleBackground(t, app) // the page's own reads end before the server changes
+	app.Hosted = true        // nobody signed in runs the hosted server
 	for _, path := range []string{"/admin", "/admin/case/6", "/admin/log", "/admin/workspaces", "/admin/weak-spots", "/admin/server"} {
 		if code, _ := get(t, noFollow(), site.URL+path); code != http.StatusNotFound {
 			t.Errorf("%s for someone who doesn't run the server: %d, want 404", path, code)

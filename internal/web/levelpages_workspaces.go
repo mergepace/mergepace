@@ -1246,6 +1246,10 @@ func (s *Server) workspaceDeletePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(r.PostFormValue("name")) != mo.org.Name {
+		if pressedInPanel(r) {
+			http.Error(w, typeName(r, mo.org.Name, ""), http.StatusBadRequest)
+			return
+		}
 		refuse(http.StatusBadRequest, orgDeleteTypeText)
 		return
 	}

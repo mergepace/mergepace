@@ -386,14 +386,7 @@ func (s *Server) answersViewFor(ctx context.Context, repo string, p mergerule.Po
 		}
 		v.Cards = append(v.Cards, c)
 	}
-	v.Lines = ruleSentences(p, v.NoApprovers)
-	if v.NoApprovers {
-		if lines, ok := s.soloLines(ctx, repo, p); ok {
-			v.Lines = lines
-		}
-	}
-	markUnreadable(v.Lines, p, canEdit && !mergerule.TestsLineFirst(p))
-	s.markRiskyReviewers(ctx, repo, v.Lines, p, canEdit, v.Version)
+	v.Lines = linesInForce(ctx, s, repo, p, v.NoApprovers, canEdit, v.Version)
 	v.NoTestsUnreadable = unreadableNoTests(p)
 	if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
 		v.Guard, v.GuardServer = true, true

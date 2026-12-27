@@ -306,7 +306,7 @@ func TestNeedsNoTestsPanel(t *testing.T) {
 	}
 
 	off := newPanelSite(t)
-	if noTestsOffered(off.app, panelSpot{repo: "acme/app"}) {
+	if noTestsOffered(t.Context(), off.app, panelSpot{repo: "acme/app"}) {
 		t.Error("it is offered on a server whose minimum allows no folder")
 	}
 	if code, _, _ := off.hx(http.MethodGet, "/r/acme/app/panel/notests", nil); code != http.StatusNotFound {

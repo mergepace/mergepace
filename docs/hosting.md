@@ -1051,6 +1051,47 @@ anything.
   aren't used by the old release, and come back when you run this release
   (or a later one) again.
 
+### Four choices an older version can't read
+
+This release lets a repository's admins turn on four things in the app that
+only its settings file could turn on before. An older version doesn't know
+these saved choices, so it can't read the settings of a repository that has
+one on: it holds that repository, and nothing starts or merges there.
+Repositories that never turned one on, or turned it off again, aren't
+affected.
+
+**Before you go back to the release before this one,** turn these off in each
+repository that uses them, under **Merging › When something goes wrong**, or
+restore the database from before the update too:
+
+- **Tests fail at random › On pull requests, when they stopped by
+  themselves?** (`rerun_stopped_on_pulls`)
+- **Tests fail at random › On pull requests, when an agent says they fail at
+  random?** (`rerun_reported_flaky_on_pulls`)
+- **Tests fail at random › Make a task for each one?** (`flaky_issues`)
+- **An agent can't open its pull request › Open it for the agent?**
+  (`open_pull_requests`)
+
+If you went back already, start this release again, turn them off, and go back
+once more. This lists the repositories that have one on:
+
+```sql
+SELECT repo FROM repo_settings
+WHERE settings ?| array['rerun_stopped_on_pulls', 'rerun_reported_flaky_on_pulls', 'flaky_issues', 'open_pull_requests'];
+```
+
+What a repository's own `.mergepace.yml` turns on isn't saved this way and
+needs nothing.
+
+### Pages at new addresses
+
+A repository's **Team** is now **Agents** (`/agents`), **Rules** is
+**Merging** (`/merging`), and a workspace's **Rules** and **Team** are
+**Defaults** (`/defaults`). The old addresses lead to the new ones. While old
+and new server copies run side by side during an update, a new address can
+answer "not found" from an old copy, and an old copy sends `/agents` back to
+`/team`, where a new copy then shows the page. Reload once every copy is new.
+
 ## Profiling the server
 
 When the server is slow or its CPU stays high, Go's profiles show where the

@@ -447,11 +447,6 @@ ones this server can't open a page for fold apart (#2929). */}}
 </div>
 {{end}}
 
-{{define "skeleton-report"}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">
-<div class="tiles">{{range list 1 2 3 4}}<div class="tile"><span class="skel skel-num"></span><span class="skel skel-line"></span><span class="skel skel-line short"></span></div>{{end}}</div>
-{{template "skeleton"}}
-</div>{{end}}
-
 {{/* wouldhave is the Report's "What Mergepace would have done" (trust design, section 1): in Watch only, and for 7 days after. */}}
 {{define "wouldhave"}}
 <section class="card" id="would-have" aria-labelledby="would-have-title">

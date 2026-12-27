@@ -620,14 +620,14 @@ func TestOverviewNoTestsReason(t *testing.T) {
 	if !strings.Contains(old.Next, "No tests ran on this change") || !strings.Contains(old.Next, `"Folders that need no tests"`) {
 		t.Errorf("the reason must say what ran and where to go: %q", old.Next)
 	}
-	if why := s.noTestsHeld(overviewRepo, mergerule.Default(), none, overviewNow); why != setupcheck.NoTestsReason(true) {
+	if why := s.noTestsHeld(t.Context(), overviewRepo, mergerule.Default(), none, overviewNow); why != setupcheck.NoTestsReason(true) {
 		t.Errorf("held reason = %q", why)
 	}
 	s.Config.Lock = config.DefaultLock() // no folder may go without tests: nobody is sent to that list
-	if next, href, _ := noTestsNext(s, overviewRepo, none); next != setupcheck.NoTestsReason(false) || href != "" {
+	if next, href, _ := noTestsNext(t.Context(), s, overviewRepo, none); next != setupcheck.NoTestsReason(false) || href != "" {
 		t.Errorf("a server that needs tests everywhere sends to %q: %q", href, next)
 	}
-	if why := s.noTestsHeld(overviewRepo, mergerule.Default(), young, overviewNow); why != "" {
+	if why := s.noTestsHeld(t.Context(), overviewRepo, mergerule.Default(), young, overviewNow); why != "" {
 		t.Errorf("held reason within 15 minutes = %q", why)
 	}
 }
@@ -642,11 +642,11 @@ func TestNoTestsCoveredNeverShowsTheReason(t *testing.T) {
 	if !noTestsCovered(p, f) {
 		t.Fatal("a docs-only change with no tests should be covered")
 	}
-	if why := s.noTestsHeld(overviewRepo, p, f, overviewNow); why != "" {
+	if why := s.noTestsHeld(t.Context(), overviewRepo, p, f, overviewNow); why != "" {
 		t.Errorf("covered pull request got the reason: %q", why)
 	}
 	f.Files = []string{"docs/a.md", "main.go"}
-	if noTestsCovered(p, f) || s.noTestsHeld(overviewRepo, p, f, overviewNow) == "" {
+	if noTestsCovered(p, f) || s.noTestsHeld(t.Context(), overviewRepo, p, f, overviewNow) == "" {
 		t.Error("a change outside the folder is not covered")
 	}
 	f.HeadAge = 5 * time.Minute

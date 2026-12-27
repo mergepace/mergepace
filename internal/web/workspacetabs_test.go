@@ -86,7 +86,7 @@ func TestOldWorkspaceAddresses(t *testing.T) {
 		"/settings?connect=x":     "/defaults?connect=x&open=d6",
 	} {
 		code, page := o.get("/w/fabrikam" + from)
-		if code != http.StatusMovedPermanently || !strings.Contains(page, `href="/w/fabrikam`+to+`"`) {
+		if code != http.StatusSeeOther || !strings.Contains(page, `href="/w/fabrikam`+to+`"`) {
 			t.Errorf("%s: %d %s, want a redirect to %s", from, code, page, to)
 			continue
 		}

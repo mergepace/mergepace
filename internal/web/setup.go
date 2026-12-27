@@ -1692,7 +1692,7 @@ func (s *Server) withNoTestsWaiting(ctx context.Context, repo string, rows []set
 		}
 	}
 	rows = slices.Clone(rows)
-	rows[at] = setupcheck.WithNoTestsWaiting(rows[at], n, noTestsOffered(s, panelSpot{repo: repo}))
+	rows[at] = setupcheck.WithNoTestsWaiting(rows[at], n, noTestsOffered(ctx, s, panelSpot{repo: repo}))
 	return rows
 }
 

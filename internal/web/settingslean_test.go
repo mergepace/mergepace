@@ -369,29 +369,28 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 			site, app, c := settingsPageSite(t, "admin", nil)
 			get(t, c, site+"/settings") // the header's own list is kept, as after any page
 			settleBackground(t, app)
-			now, gate := make(chan time.Time), make(chan struct{})
-			close(now)
+			// The page is late once the host holds one of its reads, and no
+			// read ends before the frame was seen: no clock decides.
+			held, gate := make(chan time.Time), make(chan struct{})
+			hold := sync.OnceFunc(func() { close(held) })
 			free := sync.OnceFunc(func() { close(gate) })
 			t.Cleanup(free)
 			base := app.GitHub.HTTP.Transport
 			app.GitHub.HTTP.Transport = budgetRoundTrip(func(r *http.Request) (*http.Response, error) {
-				select {
-				case <-gate:
-				case <-r.Context().Done():
-					return nil, r.Context().Err()
-				}
+				hold()
+				<-gate
 				return base.RoundTrip(r)
 			})
 			app.rulesFlights.soons.late = func(asked bool) <-chan time.Time {
 				if asked {
 					return nil
 				}
-				return now
+				return held
 			}
 			at := "/settings?repo=acme/app&open=" + panel
 			c.Timeout = 30 * time.Second
 			code, frame := get(t, c, site+at)
-			if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="`+html.EscapeString(at)+`"`) || !strings.Contains(frame, `href="/r/acme/app/rules"`) {
+			if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="`+html.EscapeString(at)+`"`) || !strings.Contains(frame, `href="/r/acme/app/merging"`) {
 				t.Fatalf("no frame: %d\n%s", code, frame)
 			}
 			free()

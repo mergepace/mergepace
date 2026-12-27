@@ -84,11 +84,14 @@ func oldProjectsPage(s *Server) http.HandlerFunc {
 	}
 }
 
+// movedTo sends an old address on. For now only (303): a browser keeps a
+// permanent redirect, and would go on to a page that an older version, put
+// back, doesn't have.
 func movedTo(w http.ResponseWriter, r *http.Request, to string, q url.Values) {
 	if len(q) > 0 {
 		to += "?" + q.Encode()
 	}
-	http.Redirect(w, r, to, http.StatusMovedPermanently)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // answerLevelPart answers a press made with script in place: the groups, the
@@ -173,7 +176,7 @@ func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage
 	var out []ui.Features
 	for _, sec := range featurelist.Sections(p) {
 		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool {
-			_, ok := sp.feature(s, f.ID)
+			_, ok := sp.feature(ctx, s, f.ID)
 			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID) || f.ID == "improve" && len(improveRows(ctx, s, r, v)) == 0 ||
 				f.ID == "plan" && v.at.c == nil && s.Plans.Provider == nil // no account, so no count
 		})

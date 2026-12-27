@@ -207,7 +207,7 @@ func TestPanelAsksWhatTodayAsks(t *testing.T) {
 	names := featurelist.Names{Host: hostName, HostKey: config.SourceGitHub}
 	p := newPanelSite(t)
 	for _, f := range featurelist.All() {
-		if _, ok := (panelSpot{repo: "acme/app"}).feature(p.app, f.ID); !ok {
+		if _, ok := (panelSpot{repo: "acme/app"}).feature(t.Context(), p.app, f.ID); !ok {
 			continue
 		}
 		for _, a := range f.For(names).Asks {
@@ -353,6 +353,7 @@ func TestPanelModeIsAChangeOfMode(t *testing.T) {
 	p.h.mu.Lock()
 	p.h.rules = "[]"
 	p.h.mu.Unlock()
+	settleBackground(t, p.app) // the page's own reads end before the server changes
 	p.app.Config.Lock.Modes = map[string]string{"mode": config.LockLocked}
 	form.Set("mode", "hand_out_work")
 	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/who", form)

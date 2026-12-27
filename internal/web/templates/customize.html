@@ -137,15 +137,9 @@
 {{/* What the rules above mean for real pull requests. Both parts are read only: nothing here saves. */}}
 <section class="card" id="open-prs" aria-labelledby="open-prs-title">
   <h2 id="open-prs-title">What this means for your open pull requests</h2>
-  {{with .Pulls}}
-  {{if .Err}}<p class="hint" role="status">Can't list your open pull requests right now. Reload in a minute.</p>
-  {{else if not .Rows}}<p class="hint">No open pull requests right now.</p>
-  {{else}}
-  <p class="hint" role="status">{{if .Problem}}The rules above have a problem: fix it to see what they mean.{{else if $v.Pending}}Under the rules above, not saved yet.{{else}}Under the rules above.{{end}}{{if .Unread}} Pull requests Mergepace can't check right now never count as fine.{{end}}{{if and .Resorted (not .Problem)}} Approvals count under the saved reviewer settings until you save.{{end}}{{if .Reading}} Still reading some pull requests: reload in a few seconds.{{end}}</p>
-  <ul class="rows">{{range .Rows}}<li><span class="who"><a href="/r/{{$v.Repo}}/pr/{{.Number}}">#{{.Number}}</a></span><span class="what">{{.Title}}</span>{{if .Unknown}}<span class="warn">Can't check right now</span>{{else}}<span class="{{if .Waits}}warn{{else}}good{{end}}">{{.Text}}<br><span class="hint">{{.Decided}}</span></span>{{end}}</li>{{end}}</ul>
-  {{if .More}}<p class="hint">Showing the newest {{len .Rows}} of {{.Total}}.</p>{{end}}
-  {{end}}
-  {{else}}<p class="hint" role="status">{{if $v.Reading}}Reading them. They show here in a moment.{{else}}Can't list your open pull requests right now.{{end}}</p>{{end}}
+  {{template "notice" .PullsNote}}
+  {{template "empty" .PullsEmpty}}
+  {{template "rows" .PullRows}}
 </section>
 <section class="card" id="try-it" aria-labelledby="try-it-title">
   <h2 id="try-it-title">Try it on a pull request</h2>
@@ -153,14 +147,10 @@
   <form class="try" method="get" action="/r/{{.Repo}}/merging/rules#try-it" hx-get="/r/{{.Repo}}/merging/rules" hx-target="#try-it" hx-select="#try-it" hx-swap="outerHTML">
     <div class="inline">
       <label for="try-pr">Pull request #</label>
-      <input id="try-pr" name="pr" type="number" min="1" inputmode="numeric" required{{if .TryPR}} value="{{.TryPR}}"{{end}}>
+      <input id="try-pr" name="pr" type="text" inputmode="numeric" pattern="[0-9]+" title="A pull request's number, like 42" autocomplete="off" required{{if .TryPR}} value="{{.TryPR}}"{{end}}>
       <button type="submit">Check</button>
     </div>
-    {{if .TryErr}}<p class="error" role="alert">Pull request #{{.TryPR}}: {{.TryErr}}</p>{{end}}
-    {{with .Try}}<div class="verdict {{if .Allowed}}good{{else}}warn{{end}}" role="status">
-      <p><strong>Pull request #{{.PR}}: {{if .Allowed}}can be merged now{{else}}can't be merged yet{{end}}.</strong> {{localTimes .Why}}</p>
-      {{if .Needs}}<p>{{localTimes .Needs}}</p>{{end}}
-    </div>{{end}}
+    {{template "notice" .TryNote}}
   </form>
 </section>
 </div>
