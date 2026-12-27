@@ -1,0 +1,216 @@
+package web
+
+// "Let it read this document" (#1259; docs/design/docsources, "Adding a
+// document gives access to it"; internal/docconnect, widen.go): a document
+// added on Rules that the workspace's connection may not read yet is asked
+// about in the same step, and for a person who may widen the connection
+// one press adds both the document and the one entry it needs. Who may is
+// what the workspace's integrations API says (workspaceIntegrationAPI,
+// asked fresh), and the entry is saved through it, so it is checked and
+// recorded as any other change of the connection. The document is saved
+// first: when the connection can't be widened, it is taken off again, so
+// it is both or neither, and a stop in between leaves only a document that
+// isn't read (as before), never a connection reading more.
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// docWiden is the step for one document: the entry, the workspace whose
+// connection gets it (its slug, for its integrations API), and whether the
+// person may widen it.
+type docWiden struct {
+	docconnect.Widening
+	ref     agentrules.Reference
+	slug    string
+	options map[string]string
+	may     bool
+	// why is what the integrations API said when the person may not.
+	why string
+}
+
+// newDoc is the document f adds, if it adds one.
+func (f agentRulesForm) newDoc() (agentrules.Reference, bool) {
+	switch {
+	case f.newRef != nil:
+		return *f.newRef, true
+	case f.newAddress != "":
+		return agentrules.Reference{Source: f.newSource, Address: f.newAddress}, true
+	}
+	return agentrules.Reference{}, false
+}
+
+// docWidenStep is the step for ref, a document added on Rules of the
+// workspace slug: on its own Rules (workspace is its level ID), or on
+// forRepo's (workspace "": the connection is the one serving forRepo). nil, "" when there is none: the source reads with
+// no connection, the workspace has none serving forRepo (the Rules' "isn't
+// connected" line says so), or it reads the document already. A document
+// the source can't place is refused (the second answer), as nothing would
+// read it.
+func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrules.Reference, workspace, slug, forRepo string) (*docWiden, string) {
+	src, ok := sources.Default.Lookup(strings.TrimSpace(ref.Source))
+	if !ok {
+		return nil, ""
+	}
+	through, ok := sources.ThroughOf(src)
+	db := s.connectionStore()
+	if !ok || db == nil || slug == "" {
+		return nil, ""
+	}
+	conn, found := workspaceConn(ctx, db, src.Name(), workspace, forRepo)
+	if !found {
+		return nil, ""
+	}
+	w, needed, err := docconnect.WideningFor(through, conn, ref.Address)
+	switch {
+	case err != nil:
+		return nil, err.Error()
+	case !needed:
+		return nil, ""
+	}
+	d := &docWiden{Widening: w, ref: ref, slug: slug, options: conn.Options}
+	ans := callWorkspaceIntegration(s, r, slug, src.Name(), http.MethodGet, nil, access.Connect, mayWidenConnection)
+	d.may, d.why = ans.Code < 300, ans.Error
+	return d, ""
+}
+
+// workspaceConn is the workspace's connection to name: workspace's (its
+// level ID) on its own Rules, or the one serving forRepo. found is false
+// when there is none or it can't be read.
+func workspaceConn(ctx context.Context, db ConnectionStore, name, workspace, forRepo string) (store.Connection, bool) {
+	if forRepo == "" {
+		conn, found, err := db.LevelConnection(ctx, docconnect.Level, workspace, name)
+		return conn, err == nil && found && workspace != ""
+	}
+	serving, ok := db.(docconnect.Serving)
+	if !ok {
+		return store.Connection{}, false
+	}
+	conns, err := serving.ServingConnections(ctx, docconnect.Level, name, forRepo)
+	if err != nil || len(conns) == 0 {
+		return store.Connection{}, false
+	}
+	return conns[0], true
+}
+
+// mayWidenConnection answers whether the person may change the connection
+// as a widening needs: one in use needs the code host role (c.may), as
+// putIntegration asks.
+func mayWidenConnection(w http.ResponseWriter, r *http.Request, c integrationCall) {
+	conn, found, err := c.db.LevelConnection(r.Context(), c.levelKind(), c.levelID, c.spec.Name)
+	switch {
+	case err != nil:
+		writeErr(w, http.StatusServiceUnavailable, integrationsCantDo)
+	case !found:
+		writeErr(w, http.StatusConflict, integrationsMoved)
+	case (conn.InUse() || conn.RevokedAt != nil) && !c.may(w, access.ChangeConnection):
+	default:
+		writeJSON(w, http.StatusOK, map[string]bool{"may": true})
+	}
+}
+
+// refused is what the person reads when they may not widen it, with the
+// status a post from them gets.
+func (d *docWiden) refused() (int, string) { return http.StatusForbidden, d.Refused() }
+
+// widen saves the entry through the workspace's integrations API, which
+// checks again who may and records the change. It answers why not, with
+// its status, "" when saved.
+func (d *docWiden) widen(s *Server, r *http.Request) (int, string) {
+	body := map[string]any{"options": d.options, "scope": d.Scope}
+	ans := callWorkspaceIntegration(s, r, d.slug, d.Source, http.MethodPut, body, access.Connect, s.putIntegration)
+	if ans.Code >= 300 {
+		return ans.Code, ans.Error
+	}
+	s.Log.Info("settings change", "workspace", d.slug, "by", s.user(r), "change", "Looser: "+d.Looser())
+	return 0, ""
+}
+
+// withoutDoc is refs without ref (by its source and address), for putting
+// a document back off when its connection couldn't be widened.
+func withoutDoc(refs []agentrules.Reference, ref agentrules.Reference) []agentrules.Reference {
+	var out []agentrules.Reference
+	for _, x := range refs {
+		if !sameDoc(x, ref) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// sameDoc is whether a and b are the same document: source and address.
+func sameDoc(a, b agentrules.Reference) bool {
+	return strings.EqualFold(strings.TrimSpace(a.Source), strings.TrimSpace(b.Source)) && strings.TrimSpace(a.Address) == strings.TrimSpace(b.Address)
+}
+
+// repoWorkspaceSlug is the slug of repo's workspace, from what is kept (""
+// when it is in none or can't be told).
+func repoWorkspaceSlug(ctx context.Context, s *Server, repo string) string {
+	lv, err := s.readLevels(keptIDsOnly(ctx), repo, s.readRepoID(ctx, repo))
+	if err != nil || lv == nil {
+		return ""
+	}
+	return lv.slug
+}
+
+// repoWiden widens d's connection once its document is saved on repo's
+// Rules (was are the references before): when it can't be, the document
+// is taken off again, and it answers why, with its status.
+func repoWiden(s *Server, r *http.Request, repo string, d *docWiden, was []agentrules.Reference) (int, string) {
+	code, why := d.widen(s, r)
+	if why == "" {
+		return 0, ""
+	}
+	ref := d.ref
+	_, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
+		if !slices.ContainsFunc(was, func(x agentrules.Reference) bool { return sameDoc(x, ref) }) {
+			st.AgentReferences = withoutDoc(st.AgentReferences, ref)
+		}
+	})
+	if err != nil {
+		s.Log.Warn("rules for agents: couldn't take a document off after its connection couldn't be widened", "repo", repo, "err", err)
+		return http.StatusServiceUnavailable, why + " The document was added, but nothing reads it: remove it, then try again."
+	}
+	return code, why
+}
+
+// levelWidenStep is docWidenStep for the document f adds on the Rules of
+// c's level: only a workspace's own Rules read through its connections.
+func levelWidenStep(ctx context.Context, s *Server, r *http.Request, c *levelCall, sp levelSpot, f agentRulesForm) (*docWiden, string) {
+	ref, ok := f.newDoc()
+	if !ok || c.ref.Kind != levels.Org {
+		return nil, ""
+	}
+	return docWidenStep(ctx, s, r, ref, c.ref.ID, sp.slug, "")
+}
+
+// levelWiden is repoWiden for a workspace's own Rules: was are its
+// references before the save, at version v, put back when the connection
+// can't be widened.
+func levelWiden(ctx context.Context, s *Server, r *http.Request, c *levelCall, d *docWiden, was []agentrules.Reference, v int64) (int, string) {
+	code, why := d.widen(s, r)
+	if why == "" {
+		return 0, ""
+	}
+	login, id := s.userID(r)
+	ck, p := s.levelRulesChange(ctx, r, c, levels.References, was, len(was), []agentrules.Reference{}, v+1)
+	if p == nil {
+		p, _ = s.saveLevelChangesAs(ctx, heldBy{login: login, id: id}, c, ck)
+	}
+	if p != nil {
+		s.Log.Warn("rules for agents: couldn't take a document off after its connection couldn't be widened", "owner", c.target.Owner, "err", p.detail)
+		return http.StatusServiceUnavailable, why + " The document was added, but nothing reads it: remove it, then try again."
+	}
+	return code, why
+}

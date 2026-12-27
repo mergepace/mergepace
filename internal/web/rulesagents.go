@@ -243,6 +243,9 @@ type agentRulesView struct {
 	Stale                                    bool
 	Looser                                   []string
 	Confirm                                  string
+	// AskTitle and UseLabel are the question's line and yes button when
+	// they aren't the usual ones ("Let it read this document").
+	AskTitle, UseLabel                       string
 	NoSignIn                                 bool // adding references needs sign-in
 	Warning, Order                           string
 	MaxRules, MaxRefs                        int
@@ -874,6 +877,9 @@ type agentRulesForm struct {
 	refFiles   map[int]string
 	// newRef is a document or skill added in its panel, or put back by Undo.
 	newRef *agentrules.Reference
+	// widen is "Let it read this document" for the document it adds, when
+	// the workspace's connection may not read it yet (docwiden.go).
+	widen *docWiden
 }
 
 // readAgentRulesForm reads the posted form: rule fields are named by their
@@ -1115,7 +1121,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 		edit(v)
 	}
 	post := repoPath(repo) + "/rules/agent-rules"
-	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, Post: post}
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, UseLabel: v.UseLabel, Post: post}
 	switch {
 	case v.Stale:
 		res.Problem = panelStale
@@ -1292,6 +1298,19 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		problem(code, "Nothing was saved. "+why)
 		return
 	}
+	if ref, ok := f.newDoc(); ok {
+		d, why := docWidenStep(r.Context(), s, r, ref, "", repoWorkspaceSlug(r.Context(), s, repo), repo)
+		switch {
+		case why != "":
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
+			return
+		case d != nil && !d.may:
+			code, msg := d.refused()
+			problem(code, "Nothing was saved. "+msg)
+			return
+		}
+		f.widen = d
+	}
 	by, at := s.user(r), s.Now().UTC()
 	const (
 		saved = iota
@@ -1323,6 +1342,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		lines = agentRulesLooser(*st, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
+		if f.widen != nil {
+			lines = append(lines, f.widen.Looser())
+		}
 		if len(lines) > 0 && f.confirm != looserKey(lines) {
 			out = ask
 			return
@@ -1349,11 +1371,20 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	case out == ask:
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
 			v.Looser, v.Confirm = lines, looserKey(lines)
+			if f.widen != nil {
+				v.AskTitle, v.UseLabel = f.widen.Ask()+" Nothing is saved yet. This is looser:", docconnect.WidenLabel
+			}
 		})
 		return
 	case out == unchanged:
 		s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Unchanged = true })
 		return
+	}
+	if f.widen != nil {
+		if code, why := repoWiden(s, r, repo, f.widen, wasRefs); why != "" {
+			problem(code, "Nothing was saved. "+why)
+			return
+		}
 	}
 	for _, l := range lines {
 		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
