@@ -4,6 +4,7 @@ import (
 	"html"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -50,21 +51,55 @@ func TestLauncherTitle(t *testing.T) {
 	}
 }
 
-// sameLauncher flags the second launcher of one kind, roles and size only.
+// sameLauncher flags the second launcher of one kind, roles, size and account.
 func TestSameLauncher(t *testing.T) {
 	t.Parallel()
-	seen := map[string]string{}
+	seen := map[string][]seenLauncher{}
 	a := launcher.Launcher{Kind: "webhook", Role: launcher.RoleBuilder}
 	if got := sameLauncher(seen, a, "Webhook at a.example"); got != "" {
 		t.Errorf("first launcher flagged: %q", got)
 	}
 	if got := sameLauncher(seen, a, "Webhook at b.example"); !strings.HasPrefix(got, "Same as Webhook at a.example") {
-		t.Errorf("duplicate note = %q", got)
+		t.Errorf("duplicate note (neither has an account) = %q", got)
 	}
 	b := a
 	b.Tier = "strong"
 	if got := sameLauncher(seen, b, "Webhook at c.example"); got != "" {
 		t.Errorf("another size flagged: %q", got)
+	}
+}
+
+func TestSameLauncherAccounts(t *testing.T) {
+	t.Parallel()
+	base := launcher.Launcher{Kind: "claude-code", Role: launcher.RoleBuilder}
+	with := func(login string, id int64) launcher.Launcher {
+		l := base
+		l.RunsAs, l.RunsAsID = login, id
+		return l
+	}
+	for _, c := range []struct {
+		name string
+		a, b launcher.Launcher
+		same bool
+	}{
+		{"different logins", with("octo", 0), with("hubot", 0), false},
+		{"different IDs", with("octo", 1), with("octo", 2), false},
+		{"same ID, renamed login", with("octo", 1), with("octocat", 1), true},
+		{"same login, different case", with("Octo", 0), with("octo", 0), true},
+		{"ID wins over login", with("octo", 1), with("OCTO", 2), false},
+		{"only one has an account", with("octo", 1), with("", 0), false},
+		{"only one has a login", with("octo", 0), with("", 0), false},
+		{"neither has one", with("", 0), with("", 0), true},
+	} {
+		seen := map[string][]seenLauncher{}
+		sameLauncher(seen, c.a, "One")
+		got := sameLauncher(seen, c.b, "Two")
+		if (got != "") != c.same {
+			t.Errorf("%s: note = %q, want same=%v", c.name, got, c.same)
+		}
+		if c.same && c.b.RunsAs != "" && !strings.Contains(got, "("+c.b.RunsAs+")") {
+			t.Errorf("%s: note doesn't name the account: %q", c.name, got)
+		}
 	}
 }
 
@@ -168,5 +203,43 @@ func TestTestFailureTextSaysChange(t *testing.T) {
 		if !strings.Contains(got, "under Change on this row") || strings.Contains(got, "Remove") {
 			t.Errorf("testFailureText(%q) = %q", d, got)
 		}
+	}
+}
+
+// #1509: a connection whose account is known says "Runs as <login>" on its
+// row; one whose account isn't known says nothing.
+func TestLauncherRowRunsAs(t *testing.T) {
+	t.Parallel()
+	_, app, db, _, _ := connSite(t)
+	db.mu.Lock()
+	a := db.saved["l-b"]
+	a.RunsAs, a.RunsAsID = "octo-bot", 77
+	db.saved["l-b"] = a
+	for id, l := range db.saved {
+		if id != "l-b" {
+			l.RunsAs, l.RunsAsID = "", 0
+			db.saved[id] = l
+		}
+	}
+	db.mu.Unlock()
+	seenWith, seenWithout := false, false
+	for _, st := range app.launcherStatuses(t.Context(), "acme/app", time.Now()) {
+		has := slices.Contains(st.Also, "Runs as octo-bot")
+		if st.Name == "l-b" {
+			seenWith = true
+			if !has {
+				t.Errorf("l-b has no Runs as line: %v", st.Also)
+			}
+			continue
+		}
+		seenWithout = true
+		for _, x := range st.Also {
+			if strings.HasPrefix(x, "Runs as ") {
+				t.Errorf("%s says %q with no known account", st.Name, x)
+			}
+		}
+	}
+	if !seenWith || !seenWithout {
+		t.Fatalf("rows missing: with=%v without=%v", seenWith, seenWithout)
 	}
 }
