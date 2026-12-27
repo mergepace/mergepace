@@ -252,7 +252,7 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 		}
 		return n, ""
 	case []string:
-		if list := entries(text); len(list) > 0 {
+		if list := Entries(text); len(list) > 0 {
 			return list, ""
 		}
 		if s == levels.RiskyFiles {
@@ -305,9 +305,9 @@ func putAgents(key, text string, v levels.AgentRange) (any, string) {
 // putDetection sets the accounts or the branches of agents.
 func putDetection(key, text string, v levels.Detection) (any, string) {
 	if key == "agent_detection.accounts" {
-		v.Authors = entries(text)
+		v.Authors = Entries(text)
 	} else {
-		v.BranchPrefixes = entries(text)
+		v.BranchPrefixes = Entries(text)
 	}
 	return v, ""
 }
@@ -315,7 +315,7 @@ func putDetection(key, text string, v levels.Detection) (any, string) {
 // putStatuses reads trusted statuses, one a line; v are those saved.
 func putStatuses(text string, v []config.TrustedStatus) (any, string) {
 	out := []config.TrustedStatus{}
-	for _, line := range entries(text) {
+	for _, line := range Entries(text) {
 		i := strings.LastIndex(line, ":")
 		if i < 1 || strings.TrimSpace(line[i+1:]) == "" {
 			return nil, "Write each status as its name, a colon and the account that posts it, like ci/build: build-bot."
@@ -345,7 +345,7 @@ func putMap(key, text string) (any, string) {
 		return out, ""
 	}
 	out := map[string]string{}
-	for _, line := range entries(text) {
+	for _, line := range Entries(text) {
 		k, x, ok := strings.Cut(line, ":")
 		if k, x = strings.TrimSpace(k), strings.TrimSpace(x); !ok || k == "" || x == "" {
 			return nil, "Write each line as a name, a colon and its value."
@@ -444,9 +444,9 @@ func wholeNumber(text string) (any, string) {
 	return n, ""
 }
 
-// entries are the lines of a list, trimmed, without empty ones or a second
+// Entries are the lines of a list, trimmed, without empty ones or a second
 // copy of the same.
-func entries(text string) []string {
+func Entries(text string) []string {
 	var out []string
 	for line := range strings.Lines(text) {
 		if line = strings.TrimSpace(line); line != "" && !slices.Contains(out, line) {
@@ -625,7 +625,7 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 	case "merge.agent_checks":
 		p.AgentChecks = text == on
 	case "merge.needs_no_tests":
-		p.NeedsNoTests = folderPatterns(entries(text))
+		p.NeedsNoTests = folderPatterns(Entries(text))
 	case "merge.risky":
 		kind, count, _ := strings.Cut(text, ":")
 		n, err := strconv.Atoi(count)
@@ -718,7 +718,7 @@ func putChecklist(key, text string, s prchecks.Settings) (any, string) {
 		if l == nil {
 			return nil, pickOne
 		}
-		*l = entries(text)
+		*l = Entries(text)
 	}
 	if err := s.Problem(); err != nil {
 		return nil, err.Error()

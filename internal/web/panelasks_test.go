@@ -15,7 +15,6 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // panelAsks says for every question of a repository's panels whether a change
@@ -163,7 +162,7 @@ var panelAsks = []struct {
 // askedElsewhere are the questions the table can't change on this test site.
 var askedElsewhere = map[string]string{
 	"sources.builtin": "needs the database's own list", "quiet_hours.start": "part of quiet_hours", "quiet_hours.end": "part of quiet_hours", "quiet_hours.days": "part of quiet_hours",
-	"recovery.helper": "one choice here", "app_errors.helper_sees": "TestPanelKeepsTheNarrowRules", "risky_found_off": "TestPanelKeepsTheNarrowRules", "ci.trusted_statuses": "TestPanelTrustedStatusNeedsItsAccount",
+	"recovery.helper": "one choice here", "app_errors.helper_sees": "TestPanelKeepsTheNarrowRules", "risky_found_off": "TestPanelKeepsTheNarrowRules", "ci.trusted_statuses": "TestPanelTrustedStatusNeedsItsAccount", "kinds": "TestReviewersForSomeFiles",
 }
 
 func TestPanelAsksWhatTodayAsks(t *testing.T) {
@@ -281,25 +280,6 @@ func TestPanelAsksWithoutLevels(t *testing.T) {
 	}
 	if tried < 50 {
 		t.Errorf("only %d questions tried", tried)
-	}
-}
-
-// What a kind of work is shows closed: one line for each, or None.
-func TestPanelShowsKinds(t *testing.T) {
-	t.Parallel()
-	p := newPanelSite(t)
-	wantIn(t, "none", panelText(p.open("z_kinds")), "None")
-	p.hl.fakeLevels.set(&p.hl.fakeLevels.repo, levelsRepo, levels.Kinds, levels.Entry{Value: []reviewkinds.Kind{
-		{Name: "Database", Files: []string{"db/**", "*.sql"}, Text: "Locks", Size: reviewkinds.SizeStrong, Builders: &reviewkinds.Builders{On: true}},
-		{Name: "Design", Files: []string{"ui/**"}, Text: "Looks", Size: reviewkinds.SizeStandard, Advice: true},
-	}})
-	body := p.open("z_kinds")
-	wantIn(t, "kinds", panelText(body), "Database: 2 file patterns, needed, builders told", "Design: 1 file pattern, advice only, builders not told")
-	form := panelForm(body)
-	form.Set("kinds", "Database: gone")
-	p.hx(http.MethodPost, "/r/acme/app/panel/z_kinds", form)
-	if got, _ := p.saved(levels.Kinds).([]reviewkinds.Kind); len(got) != 2 {
-		t.Errorf("a panel wrote kinds: %+v", got)
 	}
 }
 

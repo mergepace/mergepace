@@ -156,7 +156,7 @@ On **Agents › Who does what**, every row starts with when that agent runs, whe
 | Builders | When a task is free |
 | Reviewers | Before a merge |
 | Planner | After a merge |
-| Security reviewer | Once a week, or after a risky merge |
+| Security check after merging | Once a week, or after a risky merge |
 | QA tester | After a deploy, or once a day |
 | Docs writer | After a merge |
 | Issue sorter | When an outsider opens an issue |
@@ -164,6 +164,21 @@ On **Agents › Who does what**, every row starts with when that agent runs, whe
 | AI helper | When something is stuck |
 
 Only reviewers look at a pull request before it merges. The other agents can't hold a merge. Their panels say so, and where to go instead: for a look before a merge, the Reviewers panel; for docs that must change with the code, the rule check for docs on Knowledge.
+
+## Reviewers for some files
+
+Beside the general reviewer, a reviewer can look for one thing: security, database changes, design, tests, API compatibility, dependencies or speed. All are off until an admin turns one on.
+
+Open **Agents › Reviewers** and press **Add one**. The ones that fit your repository come first, each with why and how many of your last merged pull requests it would have read. Pick one and press **Turn on**.
+
+- **Which pull requests:** those that change its files, or every one if you pick that.
+- **Its approval is needed** on top of your merge rules, so turning one on only makes merging stricter. Pick **Advice only** to have it write what it finds and hold nothing.
+- **Builders** get its text too, with tasks on its files.
+- Each pull request it reads is one more run, from your own agent plan.
+
+Press one that is on to change its files, what it looks for or which agent does it, or to turn it off. Anything that makes a review looser is listed first, and you say yes to it.
+
+This isn't the **Security check after merging**, which looks at what has already merged and can't hold a merge.
 
 ## How agents start
 

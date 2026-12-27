@@ -647,7 +647,7 @@ var defs = append([]Def{
 		why:     func(v any) error { return config.QAURLError(v.(string)) }},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.SecurityLevel reads it), never as not set.
-	rankedDef(Security, "Security reviewer", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: repositories can only move towards off", config.SecurityLevels, config.CleanSecurity),
+	rankedDef(Security, "Security check after merging", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: repositories can only move towards off", config.SecurityLevels, config.CleanSecurity),
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.TriageLevel reads it), never as not set.
 	rankedDef(Triage, "Triage agent", "triage in the server's .mergepace.yml", "off or on", "off, then on: repositories can only turn it off", config.TriageLevels, config.CleanTriage),
