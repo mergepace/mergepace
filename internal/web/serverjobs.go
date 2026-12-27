@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/readfail"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -417,6 +418,8 @@ type BranchPushStore interface {
 	SaveBranchPush(ctx context.Context, repo, branch string, at time.Time) error
 	DropBranchPush(ctx context.Context, repo, branch string) error
 	BranchPushes(ctx context.Context, repo, branch string) (map[string]time.Time, error)
+	// PushesUnder is savework.Pushes': the saved branches to delete (#1471).
+	PushesUnder(ctx context.Context, repo, prefix string, before time.Time, most int) ([]savework.Push, error)
 }
 
 // ReplayListStore keeps each repository's kept list for the Report

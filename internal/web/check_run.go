@@ -61,6 +61,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		}
 		return 0, checkNotTried
 	}
+	if errors.Is(err, errSavedBranch) {
+		return 0, checkNotTried // unfinished edits: no check at all, so nothing says they may merge
+	}
 	var ge *github.Error
 	if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
 		return 0, checkNotTried // the pull request is gone, or the app was removed

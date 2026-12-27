@@ -291,6 +291,8 @@ var agentsFeatures = []Feature{
 	{ID: "addagent", Of: "connections", Name: "Add an agent", Line: "A chat app, a routine, a computer, your CI or a webhook.",
 		Words: w("add new agent connect first second set up install"), About: "Pick where it runs. Each way shows what to copy and checks that it connected.",
 		Routes: r("agents/ci-file", "agents/launcher-new", "agents/routine")},
+	rare("connections", "z_save", "Save work as it goes", "Edits go to a branch of their own, so a run that stops loses little.", "saved save unfinished lost work branch credits crash stops backup",
+		onOff("save_work", "Save it?")),
 	{ID: "z_team", Of: "connections", Name: "A ready-made team", Line: "Just you, a small team or a full one, in one press.",
 		Words: w("team just me small full roles"), Routes: r("agents/team")},
 	{ID: "keys", Name: "Access keys", Line: "For agents that run commands instead of signing in.", Page: Agents, Section: "Set up",

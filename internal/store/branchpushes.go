@@ -5,6 +5,10 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // BranchPushKeep is how long a branch's last push is kept: a leftover
@@ -65,6 +69,23 @@ func (db *DB) BranchPushes(ctx context.Context, repo, branch string) (map[string
 		out[b] = at.UTC()
 	}
 	return out, rows.Err()
+}
+
+// PushesUnder lists the branches that start with prefix and were last
+// pushed before before, the oldest first, at most most: of repo, or of
+// every repository when repo is "" (the saved branches, internal/savework).
+func (db *DB) PushesUnder(ctx context.Context, repo, prefix string, before time.Time, most int) ([]savework.Push, error) {
+	rows, err := db.pool.Query(ctx, `SELECT repo, branch, pushed_at FROM branch_pushes
+		WHERE ($1 = '' OR repo = $1) AND starts_with(branch, $2) AND pushed_at < $3
+		ORDER BY pushed_at, repo, branch LIMIT $4`, strings.ToLower(repo), prefix, before.UTC(), max(most, 0))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p savework.Push, err error) {
+		err = row.Scan(&p.Repo, &p.Branch, &p.At)
+		p.At = p.At.UTC()
+		return p, err
+	})
 }
 
 // BranchTry is Mergepace's tries to merge the base branch into one head of

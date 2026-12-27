@@ -61,6 +61,8 @@ var LockSettings = []struct {
 	{"tasks.planner_tasks", true},
 	// prompts.about_code: off is stricter (agents are sent less).
 	{"prompts.about_code", true},
+	// save_work: off is stricter (nothing is pushed to the repository).
+	{"save_work", true},
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},

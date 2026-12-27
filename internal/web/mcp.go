@@ -354,6 +354,8 @@ type withRepo struct {
 	TaskText string `json:"task_text,omitempty"`
 	// Branch is the branch to work on, when a task is assigned.
 	Branch string `json:"branch,omitempty"`
+	// Where the claim's work is saved as it goes (savedWork).
+	savedPart
 	// SettingsFrom is the level the instructions come from (locked: true
 	// when it locks them); not set until settings at levels are read.
 	SettingsFrom *levelOut `json:"settings_from,omitempty"`
@@ -368,8 +370,9 @@ type withRepo struct {
 // told with it.
 func assignedAnswer(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withRepo {
 	kinds := assignedKinds(ctx, s, repo, res)
+	saved := s.savedWork(ctx, repo, res)
 	return withRepo{mustReadPart: mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), Repo: repo, Result: res,
-		Instructions: withKinds(withRelease(res, s.handoutInstructions(repo, res)), kinds), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
+		Instructions: withKinds(withRelease(res, saved.told(s.handoutInstructions(repo, res))), kinds), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res), savedPart: saved,
 		SettingsFrom: s.instructionsFrom(repo, res), kindsPart: kindsPart{kinds}, rulesPart: s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
 }
 

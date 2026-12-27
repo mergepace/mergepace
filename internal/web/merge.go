@@ -56,6 +56,23 @@ func (e *closedError) Error() string { return errClosed.Error() }
 
 func (e *closedError) Is(target error) bool { return target == errClosed }
 
+// errSavedBranch means the pull request was opened from a saved branch: a
+// run's unfinished edits (savework.Named), which are never judged, checked
+// or merged.
+var errSavedBranch = errors.New("opened from a saved branch")
+
+// notJudged is why nothing is decided about pr of repo, or nil: it is no
+// longer open, or it is a saved branch's.
+func notJudged(repo string, pr github.PullDetail) error {
+	switch {
+	case pr.State != "open" || pr.Merged:
+		return prClosed(pr)
+	case pr.Head.Repo != nil && fromSavedBranch(repo, pr.Head.Repo.FullName, pr.Head.Ref):
+		return errSavedBranch
+	}
+	return nil
+}
+
 // prClosed is the error for a pull request that is no longer open.
 func prClosed(pr github.PullDetail) error { return &closedError{merged: pr.Merged, tasks: prTasks(pr)} }
 
@@ -565,7 +582,9 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	if pr.State != "open" || pr.Merged {
 		s.noteLateAgentMerge(repo, pr, cfg)
-		return mergerule.Facts{}, time.Time{}, prClosed(pr)
+	}
+	if err := notJudged(repo, pr); err != nil {
+		return mergerule.Facts{}, time.Time{}, err
 	}
 	who.said = prchecks.SaidIn(pr.Body)
 	f := mergerule.Facts{Number: number, Head: pr.Head.SHA, Lines: pr.Additions + pr.Deletions, Added: pr.Additions, Draft: pr.Draft, Alerts: -1}
@@ -2258,8 +2277,8 @@ func (s *Server) levelsNotYet(ctx context.Context, repo string, number int, why 
 	if err != nil {
 		return mergeAnswer{}, err
 	}
-	if pr.State != "open" || pr.Merged {
-		return mergeAnswer{}, prClosed(pr)
+	if err := notJudged(repo, pr); err != nil {
+		return mergeAnswer{}, err
 	}
 	text := why.Error()
 	ans := mergeAnswer{Repo: repo, PR: number, Head: pr.Head.SHA, Checked: s.Now(), Draft: pr.Draft}
@@ -2467,5 +2486,5 @@ func (s *Server) forgetMerge(repo string) {
 // gets one, #2124). Trying again changes nothing, so it isn't retried
 // (#2009).
 func undecidable(err error) bool {
-	return errors.Is(err, github.ErrTooManyReviews) || errors.Is(err, errTooManyClaims) || errors.Is(err, errNoDatabase)
+	return errors.Is(err, github.ErrTooManyReviews) || errors.Is(err, errTooManyClaims) || errors.Is(err, errNoDatabase) || errors.Is(err, errSavedBranch)
 }

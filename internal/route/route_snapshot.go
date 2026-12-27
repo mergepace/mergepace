@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // Invalidate drops the cached view of repo, so the next decision reads the
@@ -228,7 +229,7 @@ func (r *Router) Changed(repo string, c Change) (wait time.Duration, follow bool
 	}
 	p := r.partsFor(key)
 	before := p.gen
-	if c.Pull != nil {
+	if c.Pull != nil && !fromSaved(*c.Pull) {
 		p.gen[partPulls]++
 		if r.cachedLocked(key) == nil && r.last[key] == nil || len(p.pend) >= maxCarried {
 			// Nothing to put it in (the next read lists them all), or too
@@ -269,6 +270,16 @@ func (r *Router) Changed(repo string, c Change) (wait time.Duration, follow bool
 	}
 	p.followed = true
 	return max(p.settle.Sub(now), 0), true
+}
+
+// fromSaved reports whether p was opened from a saved branch of its own
+// repository (savework.Named): a run's unfinished edits, not work handed in.
+func fromSaved(p codehost.Change) bool { return !p.FromFork && savework.Named(p.Head) }
+
+// withoutSaved is open without the pull requests someone opened from a saved
+// branch: they hold no files, count as nobody's work and get no reviewer.
+func withoutSaved(open []codehost.Change) []codehost.Change {
+	return slices.DeleteFunc(slices.Clone(open), fromSaved)
 }
 
 // newestCarried is each carried pull request's newest copy (latest updated,
@@ -890,6 +901,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 		if open, err = r.SrcOf(repo).OpenChanges(ctx, owner, name); err != nil {
 			return nil, err
 		}
+		open = withoutSaved(open)
 		snap.partAt[partPulls] = now
 		fresh[partPulls] = true
 		r.mu.Lock()

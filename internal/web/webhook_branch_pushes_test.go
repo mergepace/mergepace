@@ -5,11 +5,14 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // fakeBranchPushes is a BranchPushStore in memory; fail makes every call
@@ -59,6 +62,23 @@ func (f *fakeBranchPushes) BranchPushes(_ context.Context, repo, branch string) 
 			out[b] = at
 		}
 	}
+	return out, nil
+}
+
+func (f *fakeBranchPushes) PushesUnder(_ context.Context, repo, prefix string, before time.Time, _ int) ([]savework.Push, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return nil, errors.New("down")
+	}
+	var out []savework.Push
+	for k, at := range f.pushes {
+		r, b, _ := strings.Cut(k, " ")
+		if (repo == "" || r == strings.ToLower(repo)) && strings.HasPrefix(b, prefix) && at.Before(before) {
+			out = append(out, savework.Push{Repo: r, Branch: b, At: at})
+		}
+	}
+	slices.SortFunc(out, func(a, b savework.Push) int { return a.At.Compare(b.At) }) // the oldest first, as the database gives them
 	return out, nil
 }
 

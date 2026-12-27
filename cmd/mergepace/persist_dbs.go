@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/principles"
+	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
@@ -485,6 +486,14 @@ func (d branchPushesDB) BranchPushes(ctx context.Context, repo, branch string) (
 		return nil, errNoDB
 	}
 	return db.BranchPushes(ctx, repo, branch)
+}
+
+func (d branchPushesDB) PushesUnder(ctx context.Context, repo, prefix string, before time.Time, most int) ([]savework.Push, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db.PushesUnder(ctx, repo, prefix, before, most)
 }
 
 // deployDB is the deploy facts in the database (deploy.Store). Until the

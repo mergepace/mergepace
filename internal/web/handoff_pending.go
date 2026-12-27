@@ -7,11 +7,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // Pending hand-offs (#6256, part 2 of #6213). A builder that pushed its
@@ -158,4 +163,114 @@ func (s *Server) handoutBranch(repo string, res route.Result) string {
 		return res.ContinueBranch
 	}
 	return s.branchOf(repo, res)
+}
+
+// Saved work (docs/design/resume/README.md, section 1; #1471). While
+// save_work is on, the answer that hands out a task also names the claim's
+// saved branch and the files it may save (savedPart), which the saving
+// script reads (internal/savework). The branch is deleted when the task's
+// pull request merges or its issue closes (cleanSavedBranches, from the
+// webhook), and otherwise savework.KeepBranch after its last push
+// (savedBranchesJob). It is never work handed in: a hand-off from it is
+// refused (handoffBranchOK), and a pull request someone opens from it gets
+// no reviewer and no merge check, and never merges (errSavedBranch).
+
+// savedPart is what a hand-out's answer says about saving the claim's work:
+// nothing while saving is off.
+type savedPart struct {
+	// SavedBranch is where the saving script pushes the run's edits.
+	SavedBranch string `json:"saved_branch,omitempty"`
+	// SavePaths are the files it may save: the claim's.
+	SavePaths []string `json:"save_paths,omitempty"`
+}
+
+// savedBranchLine tells an agent whose claim has a saved branch what it is.
+const savedBranchLine = "A script saves your unfinished edits to saved_branch as you go: never push to it or open a pull request from it."
+
+// told is instructions with savedBranchLine, when there is a saved branch.
+func (p savedPart) told(instructions string) string {
+	if p.SavedBranch == "" {
+		return instructions
+	}
+	return strings.TrimSpace(instructions + " " + savedBranchLine)
+}
+
+// savedWork is res's savedPart. A claim gets a saved branch only while
+// save_work is on for repo and Mergepace can delete it later: on the main
+// code host, with the branch remembered in the database before it is named.
+// Anything else, or anything that can't be read, saves nothing (fail
+// closed).
+func (s *Server) savedWork(ctx context.Context, repo string, res route.Result) savedPart {
+	if res.Status != route.Assigned || res.Task == nil || res.Lease == nil || len(res.Lease.Paths) == 0 ||
+		s.BranchPushes == nil || s.revertHost() == nil || sourceElsewhere(s.Router, repo) != nil {
+		return savedPart{}
+	}
+	read := func() (*levelsRead, error) { return s.readLevels(ctx, repo, s.readRepoID(ctx, repo)) }
+	if !onAtLevels(s.Router, repo, s.Settings != nil, read, config.Config.SaveWorkIn, levels.SaveWorkOn) {
+		return savedPart{}
+	}
+	l := res.Lease
+	b, err := s.savedBranches().Name(ctx, repo, res.Task.Ref, l.ID, l.Granted, s.Now())
+	if err != nil {
+		s.Log.Warn("saved work: couldn't remember the claim's saved branch, so none is named", "repo", repo, "task", res.Task.Ref, "err", err)
+		return savedPart{}
+	}
+	return savedPart{SavedBranch: b, SavePaths: l.Paths}
+}
+
+// savedBranches names saved branches and deletes them on the code host.
+func (s *Server) savedBranches() savework.Cleaner {
+	return savework.Cleaner{Pushes: s.BranchPushes, Delete: func(ctx context.Context, repo, branch string) error {
+		h := s.revertHost()
+		if h == nil || sourceElsewhere(s.Router, repo) != nil {
+			return codehost.ErrUnsupported
+		}
+		id, err := s.checkRepoID(ctx, repo, false)
+		if err != nil {
+			return err
+		}
+		return h.DeleteBranch(ctx, id, branch)
+	}}
+}
+
+// fromSavedBranch reports whether a pull request of repo from headRepo's
+// branch was opened from one of repo's saved branches. A fork's branch isn't
+// one, whatever its name.
+func fromSavedBranch(repo, headRepo, branch string) bool {
+	return strings.EqualFold(headRepo, repo) && savework.Named(branch)
+}
+
+// cleanSavedBranches deletes the saved branches of repo's tasks, whose pull
+// request merged or whose issue closed, in the background: the webhook
+// doesn't wait for the host. What fails is left to savedBranchesJob.
+func (s *Server) cleanSavedBranches(repo string, tasks []string) {
+	if s.BranchPushes == nil || len(tasks) == 0 {
+		return
+	}
+	s.goBackground("a finished task's saved branches", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), changeTimeout)
+		defer cancel()
+		if err := s.savedBranches().Clean(ctx, repo, tasks, s.Now()); err != nil {
+			s.Log.Warn("saved work: couldn't delete a finished task's saved branches; it is tried again later", "repo", repo, "err", err)
+		}
+	})
+}
+
+// savedBranchesEvery is how often old saved branches are looked for, and
+// savedBranchesNext when there were more than one look deletes.
+const savedBranchesEvery, savedBranchesNext = time.Hour, time.Minute
+
+// savedBranchesJob is the server-wide job that deletes saved branches
+// savework.KeepBranch after their last push, whatever save_work is by then.
+func savedBranchesJob(s *Server) duework.Job {
+	return duework.Job{Name: "saved-branches", Loop: true, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {
+		more, err := s.savedBranches().Sweep(ctx, now)
+		if err != nil {
+			s.Log.Warn("saved work: couldn't delete every old saved branch; it is tried again later", "err", err)
+		}
+		if more {
+			return now.Add(savedBranchesNext), nil
+		}
+		return now.Add(savedBranchesEvery), nil
+	}}
 }

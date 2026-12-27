@@ -407,6 +407,8 @@ func noun(s Setting) string {
 		return "kinds of work"
 	case AboutCode:
 		return "what agents know about your code"
+	case SaveWork:
+		return "save work as it goes"
 	}
 	return strings.ToLower(string(s))
 }
@@ -454,7 +456,7 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train, TrainsAtOnce, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, TrainsAtOnce, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode, SaveWork:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
@@ -612,6 +614,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.MustReadNotReceivedChoices, config.CleanMustReadNotReceived(v.(string))), true
 	case AboutCode:
 		return -slices.Index(config.AboutCodeChoices, config.CleanAboutCode(v.(string))), true
+	case SaveWork:
+		return -slices.Index(config.SaveWorkChoices, config.CleanSaveWork(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -781,6 +785,7 @@ var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
 	PlannerTasks:        plannerTasksLines,
 	MustReadNotReceived: mustReadLines,
 	AboutCode:           aboutCodeLines,
+	SaveWork:            saveWorkLines,
 	Kinds:               kindsLines,
 }
 
@@ -796,11 +801,16 @@ func aboutCodeLines(c *change, d Def, b, a Resolved) {
 		v, _ := r.Value.(string)
 		return config.CleanAboutCode(v)
 	}
-	was, now := read(b), read(a)
+	switchLines(c, d, read(b), read(a), settings.AboutCodeLooser)
+}
+
+// switchLines adds the lines of an on or off setting that goes from was to
+// now: looser's "Looser:" lines, else one line saying what it was and is.
+func switchLines(c *change, d Def, was, now string, looser func(was, now string) []string) {
 	if was == now {
 		return // the same in force, written differently
 	}
-	if lines := settings.AboutCodeLooser(was, now); len(lines) > 0 {
+	if lines := looser(was, now); len(lines) > 0 {
 		for _, l := range lines {
 			c.looserLine(l)
 		}
@@ -1186,7 +1196,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, TrainsAtOnce, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, MustReadNotReceived:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, SaveWork, MustReadNotReceived:
 		return true
 	}
 	return false
