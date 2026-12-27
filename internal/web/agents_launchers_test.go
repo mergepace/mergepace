@@ -4,6 +4,7 @@ import (
 	"html"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"text/template"
@@ -202,5 +203,43 @@ func TestTestFailureTextSaysChange(t *testing.T) {
 		if !strings.Contains(got, "under Change on this row") || strings.Contains(got, "Remove") {
 			t.Errorf("testFailureText(%q) = %q", d, got)
 		}
+	}
+}
+
+// #1509: a connection whose account is known says "Runs as <login>" on its
+// row; one whose account isn't known says nothing.
+func TestLauncherRowRunsAs(t *testing.T) {
+	t.Parallel()
+	_, app, db, _, _ := connSite(t)
+	db.mu.Lock()
+	a := db.saved["l-b"]
+	a.RunsAs, a.RunsAsID = "octo-bot", 77
+	db.saved["l-b"] = a
+	for id, l := range db.saved {
+		if id != "l-b" {
+			l.RunsAs, l.RunsAsID = "", 0
+			db.saved[id] = l
+		}
+	}
+	db.mu.Unlock()
+	seenWith, seenWithout := false, false
+	for _, st := range app.launcherStatuses(t.Context(), "acme/app", time.Now()) {
+		has := slices.Contains(st.Also, "Runs as octo-bot")
+		if st.Name == "l-b" {
+			seenWith = true
+			if !has {
+				t.Errorf("l-b has no Runs as line: %v", st.Also)
+			}
+			continue
+		}
+		seenWithout = true
+		for _, x := range st.Also {
+			if strings.HasPrefix(x, "Runs as ") {
+				t.Errorf("%s says %q with no known account", st.Name, x)
+			}
+		}
+	}
+	if !seenWith || !seenWithout {
+		t.Fatalf("rows missing: with=%v without=%v", seenWith, seenWithout)
 	}
 }
