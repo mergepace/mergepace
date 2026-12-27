@@ -144,10 +144,10 @@ func (r Run) Usage(w Weights) (float64, bool) {
 // lower is s trimmed and in lower case.
 func lower(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-// runCall says whether e is an agent's call to Mergepace that makes or
-// extends a run (as stats counts them). Mergepace's own release of a
+// RunCall says whether e is an agent's call to Mergepace that makes or
+// extends a run, here and in the stats. Mergepace's own release of a
 // silent start's claim isn't.
-func runCall(e events.Event) bool {
+func RunCall(e events.Event) bool {
 	switch e.Kind {
 	case events.TaskAsked, events.CanMerge, events.ClaimGranted:
 	case events.ClaimReleased:
@@ -232,7 +232,7 @@ func Attribute(starts []Start, evs []events.Event, reports []StoredReport, now t
 	tookTask, approved := map[string]bool{}, map[string]bool{}
 	visits := map[string]*tally{}
 	for _, e := range list {
-		if !runCall(e) {
+		if !RunCall(e) {
 			continue
 		}
 		stable := agentname.Stable(e.Agent)

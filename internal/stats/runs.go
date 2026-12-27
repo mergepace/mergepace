@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // Run limits (design, "Runs" and "Wasted work").
@@ -103,21 +104,8 @@ type AgentRunDay struct {
 }
 
 // runCall says whether e is an agent's call to Mergepace that makes or
-// extends a run. Mergepace's own release of a silent start's claim isn't.
-func runCall(e Event) bool {
-	switch e.Kind {
-	case events.TaskAsked, events.CanMerge, events.ClaimGranted:
-	case events.ClaimReleased:
-		if strings.TrimSpace(e.Detail) == "start_silent" {
-			return false
-		}
-	default:
-		if !events.IsApproval(e.Kind) {
-			return false
-		}
-	}
-	return strings.TrimSpace(e.Agent) != ""
-}
+// extends a run, as usage counts them (usage.RunCall).
+func runCall(e Event) bool { return usage.RunCall(e.Event) }
 
 // runTally is a run being built.
 type runTally struct {
