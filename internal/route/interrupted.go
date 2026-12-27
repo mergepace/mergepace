@@ -311,3 +311,10 @@ func (r *Router) markStopped(ctx context.Context, repo string, snap *snapshot, t
 	}
 	return out, nil
 }
+
+// SetAsideForStops says t waits for a person because its runs stopped
+// interrupted.Most times in a row with nothing new pushed (markStopped),
+// not because builders gave it back. Its Queued.WaitsFor is GivenBackWaits
+// all the same (the same hold and the same Hand it out again): pages use
+// this to say what happened.
+func (t Task) SetAsideForStops() bool { return t.givenBack < 0 }

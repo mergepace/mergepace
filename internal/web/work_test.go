@@ -511,3 +511,25 @@ func TestWorkMergedTodayIsTheViewersDay(t *testing.T) {
 		}
 	}
 }
+
+// On the Work board a task set aside for its runs that stopped says so,
+// not that agents gave it back (#1467); one given back still says that.
+func TestWorkQueueNoteStoppedTask(t *testing.T) {
+	t.Parallel()
+	_, app, _ := stoppedSite(t)
+	q, err := app.Router.Queue(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(q.Tasks, func(x route.Queued) bool { return x.Ref == "#55" })
+	if i < 0 {
+		t.Fatalf("#55 not queued: %+v", q.Tasks)
+	}
+	note, state := workQueueNote(liveData{}, q.Tasks[i], 1)
+	if note != "Its runs stopped 3 times in a row with nothing new pushed: hand it out again or close it" || state != ui.StateStop {
+		t.Fatalf("stopped: %q %q", note, state)
+	}
+	if note, _ := workQueueNote(liveData{}, route.Queued{WaitsFor: route.GivenBackWaits}, 1); note != "Agents gave it back twice: hand it out again or close it" {
+		t.Fatalf("given back: %q", note)
+	}
+}

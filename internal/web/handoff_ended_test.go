@@ -2,13 +2,13 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/interrupted"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/usage"
