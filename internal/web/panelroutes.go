@@ -177,7 +177,7 @@ func panelOffered(ctx context.Context, s *Server, sp panelSpot, f featurelist.Fe
 		return noTestsOffered(ctx, s, sp)
 	}
 	if f.ID == "errors" || f.Of == "errors" {
-		return errorsOffered(s, sp) || f.ID == "errors" && errorToolConnected(s, sp.repo)
+		return errorsOffered(s, sp) || f.ID == "errors" && errorToolConnected(ctx, s, sp.repo)
 	}
 	return true
 }

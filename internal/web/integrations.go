@@ -1606,11 +1606,11 @@ func errorToolConnection(s *Server, ctx context.Context, repo string) (*store.Co
 
 // errorToolConnected reports whether repo has an error tool, from saved data;
 // false when that can't be read.
-func errorToolConnected(s *Server, repo string) bool {
+func errorToolConnected(ctx context.Context, s *Server, repo string) bool {
 	if repo == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), pageWait(taskSourcesReadWait))
+	ctx, cancel := context.WithTimeout(ctx, pageWait(taskSourcesReadWait))
 	defer cancel()
 	conn, err := errorToolConnection(s, ctx, repo)
 	return err == nil && conn != nil

@@ -379,12 +379,9 @@ func (p *panelSave) refused(changes []panels.Change) string {
 				if list[j].ByID != 0 {
 					continue
 				}
-				if p.s.GitHub == nil {
-					return ciLookupDown
-				}
-				id, err := p.s.GitHub.UserID(p.ctx, list[j].By)
-				if err != nil {
-					return "Mergepace couldn't find the account " + list[j].By + ". Type the account that posts the status, or try again in a minute."
+				id, why, code := statusAccount(p.ctx, p.s, list[j].By)
+				if code != 0 {
+					return why
 				}
 				list[j].ByID = id
 			}

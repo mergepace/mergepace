@@ -190,13 +190,26 @@ func (c *findCall) features(q string) []find.Thing {
 	}
 	spots = append(spots, panelSpot{})
 	operator := operatorKept(c.s, c.r)
-	spotOf := func(f featurelist.Feature) (panelSpot, bool) {
+	type place struct {
+		sp panelSpot
+		ok bool
+	}
+	found := map[string]place{} // each is looked up once
+	look := func(f featurelist.Feature) (panelSpot, bool) {
 		for _, sp := range spots {
 			if _, ok := sp.feature(c.ctx, c.s, f.ID); ok {
 				return sp, true
 			}
 		}
 		return panelSpot{}, false
+	}
+	spotOf := func(f featurelist.Feature) (panelSpot, bool) {
+		at, seen := found[f.ID]
+		if !seen {
+			at.sp, at.ok = look(f)
+			found[f.ID] = at
+		}
+		return at.sp, at.ok
 	}
 	names := (&panelValues{s: c.s}).Names()
 	var out []find.Thing
