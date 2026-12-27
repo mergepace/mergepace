@@ -128,13 +128,18 @@ func TestPanelsHoldToTheLevelsAbove(t *testing.T) {
 	}
 }
 
+// says answers yes, or err, about every repository.
+func says(yes bool, err error) func(context.Context, string) (bool, error) {
+	return func(context.Context, string) (bool, error) { return yes, err }
+}
+
 // While a repository's saved settings are being moved to levels, or it can't
 // be told, a save of one waits and saves nothing.
 func TestPanelsWaitWhileSettingsAreMoved(t *testing.T) {
 	t.Parallel()
 	for name, moving := range map[string]func(context.Context, string) (bool, error){
-		"moving":     func(context.Context, string) (bool, error) { return true, nil },
-		"can't tell": func(context.Context, string) (bool, error) { return false, errors.New("database down") },
+		"moving":     says(true, nil),
+		"can't tell": says(false, errors.New("database down")),
 	} {
 		p := newPanelSite(t)
 		form := panelForm(p.open("limits"))

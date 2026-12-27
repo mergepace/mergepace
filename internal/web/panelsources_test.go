@@ -28,34 +28,13 @@ func plannerAsk(t *testing.T, st *sourcesTest, value string) string {
 	return body
 }
 
-// levelsSources is sourcesSite with settings at levels, and acme/app as
-// visible as public says.
-func levelsSources(t *testing.T, public bool, publicErr error) (*sourcesTest, *fakeLevels) {
-	t.Helper()
-	st := sourcesSite(t)
-	fl := heldLevels(st.app)
-	st.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	st.app.RepoPublic = func(context.Context, string) (bool, error) { return public, publicErr }
-	return st, fl
-}
-
-func plannerSaved(fl *fakeLevels) (any, bool) {
-	fl.mu.Lock()
-	defer fl.mu.Unlock()
-	if fl.repo == nil {
-		return nil, false
-	}
-	e := fl.repo.Level.Settings[levels.PlannerTasks]
-	return e.Value, e.IsSet()
-}
-
 const plannerLooser = "Looser: Mergepace may create tasks in GitHub issues, and agents may build them without a person adding the label."
 
 // Picking the code host's issues asks first and saves only on Use it for that
 // very question; going back to the planner saves at once.
 func TestPlannerPanelAsksFirst(t *testing.T) {
 	t.Parallel()
-	st, fl := levelsSources(t, true, nil)
+	st, fl := plannerTasksSite(t, true, nil)
 	ask := plannerAsk(t, st, config.PlannerTasksGitHub)
 	if !strings.Contains(ask, plannerLooser) {
 		t.Fatalf("no question:\n%s", panelText(ask))
@@ -65,17 +44,17 @@ func TestPlannerPanelAsksFirst(t *testing.T) {
 	if _, _, body := panelHX(t, st.c, st.srv.URL, http.MethodPost, plannerPanel, other); !strings.Contains(body, "Looser:") {
 		t.Fatalf("a yes to another question:\n%s", panelText(body))
 	}
-	if v, set := plannerSaved(fl); set {
+	if v, set := plannerTasksSaved(fl); set {
 		t.Fatalf("saved %v before Use it", v)
 	}
 	_, _, body := panelHX(t, st.c, st.srv.URL, http.MethodPost, plannerPanel, panelUseIt(ask))
-	if v, set := plannerSaved(fl); !set || v != config.PlannerTasksGitHub {
+	if v, set := plannerTasksSaved(fl); !set || v != config.PlannerTasksGitHub {
 		t.Fatalf("saved %v (set %v), want github:\n%s", v, set, panelText(body))
 	}
 	if body := plannerAsk(t, st, config.PlannerTasksPlanner); strings.Contains(body, "Looser:") {
 		t.Fatalf("back to the planner asks:\n%s", panelText(body))
 	}
-	if v, set := plannerSaved(fl); set && v != config.PlannerTasksPlanner {
+	if v, set := plannerTasksSaved(fl); set && v != config.PlannerTasksPlanner {
 		t.Fatalf("saved %v, want the planner", v)
 	}
 }
@@ -94,7 +73,7 @@ func TestPlannerPanelNamesStrangers(t *testing.T) {
 		{"public", true, nil, true},
 		{"unreadable", false, errors.New("down"), true},
 	} {
-		st, _ := levelsSources(t, tc.public, tc.err)
+		st, _ := plannerTasksSite(t, tc.public, tc.err)
 		body := plannerAsk(t, st, config.PlannerTasksGitHub)
 		if !strings.Contains(body, plannerLooser) || strings.Contains(body, "Text from strangers") != tc.strangers {
 			t.Errorf("%s: want the strangers' line %v:\n%s", tc.name, tc.strangers, panelText(body))

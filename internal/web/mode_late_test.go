@@ -215,8 +215,8 @@ func TestSavedEventsKeepFull(t *testing.T) {
 
 	ctx := context.Background()
 	for name, has := range map[string]func(context.Context, string) (bool, error){
-		"an event in the saved log":   func(context.Context, string) (bool, error) { return true, nil },
-		"the saved log can't be read": func(context.Context, string) (bool, error) { return false, errors.New("down") },
+		"an event in the saved log":   says(true, nil),
+		"the saved log can't be read": says(false, errors.New("down")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _, _, _, _ := watchApp(t)
