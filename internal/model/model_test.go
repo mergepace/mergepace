@@ -1,8 +1,11 @@
 package model
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/integration"
 )
 
 func TestCheck(t *testing.T) {
@@ -69,5 +72,42 @@ func TestOneAttemptMayTakeTheWholeTimeout(t *testing.T) {
 	c := NewClient("a-model", "A model")
 	if c.Timeout != Timeout || c.HTTP == nil || c.HTTP.Timeout != Timeout {
 		t.Fatalf("the call may take %v and one attempt %+v, want %v for both", c.Timeout, c.HTTP, Timeout)
+	}
+}
+
+type rankedFake struct {
+	name string
+	rank int
+}
+
+func (f rankedFake) Name() string { return f.name }
+func (f rankedFake) Spec() integration.Spec {
+	return integration.Spec{Name: f.name, Title: f.name, Area: integration.AreaModel}
+}
+func (rankedFake) Ask(context.Context, Config, string, string) (Answer, error) { return Answer{}, nil }
+func (rankedFake) Test(context.Context, Config) error                          { return nil }
+func (f rankedFake) Rank() int                                                 { return f.rank }
+
+type unrankedFake struct{ rankedFake }
+
+// Rank is hidden: an adapter with no place is listed after the ranked ones.
+func (unrankedFake) Rank() {}
+
+func init() {
+	for _, m := range []Model{rankedFake{"zz-ranked-second", 20}, rankedFake{"zz-ranked-first", 10}, unrankedFake{rankedFake{name: "zz-other"}}, unrankedFake{rankedFake{name: "zz-another"}}} {
+		Registry.Register(m)
+	}
+}
+
+func TestListedPutsRankedFirstAndTheRestByName(t *testing.T) {
+	t.Parallel()
+	var got []string
+	for _, m := range Listed() {
+		if strings.HasPrefix(m.Name(), "zz-") {
+			got = append(got, m.Name())
+		}
+	}
+	if want := "zz-ranked-first zz-ranked-second zz-another zz-other"; strings.Join(got, " ") != want {
+		t.Fatalf("listed %v, want %s", got, want)
 	}
 }

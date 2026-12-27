@@ -11,6 +11,7 @@ package model
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -147,4 +148,28 @@ func HTTPSOnly(v string) error {
 		return nil
 	}
 	return errors.New("give an address that starts with https://")
+}
+
+// Ranked is an optional interface: an adapter that wants a place in the
+// provider list says it (lower first). One that doesn't is listed after
+// every ranked one, by name, so a generic "other" adapter comes last.
+type Ranked interface{ Rank() int }
+
+// Listed is the registered adapters in the order a page lists them: ranked
+// ones first, then the rest by name.
+func Listed() []Model {
+	var out []Model
+	for _, name := range Registry.Names() {
+		if m, ok := Registry.Lookup(name); ok {
+			out = append(out, m)
+		}
+	}
+	rank := func(m Model) int {
+		if r, ok := m.(Ranked); ok {
+			return r.Rank()
+		}
+		return 1 << 30
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
 }
