@@ -176,7 +176,7 @@ func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage
 	var out []ui.Features
 	for _, sec := range featurelist.Sections(p) {
 		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool {
-			_, ok := sp.feature(s, f.ID)
+			_, ok := sp.feature(ctx, s, f.ID)
 			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID) || f.ID == "improve" && len(improveRows(ctx, s, r, v)) == 0 ||
 				f.ID == "plan" && v.at.c == nil && s.Plans.Provider == nil // no account, so no count
 		})

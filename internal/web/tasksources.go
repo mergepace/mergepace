@@ -433,7 +433,7 @@ func workSources(ctx context.Context, s *Server, r *http.Request, repo string) *
 		}
 		out := &ui.Features{Title: "Tasks come from"}
 		for _, f := range sec.Features {
-			if f, ok := sp.feature(s, f.ID); ok {
+			if f, ok := sp.feature(ctx, s, f.ID); ok {
 				row := panels.Row(f, v, sp.at(f))
 				workRow(v, f, &row)
 				out.Rows = append(out.Rows, row)

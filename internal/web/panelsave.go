@@ -43,7 +43,7 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
 			return
 		}
-		f, ok := sp.feature(s, r.PathValue("id"))
+		f, ok := sp.feature(r.Context(), s, r.PathValue("id"))
 		saves := f
 		if f.ID == "changes" && r.PostForm.Has(panels.UndoField) {
 			saves = changesUndo(f)

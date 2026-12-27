@@ -169,7 +169,7 @@ func TestGivingAJobAsksForTheAgentToo(t *testing.T) {
 		r.AddCookie(ck)
 	}
 	sp := panelSpot{repo: "acme/app", base: repoPath("acme/app")}
-	f, ok := sp.feature(j.app, "qa")
+	f, ok := sp.feature(t.Context(), j.app, "qa")
 	if !ok {
 		t.Fatal("no QA tester")
 	}

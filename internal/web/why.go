@@ -320,8 +320,6 @@ func taskPanelAnswers(s *Server, mux http.Handler) http.Handler {
 		}
 		note, problem, query := "", "", ""
 		switch to, err := url.Parse(rec.header.Get("Location")); {
-		case rec.code >= 400 && strings.HasPrefix(rec.header.Get("Content-Type"), "text/plain"):
-			problem = strings.TrimSpace(rec.body.String())
 		case rec.code < 300 || rec.code >= 400 || err != nil:
 			problem = "That didn't work, and Mergepace can't say why here. Open the task's own page and try again."
 		case to.Host != "" || !strings.HasPrefix(to.Path+"/", repoPath(repo)+"/"): // a way on, such as signing in

@@ -140,7 +140,7 @@ func (s *Server) agentsRows(ctx context.Context, r *http.Request, repo string, v
 	v.Facts.Used = agentsUsed(ctx, s, r, repo)
 	v.Differs = s.repoDiffersOf(ctx, repo, teamSettings())
 	for _, sec := range featurelist.Sections(featurelist.Agents) {
-		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool { return !panelOffered(s, sp, f) })
+		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool { return !panelOffered(ctx, s, sp, f) })
 		rows := panels.Rows(sec, vals, sp.at(sec.Features[0]))
 		for i, f := range sec.Features {
 			v.Facts.Say(f.ID, &rows.Rows[i])

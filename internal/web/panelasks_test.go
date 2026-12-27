@@ -207,7 +207,7 @@ func TestPanelAsksWhatTodayAsks(t *testing.T) {
 	names := featurelist.Names{Host: hostName, HostKey: config.SourceGitHub}
 	p := newPanelSite(t)
 	for _, f := range featurelist.All() {
-		if _, ok := (panelSpot{repo: "acme/app"}).feature(p.app, f.ID); !ok {
+		if _, ok := (panelSpot{repo: "acme/app"}).feature(t.Context(), p.app, f.ID); !ok {
 			continue
 		}
 		for _, a := range f.For(names).Asks {

@@ -576,7 +576,7 @@ func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Featu
 	p.Body = body
 	next := map[string]struct{ label, id string }{weekrows.Time: {"See agents at once", "atonce"}, weekrows.Main: {"See what happens then", "flaky"}, weekrows.Tokens: {"Set a budget", "budget"}}
 	if n, ok := next[f.ID]; ok {
-		if to, ok := v.sp.feature(s, n.id); ok {
+		if to, ok := v.sp.feature(r.Context(), s, n.id); ok {
 			p.Save = &ui.Action{Label: n.label, Href: v.sp.at(to).Open(n.id)}
 		}
 	}
