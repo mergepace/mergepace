@@ -66,7 +66,7 @@ Mergepace reads a document again once a day, as today. A signed event from the s
 
 ## Never
 
-- A search of a site, a drive or a workspace.
+- A search of a site, a drive or a workspace by an agent, or outside what the connection may read. A person who may add a document can look through titles there while picking; titles are never saved ([`knowledge`](../knowledge/README.md), owner, 2026-12-27).
 - A private document, or its title, sent to a public repository.
 - Text from a document treated as a rule, or as permission.
 - Writing to a source.

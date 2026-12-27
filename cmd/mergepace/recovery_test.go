@@ -32,6 +32,8 @@ func TestRecoveryFromEnv(t *testing.T) {
 		"anthropic":   {env: map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value", EnvRecoveryModelPerMonth: "300"}, on: true, per: 300},
 		"no monthly number": {env: map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}, on: true,
 			says: EnvRecoveryModelPerMonth},
+		"openai needs only a model and a key": {env: map[string]string{EnvRecoveryModelKind: "openai", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value", EnvRecoveryModelPerMonth: "300"}, on: true, per: 300},
+		"groq needs only a model and a key":   {env: map[string]string{EnvRecoveryModelKind: "groq", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value", EnvRecoveryModelPerMonth: "300"}, on: true, per: 300},
 		"compatible needs an address": {env: map[string]string{EnvRecoveryModelKind: "openai_compatible", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"},
 			says: "no address"},
 		"unknown kind": {env: map[string]string{EnvRecoveryModelKind: "magic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}, says: EnvRecoveryModelKind},

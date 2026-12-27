@@ -432,3 +432,12 @@ func TestPanelUsesTheWorkspaceValueAgain(t *testing.T) {
 		t.Fatalf("still its own: %v", got)
 	}
 }
+
+// Add an agent says where a key goes: an agent's own key stays with the
+// agent; a key for the AI helper is added under AI helper, with a link.
+func TestAddAgentSaysWhereAModelKeyGoes(t *testing.T) {
+	t.Parallel()
+	j := newJobSite(t)
+	_, _, add := j.hx(http.MethodGet, "/r/acme/app/panel/addagent", nil)
+	has(t, add, "An agent's own key stays on your computer or in your CI's secrets", `href="/w/acme/model-key"`, "under AI helper")
+}

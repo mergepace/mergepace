@@ -13,15 +13,24 @@ limit or permission.
 
 - An API key from your model provider.
 - The model's name, as your provider writes it.
-- For a chat-completions provider: its API address (`https://…`), the part
-  before `/chat/completions`.
+- For **Other (chat-completions API)** only: its API address (`https://…`),
+  the part before `/chat/completions`. Anthropic, OpenAI and Groq have their
+  own address filled in.
 
 ## Kinds
 
 | Kind | For | Address |
 |---|---|---|
-| Chat-completions model | Any provider with a chat-completions API | Required |
 | Anthropic | Claude models through Anthropic's API | Filled in for you |
+| OpenAI | GPT models through OpenAI's API | Filled in for you |
+| Groq | Open models through Groq's API | Filled in for you |
+| Other (chat-completions API) | Any other provider or local server with a chat-completions API | Required |
+
+A workspace keeps one key for each kind, so an OpenAI key and a Groq key can
+both be saved; pick either under **AI helper**. **Other** sends the reply limit
+as `max_tokens`; if a service answers that it only knows
+`max_completion_tokens`, Mergepace asks once more with that name. OpenAI always
+gets `max_completion_tokens`.
 
 ## What Mergepace sends
 
