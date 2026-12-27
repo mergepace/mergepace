@@ -147,7 +147,7 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 	if s.Settings != nil && r.Method == http.MethodGet {
 		m.Undo = s.undoLineFor(ctx, look, repo, may)
 	}
-	if !again && (s.Auth != nil && !s.keptAccessKnown(r, repo) || s.checksOn() && facts.Enforce.Value == merging.EnforceOf("", true, "").Value || facts.Known && facts.Risky == 0 && s.pickerSource(repo) != nil) {
+	if !again && (s.Auth != nil && !s.keptAccessKnown(r, repo) || s.checksOn() && facts.Enforce.Value == merging.EnforceOf("", true, "").Value || facts.AskWho || facts.Known && facts.Risky == 0 && s.pickerSource(repo) != nil) {
 		q := r.URL.Query()
 		q.Set("refreshed", "1")
 		m.Refresh = mergingPath(repo) + "?" + q.Encode()
@@ -180,6 +180,9 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	f := merging.Facts{Enforce: merging.EnforceOf("", false, hostName)}
 	if s.checksOn() {
 		f.Enforce = merging.EnforceOf(s.requireState(ctx, repo), true, hostName)
+		if s.checkRefused(repo) {
+			f.Enforce = merging.CheckRefused(hostName)
+		}
 	}
 	cfg, err := s.repoConfigSaved(ctx, repo)
 	if settingsStop(err) || v.problem != "" && s.Settings != nil {
@@ -197,8 +200,11 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	}
 	if text("merge.train") == config.TrainAuto {
 		f.Train, _ = strconv.Atoi(text("merge.train_size"))
+		f.TrainPause = s.trainPauseShown(ctx, repo)
 	}
+	f.Short, f.AskWho = shortLines(ctx, s, repo, f.Policy, f.LevelLine != "")
 	f.OnMain = panels.On(text("ci.rerun_failed_on_main")) || panels.On(v.Value("ci.rerun_failed_on_main").Text)
+	f.RerunWaits = s.rerunNotAllowed(repo, f.OnMain)
 	f.OnPulls = panels.On(v.kept("ci.rerun_stopped_on_pulls").Text) || panels.On(v.kept("ci.rerun_reported_flaky_on_pulls").Text)
 	t, ok := (*pickerTree)(nil), false
 	if keptHost(ctx) {
@@ -212,6 +218,42 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 		f.Risky, f.AtLeast = s.riskyCount(repo, t, s.policyWithFound(ctx, repo, f.Policy))
 	}
 	return f
+}
+
+// linesInForce are p's lines, the rules in force in repo, each saying when it
+// can't be met or read now and what fixes it (merge_sentences.go). nobody:
+// nobody but whoever opens a pull request can approve here. version goes with
+// the action that asks for 2 reviewer agents.
+func linesInForce(ctx context.Context, s *Server, repo string, p mergerule.Policy, nobody, canEdit bool, version string) []ruleSentence {
+	lines := ruleSentences(p, nobody)
+	if nobody {
+		if solo, ok := s.soloLines(ctx, repo, p); ok {
+			lines = solo
+		}
+	}
+	markUnreadable(lines, p, canEdit && !mergerule.TestsLineFirst(p))
+	s.markRiskyReviewers(ctx, repo, lines, p, canEdit, version)
+	s.markReviewersShort(ctx, repo, lines)
+	return lines
+}
+
+// nobodyElse: nobody but whoever opens a pull request can approve one here.
+// known is false while that isn't kept, or can't be read.
+func nobodyElse(ctx context.Context, s *Server, repo string, p mergerule.Policy) (nobody, known bool) {
+	n, ok := s.approversForRules(ctx, repo, p.Reviewers)
+	return ok && n == 0, ok
+}
+
+// shortLines are the rows whose rules can't be met or read now; ask is true
+// when that waits for who can approve, which only the code host knows.
+func shortLines(ctx context.Context, s *Server, repo string, p mergerule.Policy, ready bool) (short map[string]string, ask bool) {
+	nobody, known := nobodyElse(ctx, s, repo, p)
+	var lines []merging.Line
+	for _, l := range linesInForce(ctx, s, repo, p, nobody, false, "") {
+		lines = append(lines, merging.Line{Name: l.name, CantMeet: l.CantMeet, Unreadable: l.Unreadable != ""})
+		ask = ask || !known && l.then.Kind == mergerule.People
+	}
+	return merging.ShortOf(lines, ready), ask && s.pickerSource(repo) != nil
 }
 
 // mergingSections are the page's sections, each a card of rows that open a
@@ -252,18 +294,21 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 	}
 	facts := mergingFacts(look, v)
 	facts.Show(f.ID, p.Row)
-	switch f.ID {
-	case "level":
-		if n, ok := s.approversForRules(kept, repo, facts.Policy.Reviewers); ok && n == 0 {
-			p.Cost = noApproversText("")
-		}
+	switch mergingSays(kept, s, r, f.ID, v, facts, p); f.ID {
 	case "who":
 		if p.Row.Value == "Agents" {
 			p.Cost = "Mergepace doesn't press the button here. Agents merge what the rules allow."
 		}
 	case "folders":
 		p.Locked = v.locked(ctx, r)
-		p.Rows = inForceRows(ruleSentences(facts.Policy, false), testsGuard(facts.Policy))
+		nobody, _ := nobodyElse(kept, s, repo, facts.Policy)
+		p.Rows = inForceRows(repo, linesInForce(kept, s, repo, facts.Policy, nobody, p.Locked == "", ""), testsGuard(facts.Policy))
+		if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
+			if !testsGuard(facts.Policy) {
+				p.Rows = slices.Insert(p.Rows, 0, inForceRows(repo, nil, true)...)
+			}
+			p.Rows[0].Line = "Fixed on this server."
+		}
 		p.Cost = "The first rule that fits a change decides."
 		p.Save = &ui.Action{Label: "Change the rules", Href: repoPath(repo) + merging.Editor}
 		if p.Locked != "" {
@@ -284,7 +329,10 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 			p.Rows = append(p.Rows, row)
 		}
 		if len(found) > 0 {
-			p.Cost = "Mergepace found " + plural(len(found), "entry", "entries") + " in this repository. They count as risky too."
+			addCost(p, "Mergepace found "+plural(len(found), "entry", "entries")+" in this repository. They count as risky too.")
+		}
+		if has {
+			addCost(p, foundUnread(now))
 		}
 		if !live && s.pickerSource(repo) != nil && (!has || f.ID == "risky" && facts.Known && facts.Risky == 0) {
 			panelLive(s, r, v.sp.at(f).Panel(f.ID), p)
@@ -306,7 +354,7 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		}
 	case "flaky":
 		if !flakyTasksOffered(kept, s, repo) {
-			p.Cost = "A task for each one works only while " + hostName + " issues are a place tasks come from."
+			addCost(p, "A task for each one works only while "+hostName+" issues are a place tasks come from.")
 		}
 	case "z_ts":
 		if len(p.Fields) > 0 && p.Locked == "" {
@@ -314,7 +362,97 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		}
 	case "eng":
 		filePanel(ctx, s, repo, p)
+		if s.Settings != nil && !s.SettingsKept {
+			addCost(p, "This server has no database, so what is saved lasts until it restarts.")
+		}
 	}
+}
+
+// addCost says one thing more in the panel's hint.
+func addCost(p *ui.Panel, text string) { p.Cost = strings.TrimSpace(p.Cost + " " + text) }
+
+// mergingSays puts in panel id of Merging what stands in the way of its
+// value, or what it depends on, from what is saved: a rule nobody can meet, a
+// permission that is missing, changes that aren't tested together just now.
+func mergingSays(ctx context.Context, s *Server, r *http.Request, id string, v *panelValues, facts merging.Facts, p *ui.Panel) {
+	repo := v.sp.repo
+	addReviewer := &ui.Action{Label: "Add a reviewer account", Href: reviewersFixHref(repo)}
+	switch id {
+	case "level", "risky":
+		if !facts.Known {
+			return
+		}
+		nobody, _ := nobodyElse(ctx, s, repo, facts.Policy)
+		if id == "level" && nobody {
+			p.Cost, p.Second = noApproversText(""), addReviewer
+		}
+		for _, l := range linesInForce(ctx, s, repo, facts.Policy, nobody, v.locked(ctx, r) == "", "") {
+			risky := l.name == mergerule.LineRisky
+			if risky != (id == "risky") || l.name == mergerule.LineAlerts {
+				continue
+			}
+			if risky && l.Note != "" {
+				addCost(p, l.Note)
+				if l.Action != nil && l.Action.Href != "" {
+					p.Second = addReviewer
+				}
+			}
+			if l.CantMeet {
+				addCost(p, cantMeetWhy(l))
+				p.Second = addReviewer
+			}
+		}
+	case "speed", "z_train":
+		if facts.TrainPause != "" {
+			addCost(p, "Testing changes together is paused. "+facts.TrainPause)
+		}
+	case "flaky":
+		if facts.RerunWaits {
+			addCost(p, "Running main's tests again waits for a permission: "+hostName+" said no the last time. The app needs Actions: Read and write.")
+			p.Second = &ui.Action{Label: "See how to grant it", Href: setupAt(repo)}
+		}
+	case "conflict":
+		addCost(p, "Each fix by a builder is one more start. Mergepace updates a change itself only when nothing conflicts, once for each push, and the tests run again. That needs the app's write access to contents on "+hostName+". Without it, a builder does it.")
+	case "z_trusted":
+		var seen []string
+		for _, x := range s.reviewerPicksFor(repo, facts.Policy.Reviewers) {
+			if !x.Saved {
+				seen = append(seen, x.Login)
+			}
+		}
+		if len(seen) > 0 {
+			addCost(p, "Reviewed here in the last 30 days: "+strings.Join(seen, ", ")+".")
+		}
+	case "z_det":
+		addCost(p, serverAgentsText(v.base))
+	case "z_bn", "z_bt":
+		text := func(key levels.Setting) string { return v.Codec().Text(string(key), v.Value(string(key)).V) }
+		b := &branchView{Pattern: text(levels.BranchName), Types: text(levels.BranchTypes), ServerPattern: config.BranchNameOrDefault(v.base.Agents.BranchName)}
+		if s.branchExample(asSaveAnswer(r), repo, b, v.base); b.Example != "" {
+			addCost(p, "An example: "+strings.TrimSpace(b.Example+" "+b.ExampleFor)+".")
+		}
+	}
+}
+
+// cantMeetWhy says why nobody can give what l asks.
+func cantMeetWhy(l ruleSentence) string {
+	if n := l.then.ReviewersNeeded(); n > 1 {
+		return "It can't be met now: your agents can give 1 review that counts here. With " + strconv.Itoa(n) + ", these changes wait for a person."
+	}
+	return "It can't be met now: it needs a person, and nobody else can approve here."
+}
+
+// foundUnread says when the found files may not be all of them.
+func foundUnread(now codehost.FoundNow) string {
+	switch {
+	case now.CantLoad:
+		return "The list Mergepace saved can't be read just now, so more files than shown may count as risky."
+	case now.CantRead && now.Saved && !now.ReadAt.IsZero():
+		return "Your repository can't be read just now, so this is what was found on " + now.ReadAt.UTC().Format("2 Jan 2006") + "."
+	case now.CantRead:
+		return "Your repository can't be read just now, so only the list above is used."
+	}
+	return ""
 }
 
 // liveField in a panel's address asks the code host for what isn't kept.
@@ -337,7 +475,7 @@ func panelLive(s *Server, r *http.Request, panel string, p *ui.Panel) {
 const foundShown = 50
 
 // inForceRows are the rules in force, in order, each with what it asks.
-func inForceRows(lines []ruleSentence, guard bool) (out []ui.Row) {
+func inForceRows(repo string, lines []ruleSentence, guard bool) (out []ui.Row) {
 	if guard {
 		out = append(out, ui.Row{Title: "Tests fail or haven't run", Value: "Nothing merges"})
 	}
@@ -345,6 +483,12 @@ func inForceRows(lines []ruleSentence, guard bool) (out []ui.Row) {
 		row := ui.Row{Title: lineName(l.Title), Value: l.Pill, Line: l.Note}
 		if l.Unreadable != "" {
 			row.Note = &uiNotice{Tone: toneWarn, Text: "This can't be read: " + l.Unreadable + ". Until it is fixed, nothing it decides merges."}
+		} else if l.CantMeet {
+			row.Note = &uiNotice{Tone: toneWarn, Text: cantMeetWhy(l)}
+		}
+		// What saves on its own is in the panel of that value.
+		if fix := l.row(repo).Action; fix != nil && fix.Href != "" {
+			row.Action = fix
 		}
 		out = append(out, row)
 	}
@@ -371,6 +515,13 @@ func enforcePanel(s *Server, r *http.Request, repo string, now merging.Enforce, 
 		if r.URL.Query().Get("bypass") == "1" {
 			p.Note += " Admins can still merge by hand if Mergepace is down."
 		}
+	}
+	if mode, known := s.modeShown(r.Context(), repo); known && mode == settings.ModeWatch {
+		p.Cost = strings.TrimSpace(p.Cost + " Mergepace is only watching: this check holds no merge until you let it work.")
+	}
+	if now.Refused { // requiring it now would hold every merge
+		p.Second = &ui.Action{Label: "Check it again in Setup", Href: setupAt(repo) + "#setup-" + setupcheck.KeyPostCheck}
+		return
 	}
 	link := &ui.Action{Label: "Open the rules on " + hostName + " ↗", Href: s.hostPage(codehost.PageRules, repo, s.repoURL(repo))}
 	if !s.checksOn() {

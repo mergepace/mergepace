@@ -42,6 +42,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/trackers"
@@ -363,6 +364,54 @@ func sourcesPanel(ctx context.Context, s *Server, r *http.Request, v *panelValue
 		return
 	}
 	p.Body, p.Groups, p.Save, p.Second, p.Locked = body, nil, nil, nil, ""
+}
+
+// workSays puts in panel id of Work what its value depends on, from what is
+// saved: a label the repository doesn't have, files a level above keeps, and
+// what the labels for strong and light tasks do.
+func workSays(ctx context.Context, s *Server, v *panelValues, id string, p *ui.Panel) {
+	cfg, err := s.repoConfigSaved(ctx, v.sp.repo)
+	if settingsStop(err) || v.problem != "" {
+		return
+	}
+	switch id {
+	case "issues":
+		task, question := cfg.Tasks.Label, cfg.Tasks.QuestionLabel
+		noTask, noQuestion, _ := s.labelsMissing(ctx, v.sp.repo, task, question, false)
+		if noQuestion {
+			addCost(p, "The label for questions, "+quoted(question)+", isn't on "+hostName+" yet. Add it there.")
+		}
+		if noTask {
+			addCost(p, "The label "+quoted(task)+" isn't on "+hostName+" yet.")
+			p.Second = &ui.Action{Label: "Create the label", Href: setupAt(v.sp.repo) + "#setup-" + setupcheck.KeyTaskLabel}
+		}
+	case "z_labels":
+		addCost(p, "A task that touches a risky file goes to a strong agent, one with only docs to a light agent, also without a label. Work never goes to a weaker agent than it asks for.")
+	case "z_one":
+		var kept []string
+		for _, e := range s.oneAtATimeViewFor(ctx, v.sp.repo, false).Entries {
+			if e.Fixed {
+				kept = append(kept, e.Path+" (from "+e.From+")")
+			}
+		}
+		if len(kept) > 0 {
+			addCost(p, "Always on this list: "+strings.Join(kept, ", ")+".")
+		}
+	}
+}
+
+// plannerSays says in who writes the planner's tasks why Mergepace doesn't:
+// it writes them only in a place tasks come from.
+func plannerSays(ctx context.Context, s *Server, v *panelValues, p *ui.Panel) {
+	cfg, err := s.repoConfigSaved(ctx, v.sp.repo)
+	if settingsStop(err) {
+		return
+	}
+	if t := plannerTasksViewFor(ctx, s, v.sp.repo, cfg, false); t.Waiting() != "" {
+		addCost(p, t.Waiting())
+	} else if len(t.Places) == 0 {
+		addCost(p, "Mergepace can write them only as "+hostName+" issues. Turn those on in Work to choose it.")
+	}
 }
 
 // firstPanel lists the tasks moved to the top in panel p, with Remove and a

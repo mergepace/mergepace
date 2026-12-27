@@ -343,10 +343,16 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	case sp.repo != "" && f.ID == "z_first":
 		firstPanel(ctx, s, r, v, p)
 	case sp.repo != "" && f.ID == "errors":
+		addCost(p, errorsEstimate(s, ctx, sp.repo))
 		// The tool that sends them, read behind the panel (errorToolPart).
 		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
 	case f.Page == featurelist.Settings:
 		settingsPanel(ctx, s, r, sp, f, at, p)
+	case sp.repo != "" && f.Page == featurelist.Work:
+		workSays(ctx, s, v, f.ID, p)
+	}
+	if sp.repo != "" && f.ID == "z_ptasks" && v.problem == "" {
+		plannerSays(ctx, s, v, p)
 	}
 	if f.Confirm != "" && f.Page != featurelist.Settings && p.Locked == "" {
 		if name := confirmName(s, r, sp.owner, f); name != "" {
