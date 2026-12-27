@@ -845,7 +845,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-strip rect.broken { fill: var(--state-stop); }
 .mp-section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin-bottom: var(--sp-4); }
 @media (max-width: 599px) { .card, .mp-section { padding: var(--sp-4); } }
-.mp-section h2 { margin: 0 0 var(--sp-2); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.mp-section h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; }
 .mp-section.mp-features { padding-bottom: var(--sp-3); }
 /* A heading inside a card is smaller than the card's own. */
 .card h3, .mp-section h3 { font-size: var(--fs-md); font-weight: 600; margin: var(--sp-5) 0 var(--sp-2); }
