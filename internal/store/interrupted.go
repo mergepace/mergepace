@@ -237,11 +237,12 @@ func (db *DB) AccountHolds(ctx context.Context, accounts, launchers []string) ([
 // TakeAccountTry records a try at now on account's hold since since, only
 // while it is still held and its latest try is still prev (zero: none), in
 // one statement: two server copies never both take the same try. It says
-// whether this call took it.
+// whether this call took it. Swapping now and prev gives a try back (now
+// zero: none was made).
 func (db *DB) TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error) {
 	tag, err := db.pool.Exec(ctx, `UPDATE account_holds SET tried_at = $4
 		WHERE account = $1 AND since = $2 AND freed_at IS NULL AND tried_at IS NOT DISTINCT FROM $3`,
-		strings.ToLower(account), since.UTC(), nullTime(prev), now.UTC())
+		strings.ToLower(account), since.UTC(), nullTime(prev), nullTime(now))
 	return tag.RowsAffected() > 0, err
 }
 

@@ -166,6 +166,16 @@ func TestAccountHolds(t *testing.T) {
 	if ok, _ := db.TakeAccountTry(ctx, "octo", t0, time.Time{}, t0.Add(30*time.Minute)); ok {
 		t.Fatal("the same try was taken twice")
 	}
+	// A try whose start wasn't made is given back: none made, and due again.
+	if ok, err := db.TakeAccountTry(ctx, "octo", t0, t0.Add(30*time.Minute), time.Time{}); err != nil || !ok {
+		t.Fatalf("give back: %v, %v", ok, err)
+	}
+	if list, err := db.AccountHolds(ctx, []string{"octo"}, nil); err != nil || len(list) != 1 || !list[0].TriedAt.IsZero() {
+		t.Fatalf("after giving back: %+v, %v", list, err)
+	}
+	if ok, err := db.TakeAccountTry(ctx, "octo", t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+		t.Fatalf("try again: %v, %v", ok, err)
+	}
 	resets := t0.Add(5 * time.Hour)
 	h, err = db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Repo: "acme/web", Start: "s-2", Since: t0.Add(time.Minute), ResetsAt: resets})
 	if err != nil || !h.Since.Equal(t0) || !h.TriedAt.Equal(t0.Add(30*time.Minute)) || !h.ResetsAt.Equal(resets) || h.Repo != "acme/app" {

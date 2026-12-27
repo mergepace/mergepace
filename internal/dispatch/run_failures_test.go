@@ -348,7 +348,8 @@ func TestCreditsTryAtTheReset(t *testing.T) {
 }
 
 // #1468: nothing gets looser: a pause, Watch only, the starts a day and the
-// pace still hold the try, and a pause doesn't use it up.
+// pace still hold the try, and none of them uses it up: a try is taken only
+// by the start it makes.
 func TestCreditsTryKeepsTheLimits(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -361,8 +362,8 @@ func TestCreditsTryKeepsTheLimits(t *testing.T) {
 		{"watch only", func(h *harness) {
 			h.runner.Hold = func(string) (string, HoldCode) { return "Watch only", HoldWatchOnly }
 		}, false},
-		{"no starts left today", func(h *harness) { h.facts.DailyStarts = 1 }, true},
-		{"pace reached", func(h *harness) { h.facts.FreeTasks, h.facts.PaceTarget = 0, 0; h.facts.FreeTask = false }, true},
+		{"no starts left today", func(h *harness) { h.facts.DailyStarts = 1 }, false},
+		{"pace reached", func(h *harness) { h.facts.FreeTasks, h.facts.PaceTarget = 0, 0; h.facts.FreeTask = false }, false},
 	} {
 		h, cs := creditHarness(t, "l-octo000000a")
 		since := h.clock.Now()
@@ -378,5 +379,94 @@ func TestCreditsTryKeepsTheLimits(t *testing.T) {
 		if hold, _ := cs.Hold("octo"); hold.TriedAt.IsZero() == c.taken {
 			t.Fatalf("%s: try taken %v, want %v", c.name, !hold.TriedAt.IsZero(), c.taken)
 		}
+	}
+}
+
+// #1468: a try is used up only by the start it makes. At the reset, a run
+// with no builder work leaves the try due; the next run with work makes it
+// (fake clock).
+func TestCreditsTryWaitsForWork(t *testing.T) {
+	t.Parallel()
+	h, cs := creditHarness(t, "l-octo000000a")
+	since := h.clock.Now()
+	resets := since.Add(3 * time.Hour)
+	cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Since: since, ResetsAt: resets})
+	h.run()
+	work := h.facts
+	h.facts = RepoFacts{LastMerge: h.clock.Now()}
+	before := len(h.store.made(0))
+	h.clock.t = resets
+	h.run()
+	if n := len(h.store.made(before)); n != 0 {
+		t.Fatalf("%d starts with no builder work", n)
+	}
+	if hold, _ := cs.Hold("octo"); !hold.TriedAt.IsZero() || !hold.TryDue(h.clock.Now()) {
+		t.Fatalf("the try was used up with no start: %+v", hold)
+	}
+	h.facts = work
+	h.clock.t = resets.Add(10 * time.Minute)
+	h.run()
+	tries := h.store.made(before)
+	if len(tries) != 1 || !strings.HasSuffix(tries[0].Reason, launcher.CreditsTryNote) {
+		t.Fatalf("starts once there is work: %+v, want the try", tries)
+	}
+	if hold, _ := cs.Hold("octo"); !hold.TriedAt.Equal(h.clock.Now()) {
+		t.Fatalf("tried at %v, want %v", hold.TriedAt, h.clock.Now())
+	}
+}
+
+// #1468: a hold made by a repository with no launcher that can start a
+// builder doesn't wait for good: after the head start another repository
+// whose launchers sign in as the account takes the try, and the hold is
+// freed when that run calls in.
+func TestCreditsTryFromAnotherRepository(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	cs := &creditStore{}
+	h.runner.Credits = cs
+	h.addLauncher("l-octo000000a", "acme/app", launcher.RoleReviewer)
+	h.addLauncher("l-octo000000b", "acme/web", launcher.RoleBuilder)
+	h.addStart("s-0000000c01", "l-octo000000b", launcher.RoleBuilder, time.Hour, launcher.ResultSent)
+	h.store.mu.Lock()
+	h.store.starts[len(h.store.starts)-1].Repo = "acme/web"
+	h.store.starts[len(h.store.starts)-1].MCPLogin = "octo"
+	h.store.mu.Unlock()
+	h.freeTask()
+	since := h.clock.Now()
+	cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Since: since})
+	runs := func(at time.Duration) {
+		t.Helper()
+		h.clock.t = since.Add(at)
+		for _, repo := range []string{"acme/app", "acme/web"} {
+			if err := h.runner.Run(context.Background(), repo); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	before := len(h.store.made(0))
+	runs(0)
+	hold, _ := cs.Hold("octo")
+	other := hold.TryAt("acme/web")
+	if want := since.Add(interrupted.FirstTry + interrupted.TryHeadStart); other.Before(want) || hold.TryAt("acme/app") != since.Add(interrupted.FirstTry) {
+		t.Fatalf("try at %v for acme/web, %v for acme/app", other, hold.TryAt("acme/app"))
+	}
+	runs(interrupted.FirstTry)
+	runs(other.Sub(since) - time.Second)
+	if n := len(h.store.made(before)); n != 0 {
+		t.Fatalf("%d starts before acme/web's head start passed", n)
+	}
+	runs(other.Sub(since))
+	tries := h.store.made(before)
+	if len(tries) != 1 || tries[0].LauncherID != "l-octo000000b" || tries[0].Repo != "acme/web" || !strings.HasSuffix(tries[0].Reason, launcher.CreditsTryNote) {
+		t.Fatalf("starts: %+v, want acme/web's try", tries)
+	}
+	h.store.mu.Lock()
+	last := &h.store.starts[len(h.store.starts)-1]
+	freed := last.At.Add(time.Minute)
+	last.Result, last.CalledIn, last.MCPLogin = launcher.ResultSent, freed, "octo"
+	h.store.mu.Unlock()
+	runs(other.Sub(since) + 2*time.Minute)
+	if hold, _ := cs.Hold("octo"); !hold.FreedAt.Equal(freed) {
+		t.Fatalf("freed at %v, want %v", hold.FreedAt, freed)
 	}
 }

@@ -36,6 +36,13 @@ const (
 	// TryDaily is the longest wait between tries before a known reset: a
 	// reset more than a day away is tried again each day.
 	TryDaily = 24 * time.Hour
+	// TryHeadStart is how long the repository whose run stopped has a due
+	// try to itself. Any other repository whose launchers sign in as the
+	// account may take it after that and its own place in FollowSpread
+	// (TryAt), so a hold whose own repository can't make the try (no
+	// launcher that can start a builder, no builder work, gone quiet or
+	// disconnected) never waits for good.
+	TryHeadStart = 5 * time.Minute
 	// FollowSpread is how long after the account is freed its launchers
 	// all start again, each at its own place in it (FollowOffset).
 	FollowSpread = 5 * time.Minute
@@ -119,6 +126,27 @@ func (h AccountHold) NextTry() time.Time {
 // its NextTry has come.
 func (h AccountHold) TryDue(now time.Time) bool {
 	return !h.Freed() && !now.Before(h.NextTry())
+}
+
+// TryAt is when repo's run may take the hold's next try: its NextTry for
+// the repository whose run stopped, TryHeadStart and repo's own place in
+// FollowSpread (FollowOffset) later for any other, so they don't all try
+// at once. Zero once freed. Still one try across repositories and server
+// copies: taking it is a compare-and-swap (TakeAccountTry).
+func (h AccountHold) TryAt(repo string) time.Time {
+	if h.Freed() {
+		return time.Time{}
+	}
+	next := h.NextTry()
+	if strings.EqualFold(h.Repo, repo) {
+		return next
+	}
+	return next.Add(TryHeadStart + FollowOffset(strings.ToLower(repo)))
+}
+
+// TryDueFor says whether repo's run may take a try at now (TryAt).
+func (h AccountHold) TryDueFor(repo string, now time.Time) bool {
+	return !h.Freed() && !now.Before(h.TryAt(repo))
 }
 
 // HoldsLauncher says whether the hold keeps launcher id from starting at

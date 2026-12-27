@@ -664,8 +664,12 @@ don't have to press anything, and none of them is marked broken:
 - **One start checks whether the credits are back.** It comes at the reset
   time the run reported for its plan, or, with none, 30 minutes after the
   stop and then once an hour. A reset more than a day away is checked once a
-  day until then. The check is one builder start in the repository whose run
-  stopped, so the interrupted task is the one continued first.
+  day until then. The check is one builder start, made only when there is
+  builder work to start, so a run with nothing to do doesn't use it up. The
+  repository whose run stopped gets the first few minutes to make it, so the
+  interrupted task is the one continued first; after that any repository
+  whose launchers sign in as the account may make it, so the check still
+  comes when that repository can't start a builder.
 - **One run that calls in frees them all.** Once a run of that account,
   started after the stop, calls Mergepace, its launchers start again over
   the next few minutes, each at its own time, never all at once.
@@ -680,6 +684,8 @@ A launcher's account is the connector account of its newest start that
 called in, or its **runs as** account. While it waits, the reason on the
 Agents page and in repo_status says when Mergepace checks next. Waiting
 workers are held per worker key, as for the code host's limit, not here.
+The hold is for the account itself, so a stop in one workspace also holds
+the same account's launchers in another workspace.
 
 ## When the person who added a launcher leaves
 

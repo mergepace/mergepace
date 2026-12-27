@@ -200,15 +200,10 @@ func accountLimits(starts []launcher.Start, held func(login string) (time.Time, 
 	return out
 }
 
-// creditsTryable says whether one of p's launchers whose runs sign in as
-// account (accounts: launcher ID to account) could make a held account's
-// try now: a builder start, were it not for the hold.
-func (p *pool) creditsTryable(account string, accounts map[string]string, now time.Time) bool {
-	return p.creditsTrySlot(account, accounts, now) != nil
-}
-
-// creditsTrySlot is the first of p's launchers that could make account's
-// try (creditsTryable), nil when none.
+// creditsTrySlot is the first of p's launchers whose runs sign in as
+// account (accounts: launcher ID to account) that could make a held
+// account's try now: a builder start, were it not for the hold. Nil when
+// none.
 func (p *pool) creditsTrySlot(account string, accounts map[string]string, now time.Time) *slot {
 	for _, s := range p.slots {
 		if accounts[s.l.ID] != account || s.l.Kind == launcher.KindWorker {
@@ -246,15 +241,16 @@ func (p *pool) creditsHold(h interrupted.AccountHold, accounts map[string]string
 }
 
 // creditsWake is when the next of p's launchers held for account's credits
-// may start: its hold's next try, or once freed its place among the
-// launchers that follow. Zero when none waits.
-func (p *pool) creditsWake(account string, now time.Time) time.Time {
+// may start: its hold's next try for repo (interrupted.AccountHold.TryAt),
+// or once freed its place among the launchers that follow. Zero when none
+// waits.
+func (p *pool) creditsWake(account, repo string, now time.Time) time.Time {
 	var at time.Time
 	for _, s := range p.slots {
 		if s.credits == nil || s.credits.Account != account {
 			continue
 		}
-		next := s.credits.NextTry()
+		next := s.credits.TryAt(repo)
 		if s.credits.Freed() {
 			next = s.credits.FreedAt.Add(interrupted.FollowOffset(s.l.ID))
 		}

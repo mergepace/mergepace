@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -193,10 +194,11 @@ const creditStopsRead = 6 * time.Hour
 // creditHolds holds the launchers in p whose runs sign in as an account
 // held for credits (pool.creditsHold), after saving repo's new stops for
 // credits as holds. A hold is freed once a run of its account started
-// after the stop called in (a start among starts); the repository whose
-// stop made the hold takes its try when it is due (TakeAccountTry: one
-// across server copies), and only when one of the account's launchers here
-// could start a builder. The run wakes at the next try or follow. Holds
+// after the stop called in (a start among starts). When its try is due
+// for repo (interrupted.AccountHold.TryAt: the repository whose run
+// stopped first, then any other), one of the account's launchers here that
+// could start a builder may make it; the try is taken only when that start
+// is made (takeCreditsTry). The run wakes at the next try or follow. Holds
 // only ever take launchers away from the run: the budget, the pace, a
 // pause and Watch only still decide every start, the try's included. A
 // read or a save that fails stops the run (nothing is started).
@@ -256,21 +258,42 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 		if h.Over(now) {
 			continue
 		}
-		try := false
-		if h.TryDue(now) && strings.EqualFold(h.Repo, repo) && p.creditsTryable(account, accounts, now) {
-			if try, err = cs.TakeAccountTry(ctx, account, h.Since, h.TriedAt, now); err != nil {
-				return err
-			}
-			if try {
-				h.TriedAt = now
-			}
-		}
-		p.creditsHold(h, accounts, try, now)
-		if strings.EqualFold(h.Repo, repo) || h.Freed() {
-			r.wakeAt(repo, p.creditsWake(account, now), now)
-		}
+		p.creditsHold(h, accounts, h.TryDueFor(repo, now), now)
+		r.wakeAt(repo, p.creditsWake(account, repo, now), now)
 	}
 	return nil
+}
+
+// takeCreditsTry takes h's due try for the start about to be made through
+// it (TakeAccountTry: one across repositories and server copies), only
+// once the run knows it makes that start, so a run with nothing to start
+// leaves the try due. It says whether this run took it; a read that fails
+// is logged and counts as not taken (nothing is started).
+func (r *Runner) takeCreditsTry(ctx context.Context, h interrupted.AccountHold, now time.Time, log *slog.Logger) bool {
+	if r.Credits == nil {
+		return false
+	}
+	took, err := r.Credits.TakeAccountTry(ctx, h.Account, h.Since, h.TriedAt, now)
+	if err != nil {
+		log.Warn("dispatch: not started: the try of an account out of credits couldn't be taken; the next run tries again", "error", err)
+		return false
+	}
+	if !took {
+		log.Info("dispatch: not started: another run took the try of the account out of credits")
+	}
+	return took
+}
+
+// giveBackCreditsTry gives back h's try taken at now when its start
+// wasn't made after all (it no longer fits a budget, its record failed):
+// the try is due again, as it was. A save that fails is logged; the try
+// then waits its usual time.
+func (r *Runner) giveBackCreditsTry(ctx context.Context, h interrupted.AccountHold, now time.Time, log *slog.Logger) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	if _, err := r.Credits.TakeAccountTry(sctx, h.Account, h.Since, now, h.TriedAt); err != nil {
+		log.Warn("dispatch: the try of an account out of credits couldn't be given back; it comes again at its usual time", "error", err)
+	}
 }
 
 // keepHeldLaunchers maps the launchers h keeps (Launchers) to its account

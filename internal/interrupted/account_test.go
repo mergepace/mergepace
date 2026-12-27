@@ -29,6 +29,35 @@ func TestNextTry(t *testing.T) {
 	}
 }
 
+// The repository whose run stopped has a due try to itself for
+// TryHeadStart; any other may take it after that and its own place.
+func TestTryAtGivesTheStopsRepositoryAHeadStart(t *testing.T) {
+	t.Parallel()
+	h := AccountHold{Account: "octo", Repo: "acme/app", Since: t0}
+	due := t0.Add(FirstTry)
+	if got := h.TryAt("ACME/app"); !got.Equal(due) || !h.TryDueFor("acme/app", due) {
+		t.Errorf("own repository: TryAt = %v, want %v", got, due)
+	}
+	at := map[time.Time]bool{}
+	for _, repo := range []string{"acme/web", "acme/api", "acme/cli", "other/site"} {
+		got := h.TryAt(repo)
+		if got.Before(due.Add(TryHeadStart)) || !got.Before(due.Add(TryHeadStart+FollowSpread)) {
+			t.Errorf("%s: TryAt = %v, want within %v after %v", repo, got, FollowSpread, due.Add(TryHeadStart))
+		}
+		if h.TryDueFor(repo, got.Add(-time.Second)) || !h.TryDueFor(repo, got) {
+			t.Errorf("%s: TryDueFor doesn't follow TryAt", repo)
+		}
+		at[got] = true
+	}
+	if len(at) < 2 {
+		t.Error("every other repository tries at the same moment")
+	}
+	h.FreedAt = t0.Add(time.Minute)
+	if !h.TryAt("acme/web").IsZero() || h.TryDueFor("acme/app", t0.Add(48*time.Hour)) {
+		t.Error("a freed hold still has a try")
+	}
+}
+
 func TestTryDueAndHolds(t *testing.T) {
 	t.Parallel()
 	h := AccountHold{Account: "octo", Since: t0}

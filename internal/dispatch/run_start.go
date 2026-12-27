@@ -40,13 +40,6 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		WorkTier:   string(ParseTier(string(req.Tier))),
 		Kind:       req.Kind,
 	}
-	// The one start a held account's try makes says so (Broken never counts
-	// it), and the platform's answer to it is kept on the hold (#1468).
-	var tried *interrupted.AccountHold
-	if s.creditsTried {
-		s.creditsTried, tried = false, s.credits
-		rec.Reason += launcher.CreditsTryNote
-	}
 	log := func() *slog.Logger {
 		return r.log().With("repo", repo, "launcher", l.ID, "start", rec.ID, "rule", rec.Rule)
 	}
@@ -76,6 +69,21 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 	if openErr != nil && !errors.Is(openErr, secretpkg.ErrCantOpen) {
 		log().Warn("dispatch: not started: the organization's key can't be read now; the next run tries again", "error", openErr)
 		return
+	}
+	// The one start a held account's try makes takes the try now, and says
+	// so (Broken never counts it); the platform's answer to it is kept on
+	// the hold (#1468). A start that isn't recorded gives the try back.
+	tried, ok := r.creditsTryOf(ctx, s, &rec, now, log())
+	if !ok {
+		return
+	}
+	recorded := false
+	if tried != nil {
+		defer func() {
+			if !recorded {
+				r.giveBackCreditsTry(ctx, *tried, now, log())
+			}
+		}()
 	}
 	// Record it before anything is sent. A start ID the repository already
 	// used (40 random bits: rare) gives its hand-out back and gets a new
@@ -112,7 +120,6 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 	}
 	if lk, ok := r.Store.(LauncherLocker); ok && l.Shared() {
 		ls, _ := r.Store.(LevelStore)
-		recorded := false
 		lerr := lk.WithLauncherLock(ctx, l.ID, func(lctx context.Context) error {
 			if ls != nil && !r.sharedRoom(lctx, repo, s, ls, now) {
 				held.add("a connection shared with other repositories is at its hourly limit, counting all of them", "launcher", l.ID)
@@ -128,7 +135,7 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		if !recorded {
 			return
 		}
-	} else if !record(ctx) {
+	} else if recorded = record(ctx); !recorded {
 		return
 	}
 
@@ -207,6 +214,23 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		endHandout()
 	}
 	log().Info("dispatch: start", "result", string(result))
+}
+
+// creditsTryOf is the hold whose try s's start makes (nil when it makes
+// none), taken for it (takeCreditsTry) and named in rec's reason
+// (launcher.CreditsTryNote); false when the try was s's to make but this
+// run couldn't take it, so nothing is started.
+func (r *Runner) creditsTryOf(ctx context.Context, s *slot, rec *launcher.Start, now time.Time, log *slog.Logger) (*interrupted.AccountHold, bool) {
+	if !s.creditsTried {
+		return nil, true
+	}
+	s.creditsTried = false
+	h := *s.credits
+	if !r.takeCreditsTry(ctx, h, now, log) {
+		return nil, false
+	}
+	rec.Reason += launcher.CreditsTryNote
+	return &h, true
 }
 
 // noteCreditsAnswer keeps a, the platform's answer to a held account's
