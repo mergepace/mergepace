@@ -72,6 +72,9 @@ func rulesMoved(r *http.Request, repo string) string {
 		return to
 	}
 	q := r.URL.Query()
+	if q.Get("away") == "1" {
+		return awayOpenHref(repo)
+	}
 	switch q.Get("open") {
 	case "recent":
 		return changesAt(repo)
@@ -206,6 +209,7 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	f.OnMain = panels.On(text("ci.rerun_failed_on_main")) || panels.On(v.Value("ci.rerun_failed_on_main").Text)
 	f.RerunWaits = s.rerunNotAllowed(repo, f.OnMain)
 	f.OnPulls = panels.On(v.kept("ci.rerun_stopped_on_pulls").Text) || panels.On(v.kept("ci.rerun_reported_flaky_on_pulls").Text)
+	f.OnTasks = panels.On(v.kept("flaky.issues").Text)
 	t, ok := (*pickerTree)(nil), false
 	if keptHost(ctx) {
 		if kept, has := s.trees().Cached(repo); has {
@@ -319,7 +323,7 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 	case "risky", "z_found":
 		p.RowsLast = true
 		now, has := s.trees().KeptFound(repo)
-		if live && !has {
+		if live {
 			now, has = s.foundNow(ctx, repo), true
 		}
 		found := now.Lists.Risky
@@ -336,7 +340,7 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		if has {
 			addCost(p, foundUnread(now))
 		}
-		if !live && s.pickerSource(repo) != nil && (!has || f.ID == "risky" && facts.Known && facts.Risky == 0) {
+		if !live && s.pickerSource(repo) != nil && (!has || s.Now().Sub(now.ReadAt) > foundOld || f.ID == "risky" && facts.Known && facts.Risky == 0) {
 			panelLive(s, r, v.sp.at(f).Panel(f.ID), p)
 		}
 	case "notests":
@@ -417,7 +421,8 @@ func mergingSays(ctx context.Context, s *Server, r *http.Request, id string, v *
 		addCost(p, "Each fix by a builder is one more start. Mergepace updates a change itself only when nothing conflicts, once for each push, and the tests run again. That needs the app's write access to contents on "+hostName+". Without it, a builder does it.")
 	case "z_trusted":
 		var seen []string
-		for _, x := range s.reviewerPicksFor(repo, facts.Policy.Reviewers) {
+		trusted := strings.Fields(v.Codec().Text(string(levels.Reviewers), v.Value(string(levels.Reviewers)).V)) // as the panel shows them
+		for _, x := range s.reviewerPicksFor(repo, trusted) {
 			if !x.Saved {
 				seen = append(seen, x.Login)
 			}
@@ -472,6 +477,10 @@ func panelLive(s *Server, r *http.Request, panel string, p *ui.Panel) {
 	q.Set(liveField, "1")
 	p.Body, _ = s.partial("merging", "panel-live", map[string]string{"Get": panel + "?" + q.Encode(), "Form": p.ID + "-panel-form"})
 }
+
+// foundOld is how old the found files may be before their panel asks the code
+// host again, so it can say when they can't be read any more.
+const foundOld = 24 * time.Hour
 
 // foundShown bounds the found files a panel lists.
 const foundShown = 50

@@ -225,13 +225,14 @@ for (const width of [390, 1280]) {
   const tops = await page.evaluate(() => [...document.querySelectorAll("#remove-task .mp-dialog-actions :is(a, button)")].map((b) => b.getBoundingClientRect().top));
   check(tops.length === 2 && Math.abs(tops[0] - tops[1]) < 1, `Remove a task: its buttons aren't in line (${tops})`);
 
-  // Pause everything: the date shows once "The date below" is picked.
+  // Pause, in its panel: the date shows once "A day I pick" is picked.
   await open("/r/acme/app/today");
-  await page.locator(".pause-fold > summary").click();
-  const date = page.locator(".pause-form [data-pause-date]");
-  check(!(await date.isVisible()), "Pause everything: the date shows before it is picked");
-  await page.locator(".pause-form select[name=until]").selectOption("date");
-  check(await date.isVisible(), "Pause everything: picking a date shows no date to fill in");
+  await page.locator("#pause-open").click();
+  const date = page.locator("#panel [data-pause-date]");
+  await page.waitForSelector("#panel input[name=until]");
+  check(!(await date.isVisible()), "Pause: the date shows before it is picked");
+  await page.locator("#panel .choice", { hasText: "A day I pick" }).click();
+  check(await date.isVisible(), "Pause: picking a date shows no date to fill in");
 
   // How careful, in its panel: the question comes in it. Keep leaves the
   // rules in force; Use it saves, on the last pass, as the checks above need

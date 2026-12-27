@@ -3,9 +3,9 @@
 One pause stops Mergepace in one repository, with a return date. It
 resumes by itself.
 
-1. On the repository's **Today** tab, open **Pause everything…** and pick
-   **The date below** under **Until**.
-2. Enter the day you're back, at most 90 days ahead. Press **Pause everything**.
+1. On the repository's **Today** tab, press **Pause** and pick
+   **A day I pick** under **Until**.
+2. Enter the day you're back, at most 90 days ahead. Press **Pause**.
 
 Nothing merges and no agent starts until then. Today shows who paused
 and when it ends.

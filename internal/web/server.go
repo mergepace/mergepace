@@ -2059,6 +2059,8 @@ type pageData struct {
 	// KeyNotices: worker keys made by device code for this person, shown
 	// once on their next page (#467).
 	KeyNotices []string
+	// NamesMoved says once that Rules and Team have new names (namesMoved).
+	NamesMoved bool
 	// Form is one repository's settings on the Settings page.
 	Form *settingsForm
 	// RepoPage is the repository page; ConnectorURL the MCP address.
@@ -2138,6 +2140,7 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 	_, person := s.userID(r)
 	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin, person)
 	d.KeyNotices = s.takeKeyNotices(r)
+	d.NamesMoved = namesMoved(r)
 	d.NoApp = s.App == nil
 	if d.Repos == nil {
 		d.Repos = s.myRepos(r)
@@ -2250,6 +2253,9 @@ func (s *Server) render(w http.ResponseWriter, page, tmpl string, data any) {
 	if d, ok := data.(pageData); ok {
 		if d.Help == "" {
 			d.Help = helpFor(page, d.Tab)
+		}
+		if d.NamesMoved = d.NamesMoved && d.Tab != "" && !d.Unreadable; d.NamesMoved {
+			namesSeen(w, s.Auth != nil && s.Auth.Secure())
 		}
 		if d.Unreadable {
 			t = s.pageTemplates("repo")

@@ -283,8 +283,6 @@ form.rules .actions { display: flex; gap: .5rem; align-items: center; flex-wrap:
 /* Pause (#724, #2762): an outline button under the tabs on the Overview, never
    the screen's filled button. And the banner while paused. */
 .pause-form { margin: .4rem 0 1rem; }
-.pause-form button.secondary { margin-left: 0; }
-.pause-form .hint { flex-basis: 100%; margin: .2rem 0 0; }
 .pause-banner form { margin: .4rem 0; }
 .pause-banner summary { cursor: pointer; }
 
@@ -563,8 +561,6 @@ summary { min-height: 44px; box-sizing: border-box; padding-block: .6rem; }
 /* "Stop using Mergepace": a plain link at the very bottom of More settings, well away from Save and Discard (#2932). */
 .stop-link { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 
-.pause-fold { display: inline-block; }
-.pause-fold > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: inline-flex; align-items: center; }
 #more > summary { cursor: pointer; }
 #more > .card, #more > details.card { border: 0; box-shadow: none; padding: 0; margin: .75rem 0 0; background: none; }
 
@@ -599,6 +595,8 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
 .ui-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
 .ui-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; padding: var(--sp-3) var(--sp-4); min-height: 56px; }
 .ui-row + .ui-row { border-top: 1px solid var(--line); }
+.mp-section > .ui-rows { border: 0; background: none; } /* a section is the box: rows as its features' */
+.mp-section > .ui-rows > .ui-row { padding-left: 0; padding-right: 0; }
 .ui-row-main { display: flex; flex-direction: column; gap: .1rem; min-width: min(14rem, 100%); flex: 1 1 14rem; }
 .ui-row-title { font-weight: 500; overflow-wrap: anywhere; }
 .ui-row-line { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -863,7 +861,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-toast > :first-child { flex: 1 1 16rem; margin: 0; }
 .mp-toast button { margin: 0; }
 .mp-said.in-page { position: static; margin: 0; }
-.mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 25%, transparent); }
+.mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px var(--shade); }
 @media (max-width: 599px) { body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }
 .mp-dialog h2 { margin: 0; }
 .mp-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
@@ -904,8 +902,8 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--paper); color: var(--pine); }
 .needs-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-round); background: var(--hold); color: var(--pine); font-weight: 700; text-decoration: none; }
 .needs-pill:hover { filter: brightness(1.06); }
-@media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); padding: var(--sp-1) var(--sp-2); }
-  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--fg); flex: 1 1 0; justify-content: center; }
+@media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); gap: 0; padding: var(--sp-1); }
+  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--fg); flex: 1 1 auto; justify-content: center; min-width: 44px; padding: 0 var(--sp-1); font-size: var(--fs-sm); } /* five tabs fit at 360 px */
   .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
   .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) { padding-bottom: calc(var(--sp-6) * 2); } }
@@ -948,9 +946,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-head .head-folds:not(:has(p, section, details, form, dialog)) { display: none; }
 .today-head .head-folds { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-5); margin-top: var(--sp-3); }
 .today-head .head-folds p { margin: 0; }
-.today-head .pause-fold > summary, .today-head .away-open a { list-style: none; cursor: pointer; padding: 0; min-height: 44px; display: inline-flex; align-items: center; color: var(--fg); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-.today-head .pause-fold > summary::-webkit-details-marker { display: none; }
-.today-head .pause-fold[open] { flex-basis: 100%; }
+.today-head .panel-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; color: var(--fg); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 /* The picker, its label and the button share one height, so they sit on one line. */
 .pause-form > label, form[role="search"] > label { display: inline-flex; align-items: center; gap: .5rem; }
 .pause-form select, form[role="search"] input[type="search"] { min-height: 44px; box-sizing: border-box; }
@@ -1135,12 +1131,6 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .needs-told > details { padding: var(--sp-2) 0; }
 .needs-told > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 /* The "Going away?" link, and the form inside its dialog. */
-.away-open { margin: 0; }
-.away-open a { font-weight: 600; }
-.away-form { display: grid; gap: var(--sp-3); }
-.away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
-.away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
-.away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }
 /* Line */
 /* Today's line to main (docs/design/app, "The line"): pine in both themes.
    A row's track runs through four equal places; behind the pill it is thick
@@ -1220,7 +1210,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
   .today-num .lbl a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
-  main > p > a:only-child, .away-open a, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  main > p > a:only-child, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .needs-item h3 > a, .needs-told .actions > a, th > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }
@@ -1272,7 +1262,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 
 /* Rows that open a side panel, and the panel (parts.html, "mp-feature" and "mp-panel"). */
 .mp-features ul, .mp-panel-rare ul { list-style: none; margin: 0; padding: 0; }
-.mp-features li + li, .mp-panel-rare li + li { border-top: 1px solid var(--line); }
+.mp-features li + li, .mp-panel-rare li + li, .mp-features ul ~ ul { border-top: 1px solid var(--line); }
 .mp-feature { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; padding: var(--sp-3) 0; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
 .mp-feature:hover strong { color: var(--ok); }
 .mp-feature::after { content: ""; flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: 0 var(--sp-1) 0 0; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); } /* the row opens a panel */
@@ -1296,7 +1286,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 @media (max-width: 599px) { .mp-features h2 a { display: inline-flex; align-items: center; min-height: 44px; } }
 .mp-panel-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); background: var(--panel); border-radius: var(--r-sm); padding: var(--sp-3); margin: 0 0 var(--sp-4); }
 .mp-panel .ui-fold { margin: 0 0 var(--sp-4); }
-.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--ink) 50%, transparent); }
+.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: var(--shade); }
 .mp-panel[hidden] { display: none; }
 .mp-panel-box { width: min(480px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border-left: 1px solid var(--line); padding: var(--sp-5); }
 .mp-panel-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }

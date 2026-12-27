@@ -305,7 +305,7 @@ func (s *Server) renderLevel(w http.ResponseWriter, r *http.Request, sp levelSpo
 func openLevel(ctx context.Context, s *Server, r *http.Request, sp levelSpot, tab string) (v *levelPage, missing bool) {
 	v = &levelPage{Owner: sp.owner, Tab: tab, Heading: "Workspace: " + sp.owner, Place: "workspace " + sp.owner}
 	if sp.project != "" {
-		v.Heading, v.Place = "Project", "this project"
+		v.Heading, v.Place = "Group", "this group"
 	}
 	c, repos, state, missing := s.readLevelPageCall(ctx, r, sp)
 	if missing {
@@ -390,7 +390,7 @@ func levelPageHead(ctx context.Context, s *Server, r *http.Request, v *levelPage
 			org, v.Place, v.Heading = "Workspace "+mo.org.Name, "workspace "+mo.org.Name, "Workspace: "+mo.org.Name
 		}
 		if sp.project != "" {
-			v.Heading, v.Place = "Project: "+c.project.Name, "project "+c.project.Name
+			v.Heading, v.Place = "Group: "+c.project.Name, "group "+c.project.Name
 		}
 	}
 	if sp.project == "" {
@@ -408,10 +408,10 @@ func levelPageHead(ctx context.Context, s *Server, r *http.Request, v *levelPage
 		v.Tabs = wspages.Tabs(sp.base(), page, repos)
 		return
 	}
-	v.Head, v.Owner = ui.PageHead{Title: "Project"}, cmp.Or(v.Owner, sp.owner)
-	here := "Project"
+	v.Head, v.Owner = ui.PageHead{Title: "Group"}, cmp.Or(v.Owner, sp.owner)
+	here := "Group"
 	if c != nil {
-		v.Head.Title, here = c.project.Name, "Project "+c.project.Name
+		v.Head.Title, here = c.project.Name, "Group "+c.project.Name
 	}
 	// The workspace's crumb leads there only when its page opens for this
 	// person (the check the page makes, readOrgLevel): someone with a role on

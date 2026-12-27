@@ -671,7 +671,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		}
 		changes := mergerule.Changes(cur, a)
 		if changes == nil {
-			out, problem = answerRefused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines in Customize instead (Change in Customize, under What's on now)."
+			out, problem = answerRefused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines on the page Folders with their own rule instead."
 			return
 		}
 		leaving, _ := answerOf(cur)
@@ -943,7 +943,7 @@ const undoStale = "Nothing was restored: this changed since the page was shown. 
 
 // undoWhyOwn is why an undo can't be offered when the rules carry the
 // repository's own file rules (mergeCarriesOwn, #3010).
-const undoWhyOwn = "Undo isn't available here: these rules include this repository's own file rules. Change them in Customize."
+const undoWhyOwn = "Undo isn't available here: these rules include this repository's own file rules. Change them on the page Folders with their own rule."
 
 // heldVersionsOf is the versions of the repository's own level now, read
 // fresh; nil while there is no settings history (no levels database, or

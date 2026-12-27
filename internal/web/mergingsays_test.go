@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -223,4 +225,66 @@ func TestPanelsSayWhatTheirValueDependsOn(t *testing.T) {
 	if code, _, _ := p.hx(http.MethodGet, "/r/acme/app/panel/errors", nil); code != http.StatusOK || !strings.Contains(p.open("errors"), "Errors your tool sends are counted here") {
 		t.Error("Errors from your app doesn't say what it would have made")
 	}
+}
+
+// Failing tests stop every merge under this server's minimum, whatever the
+// repository's own rules say: the panel says it is fixed there, and only then.
+func TestFoldersSayWhatTheServerFixes(t *testing.T) {
+	t.Parallel()
+	for _, lock := range []string{config.LockStricter, config.LockOpen} {
+		p := newPanelSite(t)
+		p.app.Config.Lock.Merge = config.MergeLock{Mode: lock}
+		own := ownFolderRules(t)
+		own.Rules = own.Rules[1:] // without the tests line
+		p.rulesAre(own)
+		text := panelText(p.open("folders"))
+		fixed := "Tests fail or haven't run Fixed on this server."
+		if got, want := strings.Contains(text, fixed), lock == config.LockStricter; got != want {
+			t.Errorf("lock %s: says it is fixed %v, want %v:\n%s", lock, got, want, text)
+		}
+	}
+}
+
+// When the repository, or the list Mergepace saved, can't be read, Risky files
+// says that what it shows may be old, or not all.
+func TestRiskySaysWhenFoundFilesCantBeRead(t *testing.T) {
+	t.Parallel()
+	open := func(site, query string) string {
+		_, _, body := panelHX(t, noFollow(), site, http.MethodGet, "/r/acme/app/panel/risky"+query, nil)
+		return body
+	}
+	const cant = "can't be read just now"
+	fake := &pickerFake{head: "c1", paths: foundPaths}
+	site, _, now := pickerSite(t, fake)
+	body := open(site, "?live=1")
+	has(t, body, "db/migrate/")
+	lacks(t, body, cant, "live=1")
+	fake.mu.Lock()
+	fake.fail = true
+	fake.mu.Unlock()
+	*now = now.Add(48 * time.Hour)
+	body = open(site, "") // from what is kept, and it asks again behind
+	has(t, body, "db/migrate/", "/r/acme/app/panel/risky?live=1")
+	has(t, open(site, "?live=1"), "db/migrate/", "Your repository can't be read just now, so this is what was found on 8 Nov 2026.")
+
+	site, _, _ = pickerSite(t, &pickerFake{head: "c1", paths: foundPaths, fail: true})
+	has(t, open(site, "?live=1"), "Your repository can't be read just now, so only the list above is used.")
+
+	site, app, _ := pickerSite(t, &pickerFake{head: "c1", paths: foundPaths})
+	app.pickers.own.Saved = func() codehost.FoundStore { return failingFound{} }
+	has(t, open(site, "?live=1"), "The list Mergepace saved can't be read just now, so more files than shown may count as risky.")
+}
+
+// Reviewers you trust names who reviewed here lately, to pick from, and leaves
+// out the ones already trusted.
+func TestTrustedReviewersNamesRecentOnes(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	lacks(t, p.open("z_trusted"), "Reviewed here in the last 30 days")
+	for login, ago := range map[string]time.Duration{"review-bot[bot]": time.Hour, "old-bot[bot]": 31 * 24 * time.Hour} {
+		p.app.Events.Add(events.Event{At: p.app.Now().Add(-ago), Repo: "acme/app", Kind: events.Review, PR: 8, Agent: login, Detail: "approved bbb111222233"})
+	}
+	has(t, p.open("z_trusted"), "Reviewed here in the last 30 days: review-bot[bot].")
+	p.save("z_trusted", url.Values{"reviewers": {"review-bot[bot]"}})
+	lacks(t, p.open("z_trusted"), "Reviewed here in the last 30 days")
 }

@@ -257,7 +257,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		t.Fatalf("changed file: %+v, %d launchers", o, db.count())
 	}
 	_, b = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	for _, w := range []string{"Add the launcher", "isn&#39;t the file Mergepace made", "/r/acme/app/setup/add-launcher", "Don&#39;t add it"} {
+	for _, w := range []string{"Add the connection", "isn&#39;t the file Mergepace made", "/r/acme/app/setup/add-launcher", "Don&#39;t add it"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("setup lacks %q", w)
 		}
@@ -270,7 +270,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		t.Fatalf("add: %d %s", resp.StatusCode, body)
 	}
 	if db.count() != 2 {
-		t.Fatalf("%d launchers after Add the launcher", db.count())
+		t.Fatalf("%d launchers after Add the connection", db.count())
 	}
 	if _, ok := db.offer(); ok {
 		t.Fatal("offer kept")
@@ -329,7 +329,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		t.Fatalf("replaced repository: %+v, %d launchers", o, db.count())
 	}
 	_, b = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	for _, w := range []string{"Add the launcher", "was replaced by another"} {
+	for _, w := range []string{"Add the connection", "was replaced by another"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("setup lacks %q", w)
 		}

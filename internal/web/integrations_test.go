@@ -932,10 +932,12 @@ func TestErrorToolShowsWhereNotOffered(t *testing.T) {
 	if b := press("connect"); len(db.rows) != 0 || !strings.Contains(b, "Nothing was changed") {
 		t.Fatalf("a tool was connected where none is offered (%d rows)\n%s", len(db.rows), b)
 	}
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Config.AppErrors.Orgs = []string{"acme"}
 	if press("connect"); len(db.rows) != 1 {
 		t.Fatalf("connect made %d rows", len(db.rows))
 	}
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Config.AppErrors.Orgs = nil
 	if !row() {
 		t.Error("Work hides a tool that is connected")

@@ -161,21 +161,21 @@ access to the repository; others see the numbers.
 
 ### Projects
 
-A **project** groups some of a workspace's repositories, so you see them
-together and their numbers add up. It holds no settings. A repository is in one project at most.
+A **group** (`project` in the API) puts some of a workspace's repositories together, so you see them
+together and their numbers add up. It holds no settings. A repository is in one group at most.
 Open the workspace's page (`/w/<workspace>`) and, on its **Home**, **Group
-repositories**: each project is listed with its repositories, and the repositories that are in
-no project are under **Other repositories**. Everyone who can see a repository
+repositories**: each group is listed with its repositories, and the repositories that are in
+no group are under **Other repositories**. Everyone who can see a repository
 sees it in the list; the workspace's Members, Admins and Owners get the buttons.
 
-- **Make a project** asks for a name and, if you like, which repositories go
+- **Make a group** asks for a name and, if you like, which repositories go
   in it: a checklist of the workspace's repositories, each with where it is
-  now ("not in a project", "now in Client X"). With none ticked it makes the
-  project at once. With some ticked it first shows one preview of them all, by
+  now ("not in a group", "now in Client X"). With none ticked it makes the
+  group at once. With some ticked it first shows one preview of them all, by
   repository, with the lines that get looser ("Looser: …") first; **Make it**
-  makes the project and moves them in one step. The
-  repositories keep the rules they had: a project sets none.
-- **Add repositories** on a project is the same checklist (without the
+  makes the group and moves them in one step. The
+  repositories keep the rules they had: a group sets none.
+- **Add repositories** on a group is the same checklist (without the
   repositories already in it), with one preview and **Move here**.
 - **Rename** changes the name.
 - Each repository has a **Move to** choice and a **Move** button. Choosing
@@ -183,8 +183,8 @@ sees it in the list; the workspace's Members, Admins and Owners get the buttons.
   lines that get looser ("Looser: …") first, then the other changes and the
   values the repository keeps. Nothing changes until you press **Move it**;
   **Cancel** leaves things as they are.
-- **Delete** shows the same kind of preview ("Deleting project X moves its
-  repositories to "Other repositories""). **Delete it** deletes the project. It is
+- **Delete** shows the same kind of preview ("Deleting group X moves its
+  repositories to "Other repositories""). **Delete it** deletes the group. It is
   kept for 30 days: under **Deleted in the last 30 days**, **Undo the delete**
   shows what comes back and asks first, too.
 

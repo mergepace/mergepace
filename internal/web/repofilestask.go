@@ -480,7 +480,7 @@ func levelWords(ref levels.Ref) string {
 	case levels.Org:
 		return "the workspace"
 	case levels.Group:
-		return "project " + ref.Name
+		return "group " + ref.Name
 	case levels.Server:
 		return "this server"
 	}

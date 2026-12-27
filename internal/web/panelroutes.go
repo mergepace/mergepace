@@ -65,7 +65,6 @@ var todaysPages = map[featurelist.Page]string{
 // is: a link after the repository's or the workspace's address (or a whole
 // address), and its label. The task that builds a panel takes its line out.
 var todaysPlaces = map[string]struct{ at, label string }{
-	"away":   {"/today?" + awayOpenQuery, "Go away"},
 	"report": {"/report", "See the Report"},
 	"task":   {"/tasks?add=1", "Add a task"},
 }
@@ -260,6 +259,9 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	if posted { // a post answers with its panel open, whatever its address
 		id = d.Level.Open
 	}
+	if id == "" && r.URL.Query().Get("away") == "1" { // the panel's old address
+		id = "away"
+	}
 	if p := addressedTask(s, r, d, id); p != nil {
 		return p
 	}
@@ -346,7 +348,9 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	case f.Page == featurelist.Report && sp.repo != "":
 		reportPanel(s, r.WithContext(ctx), v, f, p)
 	case f.ID == "pause":
-		pausePanel(s, sp, p)
+		pausePanel(ctx, s, r, sp, p)
+	case f.ID == "away":
+		awayPanel(ctx, s, r, sp, p)
 	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
 		sourcesPanel(ctx, s, r, v, p)
 	case sp.repo != "" && f.ID == "z_first":
@@ -368,6 +372,9 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 			p.Fields = append(p.Fields, ui.PanelField{Name: confirmFields[f.Confirm].field, Label: "Type " + name + " to delete it"})
 			p.Save = &ui.Action{Label: "Delete it", Post: sp.base + confirmFields[f.Confirm].post, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
 		}
+	}
+	if res.Saved != "" && (f.ID == "pause" || f.ID == "away") {
+		headBehind(s, r, sp.repo, p)
 	}
 	to, ok := todaysPlaces[f.ID]
 	if ok && p.Looser == nil {
@@ -425,25 +432,6 @@ func confirmName(s *Server, r *http.Request, owner string, f featurelist.Feature
 		return ""
 	}
 	return mo.org.Name
-}
-
-// pausePanel puts Pause everything, or Resume while it is on, in its panel.
-// Both post to today's addresses, which ask again who may.
-func pausePanel(s *Server, sp panelSpot, p *ui.Panel) {
-	at, known := s.pauseOf(sp.repo)
-	self := []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}
-	switch {
-	case !known:
-		p.Problem = "Mergepace can't tell just now if it is paused. Try again in a minute."
-	case at.On(s.Now()):
-		p.Row.Value, p.Now = "Paused", "Paused"
-		p.Save = &ui.Action{Label: "Resume", Post: sp.base + "/resume", Fields: self}
-	default:
-		p.Row.Value = "Running"
-		p.Groups = []ui.Choices{{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}, {Value: untilHour, Title: "In an hour"},
-			{Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}}}}
-		p.Save = &ui.Action{Label: "Pause everything", Post: sp.base + "/pause", Fields: self}
-	}
 }
 
 // panelField is the hidden field that names the panel a form of a panel is
@@ -535,7 +523,7 @@ func pressedInPanel(r *http.Request) bool { return r.Context().Value(panelPressK
 // says: the action, after the repository's or the workspace's address, and
 // where its handler sends the browser then, after the same address. Any other
 // redirect (a new sign-in first, a page with a question) is followed.
-var panelDoneAt = map[string]string{"/pause": "", "/resume": "", "/agents/accept": "", "/agents/only-known": "?" + seenOpenQuery + "#agents-seen"}
+var panelDoneAt = map[string]string{"/pause": "", "/resume": "", "/away": "", "/away/end": "", "/away/use": "", "/agents/accept": "", "/agents/only-known": "?" + seenOpenQuery + "#agents-seen"}
 
 func panelDone(base, action, to string) bool {
 	done, ok := panelDoneAt[action]

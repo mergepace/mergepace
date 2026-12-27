@@ -398,7 +398,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 	app.GitHub = nil
 	_, body = get(t, c, site.URL+"/admin/workspace/acme")
 	app.orgDeleter().wg.Wait()
-	if !strings.Contains(body, "Its projects and its repositories' settings stay: this server isn't connected to GitHub") ||
+	if !strings.Contains(body, "Its groups and its repositories' settings stay: this server isn't connected to GitHub") ||
 		strings.Contains(body, "<li>Settings of its repositories</li>") || !strings.Contains(body, "Remove acme?") {
 		t.Errorf("without the code host:\n%s", body)
 	}

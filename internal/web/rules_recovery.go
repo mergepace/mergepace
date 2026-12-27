@@ -518,7 +518,7 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Error(w, "Nothing was saved: this press needs the page's script. Turn script on and press it on Rules.", http.StatusBadRequest)
+		http.Error(w, "Nothing was saved: this press needs the page's script. Turn script on and press it on Merging.", http.StatusBadRequest)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)

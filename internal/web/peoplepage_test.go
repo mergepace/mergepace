@@ -79,8 +79,8 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 		t.Fatalf("project's People: %d %s", code, moved)
 	}
 	_, project := ps.page("owner", "GET", projectPage, nil)
-	mustHave(t, "project page", project, projectNoSettingsText)
-	mustNot(t, "project page", project, "Give the role", "Make an invite link")
+	mustHave(t, "group page", project, projectNoSettingsText)
+	mustNot(t, "group page", project, "Give the role", "Make an invite link")
 
 	// Give ana Admin, bob Member; the answer is the tab with both.
 	for login, role := range map[string]string{"ana": "admin", "bob": "member"} {
@@ -146,7 +146,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 		}
 		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		mustHave(t, "htmx", string(raw), `<section class="mp-section" id="people" hx-swap-oob="true"`, "cat now has the Viewer role here.")
+		mustHave(t, "htmx", string(raw), `<section class="mp-section mp-features" id="people" hx-swap-oob="true"`, "cat now has the Viewer role here.")
 		mustNot(t, "htmx", string(raw), "<html", `id="answer"`)
 	}
 

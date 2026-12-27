@@ -129,7 +129,7 @@ func refWhere(u setupcheck.UnreadableRef) string {
 	case store.RefLevelOrganization:
 		return "the workspace"
 	case store.RefLevelProject:
-		return "project " + u.Name
+		return "group " + u.Name
 	case store.RefLevelServer:
 		return "this server"
 	}

@@ -464,7 +464,7 @@ func TestOrgPageUnlink(t *testing.T) {
 	if code != http.StatusOK || f.linkedTo("github.com", "60") != fabrikamID {
 		t.Fatalf("unlink, not confirmed: %d, linked to %q", code, f.linkedTo("github.com", "60"))
 	}
-	wantIn(t, "asked", page, "Disconnect GitHub organization beta from FABRIKAM?", "Looser: its repositories stop taking the rules and limits of FABRIKAM and its projects", `name="confirm" value="yes"`, "Keep it connected")
+	wantIn(t, "asked", page, "Disconnect GitHub organization beta from FABRIKAM?", "Looser: its repositories stop taking the rules and limits of FABRIKAM and its groups", `name="confirm" value="yes"`, "Keep it connected")
 	code, page = o.post("/w/fabrikam/settings", form("act", "unlink", "host", "github.com", "owner_id", "60", "confirm", "yes"))
 	if code != http.StatusOK || f.linkedTo("github.com", "60") != "" {
 		t.Fatalf("unlink: %d, linked to %q", code, f.linkedTo("github.com", "60"))
@@ -943,7 +943,7 @@ func TestMoveAccount(t *testing.T) {
 		t.Fatalf("asked: %d, in %q", code, f.linkedTo("github.com", "70"))
 	}
 	wantIn(t, "the question", page, "Move GitHub organization fabrikam to FABRIKAM?", "Moving GitHub organization fabrikam to workspace FABRIKAM changes 1 repository:", "Nothing gets looser.",
-		"Gains access:", "Loses access: everyone whose role is in fabrikam (2) only.", "Its repositories leave the projects of fabrikam (2) and keep their own changes.", "Nothing changes until you move it.", "Move it", "Keep it here")
+		"Gains access:", "Loses access: everyone whose role is in fabrikam (2) only.", "Its repositories leave the groups of fabrikam (2) and keep their own changes.", "Nothing changes until you move it.", "Move it", "Keep it here")
 	seen := seenIn(t, page)
 	// A yes with no mark, or to other lines, asks again.
 	for _, v := range []url.Values{moveForm("to", fabrikamID, "confirm", "yes"), moveForm("to", fabrikamID, "confirm", "yes", "seen", "0000000000000000"), moveForm("to", fabrikamID, "seen", seen)} {

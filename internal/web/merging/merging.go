@@ -58,6 +58,8 @@ type Facts struct {
 	Short map[string]string
 	// AskWho: a rule needs a person, and who can approve isn't kept yet.
 	AskWho bool
+	// OnTasks: each such test becomes a task.
+	OnTasks bool
 }
 
 // Enforce is whether the code host refuses a merge the rules don't allow.
@@ -217,11 +219,16 @@ func (f Facts) Show(id string, row *ui.Row) {
 			row.Value, row.Line = "Main only", "Run them again on main."
 		case f.OnPulls:
 			row.Value, row.Line = "Pull requests only", "Run them again on pull requests."
+		case f.OnTasks:
+			row.Value, row.Line = "A task for each", "They aren't run again."
 		default:
 			row.Value = "Off"
 		}
 		if f.RerunWaits {
 			row.Line, row.Tone = "It waits for a permission. Open it to see which.", ui.ToneWarn
+		}
+		if f.OnTasks && row.Value != "A task for each" {
+			row.Line += " You get a task for each one."
 		}
 	case "conflict":
 		if row.Line = "Someone brings it up to date, so it can merge."; row.Value == "Yes" {

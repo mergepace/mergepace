@@ -339,7 +339,7 @@ func TestHomeWithOneRepositoryListsItWithNewProject(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("home: %d to %q, want the list", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/w/acme?open=group">New project`, `+ New project`} {
+	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/w/acme?open=group">New group`, `+ New group`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("home has no %q", want)
 		}
@@ -541,7 +541,7 @@ func TestHomeYourWorkspaces(t *testing.T) {
 	wantIn(t, "several", body, "<h1>Your workspaces</h1>", "Find a workspace or repository", `<h2><a href="/w/acme">acme</a></h2>`,
 		"2 agents working", "1 needs you", `aria-label="Open Fresh"`, "No repositories yet. Open it to link your code.",
 		`href="/w/beta/people?open=people">Invite people`, "This week's numbers")
-	wantNotIn(t, "several", body, "Projects and their limits", `id="org-show"`, `id="answer"`)
+	wantNotIn(t, "several", body, "Groups and their limits", `id="org-show"`, `id="answer"`)
 	if strings.Index(body, `aria-label="beta"`) > strings.Index(body, `aria-label="acme"`) {
 		t.Error("the workspace that needs the person isn't first")
 	}
@@ -713,8 +713,8 @@ func TestWorkspaceHome(t *testing.T) {
 	// With no project it says they exist, to someone who can make one.
 	const nudge = "For things your team follows together."
 	page = home(t, acmeAdmin, false, all...)
-	wantIn(t, "no project", page, nudge, `>Repositories</h2>`)
-	wantIn(t, "no project's row", featureRow(t, page, "group"), "None")
+	wantIn(t, "no group", page, nudge, `>Repositories</h2>`)
+	wantIn(t, "no group's row", featureRow(t, page, "group"), "None")
 	page = home(t, acmeMember, false, all...)
 	wantIn(t, "a member", page, "3 repositories.", nudge)
 	wantNotIn(t, "a member", page, "Invite people")

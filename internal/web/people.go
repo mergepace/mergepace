@@ -734,15 +734,15 @@ func rolesMovedOf(ctx context.Context, log *slog.Logger, p peopleCaller, lv *peo
 func rolesMovedText(m store.RolesMoved) string {
 	var parts []string
 	if m.SeesMore > 0 {
-		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every project here")
+		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every group here")
 	}
 	if m.Capped > 0 {
-		parts = append(parts, countText(m.Capped, "project Admin or Owner now has a lower role", "project Admins or Owners now have a lower role"))
+		parts = append(parts, countText(m.Capped, "group Admin or Owner now has a lower role", "group Admins or Owners now have a lower role"))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return strings.Join(parts, "; ") + ". Roles given on a project are now roles on the workspace, at most Member."
+	return strings.Join(parts, "; ") + ". Roles given on a group are now roles on the workspace, at most Member."
 }
 
 // peopleFailed answers a store call that failed: in plain words, never

@@ -498,9 +498,9 @@ func ruleLevelWords(f agentrules.From) string {
 		return "the workspace"
 	case agentrules.LevelProject:
 		if f.Name == "" {
-			return "your project"
+			return "your group"
 		}
-		return "project " + f.Name
+		return "group " + f.Name
 	}
 	return f.Level
 }

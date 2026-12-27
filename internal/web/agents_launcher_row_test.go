@@ -20,7 +20,7 @@ import (
 
 // #2911: a reviewer launcher that runs as no one, whose reviewer runs get
 // no approval key for that reason only, says so on its row with "Use my
-// account for the reviewer launchers"; one that runs as someone and one
+// account for the reviewer connections"; one that runs as someone and one
 // that starts no reviewers don't; after the press, the line goes.
 func TestAgentsLauncherRowNoApprovalKey(t *testing.T) {
 	t.Parallel()
@@ -40,7 +40,7 @@ func TestAgentsLauncherRowNoApprovalKey(t *testing.T) {
 		row = row[:i]
 	}
 	_, before, _ := strings.Cut(page, "ID l-1")
-	if !strings.Contains(row, "Use my account for the reviewer launchers") || !strings.Contains(before, noKeyRunsAsText) {
+	if !strings.Contains(row, "Use my account for the reviewer connections") || !strings.Contains(before, noKeyRunsAsText) {
 		t.Errorf("the line or the button isn't on l-1's row")
 	}
 
@@ -203,7 +203,7 @@ func TestGitHubEventsStepsWarnSameAccountReviewer(t *testing.T) {
 	t.Parallel()
 	site, _, _, browser, _ := runsAsSite(t)
 	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
-	if !strings.Contains(html.UnescapeString(body), "the reviewer's approvals stop counting once the builder claims a task. Give the reviewer its own access key") {
+	if !strings.Contains(html.UnescapeString(body), "the reviewer's approvals stop counting once the builder takes a task. Give the reviewer its own access key") {
 		t.Error("the GitHub events steps lack the same-account reviewer hint")
 	}
 }

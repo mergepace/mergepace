@@ -5,8 +5,8 @@ an **Admin** or an **Owner** of the workspace can change it; everyone else sees 
 
 The roles, each including the ones before it:
 
-- **Viewer** sees the workspace's pages, settings, stats and task titles.
-- **Member** also pauses agents and groups repositories into projects.
+- **Viewer** sees names, numbers, settings and task titles, never code.
+- **Member** also groups repositories.
 - **Admin** also makes rules stricter (see [Set rules for a
   workspace](set-rules-for-a-workspace.md#with-a-role-given-in-mergepace))
   and gives and removes Member and Viewer.
@@ -159,15 +159,15 @@ GitHub (taking work, making rules looser) needs **Sign in with GitHub**.
 A role given at another workspace doesn't count for a company sign-in
 at yours. A company sign-in alone has no GitHub repository list and no GitHub role,
 so it shows only what a role given in Mergepace at your workspace
-allows, and only to read: your workspace's, its projects' and its
+allows, and only to read: your workspace's, its groups' and its
 repositories' rules, and who has which role. Someone with no role there
 sees nothing of it, and nobody changes anything with a company sign-in
 alone: use **Sign in with GitHub** for that. After a company sign-in, the
-Sign in page links to your workspace's page. On a project whose
+Sign in page links to your workspace's page. On a group whose
 repositories you can't see, the page says to ask an admin of the
-workspace for access, instead of saying the project is empty. In the browser, open your
+workspace for access, instead of saying the group is empty. In the browser, open your
 workspace's page (`/w/` and its name, for example `/w/fabrikam`): its tabs
-and its projects' pages show what your role there allows, read-only, and
+and its groups' pages show what your role there allows, read-only, and
 say **Sign in with GitHub to change them**. Another workspace's pages
 and repository pages still ask you to sign in with GitHub.
 

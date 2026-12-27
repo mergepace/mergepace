@@ -390,7 +390,7 @@ func waiveAdminsOnly(from agentrules.From) string {
 	case agentrules.LevelOrganization:
 		return "This principle comes from the workspace: only its admins can let it merge. Ask one of them."
 	case agentrules.LevelProject:
-		return "This principle comes from project " + cmpName(from.Name, "the project") + ": only its workspace's admins can let it merge. Ask one of them."
+		return "This principle comes from group " + cmpName(from.Name, "the group") + ": only its workspace's admins can let it merge. Ask one of them."
 	}
 	return "Only an admin of this repository can let it merge. Ask one of them."
 }

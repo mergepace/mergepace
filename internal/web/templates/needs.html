@@ -33,16 +33,14 @@
     <summary><strong>Still open {{len .NeedUI}}</strong></summary>
     <div id="notes-need">{{template "rows" .NeedUI}}</div>
   </details>{{end}}
-  <details id="notes-fixed" data-count="{{.Fixed}}">
+  {{if .FixedUI}}<details id="notes-fixed" data-count="{{.Fixed}}">
     <summary><strong>Earlier, fixed {{.Fixed}}</strong>{{if .FixedFirst}} <span class="muted">· {{.FixedFirst}}</span>{{end}}</summary>
-    {{if .FixedUI}}{{template "rows" .FixedUI}}{{else}}{{template "empty" ($.Empty "Nothing fixed yet.")}}{{end}}
-  </details>
-  <details id="notes-follows"{{if .Follows}} open{{end}}>
-    <summary><strong id="follows-title">Pull requests you follow</strong>{{if not .Follows}} <span class="muted">· None · press Follow on a pull request</span>{{end}}</summary>
-  {{if .Follows}}{{template "rows" .FollowUI}}
-  {{else}}{{template "empty" ($.Empty "Press Follow on a pull request, or ask your agent to follow one, to hear about each change until it merges or closes (up to 7 days).")}}
-  {{end}}
-  </details>
+    {{template "rows" .FixedUI}}
+  </details>{{end}}
+  {{if .Follows}}<details id="notes-follows" open>
+    <summary><strong id="follows-title">Pull requests you follow</strong></summary>
+    {{template "rows" .FollowUI}}
+  </details>{{else}}<p class="hint" id="notes-follows">Press Follow on a pull request, or ask your agent to follow one, to hear about each change until it merges or closes (up to 7 days).</p>{{end}}
   <div class="actions">{{if .Unread}}{{template "ui-action" .MarkRead}} {{end}}<a href="/settings?open=told">What reaches you</a> <a href="/docs/how-to/get-told-on-github">What you're told about</a></div>
 </section>
 {{end}}
@@ -50,7 +48,7 @@
 </div>{{end}}
 
 {{/* needs-item is one thing that waits (needslist.Item): why, what gets looser before the answer that loosens, the rest folded, its kind and its buttons; the first item's main button is the page's filled one. */}}
-{{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Why}}<p>{{localTimes .}}</p>{{end}}{{template "looser" .Loosens}}{{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div>
+{{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Reason}}<p>{{localTimes .}}</p>{{end}}{{template "looser" .Loosens}}{{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div>
 <div class="needs-item-side">{{template "pill" .Pill}}{{range .More}}{{template "ui-action" .}}{{end}}{{with .Else}}{{template "ui-action" .}}{{end}}{{with .Do}}{{template "ui-action" (primaryIf . $p)}}{{else}}{{if and .Href (not .Else)}}<a class="button ui-act" href="{{.Href}}" aria-label="Open: {{.Title}}">Open</a>{{end}}{{end}}</div></li>{{end}}{{end}}
 
 {{/* "Email me" (#45, notify_email.go), in the panel "What reaches you" of Settings: Save and Send again swap only this card. */}}

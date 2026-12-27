@@ -440,7 +440,7 @@ func startBlockedFix(role string) string {
 	if role == "triage" {
 		// Triage starts go only to launchers with the triage role alone
 		// (launch design, "Triage").
-		return "Add a launcher with only the triage role on Agents › Connections."
+		return "Add a connection with only the triage role on Agents › Connections."
 	}
 	return fmt.Sprintf("Fix or add a connection for %ss on the Agents page.", role)
 }

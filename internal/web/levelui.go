@@ -124,7 +124,7 @@ func markerPlace(l levels.Ref) string {
 	case levels.Org:
 		return "the workspace"
 	case levels.Group:
-		return "project " + l.Name
+		return "group " + l.Name
 	}
 	return "this server"
 }
@@ -358,7 +358,7 @@ func (t *levelTry) Rows() []uiRow {
 // Row is a deleted project with the button that takes the delete back.
 func (d projDeleted) Row(post string) uiRow {
 	return uiRow{Title: d.Name, Action: &uiAction{Label: "Undo the delete", Post: post, Target: "#projects",
-		Aria: "Undo the delete of project " + d.Name, Fields: []uiField{{Name: "act", Value: "undo-preview"}, {Name: "project", Value: d.ID}}}}
+		Aria: "Undo the delete of group " + d.Name, Fields: []uiField{{Name: "act", Value: "undo-preview"}, {Name: "project", Value: d.ID}}}}
 }
 
 // rowWith is a row with a title and HTML under it (a form the page draws).

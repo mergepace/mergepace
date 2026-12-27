@@ -464,7 +464,7 @@ const (
 // approvalKeyLine is the line a reviewer launcher's row adds when its
 // reviewer runs get no approval key (givesApprovalKey false) and the row
 // can fix it: only because the launcher runs as no one, which "Use my
-// account for the reviewer launchers" changes (runsAsFixes, #2908), so fix
+// account for the reviewer connections" changes (runsAsFixes, #2908), so fix
 // is true with it. Nothing for any other launcher: one this server can't
 // give keys for at all, one whose kind gives its runs their own start keys,
 // or one whose repository IDs are still being filled in (it isn't used

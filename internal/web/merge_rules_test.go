@@ -152,7 +152,7 @@ func TestMergeRulesOnlyAdmins(t *testing.T) {
 			t.Fatalf("%s page: %d", perm, code)
 		}
 		// The Only another person hint says how builders are found (#1991).
-		if !strings.Contains(body, "the people whose claims covered the files it changes") || !strings.Contains(body, "not by their own GitHub review") ||
+		if !strings.Contains(body, "the people whose agents took a task on the files it changes") || !strings.Contains(body, "not by their own GitHub review") ||
 			!strings.Contains(body, "needs another person") || strings.Contains(body, "built outside a claim") {
 			t.Errorf("%s page: the Only another person hint is out of date", perm)
 		}

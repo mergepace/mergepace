@@ -95,7 +95,7 @@ func (db *DB) UnlinkWorkspaceSource(ctx context.Context, id string, a workspaces
 		return unlinkTx(ctx, tx, o, a, whoOf(by), func(left int64) string {
 			what := fmt.Sprintf("Disconnected %s from workspace %s.", accountName(a), o.Name)
 			if left > 0 {
-				what += fmt.Sprintf(" %d repositories left their projects.", left)
+				what += fmt.Sprintf(" %d repositories left their groups.", left)
 			}
 			return what
 		})

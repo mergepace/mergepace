@@ -400,11 +400,11 @@ tasks)."
 
 With repositories from one organization, **All repositories** is one plain
 list. With repositories from two or more, each organization has its own group
-under its name. **New project** stays above the list either way.
+under its name. **New group** stays above the list either way.
 
 ## The numbers line on All repositories
 
-Under each project on **All repositories**, one line sums the last 7 days:
+Under each group on **All repositories**, one line sums the last 7 days:
 "2 repositories · 31 merged · 140 days of waiting in total · biggest wait:
 tasks waiting for an agent · about 9.1M tokens · 3 suggestions".
 
@@ -414,6 +414,6 @@ tasks waiting for an agent · about 9.1M tokens · 3 suggestions".
   tests" or "tasks waiting for an agent".
 - **Usage not known** shows only when no agent or launcher reported usage
   for those repositories in the period. Otherwise the line shows the usage.
-- A project that holds a repository with anything in **Needs you** is open,
+- A group that holds a repository with anything in **Needs you** is open,
   and its heading shows that count (for example "3 need you") instead of
   "All good".

@@ -185,8 +185,8 @@ titles or other text people wrote.
 A repository's admin can set **away mode**: "I'm away until" a date, at
 most 60 days ahead. A later date is refused with the latest one allowed.
 Any admin can set it or end it, and it ends by itself on that date. Press
-**Going away?** next to Pause everything on **Today** (or in **Settings**), check
-the date (a week ahead to start) and **Save**. While it is on, every page of
+**Go away** next to **Pause** on **Today** (or in **Settings**), check
+the date (a week ahead to start) and press **Go away**. While it is on, every page of
 the repository says "Away until Fri Dec 4. Only urgent alerts are sent.",
 and an admin can press **I'm back**. Steps:
 [How to go away](guide/how-to/go-away.md).

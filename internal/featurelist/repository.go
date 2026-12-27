@@ -81,13 +81,13 @@ func role(id, name, line, words, about, needs string, a Ask) Feature {
 func isSetting(s levels.Setting) bool { _, ok := levels.Lookup(s); return ok }
 
 var todayFeatures = []Feature{
-	{ID: "pause", Name: "Pause everything", Line: "Nothing new starts or merges until you resume.", Page: Today, Section: "Do",
+	{ID: "pause", Name: "Pause", Line: "Nothing new starts or merges until you resume.", Page: Today, Section: "Do",
 		Words:  w("pause all stop agents holiday vacation resume emergency halt freeze break off shut quit switch"),
-		About:  "Agents finish what they started. Nothing new starts and nothing merges.",
+		About:  "Everything stops here: merging, starting agents and handing out work.",
 		Routes: r("pause", "resume")},
 	{ID: "away", Name: "Go away", Line: "Only urgent alerts reach you.", Page: Today, Section: "Do",
 		Words:  w("away holiday vacation leave without worrying trip travel absent leaving back sick busy unavailable days"),
-		About:  "For this repository. Rules and budgets stay as they are, and agents can work on or only finish.",
+		About:  "For this repository, only urgent alerts reach you. Nothing gets looser: rules and budgets stay as they are.",
 		Routes: r("away", "away/end", "away/use")},
 	{ID: "answer", Name: "Answer a question", Line: "A builder waits for you.", Page: Today, Section: "Needs you", Each: true,
 		Words:  w("question agent asks needs you answer waiting reply asking keep asking respond response asked stuck unsure decide choose"),

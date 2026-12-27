@@ -349,7 +349,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 	if strings.Contains(p, retry) || strings.Contains(p, "didn't go through") {
 		t.Errorf("says a batch failed:\n%s", p)
 	}
-	inOrder(t, p, "Deleting…", "without knowing its GitHub server, so its projects and its repositories' settings wait. Press <strong>Delete this account's data</strong> below to delete them too.",
+	inOrder(t, p, "Deleting…", "without knowing its GitHub server, so its groups and its repositories' settings wait. Press <strong>Delete this account's data</strong> below to delete them too.",
 		`name="delete" value="org"`, "Delete this account's data</button>")
 
 	// A real failure is said next to it (#2437), without "nothing to do":
@@ -361,7 +361,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 		rec = httptest.NewRecorder()
 		renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: fv}, ""))
 		p = rec.Body.String()
-		inOrder(t, p, "Deleting…", "so its projects and its repositories' settings wait.",
+		inOrder(t, p, "Deleting…", "so its groups and its repositories' settings wait.",
 			"The last batch didn't go through. Mergepace tries again on its own.", `name="delete" value="org"`)
 		if strings.Contains(p, "nothing to do") {
 			t.Errorf("a failure without the code host says nothing to do:\n%s", p)

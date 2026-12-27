@@ -1,7 +1,7 @@
 # Browser tests
 
 `phone.mjs` opens every app page (Today, Work, a task page, First run, Team,
-Rules, Report, Settings, the Going away dialog and `/dev/parts`) in light and
+Rules, Report, Settings, the panel Go away and `/dev/parts`) in light and
 dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 ("Accessibility") asks:
 
@@ -64,6 +64,13 @@ opens Work, at 390 and 1280 px in light and dark, and checks that a task opens
 in a side panel from there, from Today, the Report and Needs you: its address,
 the keyboard in and back, Back, Stop this run's question, and the task's own
 page when the panel can't be loaded. It opens where tasks come from too.
+
+`panelsaid.mjs` (`TestPanelSaysItBrowser`, `internal/web/panelsaid_browser_test.go`)
+presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a
+press that failed, a session that ended and a save are said in the panel with
+the focus on them; Today's Pause and Go away open their panels and change the
+page behind; the shade behind a panel is darker than the page; and a phone's
+five tabs fit.
 
 `find.mjs` (`TestFindBrowser`, `internal/web/findbox_test.go`) uses Find, the
 box in the app bar's menu, at 390 and 1280 px, in light and dark: what it lists

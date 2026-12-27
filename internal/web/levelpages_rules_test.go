@@ -174,12 +174,12 @@ func TestLevelAgentRulesProject(t *testing.T) {
 	o, _ := newProjectPageSite(t)
 	o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}})
 	_, page := o.get(projectPage)
-	wantNotIn(t, "project", page, "Org rule", `id="more-agent-rules"`, "Rules set for project Mobile app")
-	code, page := o.post(projectPage+"/rules", levelRulesForm("0", "new_title", "Project rule", "new_text", "From the project."))
+	wantNotIn(t, "project", page, "Org rule", `id="more-agent-rules"`, "Rules set for group Mobile app")
+	code, page := o.post(projectPage+"/rules", levelRulesForm("0", "new_title", "Project rule", "new_text", "From the group."))
 	if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("project add: %d, %+v\n%s", code, o.fl.savesMade(), page)
 	}
-	wantIn(t, "gone", page, "Projects no longer hold settings: set it on the workspace or the repository.")
+	wantIn(t, "gone", page, "Groups no longer hold settings: set it on the workspace or the repository.")
 }
 
 // A viewer whose read-level answer doesn't carry the organization's
@@ -197,7 +197,7 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 	}
 	o := setup("read")
 	_, page := o.get(projectPage)
-	wantNotIn(t, "reader on project", page, "Org secret rule", "Org text.")
+	wantNotIn(t, "reader on group", page, "Org secret rule", "Org text.")
 	_, page = o.get(agentRulesPanel)
 	fold := agentRulesFold(t, page)
 	wantIn(t, "reader on organization", fold, "From the workspace (not shown)", "Only the admins of acme on GitHub can change them.")

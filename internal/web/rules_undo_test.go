@@ -224,7 +224,7 @@ func TestSavedLineRefusedRestoreHasNoUndo(t *testing.T) {
 	hl.hmu.Unlock()
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?saved=answer&from=only_docs&to=people_approve&changed=merge")
 	if !strings.Contains(page, "Saved: Careful → Only people approve") || undoFields(page) != nil ||
-		!strings.Contains(page, "Undo isn&#39;t available here: these rules include this repository&#39;s own file rules. Change them in Customize.") {
+		!strings.Contains(page, "Undo isn&#39;t available here: these rules include this repository&#39;s own file rules. Change them on the page Folders with their own rule.") {
 		t.Fatalf("refused restore:\n%s", page)
 	}
 }

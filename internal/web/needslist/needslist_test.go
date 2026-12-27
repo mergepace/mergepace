@@ -79,3 +79,17 @@ func TestGroupsAddUpToTheCount(t *testing.T) {
 		t.Errorf("loosens %v", got)
 	}
 }
+
+// A reason that only says the title again isn't shown.
+func TestReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ title, why, want string }{
+		{"An agent made no changes #70", "An agent made no changes.", ""},
+		{"Main is red", "Main is red", ""},
+		{"Review rounds used up #4", "Three reviews asked for changes.", "Three reviews asked for changes."},
+	} {
+		if got := (Item{Title: tc.title, Why: tc.why}).Reason(); got != tc.want {
+			t.Errorf("%q, %q: %q", tc.title, tc.why, got)
+		}
+	}
+}

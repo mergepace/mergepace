@@ -66,7 +66,7 @@ your code: see "GitHub's answers" below.
 | Review rounds of a task (each "changes asked" that Mergepace acts on), and the **Hand it out again** marks with the login of who pressed it | Setting a task aside after too many review rounds, until a person hands it out again | Rounds: at most 5,000 per repository, the oldest removed first. Marks: at most 1,000 per repository, the oldest removed first |
 | Files a person kept for a task with **Use these** on Today (for a task with no Paths line) | Handing the task out with those files | Until the task gets a Paths line, which wins: at most 500 per repository |
 | What the helper suggested (a task's files, lines for the person who approves a pull request, changes from the token report, edits to what agents are told), and who applied or skipped it and when | Showing a suggestion until a person decides, and never asking the helper twice | Waiting: the newest 20 of each weekly kind and the newest 200 of the others, per repository. Applied or skipped: 90 days. Deleted with the account's data |
-| A deleted project | "Undo the delete" | 30 days, then it is removed |
+| A deleted group | "Undo the delete" | 30 days, then it is removed |
 
 ### What the helper gets for its weekly edits to what agents are told
 
@@ -177,7 +177,7 @@ GitHub sign-in method is deleted signed in with GitHub.
 ### Deleting everything
 
 When the GitHub App is uninstalled from every repository of an account or
-organization, Mergepace keeps that account's settings, projects, launchers,
+organization, Mergepace keeps that account's settings, groups, launchers,
 access keys, claims, usage, stats, follow-ups, own task list, improvement proposals and history for 30 days, in case you add
 the App back. Install it again within those 30 days and everything is as you
 left it, except launcher secrets set at the workspace:

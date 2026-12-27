@@ -445,11 +445,11 @@ func (s *Server) waitingLines(ctx context.Context, repo string) (lines []waiting
 	if r, gap := s.agentPlanRow(repo); gap {
 		lines = append(lines, waitingLine{Text: "Setup: " + r.Title + ".", Link: setup})
 	}
-	// "Add the launcher": read fresh (one read per sync, not per page
+	// "Add the connection": read fresh (one read per sync, not per page
 	// view); while it can't be read, as last seen here.
 	if r, failed := s.ciOfferRow(ctx, repo); failed || s.ciOfferFailed(repo) {
 		if !failed {
-			r.Title = "Add the launcher"
+			r.Title = "Add the connection"
 		}
 		lines = append(lines, waitingLine{Text: "Setup: " + r.Title + ".", Link: setup})
 	}

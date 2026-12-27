@@ -176,7 +176,7 @@ func TestToldHoldsTheDigest(t *testing.T) {
 	})
 	_, page := get(t, c, site+"/settings?repo=acme/app&open=told")
 	p := panelOf(page)
-	for _, want := range []string{`id="email-me"`, `id="digest"`, `id="your-digest"`, "Going away"} {
+	for _, want := range []string{`id="email-me"`, `id="digest"`, `id="your-digest"`, "Go away"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("What reaches you lacks %s", want)
 		}

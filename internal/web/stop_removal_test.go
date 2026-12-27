@@ -40,11 +40,11 @@ func TestAdminRemoveForProjects(t *testing.T) {
 	}
 	// The card's first line says the same (#2430), and so does its list.
 	for _, tc := range []struct{ projects, has, not string }{
-		{projectsGo, "you can delete everything Mergepace keeps about acme here.", "but its projects"},
-		{projectsStay, "you can delete what Mergepace keeps about acme here, but its projects and its repositories' settings stay (", "everything Mergepace keeps"},
-		{projectsMaybe, "you can delete what Mergepace keeps about acme here, but its projects and its repositories' settings may stay (", "everything Mergepace keeps"},
+		{projectsGo, "you can delete everything Mergepace keeps about acme here.", "but its groups"},
+		{projectsStay, "you can delete what Mergepace keeps about acme here, but its groups and its repositories' settings stay (", "everything Mergepace keeps"},
+		{projectsMaybe, "you can delete what Mergepace keeps about acme here, but its groups and its repositories' settings may stay (", "everything Mergepace keeps"},
 		{projectsGo, "<li>Settings of its repositories</li>", "settings stay"},
-		{projectsStay, "Its projects and its repositories' settings stay: this server isn't connected to GitHub", "<li>Settings of its repositories</li>"},
+		{projectsStay, "Its groups and its repositories' settings stay: this server isn't connected to GitHub", "<li>Settings of its repositories</li>"},
 		{projectsMaybe, "go only if an earlier removal recorded acme's GitHub account", "<li>Settings of its repositories</li>"},
 	} {
 		rec := httptest.NewRecorder()

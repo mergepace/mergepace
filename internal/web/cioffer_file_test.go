@@ -61,7 +61,7 @@ func TestCIOfferExpiredOneAction(t *testing.T) {
 	db.put(o)
 	row, _ = app.ciOfferRow(ctx, "acme/app")
 	links = cardActions("https://github.com", "acme/app", "", row, setupCan{Edit: true})
-	if len(links) != 2 || links[0].Text != "Add the launcher" || links[0].Action != "/r/acme/app/setup/"+setupAddLauncher {
+	if len(links) != 2 || links[0].Text != "Add the connection" || links[0].Action != "/r/acme/app/setup/"+setupAddLauncher {
 		t.Fatalf("links %+v", links)
 	}
 }
@@ -353,7 +353,7 @@ func TestCIFileOpenOverHTMX(t *testing.T) {
 	setPerm("write")
 	resp, body = press(form, true)
 	card(resp, body)
-	if !strings.Contains(body, "Adding a CI launcher needs admin access to acme/app") || strings.Contains(body, "ci-steps") || resp.Header.Get("HX-Redirect") != "" {
+	if !strings.Contains(body, "Adding a CI connection needs admin access to acme/app") || strings.Contains(body, "ci-steps") || resp.Header.Get("HX-Redirect") != "" {
 		t.Fatalf("not an admin: %s", body)
 	}
 	if o, ok := db.offer(); ok {

@@ -299,7 +299,7 @@ func TestRepeatedNotOnProjectPage(t *testing.T) {
 		}
 	}
 	_, page := o.get(projectPage)
-	wantNotIn(t, "project", page, `id="repeated"`, "Move it to the project?", `name="act" value="preview"`)
+	wantNotIn(t, "project", page, `id="repeated"`, "Move it to the group?", `name="act" value="preview"`)
 }
 
 // The Move it preview says a rule moved up reaches only callers with write

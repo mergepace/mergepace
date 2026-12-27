@@ -192,7 +192,7 @@ func TestEventTextLauncherByPerson(t *testing.T) {
 	}
 }
 
-// #2956: Setup's "Use my account for the reviewer launchers" reads as who
+// #2956: Setup's "Use my account for the reviewer connections" reads as who
 // set which launcher to run as whom, before → after.
 func TestEventTextLauncherRunsAs(t *testing.T) {
 	t.Parallel()

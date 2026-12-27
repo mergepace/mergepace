@@ -72,6 +72,7 @@ func TestOldAddressesLead(t *testing.T) {
 			{from: r + "/rules?open=checklist", to: r + "/knowledge?open=r2"},
 
 			{from: r + "/rules", to: r + "/merging"},
+			{from: r + "/rules?away=1", to: r + "/today?open=away"},
 			{from: r + "/rules?saved=rules", to: r + "/merging?saved=rules"},
 			{from: r + "/rules?open=more", to: r + "/merging?open=eng"},
 			{from: r + "/rules?open=answers", to: r + "/merging?open=level"},

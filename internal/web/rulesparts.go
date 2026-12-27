@@ -53,7 +53,7 @@ func (s *Server) rulesFoldPart(w http.ResponseWriter, r *http.Request) {
 	}
 	part := r.URL.Query().Get("part")
 	if _, known := rulesFolds[part]; !known {
-		http.Error(w, "No such part of the Rules page. Open it from the page.", http.StatusNotFound)
+		http.Error(w, "There is no such part here. Open it from the Merging page.", http.StatusNotFound)
 		return
 	}
 	if !isHX(r) {

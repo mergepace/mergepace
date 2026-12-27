@@ -56,7 +56,7 @@
   {{if .Uninstall}}<p><a class="button" href="/docs/how-to/uninstall">How to uninstall</a></p>{{end}}
   {{else if .Deleting}}
   <p role="status">{{if .Confirming}}Waiting to confirm the app is uninstalled from {{.Owner}}…{{else if .HasTotal}}Deleting… ({{.Done}} of {{.Total}}){{else}}Deleting…{{end}}</p>
-  {{if and .NoHost (not .Confirming)}}<p class="hint">Mergepace started deleting {{.Owner}}'s data without knowing its {{hostName}} server, so its projects and its repositories' settings wait. {{if .CanFillHost}}Press <strong>Delete this account's data</strong> below to delete them too.{{else if .ServerAdmin}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Delete this account's data</strong> again.{{else}}They stay until someone asks again on a server connected to {{hostName}}: ask whoever runs this server.{{end}}</p>
+  {{if and .NoHost (not .Confirming)}}<p class="hint">Mergepace started deleting {{.Owner}}'s data without knowing its {{hostName}} server, so its groups and its repositories' settings wait. {{if .CanFillHost}}Press <strong>Delete this account's data</strong> below to delete them too.{{else if .ServerAdmin}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Delete this account's data</strong> again.{{else}}They stay until someone asks again on a server connected to {{hostName}}: ask whoever runs this server.{{end}}</p>
   {{end}}
   {{if and .Retrying (not .Confirming)}}<p class="hint">The last batch didn't go through. Mergepace tries again on its own{{if not .NoHost}}: nothing to do{{end}}.</p>{{end}}
   <p class="hint">Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
@@ -77,12 +77,12 @@
   <h3 id="admin-remove-title">Remove {{.Owner}} from this server</h3>
   {{if .Removing}}
   <p role="status">Removing {{.Owner}}…{{if .HasTotal}} ({{.Done}} of {{.Total}}){{end}} Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
-  {{if .NoHost}}<p class="hint">Mergepace started removing {{.Owner}} without knowing its {{hostName}} server, so its projects and its repositories' settings stay. {{if .CanFillHost}}Press <strong>Remove {{.Owner}}</strong> below to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Remove {{.Owner}}</strong> here again.{{end}}</p>
+  {{if .NoHost}}<p class="hint">Mergepace started removing {{.Owner}} without knowing its {{hostName}} server, so its groups and its repositories' settings stay. {{if .CanFillHost}}Press <strong>Remove {{.Owner}}</strong> below to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Remove {{.Owner}}</strong> here again.{{end}}</p>
   {{if .CanFillHost}}{{template "adminRemoveForm" .}}{{end}}{{end}}
   {{else}}
   {{if .Unread}}<p class="hint">Mergepace couldn't read whether a removal of {{.Owner}} is under way just now. Reload in a minute.</p>
   {{else if not .Finished.IsZero}}<p role="status">{{.Owner}}'s data was deleted on {{when .Finished}}. What Mergepace saved since is deleted if you press <strong>Remove {{.Owner}}</strong> again.</p>{{end}}
-  <p>You run this server, so, as on the <a href="/admin/workspaces">admin page</a>, you can delete {{if eq .Projects "go"}}everything Mergepace keeps about {{.Owner}} here.{{else}}what Mergepace keeps about {{.Owner}} here, but its projects and its repositories' settings {{if eq .Projects "stay"}}stay{{else}}may stay{{end}} (<strong>Remove {{.Owner}}</strong> says why).{{end}} Nothing changes on {{hostName}}.</p>
+  <p>You run this server, so, as on the <a href="/admin/workspaces">admin page</a>, you can delete {{if eq .Projects "go"}}everything Mergepace keeps about {{.Owner}} here.{{else}}what Mergepace keeps about {{.Owner}} here, but its groups and its repositories' settings {{if eq .Projects "stay"}}stay{{else}}may stay{{end}} (<strong>Remove {{.Owner}}</strong> says why).{{end}} Nothing changes on {{hostName}}.</p>
   {{template "adminRemoveForm" .}}
   {{end}}
 </section>
@@ -99,8 +99,8 @@
     <p>Delete {{.Owner}}'s data? For every repository of {{.Owner}}, this goes:</p>
     <ul>
       <li>Its own settings and their history</li>
-      <li>Settings of its projects and repositories</li>
-      <li>Projects</li>
+      <li>Settings of its groups and repositories</li>
+      <li>Groups</li>
       <li>Connections and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
       <li>Which agent holds which task</li>
@@ -123,7 +123,7 @@
     <ul>
       {{if eq .Projects "go"}}<li>Its own settings and their history</li>
       <li>Settings of its repositories</li>
-      <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Owner}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
+      <li>Its groups and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Owner}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
       <li>Connections and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
       <li>Which agent holds which task</li>
@@ -131,8 +131,8 @@
       <li>Stats and history</li>
     </ul>
     {{if not .Finished.IsZero}}<p>{{.Owner}}'s data was already deleted on {{when .Finished}}: this deletes what Mergepace saved about {{.Owner}} since.</p>{{end}}
-    {{if eq .Projects "stay"}}<p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Owner}}'s. Press Remove again once it is.</p>
-    {{else if eq .Projects "maybe"}}<p>Its projects and its repositories' settings go only if an earlier removal recorded {{.Owner}}'s {{hostName}} account: this server isn't connected to {{hostName}}, and Mergepace couldn't read that just now.</p>{{end}}
+    {{if eq .Projects "stay"}}<p>Its groups and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Owner}}'s. Press Remove again once it is.</p>
+    {{else if eq .Projects "maybe"}}<p>Its groups and its repositories' settings go only if an earlier removal recorded {{.Owner}}'s {{hostName}} account: this server isn't connected to {{hostName}}, and Mergepace couldn't read that just now.</p>{{end}}
     <p>It can't be undone. Nothing changes on {{hostName}}: what Mergepace left there is listed under <a href="#stop-title">Stop using Mergepace</a> above. With a sign-in here more than 15 minutes old, this asks you to sign in again first.</p>
     {{template "operator-why" .Reasons}}
     <button type="submit" class="danger">Remove {{.Owner}}</button>

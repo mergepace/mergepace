@@ -547,21 +547,24 @@ func TestSetupAddAgentLinksOpenTheBox(t *testing.T) {
 	}
 }
 
-// #3588 (from #3569): "Pause everything…" is folded on Today's status line
-// only, where the design puts it; the other tabs show no Pause form, so
-// there is no folded Pause there to open first.
+// #3588 (from #3569): Pause is under Today's answer only, where the design
+// puts it, and opens its panel; the other tabs show no Pause, and no page a
+// second form of it.
 func TestPauseFormOnlyOnToday(t *testing.T) {
 	t.Parallel()
 
 	browser, site, _ := doneApp(t, "admin", requiredDone(), true, true)
-	const form = `action="/r/acme/app/pause"`
+	const form, open = `action="/r/acme/app/pause"`, `id="pause-open"`
 	code, body := get(t, browser, site+"/r/acme/app/today")
-	if code != http.StatusOK || strings.Count(body, form) != 1 || !strings.Contains(body, "<summary>Pause everything…</summary>") {
-		t.Fatalf("Today: %d, want the folded Pause form once:\n%s", code, body)
+	if code != http.StatusOK || strings.Contains(body, form) || strings.Count(body, open) != 1 {
+		t.Fatalf("Today: %d, want Pause once and no form:\n%s", code, body)
+	}
+	if code, body = get(t, browser, site+"/r/acme/app/today?open=pause"); code != http.StatusOK || strings.Count(body, form) != 1 {
+		t.Fatalf("Pause's panel: %d, want the form once:\n%s", code, body)
 	}
 	for _, path := range []string{"/setup", "/rules", "/agents"} {
 		code, body := get(t, browser, site+tabAt(path))
-		if code != http.StatusOK || strings.Contains(body, form) || strings.Contains(body, "Pause everything…") {
+		if code != http.StatusOK || strings.Contains(body, form) || strings.Contains(body, open) {
 			t.Errorf("%s: %d, has a Pause form", path, code)
 		}
 	}
