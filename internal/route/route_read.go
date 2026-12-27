@@ -62,11 +62,13 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	}
 	tc := cfg.Tasks
 	risky := r.riskyPaths(ctx, repo)
+	kinds := r.kindsOf(ctx, repo)
 	// A changed label (task, urgent, strong, light or question), or
-	// risky-files list (it sets the tiers), makes a new list.
+	// risky-files list or sized kind of work (they set the tiers), makes a
+	// new list.
 	label := tc.Label + "\x00" + tc.UrgentLabel + "\x00" + tc.StrongLabel + "\x00" + tc.LightLabel + "\x00" + tc.QuestionLabel + "\x00" + strings.Join(risky, "\x01") + "\x00" + strings.Join(tc.Focus, "\x01") +
 		"\x00" + teamKey(cfg) + "\x00" + strings.Join(cfg.Tasks.Sources, "\x01") + fmt.Sprint(cfg.Tasks.Sources == nil) +
-		"\x00" + strings.Join(cfg.Agents.Labels, "\x01")
+		"\x00" + strings.Join(cfg.Agents.Labels, "\x01") + "\x00" + kindsKey(kinds)
 	key := strings.ToLower(repo)
 	now := r.now()
 	first := firstRefs(cfg.Routing.First, now)
@@ -117,7 +119,7 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	// Paths a person kept for a task with no Paths line route it (#4123).
 	r.withKept(ctx, repo, tasks, held)
 	r.markQuarantined(ctx, repo, tasks)
-	tier := newTiers(risky, tc.StrongLabel, tc.LightLabel)
+	tier := newTiers(risky, tc.StrongLabel, tc.LightLabel).withKinds(kinds)
 	for i := range tasks {
 		if tasks[i].late {
 			continue // docs and release notes: light, whatever their paths

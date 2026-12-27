@@ -266,6 +266,11 @@ type RepoFacts struct {
 	// StartHeld is how many of FreeTiers' tasks, by tier, are held for a
 	// start on its way: next_task hands them to no other agent (#6034).
 	StartHeld map[Tier]int
+	// FirstConnection is, per tier, the connection the first free task of
+	// that tier goes to first, and the kind of work that names it
+	// (FirstConnections; docs/design/kinds/builders.md, "These agents
+	// first"). No entry: any connection, as before.
+	FirstConnection map[Tier]KindConnection
 	// AgentPulls is how many agent pull requests are open. With none, a
 	// builder start whose run has ended opened no pull request that is
 	// still waiting, so it doesn't hold the next builder (#1417).

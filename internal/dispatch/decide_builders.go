@@ -120,12 +120,14 @@ func (d *decider) newWork() {
 		}
 		return
 	}
-	d.start(StartRequest{
+	req := StartRequest{
 		Role:   RoleBuilder,
 		Rule:   RuleNewWork,
 		Tier:   tier,
 		Reason: reason,
-	})
+	}
+	d.connectionFirst(&req)
+	d.start(req)
 }
 
 // buildersWorking is how many builders work or are starting: agents with

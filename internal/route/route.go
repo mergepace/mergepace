@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/pace"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
 )
@@ -449,6 +450,11 @@ type Router struct {
 	// a task touching one is strong (#82), read under the caller's ctx.
 	// Nil: mergerule.Sensitive.
 	RiskyPaths func(ctx context.Context, repo string) []string
+	// Kinds, when set, gives the kinds of work in force for a repository
+	// (docs/design/kinds/builders.md): one on for builders that asks for a
+	// size raises the tier of the tasks it calls, never lowers it
+	// (tiers.withKinds). Nil, or none read, raises nothing.
+	Kinds func(ctx context.Context, repo string) []reviewkinds.Kind
 	// release: repo (lower case) → its release-notes read (teamtasks.go);
 	// merged: "repo#number" → a merged pull request's files.
 	release *listcache.LRU[string, releaseState]
