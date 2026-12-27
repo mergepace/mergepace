@@ -50,14 +50,31 @@ type mergedLister interface {
 // run's are looked for.
 const endedBranchTries = 4
 
-// saveEndedRunBranch saves the branch l's run pushed, if any, as its task's
-// hand-off before l is given back.
+// saveEndedRunBranch is endedRun for a run whose reason to stop isn't
+// known.
 func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
+	s.endedRun(ctx, l, "")
+}
+
+// endedRun saves what l's run left before l is given back: the branch it
+// pushed, if any, as its task's hand-off, and its task's interrupted state
+// (route.NoteInterrupted, #1467) unless its work was handed in. why is why
+// the run stopped (interrupted's Why words, "" when not known).
+func (s *Server) endedRun(ctx context.Context, l lease.Lease, why string) {
+	w := s.saveEndedBranch(ctx, l)
+	if s.Router != nil {
+		s.Router.NoteInterrupted(ctx, l, why, w)
+	}
+}
+
+// saveEndedBranch saves the branch l's run pushed, if any, as its task's
+// hand-off, and says what it found of the run's work.
+func (s *Server) saveEndedBranch(ctx context.Context, l lease.Lease) route.RunWork {
 	host := s.changeHostOf()
 	timer, _ := host.(commitTimer)
 	owner, name, ok := strings.Cut(l.Repo, "/")
 	if host == nil || timer == nil || !ok || l.Task == "" {
-		return
+		return route.RunWork{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
 	defer cancel()
@@ -78,20 +95,28 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 		sha, found, err := host.BranchRef(ctx, owner, name, b)
 		if err != nil {
 			s.Log.Warn("run ended: couldn't look for its pushed branch", "repo", l.Repo, "task", l.Task, "err", err)
-			return
+			return route.RunWork{}
 		}
 		if !found {
 			continue
 		}
-		if at, err := timer.CommitTime(ctx, owner, name, sha); err != nil || !at.After(l.Granted) {
-			return // older than this claim (another run's), or unknown
+		w := route.RunWork{Head: sha}
+		at, err := timer.CommitTime(ctx, owner, name, sha)
+		if err != nil || !at.After(l.Granted) {
+			if err == nil {
+				w.SavedAt = at
+			}
+			return w // older than this claim (another run's), or unknown
 		}
+		w.SavedAt = at
 		if _, open, err := host.OpenPullFrom(ctx, owner, name, b); err != nil || open {
-			return // its pull request is open (it holds the files), or unknown
+			w.HandedIn = open
+			return w // its pull request is open (it holds the files), or unknown
 		}
 		if ml, ok := host.(mergedLister); ok && l.Task != route.FixMainRef {
 			if at, merged, err := ml.LastMergedFrom(ctx, owner, name, b); err != nil || merged && at.After(l.Granted) {
-				return // this run's work is merged already, or unknown
+				w.HandedIn = err == nil
+				return w // this run's work is merged already, or unknown
 			}
 		}
 		if msg := saveUnfinished(s, ctx, l, b); msg != "" {
@@ -99,8 +124,9 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 		} else {
 			s.Log.Info("run ended: saved its pushed branch as the task's hand-off", "repo", l.Repo, "task", l.Task, "branch", b)
 		}
-		return
+		return w
 	}
+	return route.RunWork{}
 }
 
 // saveUnfinished saves branch b, one Mergepace named for l's task, as its
@@ -133,10 +159,11 @@ func mayHaveBranch(s *Server, claims []lease.Lease) []lease.Lease {
 	return out
 }
 
-// saveBranchesOf saves what the runs of claims pushed, in the background (it
-// reads the git host), then calls done. With nothing to look for it calls
-// done at once.
-func saveBranchesOf(s *Server, claims []lease.Lease, done func()) {
+// saveBranchesOf saves what the runs of claims left (endedRun: the branch
+// each pushed, and its task's interrupted state; why is why they stopped),
+// in the background (it reads the git host), then calls done. With nothing
+// to look for it calls done at once.
+func saveBranchesOf(s *Server, claims []lease.Lease, why string, done func()) {
 	look := mayHaveBranch(s, claims)
 	if len(look) == 0 {
 		done()
@@ -146,7 +173,7 @@ func saveBranchesOf(s *Server, claims []lease.Lease, done func()) {
 		ctx, cancel := context.WithTimeout(context.Background(), changeTimeout)
 		defer cancel()
 		for _, l := range look {
-			s.saveEndedRunBranch(ctx, l)
+			s.endedRun(ctx, l, why)
 		}
 		done()
 	})

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ func (s *Server) releaseEndedClaims(ctx context.Context, repo, startID string) {
 		return
 	}
 	claims := s.Router.StartClaims(repo, startID)
-	saveBranchesOf(s, claims, func() {
+	saveBranchesOf(s, claims, interrupted.WhyRunEnded, func() {
 		gone := s.Router.ReleaseEnded(repo, claims)
 		for _, l := range gone {
 			s.Log.Info("usage: released the claim of a run that ended", "repo", repo, "task", l.Task, "agent", l.Agent)
