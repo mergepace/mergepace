@@ -330,7 +330,7 @@ func TestKindRoles(t *testing.T) {
 	if err := Check("x", got); err != nil {
 		t.Fatalf("reviewer/database refused: %v", err)
 	}
-	for _, bad := range []string{"reviewer/", "builder/database", "planner/x", "reviewer/" + strings.Repeat("a", 61)} {
+	for _, bad := range []string{"reviewer/", "builder/", "planner/x", "reviewer/" + strings.Repeat("a", 61)} {
 		if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{bad}}}); err == nil || !strings.Contains(err.Error(), "reviewer/<kind>") {
 			t.Errorf("role %q: %v", bad, err)
 		}
@@ -344,7 +344,7 @@ func TestKindRoles(t *testing.T) {
 		}
 		return s
 	}
-	for role, want := range map[string]string{"reviewer": "ar", "reviewer/database": "ard", "reviewer/security": "ar", "builder": "ab", "builder/database": "a"} {
+	for role, want := range map[string]string{"reviewer": "ar", "reviewer/database": "ard", "reviewer/security": "ar", "builder": "ab", "builder/database": "ab"} {
 		if got := titles(ForRole(rules, role)); got != want {
 			t.Errorf("%s: %q, want %q", role, got, want)
 		}
@@ -355,5 +355,54 @@ func TestKindRoles(t *testing.T) {
 	}
 	if all := (Reference{Kind: KindSkill, Name: "r", Roles: []string{"reviewer"}}); !all.ForRole("reviewer/database") || !all.ForRole("reviewer") {
 		t.Fatal("a skill for reviewer must reach every reviewer, each kind included")
+	}
+}
+
+// builder/<kind> names one kind of work for builders: a task given that kind
+// is offered it, and a task given none never is; builder still means all.
+func TestBuilderKindRoles(t *testing.T) {
+	t.Parallel()
+	if got := BuilderKindRole(" Data  Base "); got != "builder/data base" || BuilderKindRole(" ") != "" {
+		t.Fatalf("BuilderKindRole: %q", got)
+	}
+	if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{"builder/database"}}}); err != nil {
+		t.Fatalf("builder/database refused: %v", err)
+	}
+	db := Reference{Kind: KindSkill, Name: "db", Roles: []string{"builder/database"}}
+	all := Reference{Kind: KindSkill, Name: "all", Roles: []string{"builder"}}
+	none := Reference{Kind: KindSkill, Name: "none"}
+	for _, c := range []struct {
+		ref   Reference
+		kinds []string
+		want  bool
+	}{
+		{db, nil, false}, {db, []string{"Design"}, false}, {db, []string{"Design", "database"}, true},
+		{all, nil, true}, {all, []string{"Design"}, true}, {none, nil, true},
+	} {
+		if got := c.ref.ForRoles(BuilderRoles(c.kinds)...); got != c.want {
+			t.Errorf("%s for kinds %v: %v, want %v", c.ref.Name, c.kinds, got, c.want)
+		}
+	}
+	if db.ForRoles(RoleReviewer) || db.ForRole(RoleBuilder) {
+		t.Fatal("a builder/<kind> skill reached a reviewer or a plain builder")
+	}
+}
+
+// A role that names a kind not in force is refused, with the kinds that are.
+func TestCheckKindRoles(t *testing.T) {
+	t.Parallel()
+	err := CheckKindRoles("Skill x", []string{"builder/databse"}, []string{"Database", "API compatibility"})
+	if err == nil || !strings.Contains(err.Error(), "Database, API compatibility") || !strings.Contains(err.Error(), "builder/databse") {
+		t.Fatalf("unknown kind: %v", err)
+	}
+	if err := CheckKindRoles("Skill x", []string{"reviewer/api compatibility", "builder", "planner"}, []string{"Database", "API  Compatibility"}); err != nil {
+		t.Fatalf("a kind in force refused: %v", err)
+	}
+	if err := CheckKindRoles("Skill x", []string{"reviewer/database"}, nil); err == nil || !strings.Contains(err.Error(), "no kind of work is on") {
+		t.Fatalf("no kinds: %v", err)
+	}
+	refs := []Reference{{Title: "Guide", Source: "git", Address: "acme/handbook:doc.md", Roles: []string{"builder/gone"}}}
+	if err := CheckReferenceKinds("this level", refs, []string{"Database"}); err == nil || !strings.Contains(err.Error(), "Guide") {
+		t.Fatalf("reference: %v", err)
 	}
 }

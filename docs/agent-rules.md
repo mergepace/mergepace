@@ -51,7 +51,8 @@ A rule can name the roles it is for: `builder`, `reviewer`, `planner` or `improv
 - Task and merge answers (`next_task`, `claim_task`, `renew_claim`, `can_merge`, `approve_pr`) carry the rules for every role and those naming `builder` or `reviewer`, each with its `roles`. Rules only for `planner` or `improver` are in those roles' `role_text` only.
 - **On the Knowledge page.** Each house rule agents are told says who reads it, in **Add a house rule** and on every rule you can edit: tick the roles it is for, or tick none (or all four) for every role. The list shows who each rule is for. Changing who a rule is for is a change like editing its text, so Mergepace asks you to confirm it first, the same way.
 - **One kind of reviewer.** Where [kinds of reviewers](design/kinds/README.md) are on, a rule (or a skill or document, below) can name one kind: `reviewer/<kind>`, such as `reviewer/database` (the kind's name in lower case). Only that kind's reviewer reads it. `reviewer` still means every reviewer, each kind's included, so a rule for `reviewer` reaches them all. Such a reviewer looks beside the general one and, for now, only comments: it can't approve, and nothing waits for it.
-- A role name that isn't one of the four, or `reviewer/<kind>`, is refused when saved, and stops the server at start for the server's file, with a message listing them. It never means "every role". The limits per rule and per level stay the same.
+- **One kind of builder.** A skill or document can name `builder/<kind>`, such as `builder/database`, as it can `reviewer/<kind>`. A builder is offered it only on a task given that kind (by its files or labels, see [kinds of builders](design/kinds/builders.md)); a builder on a task of no kind, or of another, is not. `builder` still means every builder on every task. A must-read skill or document for one kind is asked for only on that kind's tasks. A skill or document whose role names a kind that isn't on is refused when saved, and the message lists the kinds that are.
+- A role name that isn't one of the four, `reviewer/<kind>` or `builder/<kind>`, is refused when saved, and stops the server at start for the server's file, with a message listing them. It never means "every role". The limits per rule and per level stay the same.
 
 ```yaml
 agent_rules:
@@ -196,7 +197,7 @@ Repository files (`git`) are read through the code host Mergepace is connected t
 
 ## Skills: how-tos your agents follow
 
-A **skill** teaches an agent one kind of work, such as debugging or reviewing, in the open Agent Skills format: a folder with a `SKILL.md` at its top, and maybe other files. Most agent tools read skills. List one as a reference with `kind: skill`, the folder's `name`, one line saying `when` to use it, and the `roles` it's for (builder, reviewer, planner or improver, or `reviewer/<kind>` for one kind of reviewer; leave it out for every role):
+A **skill** teaches an agent one kind of work, such as debugging or reviewing, in the open Agent Skills format: a folder with a `SKILL.md` at its top, and maybe other files. Most agent tools read skills. List one as a reference with `kind: skill`, the folder's `name`, one line saying `when` to use it, and the `roles` it's for (builder, reviewer, planner or improver, or `reviewer/<kind>` or `builder/<kind>` for one kind of work; leave it out for every role):
 
 ```yaml
 agent_references:
