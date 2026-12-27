@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-
 func TestNextTry(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

@@ -2392,7 +2392,9 @@ func (l launcherDB) HoldAccount(ctx context.Context, h interrupted.AccountHold) 
 }
 
 func (l launcherDB) AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error) {
-	return readOnDB(l.conn.Load, func(db *store.DB) ([]interrupted.AccountHold, error) { return db.AccountHolds(ctx, accounts, launchers) })
+	return readOnDB(l.conn.Load, func(db *store.DB) ([]interrupted.AccountHold, error) {
+		return db.AccountHolds(ctx, accounts, launchers)
+	})
 }
 
 func (l launcherDB) TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error) {
@@ -2409,7 +2411,9 @@ func (l launcherDB) NoteAccountAnswer(ctx context.Context, account string, since
 }
 
 func (l launcherDB) NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error {
-	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) { return struct{}{}, db.NoteAccountLaunchers(ctx, account, since, ids) })
+	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.NoteAccountLaunchers(ctx, account, since, ids)
+	})
 	return err
 }
 
