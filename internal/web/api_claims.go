@@ -764,7 +764,7 @@ func withKinds(instructions string, kinds []builderkinds.Given) string {
 func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
 	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 	kinds := assignedKinds(ctx, s, repo, res)
-	return withInstructions{mustReaderOf(s).assigned(ctx, repo, res), res, withKinds(s.handoutInstructions(repo, res), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRules(ctx, repo, res, rulesVersion)}
+	return withInstructions{mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), res, withKinds(s.handoutInstructions(repo, res), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
 }
 
 // Tasks already done (#64; internal/alreadydone decides, route holds the

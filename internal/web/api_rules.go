@@ -138,7 +138,7 @@ func (rp rulesPart) held() bool {
 // the caller may read. It is what can_merge and approve_pr answer, so the
 // skills listed are the reviewer's.
 func (s *Server) rulesFor(ctx context.Context, repo string) rulesPart {
-	return s.rulesForRole(ctx, repo, agentrules.RoleReviewer, nil, false)
+	return s.rulesForRole(ctx, repo, []string{agentrules.RoleReviewer}, nil, false)
 }
 
 // rulesForPaths is rulesFor for work on paths: a principle's references are
@@ -149,15 +149,21 @@ func (s *Server) rulesFor(ctx context.Context, repo string) rulesPart {
 // from one task to the next. It is what a task answer (next_task,
 // claim_task) carries, so the skills listed are the builder's.
 func (s *Server) rulesForPaths(ctx context.Context, repo string, paths []string, known bool) rulesPart {
-	return s.rulesForRole(ctx, repo, agentrules.RoleBuilder, paths, known)
+	return s.rulesForKinds(ctx, repo, paths, known, nil)
+}
+
+// rulesForKinds is rulesForPaths for a task given kinds of work: the skills
+// naming builder/<kind> for one of them are listed too.
+func (s *Server) rulesForKinds(ctx context.Context, repo string, paths []string, known bool, kinds []string) rulesPart {
+	return s.rulesForRole(ctx, repo, agentrules.BuilderRoles(kinds), paths, known)
 }
 
 // rulesForRole is rulesForPaths with the skills of role.
-func (s *Server) rulesForRole(ctx context.Context, repo, role string, paths []string, known bool) rulesPart {
+func (s *Server) rulesForRole(ctx context.Context, repo string, roles []string, paths []string, known bool) rulesPart {
 	rp := s.readerRules(ctx, repo, s.allRulesFor(ctx, repo))
 	// Rules only for planner or improver go into their role_text only.
 	rp.Rules = agentrules.ForAnswers(rp.Rules)
-	rp.References, rp.Skills = s.answerReferences(ctx, repo, role)
+	rp.References, rp.Skills = s.answerReferences(ctx, repo, roles...)
 	if len(rp.Rules) == 0 && len(rp.References) == 0 && len(rp.Skills) == 0 && (rp.RulesNote == agentrules.Note || rp.RulesNote == "") {
 		return rulesPart{}
 	}
@@ -361,10 +367,15 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 // renews) a task, else nothing: an answer with no task has nothing to follow
 // them for.
 func (s *Server) assignedRules(ctx context.Context, repo string, res route.Result, sent string) rulesPart {
+	return s.assignedRulesKinds(ctx, repo, res, sent, nil)
+}
+
+// assignedRulesKinds is assignedRules for a task given kinds of work.
+func (s *Server) assignedRulesKinds(ctx context.Context, repo string, res route.Result, sent string, kinds []string) rulesPart {
 	if res.Status != route.Assigned || res.Task == nil {
 		return rulesPart{}
 	}
-	rp := s.rulesForPaths(ctx, repo, res.Task.Paths, true)
+	rp := s.rulesForKinds(ctx, repo, res.Task.Paths, true, kinds)
 	rp.Decisions = s.startDecisions(ctx, repo)
 	switch {
 	case rp.RulesVersion == "":

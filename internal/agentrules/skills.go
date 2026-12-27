@@ -46,6 +46,10 @@ func (r Reference) IsSkill() bool { return r.Kind == KindSkill }
 // kind (reviewer/database) also gets the skills naming reviewer.
 func (r Reference) ForRole(role string) bool { return RoleMatches(r.Roles, role) }
 
+// ForRoles is ForRole for a start that reads as any of held: a builder on a
+// task of one kind reads as builder and builder/<kind> (BuilderRoles).
+func (r Reference) ForRoles(held ...string) bool { return RolesMatch(r.Roles, held...) }
+
 // checkSkill says what's wrong with the skill fields of one cleaned
 // reference (name names it in the message, where its level), or nil. A
 // document may set none of them; a skill needs a git folder (a skill is a

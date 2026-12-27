@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mustread"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -684,8 +685,9 @@ func skillsNotSent(lvs []refLevel) map[skillSpot]bool {
 // lists to the caller in ctx, and the skills for role: none to a caller
 // without live write (a read-level answer lists none), and none when they
 // can't be read. Skills are listed apart, only those naming role or no
-// role (Reference.ForRole), and never among the references.
-func (s *Server) answerReferences(ctx context.Context, repo, role string) ([]referenceOut, []skillOut) {
+// role (Reference.ForRoles; a builder on a task of one kind reads as
+// builder and builder/<kind>), and never among the references.
+func (s *Server) answerReferences(ctx context.Context, repo string, roles ...string) ([]referenceOut, []skillOut) {
 	refs, err := s.servedRefs(ctx, repo, false)
 	if err != nil || len(refs) == 0 {
 		return nil, nil
@@ -696,7 +698,7 @@ func (s *Server) answerReferences(ctx context.Context, repo, role string) ([]ref
 		switch {
 		case !r.ref.IsSkill():
 			out = append(out, r.out)
-		case r.ref.ForRole(role):
+		case r.ref.ForRoles(roles...):
 			skills = append(skills, skillOut{Name: r.ref.Name, When: r.ref.When, ID: r.out.ID, Pin: r.out.Pin, From: r.out.From,
 				pin: "skill " + r.ref.Name + " " + r.ref.When + " " + agentrules.PinOf(r.ref, r.out.Pin)})
 		}
@@ -1113,15 +1115,61 @@ func (s *Server) checkLevelReferences(r *http.Request, c *levelCall, ck *checked
 	if ck.change.Setting != levels.References || ck.change.Op != store.SetValue {
 		return nil
 	}
+	refs, _ := ck.change.Value.([]agentrules.Reference)
 	if _, _, ok := levelRefSpot(c); !ok {
+		// A repository's own references have no stored copy to fill, but
+		// their roles are checked against the kinds in force like the others.
+		if c.ref.Kind == levels.Repo {
+			return s.checkReferenceKinds(r.Context(), c, refs)
+		}
 		return nil
 	}
-	refs, _ := ck.change.Value.([]agentrules.Reference)
 	out, p := s.levelReferencesFor(r, c, refs)
 	if p != nil {
 		return p
 	}
+	if p := s.checkReferenceKinds(r.Context(), c, out); p != nil {
+		return p
+	}
 	ck.change.Value = out
+	return nil
+}
+
+// checkReferenceKinds refuses a reference whose roles, newly set or
+// changed by this save, name a kind of work (reviewer/<kind>,
+// builder/<kind>) that isn't in force at the level, saying which are
+// (agentrules.CheckReferenceKinds). One saved before keeps its roles: a
+// kind turned off later never blocks an unrelated save. The kinds in force
+// are the server's and those of the level and the levels above it; a
+// repository's include what it reads for its own (kindReadsOf).
+func (s *Server) checkReferenceKinds(ctx context.Context, c *levelCall, refs []agentrules.Reference) *levelProblem {
+	was, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+	changed := agentrules.ChangedRoleReferences(was, refs)
+	if len(changed) == 0 {
+		return nil
+	}
+	var lists [][]reviewkinds.Kind
+	if s.Router != nil {
+		lists = append(lists, s.Router.Config.Kinds)
+	}
+	for _, l := range []*store.StoredLevel{c.chain.Org, c.chain.Repo} {
+		if l != nil {
+			ks, _ := l.Level.Settings[levels.Kinds].Value.([]reviewkinds.Kind)
+			lists = append(lists, ks)
+		}
+	}
+	if c.repo != "" {
+		if ks, err := kindReadsOf(ctx, s, c.repo).kinds(c.repo); err == nil {
+			lists = append(lists, ks)
+		}
+	}
+	var names []string
+	for _, k := range reviewkinds.Add(lists...) {
+		names = append(names, k.Name)
+	}
+	if err := agentrules.CheckReferenceKinds("this level", changed, names); err != nil {
+		return &levelProblem{code: http.StatusUnprocessableEntity, detail: err.Error()}
+	}
 	return nil
 }
 
@@ -1223,6 +1271,12 @@ type mustReadCand struct {
 // reviewer's start): it was matched with the task's paths when it was
 // claimed. Empty when there's none, or when they can't be read.
 func (m mustReader) list(ctx context.Context, repo, role, task string, paths []string, keep bool) mustReadPart {
+	return m.listKinds(ctx, repo, role, task, paths, keep, nil)
+}
+
+// listKinds is list for a builder on a task given kinds of work (see
+// readsAs).
+func (m mustReader) listKinds(ctx context.Context, repo, role, task string, paths []string, keep bool, kinds []string) mustReadPart {
 	refs, err := m.served(ctx, repo)
 	if err != nil || !slices.ContainsFunc(refs, func(r servedRef) bool { return r.ref.MustRead }) {
 		return mustReadPart{}
@@ -1239,7 +1293,7 @@ func (m mustReader) list(ctx context.Context, repo, role, task string, paths []s
 		byID[c.ref.ID] = c
 	}
 	var out mustReadPart
-	for _, r := range mustread.Select(in, role, paths).List {
+	for _, r := range mustread.SelectFor(in, readsAs(role, kinds), paths).List {
 		c := byID[r.ID]
 		out.MustRead = append(out.MustRead, mustReadOut{ID: c.id, Title: c.title, Version: r.Version})
 	}
@@ -1248,9 +1302,19 @@ func (m mustReader) list(ctx context.Context, repo, role, task string, paths []s
 	}
 	// What task keeps couldn't be read: it isn't replaced.
 	if keep && ok && m.db != nil && usedBy != "" {
-		m.keep(ctx, repo, usedBy, in, byID, paths)
+		m.keep(ctx, repo, usedBy, in, byID, paths, kinds)
 	}
 	return out
+}
+
+// readsAs are the roles a start of role reads as: a builder on a task of
+// the given kinds also reads as builder/<kind> for each, so what names only
+// one kind is asked for on its tasks alone (agentrules.BuilderRoles).
+func readsAs(role string, kinds []string) []string {
+	if role == agentrules.RoleBuilder {
+		return agentrules.BuilderRoles(kinds)
+	}
+	return []string{role}
 }
 
 // cands are refs' must-read ones, each at the version usedBy keeps when
@@ -1298,11 +1362,11 @@ func (m mustReader) cands(ctx context.Context, repo, usedBy string, refs []serve
 // gets for paths, so its builder and every reviewer read the same ones. A
 // version moved to a newer one, past the most kept, is logged; a failure
 // too: the version pinned now is served until then.
-func (m mustReader) keep(ctx context.Context, repo, usedBy string, in []mustread.Ref, byID map[string]mustReadCand, paths []string) {
+func (m mustReader) keep(ctx context.Context, repo, usedBy string, in []mustread.Ref, byID map[string]mustReadCand, paths []string, kinds []string) {
 	var uses []store.VersionUse
 	seen := map[string]bool{}
 	for _, role := range agentrules.Roles {
-		for _, r := range mustread.Select(in, role, paths).List {
+		for _, r := range mustread.SelectFor(in, readsAs(role, kinds), paths).List {
 			if !seen[r.ID] {
 				seen[r.ID] = true
 				c := byID[r.ID]
@@ -1326,15 +1390,22 @@ func (m mustReader) keep(ctx context.Context, repo, usedBy string, in []mustread
 
 // assigned is the must-read list of an answer that hands out (or renews)
 // a task to a builder, its versions kept for the task; nothing for an
-// answer with no task.
+// answer with no task. kinds are the kinds of work the task was given
+// (builderkinds.Names): a reference naming builder/<kind> is listed on those
+// tasks only.
 func (m mustReader) assigned(ctx context.Context, repo string, res route.Result) mustReadPart {
+	return m.assignedKinds(ctx, repo, res, nil)
+}
+
+// assignedKinds is assigned for a task given kinds of work.
+func (m mustReader) assignedKinds(ctx context.Context, repo string, res route.Result, kinds []string) mustReadPart {
 	if res.Status != route.Assigned || res.Task == nil {
 		return mustReadPart{}
 	}
 	if m.carry != nil {
 		m.carry(ctx, repo, res.Task.Ref)
 	}
-	return m.list(ctx, repo, agentrules.RoleBuilder, res.Task.Ref, res.Task.Paths, true)
+	return m.listKinds(ctx, repo, agentrules.RoleBuilder, res.Task.Ref, res.Task.Paths, true, kinds)
 }
 
 // start is what st's run must read, for its role: at the versions its task

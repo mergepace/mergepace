@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -777,5 +779,100 @@ func TestConnectedPageServedOnlyWhileItsConnectionServes(t *testing.T) {
 	app.keepRepoFacts("acme/app", false, 5)
 	if got := listed(); !sameIDs(got, 20) {
 		t.Errorf("public repository: listed %v, want only the public page", got)
+	}
+}
+
+// A skill or must-read document naming builder/<kind> is offered only on a
+// task given that kind: a task of no kind or of another, and a reviewer, get
+// neither; builder still means every task (#1249).
+func TestBuilderKindSkillsAndMustRead(t *testing.T) {
+	t.Parallel()
+	app, db, kept := mustReadApp(t, true)
+	kindSkill := agentrules.Reference{Source: "git", Address: "acme/skills:migrations", Kind: agentrules.KindSkill, Name: "migrations", When: "Before a migration.", Roles: []string{"builder/database"}}
+	kindDoc := agentrules.Reference{Source: "web", Address: "https://docs.example.com/db", Title: "Database guide", MustRead: true, Roles: []string{"builder/database"}}
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences = append(st.AgentReferences, kindSkill, kindDoc)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db.mu.Lock()
+	db.repo = append(db.repo, pinnedRepoRef(20, kindSkill, "sss", "---\nname: migrations\n---\n"), pinnedRepoRef(21, kindDoc, "ddd", "Add first."))
+	db.mu.Unlock()
+	ctx := connectorCtx("octo", 1)
+
+	for name, c := range map[string]struct {
+		kinds []string
+		want  bool
+	}{"no kind": {nil, false}, "another kind": {[]string{"Design"}, false}, "its kind": {[]string{"Design", "Database"}, true}} {
+		skills := skillNames(app.rulesForKinds(ctx, "acme/app", nil, false, c.kinds).Skills)
+		if got := strings.Contains(strings.Join(skills, ","), "migrations"); got != c.want {
+			t.Errorf("%s: skills %v", name, skills)
+		}
+		list := strings.Join(listedMustRead(mustReaderOf(app).listKinds(ctx, "acme/app", agentrules.RoleBuilder, "#6", []string{"docs/x.md"}, false, c.kinds)), ",")
+		if got := strings.Contains(list, "Database guide"); got != c.want {
+			t.Errorf("%s: must_read %s", name, list)
+		}
+		if !strings.Contains(list, "Handbook") {
+			t.Errorf("%s: builder's own must-read lost: %s", name, list)
+		}
+	}
+	if skills := skillNames(app.rulesFor(ctx, "acme/app").Skills); strings.Contains(strings.Join(skills, ","), "migrations") {
+		t.Fatalf("a reviewer got the builder kind's skill: %v", skills)
+	}
+	// The versions of a task given the kind are kept, so its reviewers read the same.
+	mustReaderOf(app).listKinds(ctx, "acme/app", agentrules.RoleBuilder, "#6", []string{"docs/x.md"}, true, []string{"Database"})
+	if _, ok := kept.uses["acme/app "+mustReadUsedBy("#6")][21]; !ok {
+		t.Fatalf("the kind's document isn't kept for the task: %v", kept.uses)
+	}
+}
+
+// A document or skill whose role names a kind that isn't on is refused on
+// save, with the kinds that are; one saved before keeps its roles, and a
+// kind that is on passes (#1249).
+func TestReferenceKindRolesRefusedOnSave(t *testing.T) {
+	t.Parallel()
+	app, _ := refsApp(t, "write")
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.Kinds = []reviewkinds.Kind{{Name: "Database", Files: []string{"**/*.sql"}, Text: "Locks.", Size: reviewkinds.SizeStandard}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := &levelCall{repo: "acme/app", own: &store.StoredLevel{}}
+	doc := func(roles ...string) []agentrules.Reference {
+		return []agentrules.Reference{{Source: "web", Address: "https://docs.example.com/db", Title: "Database guide", Roles: roles}}
+	}
+	p := app.checkReferenceKinds(context.Background(), c, doc("builder/databse"))
+	if p == nil || p.code != http.StatusUnprocessableEntity || !strings.Contains(p.detail, "Kinds on: Database") {
+		t.Fatalf("an unknown kind: %+v", p)
+	}
+	for _, ok := range []string{"builder/database", "reviewer/Database", "builder"} {
+		if p := app.checkReferenceKinds(context.Background(), c, doc(ok)); p != nil {
+			t.Errorf("%s refused: %s", ok, p.detail)
+		}
+	}
+	// Saved before, unchanged: not refused even though no kind is on now.
+	c.own = &store.StoredLevel{Level: levels.Level{Settings: map[levels.Setting]levels.Entry{levels.References: {Value: doc("builder/gone")}}}}
+	if p := app.checkReferenceKinds(context.Background(), c, doc("builder/gone")); p != nil {
+		t.Fatalf("an unchanged role was refused: %s", p.detail)
+	}
+}
+
+// A repository's own save of references checks kinds too, not only an
+// organization's or a project's (#1249).
+func TestRepoReferenceKindRolesRefusedOnSave(t *testing.T) {
+	t.Parallel()
+	app, _ := refsApp(t, "write")
+	c := &levelCall{ref: levels.Ref{Kind: levels.Repo}, repo: "acme/app", own: &store.StoredLevel{}}
+	save := func(role string) *levelProblem {
+		ck := &checkedChange{change: store.Change{Setting: levels.References, Op: store.SetValue, Value: []agentrules.Reference{
+			{Source: "web", Address: "https://docs.example.com/db", Title: "Database guide", Roles: []string{role}},
+		}}}
+		return app.checkLevelReferences(httptest.NewRequest(http.MethodPut, "/", nil), c, ck)
+	}
+	if p := save("builder/databse"); p == nil || p.code != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown kind on a repository: %+v", p)
+	}
+	if p := save("builder"); p != nil {
+		t.Fatalf("builder refused: %s", p.detail)
 	}
 }

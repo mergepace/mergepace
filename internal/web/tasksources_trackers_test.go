@@ -208,6 +208,7 @@ func TestConnectATrackerInItsPanel(t *testing.T) {
 	_, page := get(t, st.c, st.srv.URL+"/r/acme/app/tasks")
 	has(t, page, `<span class="mp-feature-value">AcmeTrack</span>`)
 	// Trackers feed private repositories only, from the panel too.
+	settleBackground(t, st.app) // nothing the page started still reads RepoPublic
 	st.app.RepoPublic = func(context.Context, string) (bool, error) { return true, nil }
 	hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerRemoveAction))
 	body = hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"))

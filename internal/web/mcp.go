@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/builderkinds"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
@@ -367,9 +368,9 @@ type withRepo struct {
 // told with it.
 func assignedAnswer(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withRepo {
 	kinds := assignedKinds(ctx, s, repo, res)
-	return withRepo{mustReadPart: mustReaderOf(s).assigned(ctx, repo, res), Repo: repo, Result: res,
+	return withRepo{mustReadPart: mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), Repo: repo, Result: res,
 		Instructions: withKinds(withRelease(res, s.handoutInstructions(repo, res)), kinds), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
-		SettingsFrom: s.instructionsFrom(repo, res), kindsPart: kindsPart{kinds}, rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
+		SettingsFrom: s.instructionsFrom(repo, res), kindsPart: kindsPart{kinds}, rulesPart: s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
 }
 
 // ---- Tools ---------------------------------------------------------------
