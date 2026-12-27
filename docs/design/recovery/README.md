@@ -168,7 +168,7 @@ Any agent the hosted service runs on its own machines for an organization (a hos
 7. **Rules question and Advanced**; adding a model key on Team (test call, "…abcd", monthly limit). After 3.
 8. **Hosted helper hook**: the plan provider gives the hosted model connection and the monthly number; self-hosted servers never offer it. After 2, 4.
 9. **Docs**: Help "When work gets stuck", the model connection pages, What's new. Last.
-10. **Hosted workers use the organization's own agent key** (Next, with hosted worker connections).
+10. **Hosted workers use the organization's own agent key**: not built here. It is the hosted service's own (owner, 2026-12-27); the rule above still holds.
 11. **Token report** suggestions. After 4, 6.
 12. **Task files** suggestions. After 4.
 13. **Approver summary**. After 4, 6.
