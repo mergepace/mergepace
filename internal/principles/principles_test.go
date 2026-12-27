@@ -81,6 +81,49 @@ func TestEvaluateKinds(t *testing.T) {
 	}
 }
 
+// A language Mergepace doesn't know never passes as "No code changed": a
+// reviewer answers. What is known, by the files found or by the check's own
+// pairs, is decided first, as before.
+func TestCodeWithoutTestsAsksWhenItCantTell(t *testing.T) {
+	t.Parallel()
+	goPairs := []Pair{{Code: "**/*.go", Test: "**/*_test.go"}}
+	rust := Check{Kind: CodeWithoutTests, Pairs: []Pair{{Code: "**/*.rs", Test: "tests/**"}}}
+	any := Check{Kind: CodeWithoutTests}
+	cases := []struct {
+		name  string
+		c     Check
+		found []Pair
+		files []string
+		want  Outcome
+		file  string
+	}{
+		{"a language not listed, nothing found", any, nil, []string{"README.md", "src/lib.rs"}, AskReviewer, "src/lib.rs"},
+		{"its tests can't be told either", any, nil, []string{"lib/a.ex", "test/a_test.exs"}, AskReviewer, "lib/a.ex"},
+		{"a language not listed beside a known one", any, goPairs, []string{"src/App.kt"}, AskReviewer, "src/App.kt"},
+		{"a listed language new to the repository", any, goPairs, []string{"tools/x.py"}, AskReviewer, "tools/x.py"},
+		{"a script and a file with no ending", any, goPairs, []string{"Makefile", "run.sh"}, AskReviewer, "Makefile"},
+		{"a build file named as text", any, nil, []string{"CMakeLists.txt"}, AskReviewer, "CMakeLists.txt"},
+		{"known code still fails", any, goPairs, []string{"src/App.kt", "a.go"}, Fail, "a.go"},
+		{"a known test still passes", any, goPairs, []string{"src/App.kt", "a.go", "a_test.go"}, Pass, ""},
+		{"the check's own code first", rust, nil, []string{"src/App.kt", "src/lib.rs"}, Fail, "src/lib.rs"},
+		{"the check's own tests first", rust, nil, []string{"src/App.kt", "tests/lib.rs"}, Pass, ""},
+		{"documents, pictures, settings and data", any, goPairs, []string{"docs/a.rst", "LICENSE", "logo.PNG", "ci/build.yml", "go.mod", "go.sum", "Cargo.lock", ".gitignore"}, Pass, ""},
+		{"the same with nothing found", any, nil, []string{"README.md", "config.toml"}, Pass, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := Evaluate(tc.c, Input{Files: files(tc.files...), Found: tc.found})
+			if r.Outcome != tc.want || r.File != tc.file {
+				t.Errorf("Evaluate = %+v, want %s on %q", r, tc.want, tc.file)
+			}
+			if r.Outcome == AskReviewer && r.Reason != "Mergepace can't tell the tests in these files, so a reviewer checks it" {
+				t.Errorf("reason %q", r.Reason)
+			}
+		})
+	}
+}
+
 func added(path string, lines ...string) File {
 	f := File{Path: path, Additions: len(lines)}
 	for i, l := range lines {
@@ -368,7 +411,7 @@ func TestPatternsMerge(t *testing.T) {
 	if r := Evaluate(Check{Kind: CodeWithoutTests}, in); r.Outcome != Fail {
 		t.Errorf("a waiting test pattern counted: %+v", r)
 	}
-	if r := Evaluate(Check{Kind: CodeWithoutTests}, Input{Files: files("x/a.py")}); r.Outcome != Pass {
+	if r := Evaluate(Check{Kind: CodeWithoutTests}, Input{Files: files("x/a.py")}); r.Outcome != AskReviewer {
 		t.Errorf("python without patterns = %+v", r)
 	}
 	if r := Evaluate(Check{Kind: CodeWithoutTests}, Input{Files: files("x/a.py", "x/test_a.py"), Found: next.Pairs()}); r.Outcome != Fail {

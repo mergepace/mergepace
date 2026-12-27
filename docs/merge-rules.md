@@ -1073,6 +1073,11 @@ the check lists each one that isn't Advise, one line each, under
   keeps the commit from merging until a review answers it, and keeps the
   check **In progress**; a **Warn** one only shows.
 
+- … **Tests with code: Mergepace can't tell the tests in these files, so a
+  reviewer checks it**: the change is in a language whose tests Mergepace
+  doesn't know, so a reviewer answers this one, as for the line above. See
+  [Which files count as code and tests](#which-files-count-as-code-and-tests).
+
 A principle checked both by a rule and by the reviewer fails if either
 fails.
 
@@ -1130,6 +1135,27 @@ first time, it uses everything it finds. After that:
   presses **Accept** to count them from then on (Mergepace records who and
   when, shows it under What happened and checks the open pull
   requests again), or **Ignore** to keep them out and not be asked again.
+
+Mergepace knows the names tests have in Go, TypeScript, JavaScript, Python,
+Ruby and Java. In any other language it can't tell which files are tests, so
+it doesn't decide: the check's line says "Mergepace can't tell the tests in
+these files, so a reviewer checks it", and a reviewer answers it on that
+commit like any principle the reviewer checks ([Reviewer
+answers](#reviewer-answers)). `can_merge` lists it with `checked_by` `both`. It
+decides in this order:
+
+1. A changed file that counts as a test passes it.
+2. Otherwise, a changed file that counts as code fails it.
+3. Otherwise, any other file that may hold code goes to a reviewer: a script,
+   a style sheet or a template too.
+4. Only documents, pictures, and settings or data (such as `.md`, `.png`,
+   `.yml`, `.json` and lock files) changed: it passes with "No code changed".
+
+The code and test files you add to the check yourself (`check.pairs` in the
+[settings file](guide/reference/settings-file.md)) count from the first step,
+so a language you add there is decided without a reviewer. The rule's panel
+under **Knowledge › House rules** says which it is in your repository: the
+tests Mergepace knows there, or that a reviewer checks it.
 
 Mergepace keeps what counts in its database, so a restart or another server
 copy uses the same files and doesn't treat a kind it already found as new.

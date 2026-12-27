@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/principles"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // The code and test patterns in force (#3677; docs/design/projects, "Rule
@@ -130,6 +131,32 @@ func (s *Server) savedPatterns(ctx context.Context, repo string) (principles.Pat
 		return principles.Patterns{}, false
 	}
 	return p, true
+}
+
+// testsKnown is what a rule's panel says of repo's tests: the test patterns
+// in force, or, before a change was checked, those its kept file list
+// shows. It reads nothing from the code host.
+func testsKnown(ctx context.Context, s *Server, repo string) knowledge.TestsKnown {
+	q := s.queue()
+	q.mu.Lock()
+	db := q.patternDB
+	p, have := q.patterns[strings.ToLower(repo)]
+	q.mu.Unlock()
+	if db != nil {
+		saved, ok, err := db.PrinciplePatterns(ctx, repo)
+		if err != nil {
+			return knowledge.TestsKnown{}
+		}
+		p, have = saved, ok
+	}
+	if !have {
+		t, ok := s.trees().Cached(repo)
+		if !ok {
+			return knowledge.TestsKnown{}
+		}
+		p, _ = principles.Patterns{}.Merge(principles.FindPatterns(t.Files), false)
+	}
+	return knowledge.TestsKnown{Read: true, Patterns: slices.Clone(p.Tests)}
 }
 
 // keepPatternsLocked keeps p as repo's patterns last read here. q.mu is

@@ -50,7 +50,8 @@ const (
 	OutsidePaths Kind = "outside_paths"
 	// CodeWithoutTests fails when a code file changed and no test file
 	// did. Code and test patterns are the found ones (FindPatterns) plus
-	// the check's own Pairs.
+	// the check's own Pairs. When a changed file matches neither and may
+	// be code, it can't tell: AskReviewer.
 	CodeWithoutTests Kind = "code_without_tests"
 	// CodeWithoutDocs fails when a file changed and no file in Paths (the
 	// principle's docs paths) did.
@@ -154,7 +155,14 @@ const (
 	Fail Outcome = "fail"
 	// NotTouched: none of the files the check looks at changed. It passes.
 	NotTouched Outcome = "not_touched"
+	// AskReviewer: the check can't tell from the files, so a reviewer
+	// answers it instead. It isn't a pass (code_without_tests, in a
+	// language whose tests aren't known).
+	AskReviewer Outcome = "ask_reviewer"
 )
+
+// CantTellTests is code_without_tests's reason with AskReviewer.
+const CantTellTests = "Mergepace can't tell the tests in these files, so a reviewer checks it"
 
 // Result is a check's outcome, why, and the file and line it points at
 // (empty and 0 when it points at none). It never holds an added line's
@@ -365,6 +373,10 @@ func lookedAt(c Check, fs []File) []File {
 	return out
 }
 
+// codeWithoutTests passes when a test file changed, and fails when only code
+// did. A file that is neither by any pattern, and may be code (holdsNoCode),
+// is in a language whose tests aren't known here: then a reviewer answers,
+// as "No code changed" would let it through unseen.
 func codeWithoutTests(c Check, in Input, files []File) Result {
 	pairs := append(append([]Pair(nil), in.Found...), c.Pairs...)
 	code := make([]string, 0, len(pairs))
@@ -382,6 +394,11 @@ func codeWithoutTests(c Check, in Input, files []File) Result {
 	for _, f := range files {
 		if anyFold(code, f.Path) {
 			return Result{Outcome: Fail, Reason: f.Path + " changed and no test file did", File: f.Path}
+		}
+	}
+	for _, f := range files {
+		if !holdsNoCode(f.Path) {
+			return Result{Outcome: AskReviewer, Reason: CantTellTests, File: f.Path}
 		}
 	}
 	return Result{Outcome: Pass, Reason: "No code changed"}
