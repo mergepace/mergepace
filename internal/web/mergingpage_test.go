@@ -129,7 +129,9 @@ func TestKeptInAFile(t *testing.T) {
 			t.Errorf("%s can be saved:\n%s", f.ID, body)
 		}
 	}
-	_, _, body := panelHX(t, site.Srv.Client(), site.Srv.URL, http.MethodGet, "/r/acme/app/panel/eng", nil)
+	// The rules in use come on the panel's own second look: it never waits for
+	// the code host.
+	_, _, body := panelHX(t, site.Srv.Client(), site.Srv.URL, http.MethodGet, "/r/acme/app/panel/eng?live=1", nil)
 	has(t, body, "settings file", "max_per_hour: 12")
 }
 
