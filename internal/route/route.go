@@ -453,8 +453,13 @@ type Router struct {
 	// Kinds, when set, gives the kinds of work in force for a repository
 	// (docs/design/kinds/builders.md): one on for builders that asks for a
 	// size raises the tier of the tasks it calls, never lowers it
-	// (tiers.withKinds). Nil, or none read, raises nothing.
-	Kinds func(ctx context.Context, repo string) []reviewkinds.Kind
+	// (tiers.withKinds). Nil raises nothing. On an error the tiers never
+	// get lower: the kinds last read for the repository stay (kindsFor),
+	// and with none read before, the task list isn't read (fail closed).
+	Kinds func(ctx context.Context, repo string) ([]reviewkinds.Kind, error)
+	// lastKinds: repo (lower case) → the kinds Kinds last gave it, for a
+	// later read that fails (kindsFor). Under mu.
+	lastKinds map[string][]reviewkinds.Kind
 	// release: repo (lower case) → its release-notes read (teamtasks.go);
 	// merged: "repo#number" → a merged pull request's files.
 	release *listcache.LRU[string, releaseState]

@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -72,7 +73,7 @@ func TestRouterTiersFromKinds(t *testing.T) {
 		Labels: []github.Label{{Name: "agent-ready"}}}}
 	r := newRouter(t, f)
 	var kinds []reviewkinds.Kind
-	r.Kinds = func(context.Context, string) []reviewkinds.Kind { return kinds }
+	r.Kinds = func(context.Context, string) ([]reviewkinds.Kind, error) { return kinds, nil }
 	if tier := tierOfNext(t, r); tier != TierStandard {
 		t.Fatalf("before the kind: %q", tier)
 	}
@@ -87,5 +88,43 @@ func TestRouterTiersFromKinds(t *testing.T) {
 	}
 	if tier := tierOfNext(t, r); tier != TierStrong {
 		t.Fatalf("after the kind: %q", tier)
+	}
+}
+
+// A failed read of the kinds never lowers a tier a kind raised: after a
+// read that worked, the kinds it gave stay, even once a webhook drops the
+// cached list; with none read before, no task is handed out (fail closed).
+func TestFailedKindsReadKeepsTasksStrong(t *testing.T) {
+	t.Parallel()
+	f := baseFake()
+	f.issues = []github.Issue{{Number: 7, Title: "Page change", Body: "Paths: internal/web/templates/a.html",
+		Labels: []github.Label{{Name: "agent-ready"}}}}
+	r := newRouter(t, f)
+	var (
+		kinds []reviewkinds.Kind
+		fail  error
+	)
+	r.Kinds = func(context.Context, string) ([]reviewkinds.Kind, error) { return kinds, fail }
+	standard := WithMaxTier(context.Background(), TierStandard)
+	fail = errors.New("settings unreadable")
+	if res, err := r.Next(standard, "acme/app", "builder-2"); err == nil && res.Task != nil {
+		t.Fatalf("with no kinds ever read, a task was handed out: %+v", res)
+	}
+	fail = nil
+	kinds = []reviewkinds.Kind{sizedKind("Design", "**/templates/**", "", reviewkinds.SizeStrong)}
+	if tier := tierOfNext(t, r); tier != TierStrong {
+		t.Fatalf("with the kind: %q", tier)
+	}
+	if _, err := r.Leases.ReleaseTask("acme/app", "#7"); err != nil {
+		t.Fatal(err)
+	}
+	kinds, fail = nil, errors.New("settings unreadable")
+	r.Invalidate("acme/app") // a webhook: the cached list is read again
+	res, err := r.Next(standard, "acme/app", "builder-2")
+	if err != nil || res.Status != Wait || !strings.Contains(res.Reason, "stronger agent") {
+		t.Fatalf("a failed kinds read let a standard agent take a task a kind made strong: %+v, %v", res, err)
+	}
+	if tier := tierOfNext(t, r); tier != TierStrong {
+		t.Fatalf("after a failed kinds read: %q", tier)
 	}
 }

@@ -1179,6 +1179,12 @@ type StartRequest struct {
 	// reviewer for a head another launcher's run approved, #2879); its
 	// tier is LauncherTier.
 	Launcher string
+	// Preferred, when set, makes Launcher only the one to try first (a kind
+	// of work's connection, connectionFirst): it is the sentence of Reason
+	// that says so. When that launcher has no free place at the start,
+	// pickFor takes any other, as for a request that names none, and the
+	// start drops the sentence (Through).
+	Preferred string
 	// Kind is, for RuleReviewKind, the kind of reviewer to start: saved
 	// with the start (KindStore) before its request is sent.
 	Kind string

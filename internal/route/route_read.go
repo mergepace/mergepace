@@ -62,7 +62,12 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	}
 	tc := cfg.Tasks
 	risky := r.riskyPaths(ctx, repo)
-	kinds := r.kindsOf(ctx, repo)
+	kinds, err := r.kindsFor(ctx, repo)
+	if err != nil {
+		// No tiers the kinds set to keep: reading the list now could hand
+		// a task a kind made strong to a weaker agent.
+		return nil, nil, false, err
+	}
 	// A changed label (task, urgent, strong, light or question), or
 	// risky-files list or sized kind of work (they set the tiers), makes a
 	// new list.

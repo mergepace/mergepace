@@ -3,6 +3,7 @@ package route
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -259,10 +260,27 @@ func preferTier(tasks []Task, max string) []Task {
 	})
 }
 
-// kindsOf is the kinds of work in force for repo (Kinds), or none.
-func (r *Router) kindsOf(ctx context.Context, repo string) []reviewkinds.Kind {
+// kindsFor is the kinds of work in force for repo (Kinds), or none. When
+// they can't be read it gives the kinds last read for repo, so a short
+// failure never lowers a tier a kind raised; with none read before, the
+// error (fail closed: nothing the kinds decide is worked out without them).
+func (r *Router) kindsFor(ctx context.Context, repo string) ([]reviewkinds.Kind, error) {
 	if r.Kinds == nil {
-		return nil
+		return nil, nil
 	}
-	return r.Kinds(ctx, repo)
+	ks, err := r.Kinds(ctx, repo)
+	key := strings.ToLower(repo)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		if last, ok := r.lastKinds[key]; ok {
+			return last, nil
+		}
+		return nil, fmt.Errorf("route: the kinds of work for %s couldn't be read: %w", repo, err)
+	}
+	if r.lastKinds == nil {
+		r.lastKinds = map[string][]reviewkinds.Kind{}
+	}
+	r.lastKinds[key] = ks
+	return ks, nil
 }

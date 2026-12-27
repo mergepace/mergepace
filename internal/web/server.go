@@ -1140,10 +1140,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	if s.Router != nil && s.Router.Kinds == nil {
 		// A kind of work that asks for a size raises its tasks' tiers
 		// (docs/design/kinds/builders.md, "Which agent"): saved settings
-		// only. None read raises nothing.
-		s.Router.Kinds = func(ctx context.Context, repo string) []reviewkinds.Kind {
-			ks, _ := kindReadsOf(ctx, s, repo).kinds(repo)
-			return ks
+		// only. A read that fails lowers no tier (route.Router.Kinds).
+		s.Router.Kinds = func(ctx context.Context, repo string) ([]reviewkinds.Kind, error) {
+			return kindReadsOf(ctx, s, repo).kinds(repo)
 		}
 	}
 	if s.Router != nil && s.Router.Leases != nil && s.Router.Leases.KeyMaker == nil {
