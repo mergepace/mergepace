@@ -2013,8 +2013,13 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	if lerr != nil {
 		perr = lerr // the ID can't be read: nothing is decided
 	}
-	// The kinds of reviewers in force, from saved settings only (#1234).
-	who.kinds, who.kindsErr = kindReadsOf(rctx, s, repo).kinds(repo)
+	// The kinds of reviewers in force, from saved settings only (#1234),
+	// with the repository ID and settings at levels this decision already
+	// read.
+	kr := kindReadsOf(rctx, s, repo)
+	kr.levels = func() (*levelsRead, error) { return lv, lerr }
+	kr.own = func() (settings.Settings, error) { st, _, err := s.settingsAt(repo, rid); return st, err }
+	who.kinds, who.kindsErr = kr.kinds(repo)
 	who.sets = sets
 	policy := cfg.Merge
 	var (
