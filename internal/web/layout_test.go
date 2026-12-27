@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"crypto/rsa"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"log/slog"
 	"math"
 	"net/http"
@@ -16,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/web/needslist"

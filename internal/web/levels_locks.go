@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/store"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // Locks and restores of a setting at one level (the settings API, see levels.go).

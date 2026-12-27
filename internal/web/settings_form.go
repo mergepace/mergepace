@@ -2,14 +2,10 @@ package web
 
 import (
 	"container/list"
-	"context"
-	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -104,18 +100,6 @@ type settingsForm struct {
 	First *firstView
 }
 
-// fillTeam fills the values above from f's settings over the server's.
-func (s *Server) fillTeam(f *settingsForm) {
-	eff := f.Settings.Apply(s.Settings.Base)
-	f.TeamConflicts = eff.ConflictsOn()
-	f.TeamBranchUpdates = eff.BranchUpdatesOn()
-	f.TeamDocsOn = strings.EqualFold(strings.TrimSpace(eff.DocsTasks), "on")
-	f.TeamDocsPaths = strings.Join(eff.Docs.Paths, ", ")
-	f.TeamNotesPath = eff.ReleaseNotesPath
-	f.TeamNotes = strings.ToLower(strings.TrimSpace(eff.ReleaseNotes))
-	f.TeamWatch = eff.Docs.Watch
-}
-
 // splitList reads a comma or line separated list.
 func splitList(v string) []string {
 	var out []string
@@ -125,67 +109,6 @@ func splitList(v string) []string {
 		}
 	}
 	return out
-}
-
-// teamFromForm reads the "More roles" fields into st, saving only what
-// differs from the server's, so a later change on the server still reaches
-// the repository; "off" is saved only where the server has it on. The
-// server's docs folders are kept when none is picked (turn docs tasks off
-// to stop them).
-func (s *Server) teamFromForm(r *http.Request, st *settings.Settings) {
-	base := s.Settings.Base
-	// Conflict fixes: a box that matches the server's saves nothing.
-	switch on := r.PostFormValue("conflicts") == "on"; {
-	case on == base.ConflictsOn():
-		st.Conflicts = ""
-	case on:
-		st.Conflicts = "on"
-	default:
-		st.Conflicts = "off"
-	}
-	switch on := r.PostFormValue("branch_updates") == "on"; {
-	case on == base.BranchUpdatesOn():
-		st.BranchUpdates = ""
-	case on:
-		st.BranchUpdates = "on"
-	default:
-		st.BranchUpdates = "off"
-	}
-	baseOn := strings.EqualFold(strings.TrimSpace(base.DocsTasks), "on")
-	switch on := r.PostFormValue("docs_tasks") == "on"; {
-	case on == baseOn:
-		st.DocsTasks = ""
-	case on:
-		st.DocsTasks = "on"
-	default:
-		st.DocsTasks = "off"
-	}
-	if w := r.PostForm["docs_watch"]; !slices.Equal(w, base.Docs.Watch) {
-		st.DocsWatch = w
-	}
-	if p := splitList(r.PostFormValue("docs_paths")); !slices.Equal(p, base.Docs.Paths) {
-		st.DocsPaths = p
-	}
-	if n := strings.ToLower(strings.TrimSpace(r.PostFormValue("release_notes"))); n != strings.ToLower(strings.TrimSpace(base.ReleaseNotes)) && n != "" {
-		st.ReleaseNotes = n
-	}
-	if p := strings.TrimSpace(r.PostFormValue("release_notes_path")); p != base.ReleaseNotesPath {
-		st.ReleaseNotesPath = p
-	}
-}
-
-// teamLooser is the "Looser:" lines for saving st's docs and release-notes
-// settings over what the repository has now (none when st won't save
-// anyway: Validate says why then).
-func (s *Server) teamLooser(cur, st settings.Settings) []string {
-	was := cur.Apply(s.Settings.Base)
-	cur.DocsTasks, cur.DocsWatch, cur.DocsPaths = st.DocsTasks, st.DocsWatch, st.DocsPaths
-	cur.ReleaseNotes, cur.ReleaseNotesPath = st.ReleaseNotes, st.ReleaseNotesPath
-	cur = cur.Clean()
-	if cur.Validate() != nil {
-		return nil
-	}
-	return settings.TeamLooser(was, cur.Apply(s.Settings.Base))
 }
 
 // focusSlot is one picker of the focus order: the label picked (or "") and
@@ -199,48 +122,6 @@ type focusSlot struct {
 // focusOption is one choice of a focus picker: the value sent on Save and the
 // words shown.
 type focusOption struct{ Value, Text string }
-
-// noFocusChoice is the first focus picker's choice that turns the focus
-// order off even when the server sets one (Settings.NoFocus). It has a
-// comma, which a focus label can't have, so it is never a real label.
-const noFocusChoice = ",no-focus"
-
-// noFocusText is what the no-focus choice says on the page.
-const noFocusText = "No focus (ignore the default)"
-
-// focusSlots builds the pickers for picked from the repository's labels. A
-// picked label that no longer exists stays listed, so a save doesn't drop it
-// silently. When serverFocus, the server sets a focus order: the first
-// picker also offers noFocusChoice, and when noFocus it is the only picker,
-// with that choice picked.
-func focusSlots(picked, labels []string, serverFocus, noFocus bool) []focusSlot {
-	if noFocus {
-		picked = []string{noFocusChoice}
-	}
-	n := min(len(picked)+1, config.MaxFocus)
-	if noFocus {
-		n = 1
-	}
-	out := make([]focusSlot, n)
-	for i := range out {
-		out[i] = focusSlot{N: i + 1}
-		if i < len(picked) {
-			out[i].Picked = picked[i]
-		}
-		var opts []focusOption
-		if i == 0 && (serverFocus || noFocus) {
-			opts = append(opts, focusOption{noFocusChoice, noFocusText})
-		}
-		for _, l := range labels {
-			opts = append(opts, focusOption{l, l})
-		}
-		if p := out[i].Picked; p != "" && p != noFocusChoice && !slices.Contains(labels, p) {
-			opts = append(opts, focusOption{p, p})
-		}
-		out[i].Options = opts
-	}
-	return out
-}
 
 // labelField is one label field of the Rules page: a choice from the
 // repository's labels when they could be read, else the typed box.
@@ -278,50 +159,6 @@ func (f settingsForm) LabelField(name, label, value string, required bool, empty
 		lf.Options = append(lf.Options, labelOption{l, sel})
 	}
 	return lf
-}
-
-// labelFormValue reads a label field. The choice and "Type another name"
-// send the same field name (the choice first), so the name typed, when
-// there is one, is the last non-empty value and wins.
-func labelFormValue(r *http.Request, name string) string {
-	_ = r.ParseForm()
-	vals := r.PostForm[name]
-	if len(vals) == 0 {
-		return ""
-	}
-	for i := len(vals) - 1; i >= 0; i-- {
-		if strings.TrimSpace(vals[i]) != "" {
-			return vals[i]
-		}
-	}
-	return vals[0]
-}
-
-// focusFromForm reads the focus pickers: the labels picked, or noFocus when
-// noFocusChoice was picked (the other pickers are then ignored).
-func focusFromForm(values []string) (focus []string, noFocus bool) {
-	if slices.Contains(values, noFocusChoice) {
-		return nil, true
-	}
-	return values, false
-}
-
-// loadFocus fills the focus pickers, reading the repository's labels from
-// the git host (admins only, where the pickers can be used) through
-// s's label cache.
-func (s *Server) loadFocus(ctx context.Context, repo string, f *settingsForm) {
-	var labels []string
-	if f.CanEdit && !keptHost(ctx) && s.pickerSource(repo) != nil {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		got, ok := s.pickerLabels(ctx, repo)
-		if !ok {
-			f.FocusNote = "Mergepace couldn't read this repository's labels just now. Reload the page to try again."
-		}
-		labels = got
-		f.RepoLabels, f.LabelsOK = got, ok
-	}
-	f.FocusSlots = focusSlots(f.Focus, labels, len(s.Settings.Base.Tasks.Focus) > 0, f.NoFocus)
 }
 
 // Label cache: the Rules page lists a repository's labels for the focus

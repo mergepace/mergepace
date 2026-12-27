@@ -1,13 +1,14 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/levels"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/levels"
 
 	"github.com/mergepace/mergepace/internal/mergerule"
 )

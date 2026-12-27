@@ -103,24 +103,6 @@ type changePRList struct {
 	Err bool
 }
 
-// changeMergeShow is GET /r/{owner}/{name}/rules/merge.
-func (s *Server) changeMergeShow(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
-		return
-	}
-	s.rememberRepo(w, r, repo)
-	canEdit := s.Settings != nil && s.canEdit(r.Context(), r, repo)
-	f := s.mergeFormFor(r, repo, canEdit)
-	v := s.changeMergeViewFor(r, repo, f)
-	q := r.URL.Query()
-	if q.Get("saved") == savedAnswer {
-		v.Answers.Unchanged = q.Get("unchanged") == "1"
-		v.Saved = s.undoLineFor(r.Context(), r, repo, f.CanEdit)
-	}
-	s.renderChangeMerge(w, r, repo, v)
-}
-
 // changeMergeViewFor is the page for f, the rules form as mergeFormFor
 // builds it (the rules in force, who may change them).
 func (s *Server) changeMergeViewFor(r *http.Request, repo string, f *mergeForm) *changeMergeView {
@@ -159,13 +141,6 @@ func (s *Server) changeMergeAsk(r *http.Request, repo string, f *mergeForm, pick
 	_, cur, next, _ := answerRules(pick.Name, shown, base, pick.Risky == riskyReviewerChoice)
 	v.PRs = s.changePRs(ctx, repo, s.policyWithFound(ctx, repo, cur), s.policyWithFound(ctx, repo, next))
 	return v
-}
-
-// renderChangeMerge draws the page.
-func (s *Server) renderChangeMerge(w http.ResponseWriter, r *http.Request, repo string, v *changeMergeView) {
-	v.Held = s.heldShown(r.Context(), repo)
-	s.render(w, "changemerge", "layout.html", s.page(r, pageData{Title: "Change who may merge on " + repo, Repo: repo, Repos: s.myRepos(r),
-		Tab: tabRules, ChangeMerge: v}))
 }
 
 // changePRs is what the open pull requests would do under next instead of

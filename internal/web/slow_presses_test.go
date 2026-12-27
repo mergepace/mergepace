@@ -7,12 +7,13 @@ import (
 	"regexp"
 	"sync/atomic"
 
-	"github.com/mergepace/mergepace/internal/setupcheck"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
 // hostCalls records the requests that reach the git host fake, so a test

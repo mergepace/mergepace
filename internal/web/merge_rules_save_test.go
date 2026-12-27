@@ -1,13 +1,14 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/mergerule"
 	"net/http"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 // Saving the Rules form (trusted reviewers, other-person approval, agent

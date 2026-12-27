@@ -5,12 +5,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/store"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // asHX marks a post as an htmx press.

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/settings"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Settings saved by the pages never drop or add a pause; clearing keeps it.

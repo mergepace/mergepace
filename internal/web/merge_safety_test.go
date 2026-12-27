@@ -1,8 +1,6 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
 	"html"
 	"io"
 	"net/http"
@@ -11,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 // #2982: "Resume merging" with script swaps only Merging's body: the answer

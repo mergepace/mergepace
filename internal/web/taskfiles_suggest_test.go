@@ -3,12 +3,13 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/helperuse"
-	"github.com/mergepace/mergepace/internal/route"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/route"
 
 	"github.com/mergepace/mergepace/internal/recovery"
 )

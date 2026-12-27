@@ -278,67 +278,6 @@ var callerWords = map[string]string{
 	"other":        "other",
 }
 
-// apiUseLine says how much of repo's git host API budget is used this
-// hour, for admins, summed across server copies: "GitHub calls this hour:
-// 1,240 of 5,000 (merge checks 610, pages 300, dispatcher 200, report 130;
-// 700 of them answered from the cache) · 3,760 left until 13:00 UTC." Empty
-// when the source doesn't count calls or none was made yet.
-func (s *Server) apiUseLine(repo string) string {
-	if s.Router == nil || s.Router.SrcOf(repo) == nil {
-		return ""
-	}
-	u, ok := s.Router.SrcOf(repo).(apiUser)
-	if !ok {
-		return ""
-	}
-	owner, name, _ := strings.Cut(repo, "/")
-	use, ok := u.HourUse(context.Background(), owner, name)
-	if !ok {
-		return ""
-	}
-	return apiUseText(use)
-}
-
-// apiUseText is apiUseLine's words for use.
-func apiUseText(use github.HourUse) string {
-	total := callTotal(use.Calls)
-	names, by := byWords(use.Calls)
-	msg := "GitHub calls this hour: " + digits(total)
-	if use.Limit > 0 {
-		msg += " of " + digits(use.Limit)
-	}
-	var parts []string
-	for _, w := range names {
-		parts = append(parts, w+" "+digits(by[w]))
-	}
-	inside := strings.Join(parts, ", ")
-	if use.FromCache > 0 {
-		if inside != "" {
-			inside += "; "
-		}
-		inside += digits(use.FromCache) + " of them answered from the cache"
-	}
-	if inside != "" {
-		msg += " (" + inside + ")"
-	}
-	if use.Remaining >= 0 && use.Limit > 0 {
-		msg += " · " + digits(use.Remaining) + " left"
-		if !use.Reset.IsZero() {
-			msg += " until " + use.Reset.UTC().Format("15:04") + " UTC"
-		}
-	}
-	msg += "."
-	if use.Elsewhere > 0 {
-		if use.AllCopies {
-			msg += " GitHub counted " + digits(use.Elsewhere) + " more calls than Mergepace made: another tool using the same app."
-		} else {
-			// This copy's counts only (no database, or it didn't answer).
-			msg += " GitHub counted " + digits(use.Elsewhere) + " more calls than this server made: another tool using the same app, another copy of this server, or this server before it restarted."
-		}
-	}
-	return msg
-}
-
 // digits writes n with a comma between thousands: 1,240.
 func digits(n int) string { return orglimits.Thousands(n) }
 

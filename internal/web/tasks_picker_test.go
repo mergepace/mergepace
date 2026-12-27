@@ -1,11 +1,12 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/settings"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Add a task and Edit offer the repository's folders from the cached

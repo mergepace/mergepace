@@ -141,17 +141,6 @@ func (s *Server) rulesFor(ctx context.Context, repo string) rulesPart {
 	return s.rulesForRole(ctx, repo, []string{agentrules.RoleReviewer}, nil, false)
 }
 
-// rulesForPaths is rulesFor for work on paths: a principle's references are
-// listed only when paths touch its applies to (Principle.Touches), so a
-// docs task isn't told to read a guide about code it won't change. With
-// known false (no task: a merge or an approval) every principle lists its
-// references. rules_version is hashed before that, so it doesn't differ
-// from one task to the next. It is what a task answer (next_task,
-// claim_task) carries, so the skills listed are the builder's.
-func (s *Server) rulesForPaths(ctx context.Context, repo string, paths []string, known bool) rulesPart {
-	return s.rulesForKinds(ctx, repo, paths, known, nil)
-}
-
 // rulesForKinds is rulesForPaths for a task given kinds of work: the skills
 // naming builder/<kind> for one of them are listed too.
 func (s *Server) rulesForKinds(ctx context.Context, repo string, paths []string, known bool, kinds []string) rulesPart {
@@ -361,13 +350,6 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 		return rulesPart{}
 	}
 	return rp
-}
-
-// assignedRules is rulesFor repo, and its decisions, when res hands out (or
-// renews) a task, else nothing: an answer with no task has nothing to follow
-// them for.
-func (s *Server) assignedRules(ctx context.Context, repo string, res route.Result, sent string) rulesPart {
-	return s.assignedRulesKinds(ctx, repo, res, sent, nil)
 }
 
 // assignedRulesKinds is assignedRules for a task given kinds of work.

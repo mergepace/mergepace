@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
@@ -66,29 +65,6 @@ func formChain(ctx context.Context, s *Server, repo string) (store.StoredChain, 
 		return store.StoredChain{}, route.ErrSettingsUnavailable
 	}
 	return chain, nil
-}
-
-// afterReset is the settings in force for repo once the reset takes its own
-// values away (resetHeld): the server's, with the workspace's over them.
-// The reset's "Looser:" lines compare with it.
-func afterReset(ctx context.Context, s *Server, repo string) (config.Config, error) {
-	base := s.Settings.Base
-	if !s.levelsOn(ctx) {
-		return base, nil
-	}
-	chain, err := formChain(ctx, s, repo)
-	if err != nil {
-		return config.Config{}, err
-	}
-	server, _ := s.serverLevel()
-	followed, err := levels.Followed(chain.Chain(), server)
-	if err != nil {
-		return config.Config{}, &levelsUnusableError{err: err}
-	}
-	if len(followed) == 0 {
-		return base, nil
-	}
-	return levels.Overlay(settings.From(repo, base), levels.Over(levels.Level{}, followed), base).Apply(base), nil
 }
 
 // editSaved is editChecked on the saved row alone.
@@ -295,10 +271,6 @@ func claimMinutes(l lease.Lease, fallback int) int {
 func replacedNote(err error) string {
 	return err.Error() + " The default settings apply. "
 }
-
-// replacedFormNext follows replacedNote on the settings form of a
-// replaced repository: what to do next.
-const replacedFormNext = "Change them below and save to give this repository its own."
 
 // handoutRefusal is why no task may be handed out in repo now: its ID
 // isn't known (yet), so neither its saved settings nor the defaults may be

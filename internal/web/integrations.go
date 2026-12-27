@@ -1594,8 +1594,6 @@ type errorToolCard struct {
 func errorToolRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPart(s, w, r) }))
 	mux.Handle("POST /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPress(s, w, r) }))
-	mux.Handle("GET /r/{owner}/{name}/"+errorsQuestionPost, s.ui(func(w http.ResponseWriter, r *http.Request) { errorsPart(s, w, r) }))
-	mux.Handle("POST /r/{owner}/{name}/"+errorsQuestionPost, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { saveErrorsQuestion(s, w, r) }))
 }
 
 // errorToolConnection is repo's connection to its error tool, nil when it

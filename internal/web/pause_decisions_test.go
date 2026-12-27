@@ -1,11 +1,12 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/route"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // can_merge never says yes while paused, nor while a pause can't be read.

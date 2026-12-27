@@ -28,10 +28,6 @@ type droppedStatusLister interface {
 
 // ciPrefillName and ciPrefillBy are the Rules page's query fields that
 // fill the fold's Add form (and open the fold).
-const (
-	ciPrefillName = "ci_name"
-	ciPrefillBy   = "ci_by"
-)
 
 // droppedStatusRow is Setup's row for the newest saved pair that repo
 // doesn't trust yet; false when none was saved, the saved list can't be

@@ -3,12 +3,13 @@ package web
 import (
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/lease"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/lease"
 )
 
 // can_merge tells the run asking to stop (#2752) when its claim on a task

@@ -1070,14 +1070,12 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"work":            {"templates/worksources.html", "templates/integration_fields.html"},
 	"admin":           nil,
 	"operator":        nil,
-	"settingspage":    nil,
+	"settingspage":    {"templates/digestcard.html", "templates/integration_fields.html"},
 	"devparts":        nil,
 	"devmessages":     nil,
 	"merging":         {"templates/mergingparts.html"},
-	"rules":           {"templates/mergingparts.html", "templates/digestcard.html", "templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"customize":       nil,
-	"changemerge":     nil,
 	"invite":          nil,
 	"levels":          {"templates/people.html", "templates/integration_fields.html"},
 	"checking":        nil,
@@ -1282,23 +1280,17 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
 	mux.Handle("GET /r/{owner}/{name}/report.json", s.ui(s.reportJSON))
-	s.levelPagesRoutes(mux)                                               // the organization's page (levelpages.go)
-	mergingRoutes(s, mux)                                                 // mergingpage.go
-	mux.Handle("GET /r/{owner}/{name}/rules/fold", s.ui(s.rulesFoldPart)) // rulesparts.go
-	// The Rules pickers: folders and labels from the code host (pickers.go).
+	s.levelPagesRoutes(mux) // the organization's page (levelpages.go)
+	mergingRoutes(s, mux)   // mergingpage.go
+	oldRulesRoutes(s, mux)  // what the old Rules page called (oldrules.go)
 	// Customize your rules (customize.go): the lines as sentences, picked.
-	mux.Handle("GET /r/{owner}/{name}/rules/more", s.ui(s.rulesMorePart))
 	mux.Handle("POST /r/{owner}/{name}/rules/customize", s.settingsUI(s.saveCustomize))
 	mux.Handle("POST /r/{owner}/{name}/rules/undo", s.settingsUI(s.undoRules))
-	// "Which pull requests come from agents" (rules.go): saved at once.
-	mux.Handle("POST /r/{owner}/{name}/rules/agents", s.settingsUI(s.saveAgentPRs))
 	// Rules › Principles (rulesprinciples.go): saved at once.
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
 	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
-	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
-	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Agents page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
 	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.agentsPage))

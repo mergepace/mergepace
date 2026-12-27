@@ -326,6 +326,27 @@ type workPressKey struct{}
 // inPanel says r asks for the side panel's content (app.js, htmx).
 func inPanel(r *http.Request) bool { return isHX(r) && r.Header.Get("HX-Target") == "panel" }
 
+// showOnWork answers a press in repo's panel id of Work: in the panel, with
+// the panel as it is now; without script, Work with that panel open, with
+// code as its status.
+func showOnWork(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, press workPress, code int) {
+	if inPanel(r) {
+		showPressed(s, w, r, repo, id, press)
+		return
+	}
+	page := r.Clone(context.WithValue(r.Context(), workPressKey{}, press))
+	page.Method, page.Body, page.ContentLength, page.Form, page.PostForm = http.MethodGet, http.NoBody, 0, nil, nil
+	page.URL = &url.URL{Path: repoPath(repo) + "/tasks", RawQuery: "open=" + id}
+	page.RequestURI = page.URL.RequestURI()
+	if code == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "60")
+	}
+	if code != http.StatusOK {
+		w.WriteHeader(code)
+	}
+	s.taskListPage(w, page)
+}
+
 // showPressed answers a press in repo's panel id with the panel as it is now.
 func showPressed(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, press workPress) {
 	f, _ := featurelist.ByID(id)
@@ -643,33 +664,7 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 		if action == secretAction || action == sourcesTestAction || action == sourcesAction {
 			id = "webhook"
 		}
-		if inPanel(r) {
-			showPressed(s, w, r, repo, id, workPress{sources: edit})
-			return
-		}
-		if !isHX(r) { // without script: Work, with the panel as it is now
-			page := r.Clone(context.WithValue(r.Context(), workPressKey{}, workPress{sources: edit}))
-			page.Method, page.Body, page.ContentLength, page.Form, page.PostForm = http.MethodGet, http.NoBody, 0, nil, nil
-			page.URL = &url.URL{Path: repoPath(repo) + "/tasks", RawQuery: "open=" + id}
-			page.RequestURI = page.URL.RequestURI()
-			if code == http.StatusServiceUnavailable {
-				w.Header().Set("Retry-After", "60")
-			}
-			if code != http.StatusOK {
-				w.WriteHeader(code)
-			}
-			s.taskListPage(w, page)
-			return
-		}
-		mf := s.newMergeForm(r, repo)
-		if mf.Tasks != nil {
-			edit(mf.Tasks)
-		}
-		if code == http.StatusServiceUnavailable {
-			w.Header().Set("Retry-After", "60")
-		}
-		w.WriteHeader(code)
-		s.renderRules(w, r, repo, mf, nil)
+		showOnWork(s, w, r, repo, id, workPress{sources: edit}, code)
 	}
 	problem := func(code int, msg string) { show(code, func(v *taskSourcesView) { v.Problem = msg }) }
 	if action == sourcesTestAction {
