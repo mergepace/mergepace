@@ -109,3 +109,25 @@ func TestStrictest(t *testing.T) {
 		t.Errorf("strictest isn't usable, or changed the saved list: %+v", got)
 	}
 }
+
+// Every pull request reads all the files a list names: picking it takes none
+// away, and going back from it is looser.
+func TestLooserEveryPullRequest(t *testing.T) {
+	t.Parallel()
+	k := func(files ...string) []Kind {
+		return []Kind{{Name: "Database", Files: files, Text: "x", Size: SizeStrong}}
+	}
+	if got := Looser(k("a/**", "b/**"), k(EveryPull)); got != nil {
+		t.Errorf("to every pull request asks %q", got)
+	}
+	if got := Looser(k("a/**", EveryPull), k("b/**", EveryPull)); got != nil {
+		t.Errorf("other files under every pull request asks %q", got)
+	}
+	want := "Looser: the Database reviewer no longer reads every pull request, only those that change its files."
+	if got := Looser(k("a/**", EveryPull), k("a/**")); len(got) != 1 || got[0] != want {
+		t.Errorf("back to files asks %q, want %q", got, want)
+	}
+	if got := Called(k(EveryPull), Changes{Files: []string{".hidden/x", "README"}, Whole: true}); len(got) != 1 {
+		t.Error("every pull request doesn't call it")
+	}
+}

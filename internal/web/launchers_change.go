@@ -166,7 +166,7 @@ var connRoleWords = []struct {
 	{launcher.RolePlanner, "Planner", "the planner"},
 	{launcher.RoleImprover, "Improver", "the improver"},
 	{launcher.RoleQA, "QA tester", "the QA tester"},
-	{launcher.RoleSecurity, "Security reviewer", "the security reviewer"},
+	{launcher.RoleSecurity, "Security check after merging", "the security check after merging"},
 	{launcher.RoleTriage, "Issue sorter", "the issue sorter"},
 }
 

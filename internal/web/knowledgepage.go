@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -678,7 +679,7 @@ func featureAt(id string) (featurelist.Feature, bool) {
 	}
 	of, which, ok := strings.Cut(id, ".")
 	f, known := featurelist.ByID(of)
-	if !ok || !known || !f.Each || f.Page != featurelist.Knowledge || which == "" || len(which) > 100 {
+	if !ok || !known || !f.Each || f.Page != featurelist.Knowledge && f.ID != reviewkindsui.KindID || which == "" || len(which) > 100 {
 		return featurelist.Feature{}, false
 	}
 	f.ID = id

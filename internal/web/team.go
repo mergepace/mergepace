@@ -187,9 +187,9 @@ func teamCost(a team.Answer, c config.Config) []string {
 	}
 	switch c.SecurityLevel() {
 	case config.SecurityRiskyMerges:
-		out = append(out, "Security reviewer: one start after a merge that touched risky files, at most 1 at a time.")
+		out = append(out, "Security check after merging: one start after a merge that touched risky files, at most 1 at a time.")
 	case config.SecurityWeekly:
-		out = append(out, "Security reviewer: up to 1 start a week.")
+		out = append(out, "Security check after merging: up to 1 start a week.")
 	}
 	if c.TriageLevel() == config.TriageOn {
 		out = append(out, fmt.Sprintf("Triage agent: one start for each issue someone without write access opens, up to %d a day.", c.TriageDailyStarts()))
@@ -560,7 +560,7 @@ func roleMissing(repo string, role launcher.Role, on bool, ls []launcher.Launche
 func securityMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planLine {
 	return roleMissing(repo, launcher.RoleSecurity, cfg.SecurityLevel() != config.SecurityOff, ls,
 		func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleSecurity) },
-		"Security reviewer: it is turned on, and no agent starts it")
+		"Security check after merging: it is turned on, and no agent starts it")
 }
 
 // triageMissing is roleMissing for the triage agent: only an agent whose

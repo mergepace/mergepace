@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 )
 
 // Saving a side panel: only what the person changed in it, with the checks
@@ -50,6 +51,10 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		if f.ID == "changes" && r.PostForm.Has(panels.UndoField) {
 			saves = changesUndo(f)
 		}
+		kinds := sp.repo != "" && reviewkindsui.Is(f.ID)
+		if kinds { // each kind's panel saves the one list
+			saves, _ = featurelist.ByID(reviewkindsui.AddID)
+		}
 		if !ok || len(saves.Asks) == 0 {
 			http.Error(w, "There's nothing to save by that name here. Open it again from its page.", http.StatusNotFound)
 			return
@@ -57,7 +62,11 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 		defer cancel()
 		save := &panelSave{panelValues: readPanelValues(ctx, s, r, sp), f: saves}
-		res, code := save.run()
+		press := save.run
+		if kinds {
+			press = func() (panels.Result, int) { return kindsPress(save, sp.at(f), f.ID) }
+		}
+		res, code := press()
 		if code == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "60")
 		}
