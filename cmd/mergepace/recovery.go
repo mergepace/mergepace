@@ -10,6 +10,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/model"
 	_ "github.com/mergepace/mergepace/internal/model/anthropic"    // registers the adapter
+	_ "github.com/mergepace/mergepace/internal/model/groq"         // registers the adapter
+	_ "github.com/mergepace/mergepace/internal/model/openai"       // registers the adapter
 	_ "github.com/mergepace/mergepace/internal/model/openaicompat" // registers the adapter
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -23,8 +25,8 @@ import (
 // these, or none; the key comes from the environment (a secret manager on
 // a hosted server) and is never logged or shown.
 const (
-	EnvRecoveryModelKind  = "MERGEPACE_RECOVERY_MODEL_KIND" // a model adapter: openai_compatible or anthropic
-	EnvRecoveryModelURL   = "MERGEPACE_RECOVERY_MODEL_URL"  // its API address (optional for anthropic)
+	EnvRecoveryModelKind  = "MERGEPACE_RECOVERY_MODEL_KIND" // a model adapter, by name (anthropic, openai, groq, openai_compatible)
+	EnvRecoveryModelURL   = "MERGEPACE_RECOVERY_MODEL_URL"  // its API address (optional where the adapter has its own)
 	EnvRecoveryModelName  = "MERGEPACE_RECOVERY_MODEL"      // the model's name
 	EnvRecoveryModelKey   = "MERGEPACE_RECOVERY_MODEL_KEY"  // the API key
 	EnvRecoveryModelTitle = "MERGEPACE_RECOVERY_MODEL_TITLE"
@@ -53,14 +55,10 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 	}
 	m, ok := model.Registry.Lookup(kind)
 	if !ok {
-		log.Warn("recovery: the server's model is off: " + EnvRecoveryModelKind + " must be openai_compatible or anthropic. Fix it and restart Mergepace.")
+		log.Warn("recovery: the server's model is off: " + EnvRecoveryModelKind + " must be one of: " + strings.Join(model.Registry.Names(), ", ") + ". Fix it and restart Mergepace.")
 		return r
 	}
-	def := ""
-	if kind == "anthropic" {
-		def = "https://api.anthropic.com"
-	}
-	if err := model.Check(cfg, def); err != nil {
+	if err := model.Check(cfg, askwho.DefaultURL(m)); err != nil {
 		log.Warn("recovery: the server's model is off: " + err.Error())
 		return r
 	}

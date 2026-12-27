@@ -95,11 +95,9 @@ func (s *Server) modelKeyCall(w http.ResponseWriter, r *http.Request) (*levelCal
 
 func (s *Server) modelKeyViewFor(ctx context.Context, c *levelCall, ed levelEdit) *modelKeyView {
 	v := &modelKeyView{Owner: c.target.Owner, Post: modelKeyPage(c.target.Owner), Back: "/w/" + c.target.Owner + "/defaults?open=helper"}
-	for _, name := range model.Registry.Names() {
-		if m, ok := modelAdapter(name); ok {
-			sp := m.Spec()
-			v.Providers = append(v.Providers, modelKeyProvider{Name: name, Title: sp.Title, Tagline: sp.Tagline, NeedsURL: askwho.DefaultURL(m) == ""})
-		}
+	for _, m := range model.Listed() {
+		sp := m.Spec()
+		v.Providers = append(v.Providers, modelKeyProvider{Name: m.Name(), Title: sp.Title, Tagline: sp.Tagline, NeedsURL: askwho.DefaultURL(m) == ""})
 	}
 	for _, conn := range s.orgModelKeys(ctx, c) {
 		title := conn.Integration

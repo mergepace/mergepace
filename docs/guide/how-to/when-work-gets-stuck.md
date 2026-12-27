@@ -138,9 +138,10 @@ secrets. So nothing hidden in outside text can steer it.
 
 1. In **Agents › AI helper**, press **Use my own model key**, or open
    `/w/<organization>/model-key`.
-2. Choose the provider, type the model's name as your provider writes it and
-   paste the key. The provider's own address is folded under **Advanced**;
-   change it only if your account uses another one.
+2. Choose the provider (Anthropic, OpenAI, Groq, or Other), type the model's
+   name as your provider writes it and paste the key. Leave **API address**
+   empty for the named providers; for **Other (chat-completions API)** it is
+   required.
 3. Press **Test and save**. Mergepace makes one small test call first. If it
    fails, nothing is saved, and the message says what to fix (for a refused
    key: copy it again from your provider's page).

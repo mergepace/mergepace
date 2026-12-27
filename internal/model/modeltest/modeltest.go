@@ -31,6 +31,10 @@ type Adapter struct {
 	// Reply is a successful reply body that carries text and the usage
 	// in and out, as the service writes it.
 	Reply func(text string, in, out int) string
+	// TokensField is the request's limit on the reply: "max_tokens" when
+	// empty. An adapter that sends another name (max_completion_tokens)
+	// says so, and the kit checks that one is sent and not max_tokens.
+	TokensField string
 }
 
 type seen struct {
@@ -211,8 +215,65 @@ func newerModelsAccept(t *testing.T, a Adapter, start func(*testing.T) (model.Mo
 				t.Errorf("%s: the request sets %s to %v", name, field, v)
 			}
 		}
-		if got, want := sent["max_tokens"], float64(text+model.ThinkingRoom); got != want {
-			t.Errorf("%s: max_tokens = %v, want %v", name, got, want)
+		field, other := "max_tokens", "max_completion_tokens"
+		if a.TokensField != "" {
+			field, other = a.TokensField, "max_tokens"
+		}
+		if got, want := sent[field], float64(text+model.ThinkingRoom); got != want {
+			t.Errorf("%s: %s = %v, want %v", name, field, got, want)
+		}
+		if a.TokensField != "" {
+			if v, set := sent[other]; set {
+				t.Errorf("%s: the request also sets %s to %v", name, other, v)
+			}
 		}
 	}
+}
+
+// ChatCompletionsReply is the chat-completions answer body the adapters on
+// that API share: the text and the token counts.
+func ChatCompletionsReply(text string, in, out int) string {
+	b, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": text}}},
+		"usage":   map[string]int{"prompt_tokens": in, "completion_tokens": out},
+	})
+	return string(b)
+}
+
+// ChatCompletionsConfig is the config the chat-completions adapters' tests use.
+func ChatCompletionsConfig(url, key string) model.Config {
+	return model.Config{URL: url + "/v1", Model: "a-model", Key: key}
+}
+
+// RunRegisteredWithItsOwnAddress checks an adapter with its own address: it is
+// registered by name in the model area, and a model and a key are all a
+// workspace gives.
+func RunRegisteredWithItsOwnAddress(t *testing.T, name, title, defaultURL string) {
+	t.Helper()
+	m, ok := model.Registry.Lookup(name)
+	if !ok || m.Spec().Area != integration.AreaModel || m.Spec().Title != title {
+		t.Fatal("not registered by name in the model area")
+	}
+	if err := m.Spec().Check(); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range m.Spec().Options {
+		if o.Key == "url" && o.Default != defaultURL {
+			t.Fatalf("address default = %q", o.Default)
+		}
+	}
+	if err := model.Check(model.Config{Model: "m", Key: "k"}, defaultURL); err != nil {
+		t.Fatalf("a model and a key aren't enough: %v", err)
+	}
+}
+
+// RunNamedChatCompletions runs the conformance kit and the registration check
+// for an adapter on the chat-completions API with its own address.
+func RunNamedChatCompletions(t *testing.T, newModel func(*integration.Client) model.Model, tokensField, name, title, defaultURL string) {
+	t.Helper()
+	Run(t, Adapter{New: newModel, Config: ChatCompletionsConfig, TokensField: tokensField, Reply: ChatCompletionsReply})
+	t.Run("registered with its own address", func(t *testing.T) {
+		t.Parallel()
+		RunRegisteredWithItsOwnAddress(t, name, title, defaultURL)
+	})
 }
