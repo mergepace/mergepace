@@ -6,7 +6,8 @@ so a finding is never public, not even on a public repository.
 
 ## Turn it on
 
-Open your repository's **Agents**, then **Security reviewer**. Pick when it
+Open your repository's **Agents**, then **Security check after
+merging**. Pick when it
 runs and **who runs it**: one of your connected agents that may take the job.
 An admin presses **Turn on**, and Mergepace lists what gets looser first. One
 save turns it on and gives that agent the job; if one of the two can't be

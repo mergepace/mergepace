@@ -26,7 +26,7 @@ func AlsoGoes(f featurelist.Feature, v Values, set levels.Setting, own, next any
 		}
 		in := func(text string) string {
 			if a.Field != nil && a.Field.Kind == featurelist.List && text != "" {
-				return strings.Join(entries(text), ", ")
+				return strings.Join(Entries(text), ", ")
 			}
 			return Say(a, text)
 		}

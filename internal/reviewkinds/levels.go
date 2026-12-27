@@ -194,7 +194,12 @@ func Looser(was, now []Kind) []string {
 		if w.Size == SizeStrong && n.Size != SizeStrong {
 			out = append(out, fmt.Sprintf("Looser: the %s reviewer no longer needs a strong agent.", w.Name))
 		}
-		if gone := missing(w.Files, n.Files, false); len(gone) > 0 {
+		if n.Every() {
+			continue // it reads every pull request: no file or label is taken away
+		}
+		if gone := missing(w.Files, n.Files, false); w.Every() {
+			out = append(out, fmt.Sprintf("Looser: the %s reviewer no longer reads every pull request, only those that change its files.", w.Name))
+		} else if len(gone) > 0 {
 			out = append(out, fmt.Sprintf("Looser: the %s reviewer no longer reads %s.", w.Name, quoted(gone)))
 		}
 		if gone := missing(w.Labels, n.Labels, true); len(gone) > 0 {

@@ -358,7 +358,7 @@ func noun(s Setting) string {
 	case QAURL:
 		return "QA tester's app address"
 	case Security:
-		return "security reviewer"
+		return "security check after merging"
 	case Triage:
 		return "triage agent"
 	case Ideas:

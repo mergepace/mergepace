@@ -320,7 +320,7 @@ Two more agents Mergepace can start. Both are off by default.
   opens bug issues with the steps it took, what it expected and what it saw.
   Mergepace never opens the app's address itself and never keeps a login for
   your app: a test account, if it needs one, is the agent's own setting.
-- The **security reviewer** looks for security problems and sends what it
+- The **security reviewer** (**Security check after merging** on Agents) looks for security problems and sends what it
   finds to Mergepace only, never to GitHub, so a finding is never public.
   See [Security findings](../../security-reviewer.md).
 
@@ -894,20 +894,22 @@ in all. A lower level can add a kind, or make one stricter by listing it
 again under the same name (more files or labels, needed instead of advice
 only, a strong agent), but never take one away or change the text a level
 above wrote. In the server's file this is the list every repository starts
-from; a workspace or a repository sets its own with the
+from. A repository sets its own in **Agents › Reviewers**, under
+**Reviewers for some files**; it and a workspace can also use the
 [settings API](agent-tools-and-api.md) (`/api/v1/levels/settings/kinds`).
 `lock:` can lock it, as for `agent_rules`: the kinds a level below already
 has keep counting, and it can remove them but not add or change one.
 Turning a kind off, making it advice only, no longer reviewing, a smaller
 agent and taking files or labels away are looser: Mergepace lists a
 "Looser:" line first. A saved list that fails these checks counts as the
-strictest it can be read as: every kind kept and needed. Nothing acts on
-kinds yet: reviews and tasks are handed out as before.
+strictest it can be read as: every kind kept and needed. A pull request
+that calls a kind gets a reviewer run of that kind beside the general one,
+and a builder gets the kind's text with a task on its files.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `kinds.name` | text, up to 60 characters | none | The kind's name, like `Database`. Two kinds with the same name at one level stop the server at start. |
-| `kinds.files` | list of file patterns | none | The files that call it, like `**/migrations/**`. A kind needs files or labels. |
+| `kinds.files` | list of file patterns | none | The files that call it, like `**/migrations/**`. `**` calls it on every pull request. A kind needs files or labels. |
 | `kinds.labels` | list of labels | none | The pull request and task labels that call it. |
 | `kinds.text` | text, up to 1,500 characters | none | What its reviewer looks for. Needed unless `no_review` is `true`. |
 | `kinds.size` | `standard` or `strong` | none | The agent its review needs. Needed unless `no_review` is `true`. |
