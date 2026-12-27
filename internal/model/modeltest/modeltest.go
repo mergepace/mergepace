@@ -31,6 +31,10 @@ type Adapter struct {
 	// Reply is a successful reply body that carries text and the usage
 	// in and out, as the service writes it.
 	Reply func(text string, in, out int) string
+	// TokensField is the request's limit on the reply: "max_tokens" when
+	// empty. An adapter that sends another name (max_completion_tokens)
+	// says so, and the kit checks that one is sent and not max_tokens.
+	TokensField string
 }
 
 type seen struct {
@@ -211,8 +215,17 @@ func newerModelsAccept(t *testing.T, a Adapter, start func(*testing.T) (model.Mo
 				t.Errorf("%s: the request sets %s to %v", name, field, v)
 			}
 		}
-		if got, want := sent["max_tokens"], float64(text+model.ThinkingRoom); got != want {
-			t.Errorf("%s: max_tokens = %v, want %v", name, got, want)
+		field, other := "max_tokens", "max_completion_tokens"
+		if a.TokensField != "" {
+			field, other = a.TokensField, "max_tokens"
+		}
+		if got, want := sent[field], float64(text+model.ThinkingRoom); got != want {
+			t.Errorf("%s: %s = %v, want %v", name, field, got, want)
+		}
+		if a.TokensField != "" {
+			if v, set := sent[other]; set {
+				t.Errorf("%s: the request also sets %s to %v", name, other, v)
+			}
 		}
 	}
 }

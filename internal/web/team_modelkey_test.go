@@ -10,6 +10,10 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/model"
+	_ "github.com/mergepace/mergepace/internal/model/anthropic"    // listed on the page
+	_ "github.com/mergepace/mergepace/internal/model/groq"         // listed on the page
+	_ "github.com/mergepace/mergepace/internal/model/openai"       // listed on the page
+	_ "github.com/mergepace/mergepace/internal/model/openaicompat" // listed on the page
 )
 
 // fakeModel is the model adapter these tests use: a key with "refused" in
@@ -37,6 +41,20 @@ func (fakeModel) Test(_ context.Context, cfg model.Config) error {
 		return errors.New("the service answered 401 for " + cfg.Key)
 	}
 	return nil
+}
+
+// fakeModelTwo is a second provider, so a workspace can hold two keys.
+type fakeModelTwo struct{ fakeModel }
+
+const fakeModelTwoName = "fakemodel2"
+
+func init() { model.Registry.Register(fakeModelTwo{}) }
+
+func (fakeModelTwo) Name() string { return fakeModelTwoName }
+func (f fakeModelTwo) Spec() integration.Spec {
+	sp := f.fakeModel.Spec()
+	sp.Name, sp.Title = fakeModelTwoName, "Second fake provider"
+	return sp
 }
 
 const modelKeyForm = "/w/acme/model-key"
@@ -145,4 +163,49 @@ func TestModelKeyNoSealer(t *testing.T) {
 	if code != http.StatusForbidden || !strings.Contains(page, modelKeyNoSealer) || len(db.rows) != 0 {
 		t.Errorf("%d, %d saved\n%s", code, len(db.rows), page)
 	}
+}
+
+// The list is made from the registry: the named providers first, in their
+// own order, and the generic one last, with its address asked in plain
+// sight (not folded away) and marked required for it only.
+func TestModelKeyProvidersByNameAndOtherAsksAnAddress(t *testing.T) {
+	t.Parallel()
+	o, db := modelKeySite(t)
+	_, page := o.get(modelKeyForm)
+	last := -1
+	for _, title := range []string{">Anthropic<", ">OpenAI<", ">Groq<", ">Other (chat-completions API)<"} {
+		i := strings.Index(page, title)
+		if i < 0 || i < last {
+			t.Fatalf("%s missing or out of order in the provider list\n%s", title, page)
+		}
+		last = i
+	}
+	wantIn(t, "address", page, `id="mk-url"`, "required for “Other (chat-completions API)”")
+	wantNotIn(t, "address", page, "<details", "only if your provider isn")
+	// "Other" with no address saves nothing and says what to do; no call is made.
+	code, page := o.post(modelKeyForm, form("provider", "openai_compatible", "model", "m", "key", "sk-fine-1234"))
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("no address: %d\n%s", code, page)
+	}
+	wantIn(t, "no address", page, "Nothing was saved", "address")
+	if len(db.rows) != 0 {
+		t.Errorf("%d connections saved, want none", len(db.rows))
+	}
+}
+
+// Two providers' keys can be saved at once, and either is offered for the
+// AI helper.
+func TestModelKeyTwoProvidersAtOnce(t *testing.T) {
+	t.Parallel()
+	o, db := modelKeySite(t)
+	for _, p := range []string{fakeModelName, fakeModelTwoName} {
+		if code, page := o.post(modelKeyForm, form("provider", p, "model", "m-"+p, "key", "sk-key-for-"+p)); code != http.StatusOK {
+			t.Fatalf("%s: %d\n%s", p, code, page)
+		}
+	}
+	if n := len(db.rows); n != 2 {
+		t.Fatalf("%d connections, want 2", n)
+	}
+	_, page := o.get("/w/acme/defaults?open=helper")
+	wantIn(t, "rules", page, "Your own model key: m-"+fakeModelName, "Your own model key: m-"+fakeModelTwoName)
 }
