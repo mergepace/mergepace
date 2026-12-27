@@ -496,7 +496,7 @@ func servedAt(ctx context.Context, s *Server, repo string, owner func() (int64, 
 
 // servedWhen is servedAt with where it learns that repo is private (and
 // whether that is known): the code host for an answer to an agent, what is
-// kept for a page (keptRefs, taskpage_receipts.go).
+// kept for a page (keptRefs, taskpage.go).
 func servedWhen(ctx context.Context, s *Server, repo string, owner func() (int64, bool), isPrivate func() (private, known bool), lvs []refLevel) (out []servedRef, unread []unreadRef) {
 	db := s.referenceStore()
 	if db == nil {
