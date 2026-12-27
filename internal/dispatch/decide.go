@@ -282,6 +282,11 @@ type RepoFacts struct {
 	// WaitingReview lists pull requests whose CI passed on Head, whose
 	// rules need a reviewer agent, and that still need that approval for Head.
 	WaitingReview []PRHead
+	// WaitingKinds lists pull requests whose rules allow them but that
+	// wait for a needed kind of reviewer's approval of Head (#1234;
+	// docs/design/kinds/README.md, "Approving"): only the reviewers of
+	// those kinds are started for them (reviewKinds), never the general one.
+	WaitingKinds []PRHead
 	// Kinds are the kinds of reviewers in force for the repository
 	// (levels.Kinds, docs/design/kinds): each head in WaitingReview whose
 	// Changes call one gets a reviewer of that kind too. None: no kind

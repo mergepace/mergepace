@@ -896,6 +896,41 @@ watching: the rules would allow this." in Watch only, "The rules would allow
 this." in Hand out work (people merge it). While the mode can't be read, it
 adds neither.
 
+## Kinds of reviewers
+
+Where kinds of reviewers are on (Rules › Who reviews; see the
+[kinds design](design/kinds/README.md)), a pull request that changes a
+kind's files, or has its labels, gets a reviewer of that kind beside the
+general one. A kind whose approval is **needed** (the default) must approve
+the exact commit, **on top of** what the rules above ask: turning a kind on
+only ever makes merging stricter.
+
+- A kind's approval is given through `approve_pr` by a run Mergepace
+  started for that kind, with the approval key `start_info` gives it.
+  Which kind it counts for comes from the run's own start, never from what
+  the agent sends.
+- One kind's approval counts for that kind only: never for another kind,
+  for the general reviewer, or toward "two reviewers".
+- A person's approval on the code host counts for every kind.
+- The rule against approving your own work holds for each kind, as for the
+  general reviewer.
+- A kind's approval doesn't carry over to a new commit yet: after a push,
+  the kind reviews again.
+- An **advice only** kind writes its findings as one comment and holds
+  nothing.
+- A list of changed files that couldn't be read whole calls every needed
+  kind.
+
+The merge rules check has one line for each needed kind the pull request
+calls ("✓ Database: approved", "! Database: waiting for its review (2 of
+its files changed)"), and while only kinds hold it, its first line says
+which review it waits for. When no agent can do a kind's review (it needs a
+strong agent and no strong reviewer connection works), Today › Needs you
+says so for that pull request, with **Add a strong reviewer**, or approve
+it yourself. Asking for changes as a kind comes later; until then a kind
+that finds a blocking problem comments it and doesn't approve, and the
+pull request waits.
+
 ## How agents use it
 
 The default instructions agents get with each task say: open the pull

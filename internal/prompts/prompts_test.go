@@ -530,7 +530,7 @@ func TestOtherRepositoriesDontLeak(t *testing.T) {
 
 // kindExample is the kind of reviewer docs/prompts.md shows the text for:
 // the design's own example (docs/design/kinds/README.md, "What a kind is").
-var kindExample = Kind{Name: "Database", Text: "Locks on large tables. Can the old version still run beside it? Is there a way back?", Files: []string{"**/migrations/**", "**/*.sql"}}
+var kindExample = Kind{Name: "Database", Text: "Locks on large tables. Can the old version still run beside it? Is there a way back?", Files: []string{"**/migrations/**", "**/*.sql"}, Needed: true}
 
 // docs/prompts.md shows exactly what the package writes.
 func TestDocMatches(t *testing.T) {
@@ -1371,10 +1371,36 @@ func TestPlannerAnswerStepAddsNoLabelOrIssue(t *testing.T) {
 	}
 }
 
-// A reviewer of one kind (docs/design/kinds, "Who reviews what") reads its
-// one pull request for its kind only, from its files, and answers with one
-// comment: it never approves, asks for changes or writes the general
-// reviewer's verdict line, and never takes tasks (#1233).
+// A reviewer of a needed kind (#1234) approves with approve_pr when nothing
+// blocks, with its key, and comments its blocking findings instead; it
+// never writes the general reviewer's verdict line or takes tasks.
+func TestReviewKindNeededText(t *testing.T) {
+	t.Parallel()
+	text := ReviewKind("acme/app", Kind{Name: "Database", Text: "Locks.", Files: []string{"**/*.sql"}, Needed: true})
+	for _, want := range []string{
+		"approve it with approve_pr, naming that head (why.head)",
+		"if start_info gave you an approval_key, sending it as key",
+		"Your approval counts for the Database review only",
+		`"Database review on <the full SHA of why.head>: blocking"`,
+		"waits until a Database reviewer or a person approves it",
+		`never write a line starting "Review on"`,
+		"don't call next_task or claim_task",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("needed kind's text doesn't say %q:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"Never call approve_pr", "advice only: nothing waits"} {
+		if strings.Contains(text, not) {
+			t.Errorf("needed kind's text says %q:\n%s", not, text)
+		}
+	}
+}
+
+// A reviewer of an advice-only kind (docs/design/kinds, "Who reviews what")
+// reads its one pull request for its kind only, from its files, and answers
+// with one comment: it never approves, asks for changes or writes the
+// general reviewer's verdict line, and never takes tasks (#1233, #1234).
 func TestReviewKindText(t *testing.T) {
 	t.Parallel()
 	text := ReviewKind("acme/app", Kind{Name: "Database", Text: "  Locks on large tables. A way back?\n", Files: []string{"**/migrations/**", "**/*.sql"}})
@@ -1384,6 +1410,7 @@ func TestReviewKindText(t *testing.T) {
 		"Start from the changed files that match `**/migrations/**`, `**/*.sql`",
 		`"Database review on <the full SHA of why.head>: advice"`,
 		"Never call approve_pr (Mergepace refuses it for this run)",
+		"Your review is advice only: nothing waits for it, and it can't approve.",
 		`never write a line starting "Review on"`,
 		"don't call next_task or claim_task",
 		"why.rule is test",

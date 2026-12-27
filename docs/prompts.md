@@ -319,9 +319,14 @@ the same connections (`why.rule` is `review_kind`, and `start_info`'s
 `kind` names it). A strong kind waits for a strong reviewer connection,
 and Stuck says so. Its text is the kind's own: what it looks for, the files
 that called it, and the rules for agents and skills whose roles name
-`reviewer/<kind>` or `reviewer` (see [agent-rules.md](agent-rules.md)). For
-now its review is advice: it writes one comment, `approve_pr` refuses it,
-`can_merge` hands it nothing, and nothing waits for it. The general
+`reviewer/<kind>` or `reviewer` (see [agent-rules.md](agent-rules.md)).
+A kind whose approval is needed (the default) approves with `approve_pr`
+when nothing blocks, with the approval key `start_info` gives its run, and
+the pull request doesn't merge until it (or a person) has approved: see
+[merge-rules.md](merge-rules.md#kinds-of-reviewers). With a blocking finding
+it writes one comment instead. An advice-only kind's text says it can't
+approve: it writes one comment, `approve_pr` refuses it, and nothing waits
+for it. `can_merge` hands neither a head. The general
 reviewer's text then starts with the kinds that also look ("Reviewers of
 these kinds also look at #N …"), also listed in `start_info`'s
 `kinds_also_look`. Shown here for the design's example kind, Database:
@@ -343,10 +348,11 @@ Locks on large tables. Can the old version still run beside it? Is there a way b
 How to work:
 1. Review only the pull request Mergepace started you for (start_info's why.pr), at its commit why.head. Call can_merge once with its number (pr) to read its state, checks and task: it hands you nothing, and you need nothing handed. If its answer has stop, or the pull request has a newer commit than why.head, stop: Mergepace starts a Database reviewer for the new commit.
 2. Start from the changed files that match `**/migrations/**`, `**/*.sql`; read the rest of the change, its task and the design sections it names only as far as you need. Look for what the text above names, and leave the rest to the general reviewer.
-3. Post one comment on the pull request, with a first line of exactly "Database review on <the full SHA of why.head>: advice", then one line per finding: the file and line, what's wrong, the fix you'd suggest. With no finding, write "Nothing found." under that first line. Post it as a new comment, and never edit it afterwards.
-4. Then stop: review no other pull request.
+3. If nothing the text above names blocks the pull request, approve it with approve_pr, naming that head (why.head) and, if start_info gave you an approval_key, sending it as key under your agent name that ends with your start ID. The key is a secret: never write it anywhere else. Your approval counts for the Database review only, beside the general reviewer's, and the pull request doesn't merge without it. If you found things that don't block, also post them as one comment with a first line of exactly "Database review on <the full SHA of why.head>: advice", then one line per finding. If approve_pr answers "Try again in a minute" (a 503), wait a minute and call it again, up to 3 tries; if it refuses, say so on the pull request, with its answer.
+4. If something blocks it, don't approve: post one comment with a first line of exactly "Database review on <the full SHA of why.head>: blocking", then one line per finding: the file and line, what's wrong, the fix you'd suggest. The pull request then waits until a Database reviewer or a person approves it. Post it as a new comment, and never edit it afterwards.
+5. Then stop: review no other pull request.
 
-Your review is advice for now: nothing waits for it, and it can't approve. Never call approve_pr (Mergepace refuses it for this run), never post a review on the code host that approves or requests changes, and never write a line starting "Review on": that is the general reviewer's verdict.
+Never post a review on the code host that approves or requests changes, and never write a line starting "Review on": that is the general reviewer's verdict.
 
 If you were started for a test of your connection (start_info's why.rule is test), calling start_info was all it needed: stop.
 

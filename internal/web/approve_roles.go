@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -386,9 +388,11 @@ func (s *Server) roleRefusal(ctx context.Context, repo, agent, startID, login st
 			case use == useApprove && st.role != launcher.RoleReviewer:
 				return fmt.Sprintf("This run was started as %s (start %s), so it can't approve pull requests: only reviewer runs do. Stop; Mergepace starts a reviewer.", aRole(st.role), id), nil
 			case use == useApprove && st.kind != "":
-				// One kind of reviewer (#1233): until approvals carry the
-				// kind, its review is advice and nothing waits for it.
-				return KindCantApprove(st.kind, id), nil
+				// One kind of reviewer (#1234): only a needed kind still in
+				// force approves; an advice-only one comments.
+				if msg, err := s.kindApproveRefusal(ctx, repo, st.kind, id); msg != "" || err != nil {
+					return msg, err
+				}
 			}
 			return s.multiRoleStartRefusal(ctx, repo, id, login, accountID, st, use)
 		}
@@ -602,8 +606,84 @@ func (s *Server) mcpRoleCheck(ctx context.Context, repo, agent string, use roleU
 	return nil
 }
 
-// KindCantApprove is approve_pr's refusal to a reviewer started for one
-// kind (docs/design/kinds/README.md): its answer is a comment.
+// KindCantApprove is approve_pr's refusal to a reviewer started for an
+// advice-only kind (docs/design/kinds/README.md, "Approving"): its answer
+// is a comment.
 func KindCantApprove(kind, startID string) string {
-	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice for now: it can't approve. Post your findings as one comment on the pull request, then stop; the general reviewer approves.", kind, startID)
+	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice only here: it can't approve. Post your findings as one comment on the pull request, then stop; the general reviewer approves.", kind, startID)
+}
+
+// KindGoneCantApprove is approve_pr's refusal to a reviewer started for a
+// kind that is no longer on for repo.
+func KindGoneCantApprove(kind, repo string) string {
+	return fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s, so it can't approve. Stop: there is nothing to review.", kind, repo)
+}
+
+// kindApproveRefusal says why a reviewer run started for kind (start id)
+// can't approve in repo, or "" when it may: only a needed kind in force
+// now approves (#1234). Kinds that can't be read refuse until they can
+// (errStartUnread: try again), as an advice-only kind's approval would
+// otherwise count.
+func (s *Server) kindApproveRefusal(ctx context.Context, repo, kind, id string) (string, error) {
+	kinds, err := kindReadsOf(ctx, s, repo).kinds(repo)
+	if err != nil {
+		s.Log.Warn("reading the kinds of reviewers for an approval", "repo", repo, "start", id, "err", err)
+		return "", errStartUnread
+	}
+	k, ok := kindNamed(kinds, kind)
+	switch {
+	case !ok:
+		return KindGoneCantApprove(kind, repo), nil
+	case !k.Needed():
+		return KindCantApprove(k.Name, id), nil
+	}
+	return "", nil
+}
+
+// kindNamed is the kind called name in kinds (case and spaces ignored), if
+// it reviews.
+func kindNamed(kinds []reviewkinds.Kind, name string) (reviewkinds.Kind, bool) {
+	for _, k := range kinds {
+		if approvals.SameKind(k.Name, name) && !k.NoReview {
+			return k, true
+		}
+	}
+	return reviewkinds.Kind{}, false
+}
+
+// approvalKind is the kind of reviewer an approval through b is given as
+// (#1234): the kind of its run's own start, never what the agent sent. The
+// start is a start key's own (b.start), else the one the agent name ends
+// with (ns), which startNameRefusal has already held to the binding's
+// account. A name with no start, or a start that isn't a reviewer's, gives
+// the general reviewer (""). A start that can't be read refuses (fail
+// closed: a kind's approval must never count as the general one's).
+func (s *Server) approvalKind(ctx context.Context, repo string, b binding, ns *namedStart) (string, error) {
+	var (
+		st    launcher.Start
+		found bool
+		err   error
+		id    string
+	)
+	switch {
+	case !b.connector && b.start != "":
+		id = b.start
+		if ns != nil && strings.EqualFold(ns.id, id) {
+			st, found, err = ns.read(ctx, s, repo)
+		} else {
+			st, found, err = s.readStart(ctx, repo, id)
+		}
+	case ns != nil && ns.id != "":
+		id = ns.id
+		st, found, err = ns.read(ctx, s, repo)
+	default:
+		return "", nil
+	}
+	if err != nil {
+		return "", &approveError{fmt.Sprintf("Mergepace can't read start %s just now, so it can't tell which kind of reviewer this approval is. Try again in a minute.", id)}
+	}
+	if !found || st.Role != launcher.RoleReviewer {
+		return "", nil
+	}
+	return strings.TrimSpace(st.Kind), nil
 }

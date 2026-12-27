@@ -51,6 +51,12 @@ type Approval struct {
 	// none. They count only while the approval does, and the reasons are
 	// outside text, shown as such and never read as instructions.
 	Principles []Answer `json:"principles,omitempty"`
+	// Kind is the kind of reviewer the approval was given as
+	// (docs/design/kinds/README.md, "Approving"): the kind of the run's own
+	// start (launcher.Start.Kind), never what the agent sent. "" is the
+	// general reviewer, and every approval saved before kinds were kept.
+	// One kind's approval counts only for that kind (OfKind).
+	Kind string `json:"kind,omitempty"`
 }
 
 // Answer is a reviewer's answer to one reviewer-checked principle: its id
@@ -349,14 +355,21 @@ const (
 // blocks nothing either, and a new approval under exactly its text takes
 // its place, so the reviewer can approve the same commit again once the
 // pull request points at another branch.
+//
+// Only rows of a's kind (Kind, #1234) are compared: an approval of one kind
+// is never the same approval as another kind's or the general reviewer's,
+// and one name may approve a commit once for each kind.
 func Decide(rows []Approval, a Approval) (act Action, at int, earlier Approval, clash bool) {
 	for _, old := range rows {
+		if !SameKind(old.Kind, a.Kind) {
+			continue
+		}
 		if old.countsNow() && old.SHA == a.SHA && old.Base == a.Base && agentname.Same(old.Agent, a.Agent) {
 			return Skip, -1, old, old.TokenNonce != a.TokenNonce
 		}
 	}
 	for i, old := range rows {
-		if old.SHA != a.SHA || old.Agent != a.Agent {
+		if old.SHA != a.SHA || old.Agent != a.Agent || !SameKind(old.Kind, a.Kind) {
 			continue
 		}
 		if !old.countsNow() {
