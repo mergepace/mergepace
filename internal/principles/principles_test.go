@@ -107,7 +107,7 @@ func TestCodeWithoutTestsAsksWhenItCantTell(t *testing.T) {
 		{"a known test still passes", any, goPairs, []string{"src/App.kt", "a.go", "a_test.go"}, Pass, ""},
 		{"the check's own code first", rust, nil, []string{"src/App.kt", "src/lib.rs"}, Fail, "src/lib.rs"},
 		{"the check's own tests first", rust, nil, []string{"src/App.kt", "tests/lib.rs"}, Pass, ""},
-		{"documents, pictures, settings and data", any, goPairs, []string{"docs/a.rst", "LICENSE", "logo.PNG", ".github/workflows/ci.yml", "go.mod", "go.sum", "Cargo.lock", ".gitignore"}, Pass, ""},
+		{"documents, pictures, settings and data", any, goPairs, []string{"docs/a.rst", "LICENSE", "logo.PNG", "ci/build.yml", "go.mod", "go.sum", "Cargo.lock", ".gitignore"}, Pass, ""},
 		{"the same with nothing found", any, nil, []string{"README.md", "config.toml"}, Pass, ""},
 	}
 	for _, tc := range cases {
