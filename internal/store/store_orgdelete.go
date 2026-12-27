@@ -691,6 +691,9 @@ var orgDeleteStages = []orgDeleteStage{
 	// So do the pushed branches waiting for their pull requests (#6256).
 	{table: "pending_handoffs", key: "repo"},
 	{table: "interrupted_tasks", key: "repo"},
+	// Accounts held for credits, by the repository whose stop made the
+	// hold (#1468).
+	{table: "account_holds", key: "repo"},
 	// And the tasks given back as already done (#64).
 	{table: "already_done", key: "repo"},
 	// So do the paths kept for tasks with no Paths line (#4123).

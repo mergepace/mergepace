@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // An interrupted task is kept per repository and task (any case) with the
@@ -93,5 +95,122 @@ func TestInterruptedTasks(t *testing.T) {
 	save(interrupted.Stop{Task: "#4", At: t0.Add(keep + time.Hour)})
 	if got := read(); len(got) != 1 || got[0].Task != "#4" {
 		t.Fatalf("read %+v; want only #4", got)
+	}
+}
+
+// A run's final report that ended plan_limit is a stop for credits of the
+// account it signed in as, with its plan windows' latest reset; another
+// end, a snapshot, an ignored report, no start or no account isn't (#1468).
+func TestCreditStops(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	add := func(id, start, login, kind, end string, plan []usage.PlanWindow, received time.Time) int64 {
+		t.Helper()
+		r := usage.Report{Repo: "acme/app", ReportID: id, StartID: start, Kind: kind, End: end, Plan: plan, Tokens: usage.Tokens{Read: num(1)}}
+		n, _, err := db.AddUsageReport(ctx, r, UsageMeta{ReceivedAt: received, Login: login})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	pct := 100.0
+	add("a", "s-1", "Octo", "final", "plan_limit", []usage.PlanWindow{
+		{Window: "5h", UsedPercent: &pct, ResetsAt: "2026-12-27T08:00:00Z"},
+		{Window: "7d", ResetsAt: "2026-12-29T00:00:00Z"},
+	}, at)
+	add("b", "s-2", "octo", "final", "plan_limit", nil, at.Add(time.Minute))
+	add("c", "s-3", "octo", "final", "done", nil, at)
+	add("d", "", "octo", "final", "plan_limit", nil, at)
+	add("e", "s-4", "", "final", "plan_limit", nil, at)
+	add("f", "s-5", "octo", "final", "plan_limit", nil, at.Add(-2*time.Hour))
+	ignored := add("g", "s-6", "octo", "final", "plan_limit", nil, at)
+	if _, err := db.IgnoreUsageReport(ctx, "acme/app", ignored, "octo", at, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.CreditStops(ctx, "Acme/App", at.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("stops: %+v", got)
+	}
+	if got[0].Start != "s-2" || got[0].Account != "octo" || !got[0].ResetsAt.IsZero() || got[0].Repo != "acme/app" {
+		t.Errorf("newest stop: %+v", got[0])
+	}
+	if got[1].Start != "s-1" || !got[1].ResetsAt.Equal(time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)) || !got[1].Since.Equal(at) {
+		t.Errorf("stop with a plan: %+v", got[1])
+	}
+}
+
+// One hold per account, kept the same by every copy: a second stop keeps
+// the tries and takes the later reset, a try is taken once, freeing is
+// once, the platform's answers are cleaned and bounded, a stop after the
+// free holds again, and a hold freed long ago is deleted (#1468).
+func TestAccountHolds(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Repo: "acme/app", Since: t0}); err == nil {
+		t.Fatal("held no account")
+	}
+	h, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "Octo", Repo: "Acme/App", Start: "s-1", Since: t0})
+	if err != nil || h.Account != "octo" || h.Repo != "acme/app" {
+		t.Fatalf("hold: %+v, %v", h, err)
+	}
+	if ok, err := db.TakeAccountTry(ctx, "OCTO", t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+		t.Fatalf("try: %v, %v", ok, err)
+	}
+	if ok, _ := db.TakeAccountTry(ctx, "octo", t0, time.Time{}, t0.Add(30*time.Minute)); ok {
+		t.Fatal("the same try was taken twice")
+	}
+	resets := t0.Add(5 * time.Hour)
+	h, err = db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Repo: "acme/web", Start: "s-2", Since: t0.Add(time.Minute), ResetsAt: resets})
+	if err != nil || !h.Since.Equal(t0) || !h.TriedAt.Equal(t0.Add(30*time.Minute)) || !h.ResetsAt.Equal(resets) || h.Repo != "acme/app" {
+		t.Fatalf("second stop: %+v, %v", h, err)
+	}
+	token := strings.Repeat("x", 40)
+	for i := range interrupted.MaxAnswers + 2 {
+		a := interrupted.Answer{At: t0.Add(time.Duration(i) * time.Minute), Start: "s-9", Result: "failed", Detail: "Answered 402. " + token}
+		if err := db.NoteAccountAnswer(ctx, "octo", t0, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := db.AccountHolds(ctx, []string{"OCTO", "nobody", ""})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("holds: %+v, %v", list, err)
+	}
+	got := list[0]
+	if len(got.Answers) != interrupted.MaxAnswers || !got.Answers[len(got.Answers)-1].At.Equal(t0.Add(time.Duration(interrupted.MaxAnswers+1)*time.Minute)) {
+		t.Fatalf("answers: %+v", got.Answers)
+	}
+	if strings.Contains(got.Answers[0].Detail, token) || got.Answers[0].Detail != "Answered 402. …" {
+		t.Fatalf("answer kept as %q", got.Answers[0].Detail)
+	}
+	freed := t0.Add(6 * time.Hour)
+	if ok, err := db.FreeAccount(ctx, "octo", t0, freed); err != nil || !ok {
+		t.Fatalf("free: %v, %v", ok, err)
+	}
+	if ok, _ := db.FreeAccount(ctx, "octo", t0, freed.Add(time.Minute)); ok {
+		t.Fatal("freed twice")
+	}
+	// A stop from before the free changes nothing; a newer one holds again.
+	if h, _ = db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Repo: "acme/web", Since: t0.Add(2 * time.Minute)}); !h.FreedAt.Equal(freed) {
+		t.Fatalf("an old stop held again: %+v", h)
+	}
+	if h, _ = db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Repo: "acme/web", Start: "s-3", Since: freed.Add(time.Hour)}); h.Freed() || !h.TriedAt.IsZero() || h.Repo != "acme/web" || len(h.Answers) != 0 {
+		t.Fatalf("a new stop: %+v", h)
+	}
+	// Another account's stop much later deletes holds freed long before.
+	if _, err := db.FreeAccount(ctx, "octo", freed.Add(time.Hour), freed.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "other", Repo: "acme/app", Since: freed.Add(30 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := db.AccountHolds(ctx, []string{"octo", "other"}); len(list) != 1 || list[0].Account != "other" {
+		t.Fatalf("after the keep: %+v", list)
 	}
 }
