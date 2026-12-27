@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // #1906: the app uninstalled from every repository of an organization
@@ -198,6 +201,55 @@ func TestDeliveryRecordsMissingOwner(t *testing.T) {
 	if said := log.String(); !strings.Contains(said, "names another owner") || !strings.Contains(said, "named=8 recorded=7") {
 		t.Errorf("the other account isn't in the log: %s", said)
 	}
+}
+
+// #1506: the app was only installed, so its account has no name saved and
+// its workspace knows none of its repositories. The next signed delivery
+// says the name. One in no workspace is asked about again after a while.
+func TestDeliveryNamesOwner(t *testing.T) {
+	t.Parallel()
+	db, ctx := sharedDB(t), context.Background()
+	app, err := New(reachHost(t, func(string) bool { return true }), config.Default(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	app.Now = func() time.Time { return now }
+	app.pickerHost = &pickerFake{head: "h1"}
+	app.Settings = &settings.Store{Base: config.Default()}
+	app.WebhookSecret = "s3cret"
+	app.Launch.Store = ownerStoreDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, db}
+	app.LevelsDB = func() LevelsStore { return db }
+	srv := serveApp(t, app)
+	n := 0
+	deliverNamed := func() {
+		t.Helper()
+		n++
+		body := `{"action":"opened","repository":{"id":99,"full_name":"Octo/app","owner":{"login":"Octo","id":7,"type":"Organization"}},"issue":{"number":` + strconv.Itoa(n) + `}}`
+		if code := deliver(t, srv.URL, "issues", body, sign("s3cret", body)); code >= 300 {
+			t.Fatalf("delivery: %d", code)
+		}
+	}
+	who := workspaces.Person{ID: "1", Login: "octo"}
+	w, err := db.MakeWorkspace(ctx, "Octo team", "octo-team", who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := func(want ...string) {
+		t.Helper()
+		if got, err := db.WorkspaceRepoNames(ctx, w.ID); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("repositories %v, %v, want %v", got, err, want)
+		}
+	}
+	deliverNamed()
+	if err := db.LinkWorkspaceSource(ctx, w.ID, workspaces.Account{Host: app.GitHub.Host(), OwnerID: "7"}, who); err != nil {
+		t.Fatal(err)
+	}
+	deliverNamed() // asked a moment ago
+	repos()
+	now = now.Add(nameOwnerAgain)
+	deliverNamed()
+	repos("octo/app")
 }
 
 // #2222: end to end, with a real database: the app installed on an
