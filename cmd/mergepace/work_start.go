@@ -216,6 +216,10 @@ type nextAnswer struct {
 	// this task, design): outside text, passed to the agent as the claim's
 	// own task text block has them.
 	TaskFields *prompts.TaskFields `json:"task_fields"`
+	// SavedBranch and SavePaths: where the run's edits are saved as it
+	// goes, and which files may be (savework.go); none when saving is off.
+	SavedBranch string   `json:"saved_branch"`
+	SavePaths   []string `json:"save_paths"`
 }
 
 // takesNewWork says whether a builder start with this why takes new work:
@@ -460,6 +464,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 			}
 		})
 	}()
+	actx = withSaveClaim(actx, res.SavedBranch, res.SavePaths)
 	err = w.runOne(withClaim(actx, res.Lease.ID), repo, agent, sk.Token, sk.StartID, tier, prompt, res.Task.Ref, res.Task.Title)
 	if stopped.Load() || limited.Load() {
 		return nil // ended on purpose: not an error of the agent
@@ -662,8 +667,10 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		w.mu.Unlock()
 		out = io.MultiWriter(out, col)
 	}
+	endSave := startSaving(rctx, dir, startID, env)
 	began := time.Now()
 	err := w.run(rctx, argv, env, stdin, out)
+	endSave(rctx, err)
 	end := "done"
 	if err != nil {
 		end = "error"
