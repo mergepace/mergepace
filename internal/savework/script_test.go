@@ -231,12 +231,12 @@ func TestSaveOnlyTheClaimsFiles(t *testing.T) {
 	if rule == nil {
 		t.Fatal("no \"No secrets in the code\" rule in the packs")
 	}
-	secrets := map[string]string{
-		"k1.go": `const token = "abcdefghijklmnop1234"` + "\n",
-		"k2.go": "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n",
-		"k3.go": "var id = \"AKIA" + strings.Repeat("B", 16) + "\"\n", // built here, so no scanner reads it as a real key
+	secrets := map[string]string{ // built here, so neither a scanner nor the rule reads this file as holding a key
+		"k1.go": "const tok" + "en = \"" + strings.Repeat("a", 20) + "\"\n",
+		"k2.go": "-----BEGIN RSA PRIVATE" + " KEY-----\nMIIB\n",
+		"k3.go": "var id = \"AKIA" + strings.Repeat("B", 16) + "\"\n",
 		"k4.go": "x := \"ghp_" + strings.Repeat("a", 36) + "\"\n",
-		"k5.go": `API_KEY: 'zzzzzzzzzzzzzzzz'` + "\n",
+		"k5.go": "API_" + "KEY: '" + strings.Repeat("z", 16) + "'\n",
 	}
 	for name, text := range secrets {
 		if !rule.MatchString(text) {
