@@ -264,7 +264,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, secret string, re
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: "The token was refused; it may have been regenerated on claude.ai. Paste the new one."}, nil
 	default:
-		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("Claude Code answered %d.", code)}, nil
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: launcher.RefusedLine("Claude Code", code, raw)}, nil
 	}
 }
 
