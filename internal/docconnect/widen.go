@@ -141,3 +141,22 @@ func Without(src sources.Through, conn store.Connection, key, entry string) (map
 	}
 	return sources.RemoveEntry(conn.Scope, key, entry)
 }
+
+// SameDocument is whether a and b are the same document: its source (case
+// ignored) and address, spaces around them ignored. Its title and roles
+// don't count, as they don't change what is read.
+func SameDocument(a, b agentrules.Reference) bool {
+	return strings.EqualFold(strings.TrimSpace(a.Source), strings.TrimSpace(b.Source)) && strings.TrimSpace(a.Address) == strings.TrimSpace(b.Address)
+}
+
+// WithoutDocument is refs without doc (SameDocument), for taking a document
+// off again when its connection couldn't be widened. refs is not changed.
+func WithoutDocument(refs []agentrules.Reference, doc agentrules.Reference) []agentrules.Reference {
+	var out []agentrules.Reference
+	for _, x := range refs {
+		if !SameDocument(x, doc) {
+			out = append(out, x)
+		}
+	}
+	return out
+}

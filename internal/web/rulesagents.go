@@ -1299,7 +1299,8 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		return
 	}
 	if ref, ok := f.newDoc(); ok {
-		d, ok := widenOrRefuse(docWidenStep(r.Context(), s, r, ref, "", repoWorkspaceSlug(r.Context(), s, repo), repo))(problem)
+		levelID, slug := repoWorkspace(r.Context(), s, repo)
+		d, ok := widenOrRefuse(docWidenStep(r.Context(), s, r, ref, levelID, slug, repo))(problem)
 		if !ok {
 			return
 		}

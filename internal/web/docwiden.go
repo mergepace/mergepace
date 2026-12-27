@@ -34,12 +34,17 @@ import (
 // person may widen it.
 type docWiden struct {
 	docconnect.Widening
-	ref     agentrules.Reference
-	slug    string
-	options map[string]string
-	may     bool
-	// why is what the integrations API said when the person may not.
-	why string
+	ref agentrules.Reference
+	// slug is the workspace's address, for its integrations API, and
+	// levelID the level ID of the connection read: the API's answer is
+	// taken only for that same workspace (onlyAt).
+	slug, levelID string
+	options       map[string]string
+	may           bool
+	// why is what the integrations API said when the person may not, and
+	// code its status.
+	why  string
+	code int
 }
 
 // newDoc is the document f adds, if it adds one.
@@ -54,13 +59,14 @@ func (f agentRulesForm) newDoc() (agentrules.Reference, bool) {
 }
 
 // docWidenStep is the step for ref, a document added on Rules of the
-// workspace slug: on its own Rules (workspace is its level ID), or on
-// forRepo's (workspace "": the connection is the one serving forRepo). A
-// slug that isn't known ("") lets nobody widen it. nil, "" when there is none: the source reads with
-// no connection, the workspace has none serving forRepo (the Rules' "isn't
-// connected" line says so), or it reads the document already. A document
-// the source can't place is refused (the second answer), as nothing would
-// read it.
+// workspace slug, whose level ID is workspace: on its own Rules, or on
+// forRepo's, the repository's own workspace (repoWorkspace), the one
+// docconnect.Reader reads it through. A slug that isn't known ("") lets
+// nobody widen it. nil, "" when there is none: the source reads with no
+// connection, the workspace has none (serving forRepo, on a repository's
+// Rules: the Rules' "isn't connected" line says so), or it reads the
+// document already. A document the source can't place is refused (the
+// second answer), as nothing would read it.
 func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrules.Reference, workspace, slug, forRepo string) (*docWiden, string) {
 	src, ok := sources.Default.Lookup(strings.TrimSpace(ref.Source))
 	if !ok {
@@ -86,32 +92,41 @@ func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrule
 		// Picked in the source's own chooser: only it gives access.
 		return nil, w.PickInstead(app.Spec.SignIn.More)
 	}
-	d := &docWiden{Widening: w, ref: ref, slug: slug, options: conn.Options}
+	d := &docWiden{Widening: w, ref: ref, slug: slug, levelID: workspace, options: conn.Options}
 	if slug == "" {
 		return d, "" // the workspace can't be told: nobody may widen it here (fail closed)
 	}
-	ans := callWorkspaceIntegration(s, r, slug, src.Name(), http.MethodGet, nil, access.Connect, mayWidenConnection)
-	d.may, d.why = ans.Code < 300, ans.Error
+	ans := callWorkspaceIntegration(s, r, slug, src.Name(), http.MethodGet, nil, access.Connect, d.onlyAt(mayWidenConnection))
+	d.may, d.why, d.code = ans.Code < 300, ans.Error, ans.Code
 	return d, ""
 }
 
-// workspaceConn is the workspace's connection to name: workspace's (its
-// level ID) on its own Rules, or the one serving forRepo. found is false
-// when there is none or it can't be read.
+// workspaceConn is the connection to name of workspace (its level ID),
+// the only one a document on its Rules or on forRepo's is read through;
+// on forRepo's, only when it may serve forRepo. found is false when there
+// is none or it can't be read.
 func workspaceConn(ctx context.Context, db ConnectionStore, name, workspace, forRepo string) (store.Connection, bool) {
-	if forRepo == "" {
-		conn, found, err := db.LevelConnection(ctx, docconnect.Level, workspace, name)
-		return conn, err == nil && found && workspace != ""
-	}
-	serving, ok := db.(docconnect.Serving)
-	if !ok {
+	if workspace == "" {
 		return store.Connection{}, false
 	}
-	conns, err := serving.ServingConnections(ctx, docconnect.Level, name, forRepo)
-	if err != nil || len(conns) == 0 {
+	conn, found, err := db.LevelConnection(ctx, docconnect.Level, workspace, name)
+	if err != nil || !found || (forRepo != "" && !conn.Serves(forRepo)) {
 		return store.Connection{}, false
 	}
-	return conns[0], true
+	return conn, true
+}
+
+// onlyAt is h for the connection d read only: a slug whose workspace is
+// another level ID than the one read answers a conflict, so the step never
+// asks about one connection and changes another.
+func (d *docWiden) onlyAt(h func(http.ResponseWriter, *http.Request, integrationCall)) func(http.ResponseWriter, *http.Request, integrationCall) {
+	return func(w http.ResponseWriter, r *http.Request, c integrationCall) {
+		if c.levelID != d.levelID {
+			writeErr(w, http.StatusConflict, integrationsMoved)
+			return
+		}
+		h(w, r, c)
+	}
 }
 
 // mayWidenConnection answers whether the person may change the connection
@@ -159,6 +174,10 @@ func widenOrRefuse(d *docWiden, why string) func(problem func(int, string)) (*do
 		case why != "":
 			problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
 			return nil, false
+		case d != nil && !d.may && d.code == http.StatusConflict:
+			// The connection changed or is gone meanwhile: the API's own words.
+			problem(http.StatusConflict, "Nothing was saved. "+d.why)
+			return nil, false
 		case d != nil && !d.may:
 			problem(http.StatusForbidden, "Nothing was saved. "+d.Refused())
 			return nil, false
@@ -172,7 +191,7 @@ func widenOrRefuse(d *docWiden, why string) func(problem func(int, string)) (*do
 // its status, "" when saved.
 func (d *docWiden) widen(s *Server, r *http.Request) (int, string) {
 	body := map[string]any{"options": d.options, "scope": d.Scope}
-	ans := callWorkspaceIntegration(s, r, d.slug, d.Source, http.MethodPut, body, access.Connect, s.putIntegration)
+	ans := callWorkspaceIntegration(s, r, d.slug, d.Source, http.MethodPut, body, access.Connect, d.onlyAt(s.putIntegration))
 	if ans.Code >= 300 {
 		return ans.Code, ans.Error
 	}
@@ -180,31 +199,22 @@ func (d *docWiden) widen(s *Server, r *http.Request) (int, string) {
 	return 0, ""
 }
 
-// withoutDoc is refs without ref (by its source and address), for putting
-// a document back off when its connection couldn't be widened.
-func withoutDoc(refs []agentrules.Reference, ref agentrules.Reference) []agentrules.Reference {
-	var out []agentrules.Reference
-	for _, x := range refs {
-		if !sameDoc(x, ref) {
-			out = append(out, x)
-		}
+// repoWorkspace is repo's own workspace, from what is kept: the level ID
+// of its code account (store.OrgKey, the one docconnect.Reader reads its
+// documents through; "" when it can't be told: then there is no step) and
+// the slug of the workspace that account is linked to ("" when it is
+// linked to none or can't be told: then nobody may widen it here).
+func repoWorkspace(ctx context.Context, s *Server, repo string) (levelID, slug string) {
+	ctx = keptIDsOnly(ctx)
+	rid := s.readRepoID(ctx, repo)
+	owner, err := s.levelsRepo(ctx, repo, rid)
+	if err != nil || owner.Host == "" || owner.OwnerID == "" {
+		return "", ""
 	}
-	return out
-}
-
-// sameDoc is whether a and b are the same document: source and address.
-func sameDoc(a, b agentrules.Reference) bool {
-	return strings.EqualFold(strings.TrimSpace(a.Source), strings.TrimSpace(b.Source)) && strings.TrimSpace(a.Address) == strings.TrimSpace(b.Address)
-}
-
-// repoWorkspaceSlug is the slug of repo's workspace, from what is kept (""
-// when it is in none or can't be told).
-func repoWorkspaceSlug(ctx context.Context, s *Server, repo string) string {
-	lv, err := s.readLevels(keptIDsOnly(ctx), repo, s.readRepoID(ctx, repo))
-	if err != nil || lv == nil {
-		return ""
+	if lv, err := s.readLevels(ctx, repo, rid); err == nil && lv != nil {
+		slug = lv.slug
 	}
-	return lv.slug
+	return store.OrgKey(owner.Host, owner.OwnerID), slug
 }
 
 // repoWiden widens d's connection once its document is saved on repo's
@@ -217,8 +227,8 @@ func repoWiden(s *Server, r *http.Request, repo string, d *docWiden, was []agent
 	}
 	ref := d.ref
 	_, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
-		if !slices.ContainsFunc(was, func(x agentrules.Reference) bool { return sameDoc(x, ref) }) {
-			st.AgentReferences = withoutDoc(st.AgentReferences, ref)
+		if !slices.ContainsFunc(was, func(x agentrules.Reference) bool { return docconnect.SameDocument(x, ref) }) {
+			st.AgentReferences = docconnect.WithoutDocument(st.AgentReferences, ref)
 		}
 	})
 	if err != nil {

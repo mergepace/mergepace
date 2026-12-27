@@ -95,3 +95,27 @@ func TestPickInsteadNamesTheChooser(t *testing.T) {
 		t.Errorf("PickInstead = %q", got)
 	}
 }
+
+func TestWithoutDocumentTakesOffOnlyThatDocument(t *testing.T) {
+	t.Parallel()
+	eng := agentrules.Reference{Source: "confluence", Address: "https://acme.atlassian.net/wiki/spaces/ENG/pages/1", Title: "Handbook"}
+	ops := agentrules.Reference{Source: "confluence", Address: "https://acme.atlassian.net/wiki/spaces/OPS/pages/2"}
+	same := agentrules.Reference{Source: " Confluence ", Address: eng.Address + " ", Title: "Another title"}
+	if !docconnect.SameDocument(eng, same) {
+		t.Fatal("the same source and address, with other case, spaces and title, is the same document")
+	}
+	if docconnect.SameDocument(eng, ops) || docconnect.SameDocument(eng, agentrules.Reference{Source: "notion", Address: eng.Address}) {
+		t.Fatal("another address or another source is another document")
+	}
+	refs := []agentrules.Reference{eng, ops}
+	got := docconnect.WithoutDocument(refs, same)
+	if len(got) != 1 || !agentrules.SameReference(got[0], ops) {
+		t.Fatalf("WithoutDocument = %+v, want only the other document", got)
+	}
+	if len(refs) != 2 || refs[0].Title != "Handbook" {
+		t.Fatalf("the list given was changed: %+v", refs)
+	}
+	if got := docconnect.WithoutDocument(nil, eng); len(got) != 0 {
+		t.Fatalf("WithoutDocument(nil) = %+v", got)
+	}
+}
