@@ -3,11 +3,12 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/safe"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/safe"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"

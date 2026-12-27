@@ -13,12 +13,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/taskbrief"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/taskbrief"
 
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agenttoken"

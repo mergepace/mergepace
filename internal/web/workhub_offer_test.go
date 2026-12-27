@@ -2,13 +2,14 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // #469/#470: a waiting worker gets the start, acknowledges it and gets the

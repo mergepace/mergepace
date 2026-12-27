@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/httpjson"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/httpjson"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"

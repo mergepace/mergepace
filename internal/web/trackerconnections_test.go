@@ -3,10 +3,11 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/route/sources/connected"
 )
 
 // A repository's connection is opened with its key and a guard that lets it

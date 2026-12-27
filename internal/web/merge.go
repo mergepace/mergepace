@@ -2324,7 +2324,6 @@ const foundBusyWhy = "Mergepace was still reading the risky files it found in th
 
 // forgetPR drops the cached decision for one pull request (it changed).
 func (s *Server) forgetPR(repo string, number int) {
-	s.dropRules(repo)
 	s.mu.Lock()
 	delete(s.merges, strings.ToLower(repo)+"#"+strconv.Itoa(number))
 	s.mu.Unlock()
@@ -2341,7 +2340,6 @@ func (s *Server) SettingsChangedElsewhere(repo string) {
 
 // forgetMerge drops cached decisions for repo (rules changed).
 func (s *Server) forgetMerge(repo string) {
-	s.dropRules(repo)
 	prefix := strings.ToLower(repo) + "#"
 	s.mu.Lock()
 	for k := range s.merges {

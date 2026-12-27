@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -502,52 +501,6 @@ func TestReviewerTallyIgnoresStartID(t *testing.T) {
 	want := []string{"rev/reviewer-s-1111, rev/reviewer-2 (through Mergepace)", "x-s-1111 (through an access key made by lead)"}
 	if got := tl.list(); tl.count() != 2 || strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("list: %d %v", tl.count(), got)
-	}
-}
-
-// review.other_person is a checkbox on the rules page; turning it off is
-// shown as looser after saving (#481).
-func TestRulesReviewOtherPerson(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	save := func(on bool) (string, string) {
-		v := rulesForm()
-		v.Set("action", "save")
-		if on {
-			v.Set("review_other_person", "1")
-		}
-		resp, _ := sendMergeConfirmed(t, c, srv.URL, v)
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d", resp.StatusCode)
-		}
-		loc := resp.Header.Get("Location")
-		_, body := get(t, c, srv.URL+loc)
-		return loc, body
-	}
-	loc, body := save(true)
-	if st, _ := app.Settings.Get("acme/app"); st.Merge == nil || !st.Merge.Review.OtherPerson {
-		t.Fatalf("not saved: %+v", st.Merge)
-	}
-	if !strings.Contains(loc, "review=stricter") || !strings.Contains(body, "Stricter: an approval through Mergepace counts only from another person") ||
-		!strings.Contains(body, `name="review_other_person" value="1" checked`) {
-		t.Fatalf("turned on: %s\n%s", loc, body)
-	}
-	if loc, _ := save(true); strings.Contains(loc, "review=") {
-		t.Fatalf("saved again unchanged: %s", loc)
-	}
-	// Picking a preset keeps the box as ticked: it isn't part of a preset.
-	// (people_approve: the page offers only the new names since #137.)
-	v := rulesForm()
-	v.Set("action", "preset:people_approve")
-	v.Set("review_other_person", "1")
-	if _, body := sendMerge(t, c, srv.URL, v); !strings.Contains(body, `name="review_other_person" value="1" checked`) {
-		t.Fatalf("a preset cleared the box:\n%s", body)
-	}
-	loc, body = save(false)
-	if !strings.Contains(loc, "review=looser") || !strings.Contains(body, "Looser: an approval through Mergepace from the person who built the pull request") {
-		t.Fatalf("turned off: %s\n%s", loc, body)
 	}
 }
 

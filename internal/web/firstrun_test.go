@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
@@ -1238,15 +1239,6 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 	}
 	if st, _ := s.Settings.Get("acme/app"); answerNameOf(*st.Merge) != "small_changes" {
 		t.Fatalf("saved %q", answerNameOf(*st.Merge))
-	}
-	v = rulesVersionOn(t, pageOK(t, browser, site.URL+"/r/acme/app/rules/merge"))
-
-	// Change who may merge itself is unchanged: the choice in force warns
-	// there, with no first-run links.
-	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {changeMergePage}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, ">Keep Careful<") ||
-		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/merging?open=level">‹ Back to Merging</a>`) {
-		t.Fatalf("Change who may merge: %d\n%s", resp.StatusCode, body)
 	}
 }
 

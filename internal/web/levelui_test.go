@@ -137,13 +137,13 @@ func TestControlLink(t *testing.T) {
 	}
 }
 
-// The top of a repository's Rules and Team says how many workspace defaults
+// The top of a repository's Merging and Agents says how many workspace defaults
 // it changes, each a link to its control, and nothing when it changes none
 // or the workspace holds the value (#234).
 func TestRepoDiffers(t *testing.T) {
 	t.Parallel()
 	line := func(page, id string) string {
-		_, rest, _ := strings.Cut(page, `<p id="`+id+`">`)
+		_, rest, _ := strings.Cut(page, ` id="`+id+`">`)
 		line, _, _ := strings.Cut(rest, "</p>")
 		return line
 	}
@@ -170,7 +170,8 @@ func TestRepoDiffers(t *testing.T) {
 	srv, app, _, rl, _ := levelsSite(t)
 	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	app.LevelsChanged()
-	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">When a merge breaks main</a>` {
-		t.Errorf("Rules: %q", got)
+	_, merging := get(t, noFollow(), srv.URL+"/r/acme/app/merging")
+	if got := line(merging, "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">When a merge breaks main</a>` {
+		t.Errorf("Merging: %q", got)
 	}
 }

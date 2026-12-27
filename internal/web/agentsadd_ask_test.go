@@ -1,15 +1,16 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // twoOptions is a kind whose Spec asks for more than the address.

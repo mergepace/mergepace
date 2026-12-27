@@ -22,12 +22,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// rulesAdvanced is the Rules page's "Merge safety" section (trusted reviewer
-// accounts, agent checks, the brake, "Only known agents", the required
-// check; merge.html's <h2>), as messages name it. Rule lines aren't in it:
-// they are changed only in Customize (#3225).
-const rulesAdvanced = "Merge safety"
-
 // stopView is the Rules tab's card for the stop after a bad merge (#1141):
 // what stopped merging, how it ends, and "Resume merging" for admins.
 type stopView struct {
@@ -321,11 +315,6 @@ func answerRules(name string, st settings.Settings, base config.Config, riskyRev
 	return save, cur, st.Apply(base).Merge, a
 }
 
-// needsPeople reports whether answers a need a person's approval somewhere.
-func needsPeople(a mergerule.Answers) bool {
-	return a.Risky.Kind == mergerule.People || (a.AgentsMerge != mergerule.MergeEverything && a.Rest.Kind == mergerule.People)
-}
-
 // answerText is the sentence under an answer. merges: Mergepace merges the
 // pull requests the rules allow ("then Mergepace merges it", "Fastest");
 // riskyReviewer: risky files go to a reviewer agent; nobody: nobody but
@@ -510,93 +499,6 @@ func riskyChangeText(was, now any) (text string, only bool) {
 	return text, sameRules(a, b)
 }
 
-// saveRiskyTwo handles "Use 2 reviewer agents for risky files": the rules
-// in force with 2 reviewer agents on the risky-files and security-alert
-// lines, saved as the repository's own. It is only ever stricter, so it
-// saves at once, through the same checks as every Rules save: a fresh
-// admin check (saveMerge), the version of the rules the page showed,
-// re-read under the settings lock, and the levels above. It refuses (fail
-// closed) while only one account can approve, when the lines no longer ask
-// 1 reviewer agent, and if anything would get looser.
-func (s *Server) saveRiskyTwo(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm) {
-	ctx := r.Context()
-	fail := func(code int, problem string) {
-		w.WriteHeader(code)
-		s.renderMerge(w, r, repo, s.mergeFormFor(r, repo, true), problem)
-	}
-	if rf := s.reviewersFact(ctx, repo); !rf.Read || !rf.Other {
-		fail(http.StatusConflict, riskyTwoOnlyOn)
-		return
-	}
-	base, err := s.rulesBase(ctx, repo)
-	if err != nil {
-		fail(http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
-		return
-	}
-	sent := r.PostFormValue("v")
-	by, at := s.user(r), s.Now().UTC()
-	heldBefore := s.heldVersionsOf(ctx, repo)
-	var problem string
-	code := http.StatusConflict
-	before, after, err := s.updateHeld(ctx, s.heldByOf(r), repo, func(st *settings.Settings) {
-		problem = ""
-		own := st.Merge != nil
-		cur := st.Apply(base).Merge
-		if sent != rulesVersion(cur, own) {
-			problem = "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; change them again if you still want to."
-			return
-		}
-		from := cur
-		if own {
-			from = *st.Merge
-		}
-		save, ok := riskyTwoReviewers(from)
-		if !ok {
-			problem = riskyTwoGone
-			return
-		}
-		// What isn't part of the lines (the brake, the switches, the
-		// queue) stays as saved: a value the repository doesn't set keeps
-		// following the level above (as answerPolicy keeps them).
-		save = save.WithBrake(st.Merge).WithSwitches(st.Merge)
-		save.Queue, save.Preset = savedQueue(st.Merge), ""
-		save = save.Normalize()
-		if _, p := f.hold.check(s, save); p != nil {
-			problem, code = p.detail, p.code
-			return
-		}
-		trial := *st
-		trial.Merge = &save
-		_, looser, invalid := looserChanges(cur, trial.Apply(base).Merge)
-		switch {
-		case invalid != nil:
-			problem, code = "Nothing was saved: "+invalid.Error(), http.StatusUnprocessableEntity
-			return
-		case len(looser) > 0:
-			// Never looser without "Looser:" first: this button only
-			// makes the rules stricter.
-			problem, code = "Nothing was saved: "+looser[0], http.StatusUnprocessableEntity
-			return
-		}
-		st.Merge, st.UpdatedBy, st.UpdatedAt = &save, by, at
-	})
-	if err != nil {
-		code, msg, _ := heldRefused(err, http.StatusUnprocessableEntity)
-		fail(code, msg)
-		return
-	}
-	if problem != "" {
-		fail(code, problem)
-		return
-	}
-	s.forgetMerge(repo)
-	s.forgetRulesFacts(repo)
-	s.queueRepoChecks(repo)
-	s.Log.Info("merge rules change", "repo", repo, "by", by, "change", "risky files and open security alerts: 1 reviewer agent → 2 reviewer agents")
-	to := repoPath(repo) + "/rules?saved=" + savedRules + s.savedChangedQuery(ctx, repo, heldBefore, before, after, base)
-	http.Redirect(w, r, to+"#saved-line", http.StatusSeeOther)
-}
-
 // saveAnswer handles a pick of one of the four answers (action
 // answer:<name>). The admin check was made fresh by saveMerge. It saves
 // only when the version sent is still the rules' version, re-read under
@@ -629,11 +531,9 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		return
 	}
 	alone := false
-	if pickedLevel(r) && !riskyReviewer {
+	if !riskyReviewer {
 		// One question, not a warning first: it says who reads risky files.
 		riskyReviewer, alone = riskyReader(s, r.Context(), repo, name, base)
-	} else if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
-		return
 	}
 
 	var wasName string
@@ -746,29 +646,6 @@ const (
 	answerFloorRefused
 )
 
-// answerWarnAlone shows the one-person warning for a pick of answer name
-// (sent: the rules' version the page was shown with) and says whether it
-// did: an answer that needs a person when nobody else can approve, also
-// the answer already in force (#2784: risky files then wait for a person
-// nobody can give). Rules and the first run don't warn: they ask once, with
-// a reviewer agent for risky files (riskyReader).
-func (s *Server) answerWarnAlone(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, name, sent string, base config.Config) bool {
-	shown, _, err := s.editChecked(r.Context(), repo)
-	if err != nil {
-		shown = s.Settings.For(repo)
-	}
-	_, cur, _, a := answerRules(name, shown, base, false)
-	if !needsPeople(a) {
-		return false
-	}
-	if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); !ok || n != 0 || f.Answers == nil {
-		return false
-	}
-	f.Answers.Warn = &answerWarn{Name: name, Title: answerTitles[name], Version: sent}
-	s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
-	return true
-}
-
 // answerOutcome is what a pick that went through (saved, or nothing to save)
 // hands to the answer after it.
 type answerOutcome struct {
@@ -784,19 +661,8 @@ type answerOutcome struct {
 // answerDone sends a pick that went through on to the page it goes back
 // to, and records a save.
 func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string, d answerOutcome) {
-	// A pick on Change who may merge goes back to it with the Saved line;
-	// one from elsewhere (Team's "Use a reviewer agent for risky files")
-	// to Rules, which says it too.
-	to, anchor := repoPath(repo)+"/rules?saved="+savedAnswer, "#answers"
-	switch r.PostFormValue("page") {
-	case rulesLevelPage:
-		anchor = "#saved-line"
-	case changeMergePage:
-		to, anchor = repoPath(repo)+"/rules/merge?saved="+savedAnswer, "#saved-line"
-	case firstRunPage:
-		// The first run's "How careful" goes on to its tour.
-		to, anchor = firstRunHref(repo, stepTour)+"&saved="+savedAnswer, ""
-	}
+	// The first run's "How careful" goes on to its tour.
+	to := firstRunHref(repo, stepTour) + "&saved=" + savedAnswer
 	switch d.out {
 	case answerUnchanged:
 		to += "&unchanged=1"
@@ -810,7 +676,7 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 		s.Log.Info("merge rules saved", "repo", repo, "by", d.by, "answer", d.name)
 		to += "&from=" + d.was + "&to=" + d.name + changedQuery(d.before, s.heldVersionsOf(r.Context(), repo), wroteOf(d.stBefore, d.stAfter, d.base))
 	}
-	http.Redirect(w, r, to+anchor, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // answerProblem shows problem after a pick of one of the answers, with code,
@@ -819,9 +685,7 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 // 200: the click always says what went wrong and what to do next.
 func (s *Server) answerProblem(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, code int, problem string) {
 	if f.Answers == nil {
-		w.WriteHeader(code)
-		s.renderMerge(w, r, repo, f, problem)
-		return
+		f.Answers = &answersView{Repo: repo}
 	}
 	// Shown where the choices are.
 	f.Answers.Problem = problem
@@ -992,17 +856,6 @@ func changedQuery(before, after map[levels.Setting]int64, wrote []levels.Setting
 	return "&changed=" + strings.Join(moved, ",")
 }
 
-// savedChangedQuery is "&changed=…" for the Saved line after a save that
-// moved the settings from before to after: from the settings history read
-// before the save (heldBefore) and now, so the line offers Undo; without
-// history, worked out from the settings themselves, with no Undo.
-func (s *Server) savedChangedQuery(ctx context.Context, repo string, heldBefore map[levels.Setting]int64, before, after settings.Settings, base config.Config) string {
-	if heldAfter := s.heldVersionsOf(ctx, repo); heldBefore != nil && heldAfter != nil {
-		return changedQuery(heldBefore, heldAfter, wroteOf(before, after, base))
-	}
-	return movedQuery(before, after, base)
-}
-
 // wroteOf is the settings a save changed, from the settings before and
 // after it as the save itself worked them out (not as read again later, so
 // never a save someone else made meanwhile).
@@ -1015,29 +868,6 @@ func wroteOf(before, after settings.Settings, base config.Config) []levels.Setti
 	return out
 }
 
-// movedQuery is "&changed=a,b" for the settings that differ between before
-// and after, for a Saved line without settings history; "" when none
-// differ. For one setting it adds "&was=", the value before in the form
-// wasFromLink reads back, when the setting has one (never free text); the
-// value now is read again when the page loads, never taken from the link.
-func movedQuery(before, after settings.Settings, base config.Config) string {
-	moved := levels.MovedBetween(before, after, base)
-	if len(moved) == 0 {
-		return ""
-	}
-	names := make([]string, 0, len(moved))
-	for _, m := range moved {
-		names = append(names, string(m.Setting))
-	}
-	q := "&changed=" + strings.Join(names, ",")
-	if len(moved) == 1 {
-		if was, ok := wasToLink(moved[0].Setting, moved[0].Was); ok {
-			q += "&was=" + url.QueryEscape(was)
-		}
-	}
-	return q
-}
-
 // linkChoices are the settings held as text that can only be one of a
 // few known values (levels.ValidValue refuses any other), so their earlier
 // value may travel in a link. Other text settings (the label, the
@@ -1046,40 +876,6 @@ var linkChoices = []levels.Setting{levels.Mode, levels.StopAfterBreak, levels.Pl
 
 // linkMaxWas bounds ?was=: longer is never one of the values it carries.
 const linkMaxWas = 40
-
-// wasToLink is setting's value v in the form wasFromLink reads back; ok is
-// false for a setting whose value can't travel in a link (free text,
-// lists, or a value it doesn't know).
-func wasToLink(setting levels.Setting, v any) (string, bool) {
-	var out string
-	switch x := v.(type) {
-	case mergerule.Policy:
-		if setting != levels.Merge {
-			return "", false
-		}
-		out, _ = answerOf(x)
-		if out == "" {
-			out = answerOwn
-		}
-	case int:
-		out = strconv.Itoa(x)
-	case float64:
-		out = strconv.FormatFloat(x, 'f', -1, 64)
-	case levels.AgentRange:
-		out = strconv.Itoa(x.Fewest) + "-" + strconv.Itoa(x.Most)
-	case string:
-		if !slices.Contains(linkChoices, setting) {
-			return "", false
-		}
-		out = x
-	default:
-		return "", false
-	}
-	if _, ok := wasFromLink(setting, out); !ok {
-		return "", false
-	}
-	return out, true
-}
 
 // answerOwn is ?was= for merge rules that match no answer ("Your own
 // rules").
@@ -1596,6 +1392,10 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if fromOldRules(r) {
+		movedOn(w, r, mergingPath(repo)) // the old Rules page's: nothing is saved
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
@@ -1615,7 +1415,7 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 	d, known := levels.Lookup(setting)
 	version, err := strconv.ParseInt(r.PostFormValue("v"), 10, 64)
 	c := s.undoCall(ctx, r, repo)
-	rules := repoPath(repo) + "/rules"
+	rules := mergingPath(repo) // the question, or Saved with its Undo, is said there
 	if !known || err != nil || c == nil {
 		http.Redirect(w, r, rules, http.StatusSeeOther)
 		return
@@ -1726,34 +1526,12 @@ func renderPick(s *Server, w http.ResponseWriter, r *http.Request, repo string, 
 	if pick != nil {
 		v = s.changeMergeAsk(r, repo, f, pick)
 	}
-	if !pickedLevel(r) {
-		s.renderChangeMerge(w, r, repo, v)
-		return
-	}
 	v.Held = s.heldShown(r.Context(), repo)
 	f.Level = v
 	if f.Answers.Problem == "" {
 		f.Answers.Problem = strings.Join(f.Answers.Refused, " ")
 	}
-	switch {
-	case v.Page == firstRunPage:
-		firstRunAnswer(s, w, r, repo, f)
-	case pick == nil || r.Header.Get("HX-Target") != rulesBodyID:
-		s.renderRules(w, r, repo, f, nil)
-	default:
-		w.Header().Set("HX-Retarget", "#level-ask")
-		w.Header().Set("HX-Reswap", "innerHTML")
-		s.renderHX(w, r, "rules", "level-ask", f)
-	}
-}
-
-// levelAnswered reports whether r is Rules answering a pick of its choice: all
-// it says stands around the choice, so the folds stay closed.
-func levelAnswered(r *http.Request) bool {
-	if r.Method == http.MethodPost {
-		return pickedLevel(r)
-	}
-	return r.URL.Query().Get("saved") == savedAnswer
+	firstRunAnswer(s, w, r, repo, f)
 }
 
 // SaidUI is why the pick just made changed nothing; nil when it has nothing

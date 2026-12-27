@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/store"
-	"github.com/mergepace/mergepace/internal/usage"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // ---- The usage budget form (#3139) ----

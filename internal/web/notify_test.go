@@ -49,7 +49,7 @@ func pressFollowIn(t *testing.T, c *http.Client, site, repo, action string, pr s
 	return resp.StatusCode, string(b)
 }
 
-// #858: "Follow" on the Merging page's pull request rows follows it for the
+// #858: "Follow" on a pull request's page follows it for the
 // signed-in person, once pressed it reads "Following ✓" and unfollows; a
 // pull request that isn't open is refused in plain words. Opening the
 // repository's pages records the person as a viewer, with their access, and
@@ -58,7 +58,7 @@ func TestFollowOnPullRequestRows(t *testing.T) {
 	t.Parallel()
 
 	srv, _, c, st := notifySite(t)
-	_, b := get(t, c, srv.URL+"/r/acme/app/rules")
+	_, b := get(t, c, srv.URL+"/r/acme/app/pr/42")
 	if !strings.Contains(b, `action="/r/acme/app/follow"`) || !strings.Contains(b, ">Follow</button>") {
 		t.Fatalf("no Follow on the rows:\n%s", b)
 	}
@@ -72,7 +72,7 @@ func TestFollowOnPullRequestRows(t *testing.T) {
 	if len(fs) != 1 || fs[0].PR != 42 || fs[0].Repo != "acme/app" || fs[0].Ends.Sub(fs[0].Since) != notify.FollowFor {
 		t.Fatalf("follows %+v", fs)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, "Following ✓") || !strings.Contains(b, `action="/r/acme/app/unfollow"`) {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(b, "Following ✓") || !strings.Contains(b, `action="/r/acme/app/unfollow"`) {
 		t.Fatal("the row doesn't say Following")
 	}
 	if code, b := pressFollow(t, c, srv.URL, "follow", "999"); code != http.StatusConflict || !strings.Contains(b, "no open pull request #999") {

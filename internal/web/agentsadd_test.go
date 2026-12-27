@@ -1,16 +1,17 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/agentplan"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/launcher/label"
-	"github.com/mergepace/mergepace/internal/launcher/webhook"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/label"
+	"github.com/mergepace/mergepace/internal/launcher/webhook"
 )
 
 // An Add link opens Add an agent at the routine: no role, tier or slots that would open the

@@ -32,7 +32,7 @@ func TestRepoHeadH1(t *testing.T) {
 	for _, c := range cases {
 		c.d.Repo = "acme/app"
 		var out strings.Builder
-		if err := app.pageTemplates("rules").ExecuteTemplate(&out, "repohead", c.d); err != nil {
+		if err := app.pageTemplates("merging").ExecuteTemplate(&out, "repohead", c.d); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if want := "<h1>" + c.want + "</h1>"; !strings.Contains(out.String(), want) {
