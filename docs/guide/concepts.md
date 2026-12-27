@@ -165,18 +165,26 @@ On **Agents › Who does what**, every row starts with when that agent runs, whe
 
 Only reviewers look at a pull request before it merges. The other agents can't hold a merge. Their panels say so, and where to go instead: for a look before a merge, the Reviewers panel; for docs that must change with the code, the rule check for docs on Knowledge.
 
-## Reviewers for some files
+## Kinds of work
 
-Beside the general reviewer, a reviewer can look for one thing: security, database changes, design, tests, API compatibility, dependencies or speed. All are off until an admin turns one on.
+A kind of work names some files, such as database changes, and says something to each side:
 
-Open **Agents › Reviewers** and press **Add one**. The ones that fit your repository come first, each with why and how many of your last merged pull requests it would have read. Pick one and press **Turn on**.
+- **Builders are told** what to mind before they start a task on those files.
+- **A reviewer of its own** reads the change for that one thing, beside the general reviewer.
+
+The ready-made ones are security, database, design, tests, API compatibility, dependencies and speed. Two more are for builders only, called by a task's label: bug fix and clean-up. All are off until an admin turns one on.
+
+Open **Agents › Builders** or **Agents › Reviewers**: both list the same **Kinds of work**. Press **Add one**. The ones that fit your repository come first, each with why and how many of your last merged pull requests its reviewer would have read. Pick one and press **Turn on**: that turns both sides on. A row then says what it does, like "Database: 12 files · builders told · review needed".
+
+Press a kind that is on to change it:
 
 - **Which pull requests:** those that change its files, or every one if you pick that.
-- **Its approval is needed** on top of your merge rules, so turning one on only makes merging stricter. Pick **Advice only** to have it write what it finds and hold nothing.
-- **Builders** get its text too, with tasks on its files.
-- Each pull request it reads is one more run, from your own agent plan.
+- **Builders:** told, or not told, and the words they get. No task ever waits for this.
+- **Reviewers:** **Review needed** makes its approval count on top of your merge rules, so turning one on only makes merging stricter. **Advice only** writes what it finds and holds nothing. **No review** leaves the change to the general reviewer.
+- **Which builder** and **Which reviewer:** any agent, or a strong one.
+- **These agents first:** one of your connections that gets this work while it has a free place. While it is busy, any other agent takes the task. You see this once two connections start builders.
 
-Press one that is on to change its files, what it looks for or which agent does it, or to turn it off. Anything that makes a review looser is listed first, and you say yes to it.
+**Turn off** removes the kind. Anything that makes a review looser is listed first, and you say yes to it. Each pull request a kind's reviewer reads is one more run, from your own agent plan.
 
 This isn't the **Security check after merging**, which looks at what has already merged and can't hold a merge.
 
