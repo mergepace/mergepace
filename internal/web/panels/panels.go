@@ -318,9 +318,9 @@ func Say(a featurelist.Ask, text string) string {
 			return text + " " + a.Field.Unit
 		}
 	case featurelist.List:
-		n := len(entries(text))
+		n := len(Entries(text))
 		if n == 1 {
-			return entries(text)[0]
+			return Entries(text)[0]
 		}
 		return wording.Count(n, "entry", "entries")
 	case featurelist.Long:

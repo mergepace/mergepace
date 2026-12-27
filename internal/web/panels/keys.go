@@ -138,7 +138,7 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 	case "plan_label":
 		st.PlanLabel = label(base.Tasks.PlanLabel)
 	case "focus":
-		list := entries(text)
+		list := Entries(text)
 		st.Focus, st.NoFocus = list, len(list) == 0 && len(base.Tasks.Focus) > 0
 		if slices.Equal(list, base.Tasks.Focus) {
 			st.Focus = nil
@@ -155,11 +155,11 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 	case "docs_tasks":
 		st.DocsTasks, problem = word(base.DocsTasksOn())
 	case "docs.watch":
-		if st.DocsWatch = entries(text); slices.Equal(st.DocsWatch, base.Docs.Watch) {
+		if st.DocsWatch = Entries(text); slices.Equal(st.DocsWatch, base.Docs.Watch) {
 			st.DocsWatch = nil
 		}
 	case "docs.paths":
-		if st.DocsPaths = entries(text); slices.Equal(st.DocsPaths, base.Docs.Paths) {
+		if st.DocsPaths = Entries(text); slices.Equal(st.DocsPaths, base.Docs.Paths) {
 			st.DocsPaths = nil
 		}
 	case "release_notes":
@@ -189,13 +189,13 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 			return pickOne
 		}
 	case "merging.standalone_folders":
-		list := mergerule.CleanStandaloneFolders(entries(text))
+		list := mergerule.CleanStandaloneFolders(Entries(text))
 		if err := mergerule.StandaloneFoldersError(list); err != nil {
 			return err.Error() + "."
 		}
 		st.StandaloneFolders = &list
 	case "merging.linked_folders":
-		list := mergerule.CleanLinkedFolders(entries(text))
+		list := mergerule.CleanLinkedFolders(Entries(text))
 		if err := mergerule.LinkedFoldersError(list); err != nil {
 			return err.Error() + "."
 		}
