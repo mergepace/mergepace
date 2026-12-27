@@ -62,7 +62,7 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		switch {
 		case isHX(r):
 			renderPanel(s, w, r, sp, f, res)
-		case code == http.StatusForbidden || code == http.StatusServiceUnavailable:
+		case res.Saved == "" && (code == http.StatusForbidden || code == http.StatusServiceUnavailable):
 			http.Error(w, res.Problem, code)
 		case code == http.StatusOK && len(res.Ask) == 0:
 			keepPanelSaved(s, w, sp.at(f).Self, res)
@@ -286,7 +286,7 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		was := p.st
 		if res, code := p.inRow(kept, lines); code != 0 {
 			if len(cks) > 0 {
-				res.Problem = "Only a part was saved. " + res.Problem
+				p.halfSaved(&res, cks, undo)
 			} else if p.job != nil {
 				p.dropJob(p.job, &res)
 			}
@@ -301,6 +301,21 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		undo.Set(undoJob+p.job.was.ID, "1")
 	}
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
+}
+
+// halfSaved makes res, why what is kept with the repository wasn't saved, say
+// what was: cks, with undo to put them back.
+func (p *panelSave) halfSaved(res *panels.Result, cks []*checkedChange, undo url.Values) {
+	if p.job != nil {
+		p.keepJob(p.job)
+		undo.Set(undoJob+p.job.was.ID, "1")
+	}
+	var names []string
+	for _, ck := range cks {
+		names = append(names, mustSetting(levels.Setting(ck.change.Setting)).Name)
+	}
+	res.Problem = "Only a part was saved. The rest wasn't" + strings.TrimPrefix(res.Problem, "Nothing was saved")
+	res.Saved, res.Undo = strings.Join(names, ", "), undo.Encode()
 }
 
 // undoJob goes before a connection's ID in an Undo's token: the save gave it
