@@ -108,7 +108,7 @@ func TestPanelIsReadOut(t *testing.T) {
 	t.Parallel()
 	body := renderPart(t, "mp-panel", &ui.Panel{ID: "x", Title: "X", Problem: "Type a number.", Save: &ui.Action{Label: "Save", Post: "/x"},
 		Fields: []ui.PanelField{{Name: "a", Label: "A", Wrong: true}, {Name: "b", Label: "B"}}})
-	wantIn(t, "wrong", body, `id="panel-problem" tabindex="-1" data-focus`, `name="a" value="" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid="true" aria-describedby="panel-problem"`)
+	wantIn(t, "wrong", body, `<div id="panel-problem"><div tabindex="-1" data-focus`, `name="a" value="" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid="true" aria-describedby="panel-problem"`)
 	if n := strings.Count(body, "aria-describedby"); n != 1 {
 		t.Errorf("%d fields are tied to the problem, want 1", n)
 	}
