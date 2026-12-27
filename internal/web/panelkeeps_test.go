@@ -347,7 +347,7 @@ func TestPanelsHoldToTheLevelsAboveToo(t *testing.T) {
 // sent later from the panel as it was opened before: the homes now of the old
 // page's forms that checked the version they were shown at (TestAgentPRsStale,
 // TestBranchNamesStale, TestNoTestsStaleVersion, TestAnswersStaleVersion,
-// TestSetForYouControls, TestRulesSaveStale).
+// TestSetForYouControls, TestRulesSaveStale, TestRulesMergeTrain).
 var panelTwice = []struct {
 	id, key, first, late string
 	set                  levels.Setting
@@ -361,6 +361,10 @@ var panelTwice = []struct {
 	{"broken", "merge.stop_after_break", "until_person", "off", levels.StopAfterBreak},
 	{"z_trusted", "reviewers", "one-bot", "two-bot", levels.Reviewers},
 	{"qa", "qa", "daily", "after_deploy", levels.QA},
+	{"errors", "app_errors.act", "ask", "fix", levels.AppErrorsAct},
+	{"who", "mode", "watch_only", "hand_out_work", levels.Mode},
+	{"z_size", "merge.train_size", "10", "20", levels.TrainSize},
+	{"stuck", "recovery.mode", "off", "fix", levels.RecoveryMode},
 }
 
 // A panel opened before somebody else saved its value saves nothing over it,
@@ -392,7 +396,7 @@ func TestPanelsRefuseAValueChangedMeanwhile(t *testing.T) {
 // Somebody who isn't an admin, or whose access can't be checked, saves
 // nothing in any of these panels (TestAgentPRsReadOnlyAndAdminCheck,
 // TestBranchNamesNotAdmin, TestNoTestsAdminsOnly, TestAnswersReadOnly,
-// TestSetForYouOnlyAdmins, TestRulesSaveOnlyAdmins).
+// TestSetForYouOnlyAdmins, TestRulesSaveOnlyAdmins, TestErrorsQuestionReadOnly).
 func TestPanelsOnlyAdminsSave(t *testing.T) {
 	t.Parallel()
 	for _, c := range panelTwice {
@@ -467,4 +471,33 @@ func TestSmallPanelsKeepWhatTheyDontShow(t *testing.T) {
 			t.Errorf("merges an hour %v", got)
 		}
 	})
+}
+
+// An admin held for too many refused changes saves nothing in a panel, and is
+// told until when (TestSettingsSaveRefusedTooOften).
+func TestPanelHoldsWhoWasRefusedTooOften(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	form := panelForm(p.open("speed"))
+	holdForRefusals(p.app, "octo", 1)
+	body := p.pressOnce("speed", form, url.Values{"merge.max_per_hour": {"10"}})
+	if p.saved(levels.MaxPerHour) != nil || !strings.Contains(body, "Nothing was saved: Too many changes were refused") || !strings.Contains(body, "Try again after") {
+		t.Errorf("saved %v:\n%s", p.saved(levels.MaxPerHour), panelText(body))
+	}
+}
+
+// A panel with several questions saves only the one changed: one left as
+// shown keeps following the workspace's value
+// (TestRulesRerunUnchangedSaveFollowsLevels, TestFormSaveKeepsFollowingTheWorkspace).
+func TestPanelLeavesAnUntouchedQuestionToTheWorkspace(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.hl.setWorkspace(levels.RerunFailedOnMain, levels.Entry{Value: true})
+	p.app.LevelsChanged()
+	if body := p.save("flaky", url.Values{"ci.rerun_stopped_on_pulls": {"on"}}); !strings.Contains(body, "Saved: ") {
+		t.Fatalf("not saved:\n%s", panelText(body))
+	}
+	if got := p.saved(levels.RerunFailedOnMain); got != nil {
+		t.Errorf("the repository saved %v of its own: it no longer follows the workspace", got)
+	}
 }
