@@ -140,6 +140,18 @@ func (g *GoogleDocs) Within(conn integration.Connection, address string) error {
 	return googlePlace(conn, id)
 }
 
+// Entry is the document conn must list to read address: its ID.
+func (g *GoogleDocs) Entry(_ integration.Connection, address string) (string, string, error) {
+	id, ok := g.docID(address)
+	if !ok {
+		if err := g.Check(address); err != nil {
+			return "", "", err
+		}
+		return "", "", errors.New("That isn't a Google document. Use its address, like https://docs.google.com/document/d/…/edit.")
+	}
+	return GoogleDocsScope, id, nil
+}
+
 // googlePlace refuses a document conn doesn't list (one listed in no
 // readable form counts as not listed: fail closed).
 func googlePlace(conn integration.Connection, id string) error {

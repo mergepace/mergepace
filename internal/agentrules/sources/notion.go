@@ -109,6 +109,16 @@ func (*Notion) Within(conn integration.Connection, address string) error {
 	return notionPlace(conn, id)
 }
 
+// Entry is the page conn must list to read address: the page itself (its
+// child pages, asked for with "+", are read inside it).
+func (*Notion) Entry(_ integration.Connection, address string) (string, string, error) {
+	id, _, err := notionTarget(address)
+	if err != nil {
+		return "", "", err
+	}
+	return NotionScopePages, id, nil
+}
+
 // notionPlace refuses a page that isn't one of conn's pages. A page the
 // connection lists in no readable form counts as not listed (fail closed).
 func notionPlace(conn integration.Connection, id string) error {
