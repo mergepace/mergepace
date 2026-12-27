@@ -83,7 +83,7 @@ func TestMergedErrorFixIsWatched(t *testing.T) {
 	hooks := &errorIssues{}
 	app.TaskHooks = hooks
 	send := func(base string) int {
-		body := `{"action":"closed","repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":` + itoa(12+len(hooks.merged)) + `,"closed_at":"2026-12-24T10:00:00Z","body":"Fixes err-0123456789ab","merged":true,"merge_commit_sha":"c0ffee","base":{"ref":"` + base + `"},"head":{"ref":"claude/fix","repo":{"full_name":"acme/app"}}}}`
+		body := `{"action":"closed","repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":` + itoa(12+len(hooks.merged)) + `,"closed_at":"` + app.Now().UTC().Format(time.RFC3339) + `","body":"Fixes err-0123456789ab","merged":true,"merge_commit_sha":"c0ffee","base":{"ref":"` + base + `"},"head":{"ref":"claude/fix","repo":{"full_name":"acme/app"}}}}`
 		return deliver(t, srv.URL, "pull_request", body, sign("s3cret", body))
 	}
 	send("release")
