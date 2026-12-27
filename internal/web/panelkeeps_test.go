@@ -253,6 +253,8 @@ var panelRefuses = []struct{ id, key, value, says string }{
 	{"speed", "merge.max_per_hour.other", "-5", "from 1 to 1000"},
 	{"z_alone", "merging.standalone_folders", "a/[b", "has a wildcard"},
 	{"z_found", "risky_found_off", "nothing/found", "isn't one of the files Mergepace found"},
+	{"level", "merge", "nope", "Pick one of the choices"},
+	{"who", "mode", "fly", "Pick one of the choices"},
 }
 
 // A value the old page refused is refused in its panel too, with what is
@@ -499,5 +501,46 @@ func TestPanelLeavesAnUntouchedQuestionToTheWorkspace(t *testing.T) {
 	}
 	if got := p.saved(levels.RerunFailedOnMain); got != nil {
 		t.Errorf("the repository saved %v of its own: it no longer follows the workspace", got)
+	}
+}
+
+// A save while the repository's saved settings are given up (the copy to
+// levels failed) saves nothing and says why (TestLevelsGivenUpRowReadOnly).
+func TestPanelRefusesWhileSettingsAreGivenUp(t *testing.T) {
+	t.Parallel()
+	site, app := settingsSite(t)
+	fl := heldLevels(app)
+	kl := &keptLevels{fakeLevels: fl}
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return kl })
+	kl.setKept(givenUpRow(app))
+	c := noFollow()
+	_, _, open := panelHX(t, c, site.URL, http.MethodGet, "/r/acme/app/panel/issues", nil)
+	form := panelForm(open)
+	form.Set("label", "go")
+	_, _, body := panelHX(t, c, site.URL, http.MethodPost, "/r/acme/app/panel/issues", form)
+	if st, _ := app.Settings.Get("acme/app"); st.Label == "go" || len(fl.savesMade()) != 0 || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "can't be changed yet") {
+		t.Errorf("label %q, %d saves:\n%s", st.Label, len(fl.savesMade()), panelText(body))
+	}
+}
+
+// A post that leaves out the versions its values were shown at saves nothing,
+// as a page from before would (TestRulesSaveMissingVersion).
+func TestPanelRefusesAPostWithoutItsVersions(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	form := panelForm(p.open("speed"))
+	dropped := 0
+	for k := range form {
+		if strings.HasPrefix(k, "v.") {
+			form.Del(k)
+			dropped++
+		}
+	}
+	if dropped == 0 {
+		t.Fatalf("the panel sends no versions: %v", form)
+	}
+	body := p.pressOnce("speed", form, url.Values{"merge.max_per_hour": {"10"}})
+	if p.saved(levels.MaxPerHour) != nil || !strings.Contains(body, "Nothing was saved") {
+		t.Errorf("saved %v:\n%s", p.saved(levels.MaxPerHour), panelText(body))
 	}
 }
