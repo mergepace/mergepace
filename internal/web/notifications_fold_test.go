@@ -54,9 +54,14 @@ func TestNotificationsFoldEmpty(t *testing.T) {
 	srv, app, c, _ := notifySite(t)
 	withMyRepos(t, app)
 	_, page := get(t, c, srv.URL+"/needs")
-	for _, want := range []string{`id="notes-title">Nothing needs you<`, `data-count="0"`, `id="notes-follows">`, `/docs/how-to/get-told-on-github`} {
+	for _, want := range []string{`id="notes-title">Nothing needs you<`, `id="notes-follows">`, `/docs/how-to/get-told-on-github`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
+		}
+	}
+	for _, empty := range []string{`<details id="notes-fixed"`, `<details id="notes-follows"`} {
+		if strings.Contains(page, empty) {
+			t.Errorf("a fold with nothing in it is shown: %s", empty)
 		}
 	}
 	if strings.Contains(page, `id="notes-need"`) {

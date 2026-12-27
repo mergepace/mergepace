@@ -142,6 +142,17 @@ func TestDefaultListsWhoDiffers(t *testing.T) {
 	}
 }
 
+// Who does what and When something goes wrong say what is in force.
+func TestDefaultsSayWhatIsInForce(t *testing.T) {
+	t.Parallel()
+	o, _ := twoRepoWorkspace(t)
+	o.fl.put(apiOrg, levels.StopAfterBreak, levels.Entry{Value: "off"})
+	page := mustGet(t, o, "/w/fabrikam/defaults")
+	wantIn(t, "when something goes wrong", featureRow(t, page, "d2"), "When main breaks: keep going. When work is stuck: tell me.")
+	wantIn(t, "who does what", featureRow(t, page, "d3"), "Every repository starts with builders and reviewers.")
+	wantNotIn(t, "who does what", featureRow(t, page, "d3"), "the QA tester", "the improver")
+}
+
 // A default set here can go back to Mergepace's own value.
 func TestDefaultGoesBack(t *testing.T) {
 	t.Parallel()
@@ -222,11 +233,11 @@ func TestProjectsAreGroupsOnHome(t *testing.T) {
 	wantIn(t, "home", page, `<a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, "Other repositories</h2>")
 	wantIn(t, "the row", featureRow(t, page, "group"), "1 group")
 	page = mainOf(mustGet(t, o, "/w/acme?open=group"))
-	wantIn(t, "the panel", page, `id="projects"`, "Make a project", `action="/w/acme/projects"`)
+	wantIn(t, "the panel", page, `id="projects"`, "Make a group", `action="/w/acme/projects"`)
 
 	page = mainOf(mustGet(t, o, "/w/acme/p/"+apiProjectID))
-	wantIn(t, "a project", page, "<h1>Mobile app</h1>", "acme/app")
-	wantNotIn(t, "a project", page, "acme/web</strong>", `id="feature-newws"`)
+	wantIn(t, "a group", page, "<h1>Mobile app</h1>", "acme/app")
+	wantNotIn(t, "a group", page, "acme/web</strong>", `id="feature-newws"`)
 }
 
 // New workspace never picks an account by itself.
@@ -258,6 +269,12 @@ func TestRolesSayWhatTheyMayDo(t *testing.T) {
 	if n := strings.Count(page, `<ul class="ui-rows" aria-labelledby="people-title">`); n != 1 {
 		t.Errorf("%d lists of people, want 1", n)
 	}
+	if n := strings.Count(mainOf(page), ">People</h2>"); n != 1 {
+		t.Errorf("%d cards called People, want 1", n)
+	}
+	_, card, _ := strings.Cut(page, `id="people"`)
+	card, _, _ = strings.Cut(card, "</section>")
+	wantIn(t, "the card", card, `id="feature-people"`)
 	_, list, _ := strings.Cut(page, `aria-labelledby="people-title">`)
 	list, _, _ = strings.Cut(list, "</section>")
 	wantIn(t, "the list", list, "cat", "Member", "Remove")

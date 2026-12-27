@@ -555,6 +555,9 @@ func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.R
 		row.Line = line
 	}
 	row.Value, row.Tone = value, tone
+	if f.ID == weekrows.Learned && value == "" {
+		row.Value = "Open" // what it tried isn't known
+	}
 	row.Data = []ui.Field{{Name: "parts", Value: strings.Join(weekrows.Parts(f.ID), " ")}}
 	return row
 }
@@ -585,6 +588,7 @@ func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Featu
 // weekFactsOf are b's numbers as the rows say them.
 func weekFactsOf(b *reportBody, now time.Time) weekrows.Facts {
 	f := weekrows.Facts{Days: b.Days, Waiting: b.State == "start" || b.State == "reading"}
+	f.TrialsRead = b.Learned != nil && !b.Learned.Unread
 	if b.Learned != nil && len(b.Learned.Rows) > 0 {
 		f.Trial, f.TrialState = b.Learned.Rows[0].Text, b.Learned.Rows[0].Pill.Text
 	}
@@ -1379,7 +1383,9 @@ type learnedView struct {
 	// Note is the one sentence shown when there is nothing to list.
 	Note string
 	Rows []learnedRow
-	More *uiAction
+	// Unread: the trials can't be read just now (Note says so).
+	Unread bool
+	More   *uiAction
 }
 
 // learnedRow is one trial: its sentence and, for those who may, its button.
@@ -1413,6 +1419,7 @@ func learnedFor(ctx context.Context, log trialLog, repo string, days int, all, c
 	}
 	rows, err := log.TrialResults(ctx, repo, limit)
 	if err != nil {
+		v.Unread = true
 		v.Note = "The trials can't be read just now. Reload this page in a minute."
 		return v
 	}

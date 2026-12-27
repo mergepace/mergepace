@@ -108,7 +108,9 @@ type Facts struct {
 	Runs, Idle int
 
 	// Trial is the newest thing Mergepace tried, TrialState how it stands.
+	// TrialsRead: they were read, so with no Trial there is none.
 	Trial, TrialState string
+	TrialsRead        bool
 
 	// Advice is the first suggestion, of Advices.
 	Advice  string
@@ -126,6 +128,13 @@ type Agent struct {
 func Say(id string, f Facts) (line, value, tone string) {
 	switch id {
 	case Learned:
+		switch {
+		case f.TrialState != "":
+		case f.TrialsRead && !f.Waiting:
+			return "", "Nothing yet", ""
+		default:
+			return "", waiting(f), ""
+		}
 		return f.Trial, f.TrialState, toneIf(f.TrialState == "Trying" || f.TrialState == "Kept")
 	case Suggestion:
 		if f.Advice != "" {

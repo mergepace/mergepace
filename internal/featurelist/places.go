@@ -44,10 +44,10 @@ var placeFeatures = []Feature{
 		Words: w("default branch names statuses"), Holds: []string{"z_det", "z_bn", "z_bt", "z_ts"}},
 
 	{ID: "p2", Name: "What a person may do", Line: "Their role, where it comes from, and Remove.", Page: People, Section: "People", Each: true,
-		Words: w("change role remove person member owner who permission permissions rights access allowed promote"), Cost: "Taking work, merging and loosening a rule always need access on {host}."},
-	{ID: "people", Name: "Invite someone", Line: "By email, or with a link that works once.", Page: People, Section: "Invite",
+		Words: w("change role remove person member owner who permission permissions rights access allowed promote"), Cost: "Taking work, pausing agents, merging and loosening a rule always need access on {host}."},
+	{ID: "people", Name: "Invite someone", Line: "By email, or with a link that works once.", Page: People, Section: "People",
 		Words:  w("people invite role member admin viewer team person add give someone leaves remove coworker colleague teammate access user users employee share join joined onboard hire freelancer"),
-		Routes: ws("people"), Cost: "Taking work, merging and loosening a rule always need access on {host}."},
+		Routes: ws("people"), Cost: "Taking work, pausing agents, merging and loosening a rule always need access on {host}."},
 	{ID: "sso", Name: "Sign in with your company", Line: "Everyone signs in with your own system.", Page: People, Section: "Company",
 		Words: w("company sign-in sso saml okta single sign-on google microsoft azure login work"), About: "Not on every plan."},
 

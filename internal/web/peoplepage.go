@@ -55,6 +55,8 @@ type peopleView struct {
 	// given a role in Mergepace, then the open invites. HostsNote is how much
 	// of a code host was read and when.
 	List []uiRow
+	// Rows are what else the section holds: Invite someone.
+	Rows []uiRow
 	// Left says that people who left the company still have access there.
 	Left      *uiNotice
 	HostsNote string
