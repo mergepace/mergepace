@@ -511,8 +511,8 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 				return
 			}
 			res.Saved = f.Name
-		case rec.code >= 400:
-			res.Problem = strings.TrimSpace(rec.body.String())
+		default:
+			res.Problem = rec.refusal("Reload the page to see how it is now.")
 		}
 		show(res)
 	})
@@ -575,6 +575,18 @@ type panelRecorder struct {
 	code    int
 	through bool
 	body    bytes.Buffer
+}
+
+// refusal is what the handler refused, in its words. An answer that is no such
+// words (nothing, data, or a yes no panel knows) can't be shown, and is never
+// taken for done: then it says so, with what to do next.
+func (k *panelRecorder) refusal(next string) string {
+	if k.code >= 400 && strings.HasPrefix(k.header.Get("Content-Type"), "text/plain") {
+		if said := strings.TrimSpace(k.body.String()); said != "" {
+			return said
+		}
+	}
+	return "That didn't work, and Mergepace can't say why here. " + next
 }
 
 func (k *panelRecorder) Header() http.Header { return k.header }
