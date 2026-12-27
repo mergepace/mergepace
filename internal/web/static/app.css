@@ -127,9 +127,6 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 .hint { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 /* A labelled control inside a row's body (the brake fold's selects and ticks, #5369): the label and its select fit the card at phone width. */
 .ui-row-body details, .ui-row-body details > p { min-width: 0; max-width: 100%; }
-.brake-control { overflow-wrap: anywhere; }
-.brake-control label { max-width: 100%; }
-.brake-control select { max-width: 100%; min-width: 0; }
 /* The admin bypass's "Looser:" line hides only while its box is unticked:
    a browser without :has() keeps showing it, as confirm is always sent. */
 .admin-bypass:has(input[name=admin_bypass]:not(:checked)) .looser { display: none; }
@@ -404,11 +401,9 @@ a.tile { color: inherit; text-decoration: none; }
 .org-group > summary h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0; }
 /* Rules: the four answers (UI design, "Rules page: one choice"). Each is a
    button with aria-pressed; the one in force has the accent border. */
-.answer-list { display: flex; flex-direction: column; gap: .75rem; }
 .answer { display: flex; flex-direction: column; gap: .25rem; width: 100%; margin: 0; padding: 1rem; text-align: left; font-weight: 400; color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .answer.on { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
 button.answer:disabled { cursor: default; }
-.answer-title { font-weight: 600; font-size: 1rem; }
 .answer-text { color: var(--muted); font-size: .9rem; }
 .pill.recommended { color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; font-size: .75rem; font-weight: 600; margin-left: .4rem; }
 .always-on { padding: .75rem .9rem; border-radius: 8px; background: var(--bg); font-size: .9rem; margin: .75rem 0 0; }
@@ -557,9 +552,6 @@ summary { min-height: 44px; box-sizing: border-box; padding-block: .6rem; }
 
 /* A button that can't be pressed looks it: Customize's Move up on the first rule and Move down on the last (#2932). */
 .custom-lines .then button:disabled { opacity: .5; cursor: not-allowed; }
-
-/* "Stop using Mergepace": a plain link at the very bottom of More settings, well away from Save and Discard (#2932). */
-.stop-link { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 
 #more > summary { cursor: pointer; }
 #more > .card, #more > details.card { border: 0; box-shadow: none; padding: 0; margin: .75rem 0 0; background: none; }
@@ -738,7 +730,6 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
   label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding: var(--sp-2) 0; } /* a choice card keeps its own */
   label > input[type="checkbox"], label > input[type="radio"] { flex: none; width: 24px; height: 24px; margin: 0; }
   .choice > input[type="radio"], .choice > input[type="checkbox"] { margin: 0; } /* level with its title, which is as tall */
-  .brake-control, .brake-control label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
 
 /* Parts (docs/design/app, "Shared parts"): page head, step track, timeline,
@@ -1003,11 +994,6 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-gate::after { content: "→"; content: "→" / ""; position: absolute; right: calc(-1 * var(--sp-5)); top: 50%; transform: translateY(-50%); width: var(--sp-5); text-align: center; color: var(--state-idle); font-weight: 700; }
 .mp-gate-end { flex: 0 0 110px; display: grid; place-items: center; padding: var(--sp-3); border-radius: var(--r-md); background: var(--pine); color: var(--go-bright); font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); }
 @media (max-width: 599px) { .mp-gate, .mp-gate-end { flex-basis: 100%; } .mp-gate::after { content: "↓"; content: "↓" / ""; right: auto; left: 50%; top: auto; bottom: calc(-1 * var(--sp-3)); transform: translate(-50%, 50%); } }
-.rules-customize { margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-5); background: var(--panel); border-radius: var(--r-md); font-size: var(--fs-md); color: var(--fg); }
-.rules-customize > summary { font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
-.rules-customize > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
-.rules-customize[open] > summary::before { content: "▾"; content: "▾" / ""; }
-.rules-level .choices { margin-top: 0; }
 /* Work (#191; docs/design/app, "Screens" › Work): the filters over the
    board, a task card's ⋯ menu, and the board's own scroll box, so a wide
    board scrolls inside it and the page never scrolls sideways. */
@@ -1062,11 +1048,6 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .limit-group > summary > .hint { flex: 1 1 20rem; }
 .limit-group[open] > summary > .hint { display: none; }
 .limit-group[open] { padding-bottom: var(--sp-4); }
-/* In a fold of Customize the part itself needs no second frame, and its title is the fold's. */
-.rules-customize .limit-group > .card { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
-.rules-customize .limit-group > .card > :is(h2, h3):first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.rules-customize .limit-group > .more-item { margin-top: var(--sp-3); }
-.rules-customize > .card { margin-top: var(--sp-5); }
 /* Nothing is missing: one quiet line, not a card. */
 .card:has(> .needs-none) { background: none; border: 0; padding: 0 var(--sp-1); }
 .card:has(> .needs-none) > h2 { display: none; }
@@ -1211,8 +1192,8 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
   .today-num .lbl a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
-  main > p > a:only-child, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
-  .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  main > p > a:only-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .task-back a, a.back, .ui-row-title > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .needs-item h3 > a, .needs-told .actions > a, th > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }
 }

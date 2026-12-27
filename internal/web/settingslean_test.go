@@ -381,7 +381,7 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 				<-gate
 				return base.RoundTrip(r)
 			})
-			app.rulesFlights.soons.late = func(asked bool) <-chan time.Time {
+			app.soons.late = func(asked bool) <-chan time.Time {
 				if asked {
 					return nil
 				}

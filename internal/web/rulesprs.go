@@ -721,18 +721,6 @@ func (x *rulesFactsIndex) repos() []*repoRulesFacts {
 	return out
 }
 
-// readRulesFacts reads pull request pr's facts for the Rules page, one read
-// at a time for each pull request (others viewing the page wait for the
-// same read), and keeps them. listed is the head the open pull requests
-// listing shows.
-func (s *Server) readRulesFacts(ctx context.Context, repo string, pr int, listed string) (heldFact, bool) {
-	e, mine := s.startRulesFacts(ctx, repo, pr, listed)
-	if !mine {
-		return waitRulesFacts(ctx, e)
-	}
-	return s.finishRulesFacts(ctx, repo, pr, e)
-}
-
 // startRulesFacts finds pull request pr's read under way (mine false: wait
 // for it with waitRulesFacts), or makes its entry, under way from now, for
 // the caller to read (mine true: finishRulesFacts). Room is checked before

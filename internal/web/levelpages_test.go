@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/workspaces"
 	"html"
 	htmltemplate "html/template"
 	"io"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/workspaces"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"

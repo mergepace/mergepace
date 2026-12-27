@@ -2,11 +2,12 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // The switch's own panel: off shows nothing more; on shows who it is for,

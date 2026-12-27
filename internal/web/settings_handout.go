@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/store"
 )
 
 // branchOf is the branch suggestedBranch gives res's task in repo, with
@@ -56,11 +54,6 @@ func (s *Server) namingAt(ctx context.Context, repo string, rid repoIDRead) sett
 // (?saved=all&changed=).
 
 // The actions of the fold (saveSettings), and its fields.
-const (
-	oneAtATimeAdd    = "one_at_a_time_add"
-	oneAtATimeRemove = "one_at_a_time_remove"
-	oneAtATimePath   = "path"
-)
 
 // oneAtATimeView is the fold "One pull request at a time".
 type oneAtATimeView struct {
@@ -226,106 +219,6 @@ func oneAtATimeOwn(c *levelCall, res levels.Resolved, kept map[string]levels.Ref
 	return out
 }
 
-// saveOneAtATime saves a change to the fold (action oneAtATimeAdd or
-// oneAtATimeRemove) at the repository's level.
-func (s *Server) saveOneAtATime(w http.ResponseWriter, r *http.Request, repo, action string) {
-	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
-	defer cancel()
-	back := func(code int, edit func(v *oneAtATimeView)) {
-		f := s.formFor(r, repo)
-		if f.OneAtATime == nil {
-			f.OneAtATime = s.oneAtATimeViewFor(ctx, repo, f.CanEdit)
-		}
-		edit(f.OneAtATime)
-		w.WriteHeader(code)
-		s.renderSettings(w, r, repo, f, "")
-	}
-	fail := func(code int, problem string) {
-		back(code, func(v *oneAtATimeView) { v.Problem = problem })
-	}
-	if ok, problem := s.mayEdit(ctx, r, repo); !ok {
-		if problem != "" {
-			fail(http.StatusServiceUnavailable, problem)
-			return
-		}
-		fail(http.StatusForbidden, "Only the repository's admins can change its settings.")
-		return
-	}
-	if !s.settingsReady() {
-		fail(http.StatusServiceUnavailable, "Saved settings are still loading. Try again in a minute.")
-		return
-	}
-	c, res, note, ok := s.oneAtATimeRead(ctx, repo)
-	if !ok {
-		w.Header().Set("Retry-After", "60")
-		fail(http.StatusServiceUnavailable, "Nothing was saved. "+note)
-		return
-	}
-	d, _ := levels.Lookup(levels.OneAtATime)
-	if r.PostFormValue("v") != strconv.FormatInt(c.own.Version(d.Setting), 10) {
-		fail(http.StatusConflict, "Nothing was saved: the list changed since the page was shown. Look at it again, then try once more.")
-		return
-	}
-	path := strings.TrimSpace(r.PostFormValue(oneAtATimePath))
-	if err := config.OneAtATimeError([]string{path}); err != nil {
-		fail(http.StatusUnprocessableEntity, "Nothing was saved: "+err.Error()+".")
-		return
-	}
-	kept, err := s.oneAtATimeKept(c, res)
-	if err != nil {
-		w.Header().Set("Retry-After", "60")
-		fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace can't read the settings above this repository just now. Try again in a minute.")
-		return
-	}
-	own := oneAtATimeOwn(c, res, kept)
-	inForce, _ := res.Value.([]string)
-	next := slices.Clone(own)
-	switch {
-	case action == oneAtATimeAdd && slices.Contains(inForce, path),
-		action == oneAtATimeRemove && !slices.Contains(inForce, path):
-		back(http.StatusOK, func(v *oneAtATimeView) { v.Unchanged = true })
-		return
-	case action == oneAtATimeAdd:
-		next = append(next, path)
-	default:
-		if at, ok := kept[path]; ok {
-			fail(http.StatusConflict, "Nothing was saved: "+heldPlace(at)+" keeps "+path+" on the list, so it can't be removed here.")
-			return
-		}
-		next = slices.DeleteFunc(next, func(p string) bool { return p == path })
-		if next == nil {
-			next = []string{} // none here: not the level above's
-		}
-	}
-	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Version: c.own.Version(d.Setting)})
-	if p != nil {
-		if p.code == http.StatusServiceUnavailable {
-			w.Header().Set("Retry-After", "60")
-		}
-		fail(p.code, "Nothing was saved: "+p.detail)
-		return
-	}
-	lines := ck.allLooser()
-	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		back(http.StatusOK, func(v *oneAtATimeView) { v.Looser, v.Ask, v.Confirm = lines, path, key })
-		return
-	}
-	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
-		if retry {
-			w.Header().Set("Retry-After", "60")
-		}
-		fail(p.code, "Nothing was saved: "+p.detail)
-		return
-	}
-	by := s.user(r)
-	for _, l := range lines {
-		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
-	}
-	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", string(d.Setting))
-	s.afterSettings(repo)
-	http.Redirect(w, r, repoPath(repo)+"/rules?saved="+savedAll+"&changed="+url.QueryEscape(string(d.Setting))+"#saved-line", http.StatusSeeOther)
-}
-
 // ---- Handed out first (#892) -------------------------------------------------
 //
 // docs/design/stats/README.md, "Suggestions that act": routing.first, up to
@@ -390,17 +283,7 @@ func (s *Server) saveFirst(w http.ResponseWriter, r *http.Request, repo, action 
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	back := func(code int, edit func(v *firstView)) {
-		if inPanel(r) {
-			showPressed(s, w, r, repo, "z_first", workPress{first: edit})
-			return
-		}
-		f := s.formFor(r, repo)
-		if f.First == nil {
-			f.First = s.firstViewFor(repo, f.CanEdit)
-		}
-		edit(f.First)
-		w.WriteHeader(code)
-		s.renderSettings(w, r, repo, f, "")
+		showOnWork(s, w, r, repo, "z_first", workPress{first: edit}, code)
 	}
 	fail := func(code int, problem string) {
 		back(code, func(v *firstView) { v.Problem = problem })
@@ -529,14 +412,4 @@ func (v *firstView) Rows() []uiRow {
 		rows = append(rows, r)
 	}
 	return rows
-}
-
-// EmptyUI is what the list shows when it has nothing.
-func (v *oneAtATimeView) EmptyUI() *uiEmpty {
-	return &uiEmpty{Text: "None yet: a task waits only for pull requests that change the files its Paths line names."}
-}
-
-// EmptyUI is what the list shows when it has nothing.
-func (v *firstView) EmptyUI() *uiEmpty {
-	return &uiEmpty{Text: "None yet: tasks go in the usual order."}
 }

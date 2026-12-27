@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/mcp"
-	"github.com/mergepace/mergepace/internal/oauth"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/oauth"
 )
 
 // pauseEvents is acme/app's pause events, oldest first.

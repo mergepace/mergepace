@@ -269,7 +269,7 @@ func TestSinceLastUndoLooserAsks(t *testing.T) {
 	}
 	saves := len(hl.savesMade())
 	code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0])
-	if code != http.StatusSeeOther || !strings.Contains(loc, "/r/acme/app/rules?undo="+string(levels.MaxPerHour)+"&v=") {
+	if code != http.StatusSeeOther || !strings.Contains(loc, "/r/acme/app/merging?undo="+string(levels.MaxPerHour)+"&v=") {
 		t.Fatalf("undo: %d %s", code, loc)
 	}
 	if len(hl.savesMade()) != saves || perHourOwn(hl) != 2 {

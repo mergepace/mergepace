@@ -3,13 +3,14 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"log/slog"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // #630: waits are indexed by repository, and the sweep reads the offered

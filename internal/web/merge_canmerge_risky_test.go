@@ -3,15 +3,16 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // With the server's built-in rules and nothing saved, risky files need a

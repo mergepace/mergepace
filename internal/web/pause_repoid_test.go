@@ -3,12 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/settings"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +11,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Test while the repository's ID can't be read starts nothing: 503 with

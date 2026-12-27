@@ -4,6 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -14,13 +20,6 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/panels"
-	"html"
-	"net/http"
-	"reflect"
-	"slices"
-	"strconv"
-	"strings"
-	"time"
 )
 
 // ---- Settings page -------------------------------------------------------
@@ -178,11 +177,6 @@ var (
 	alertChoices = []choice{{mergerule.Any, "Alerts: any"}, {mergerule.NoAlerts, "No security alerts"}, {mergerule.HasAlerts, "An alert is open, or alerts can't be read"}}
 	byChoices    = []choice{{mergerule.Any, "Opened by anyone"}, {mergerule.ByAgent, "Opened by an agent"}, {mergerule.ByPerson, "Opened by a person"}}
 )
-
-// newMergeForm is the merge rules form for showing the page.
-func (s *Server) newMergeForm(r *http.Request, repo string) *mergeForm {
-	return s.mergeFormFor(r, repo, s.Settings != nil && s.canEdit(r.Context(), r, repo))
-}
 
 // mergeFormFor is the merge rules form, with canEdit already decided (fresh
 // from GitHub when the form is being saved).
@@ -542,14 +536,6 @@ func (l folderList) inForce(c config.Config) []string {
 	return c.Merging.StandaloneFolders
 }
 
-// own is the repository's own list in st (nil: the server's).
-func (l folderList) own(st *settings.Settings) **[]string {
-	if l.linked() {
-		return &st.LinkedFolders
-	}
-	return &st.StandaloneFolders
-}
-
 // folderView is a list on the page, an entry a line: Text in the box,
 // Shown the one in force, which the form sends back so a save knows whether
 // the person changed it. Held: a level above binds it, or it can't be read.
@@ -587,64 +573,6 @@ func (l folderList) sent(r *http.Request) folderPick {
 // changed says whether the person changed the list: a page without it, or
 // one that sends it as shown, leaves what is saved.
 func (p folderPick) changed() bool { return p.sent && !slices.Equal(p.list, p.shown) }
-
-// apply puts a changed list on st, a repository's settings over base, and
-// says what changes. It refuses a list held from above (h), one changed since
-// the page was opened, and one that can't be used.
-func (p folderPick) apply(st *settings.Settings, base config.Config, h mergeHold) ([]mergerule.Change, error) {
-	name := p.l.name + ": "
-	was := p.l.inForce(st.Apply(base))
-	switch {
-	case !p.changed():
-		return nil, nil
-	case h.unread || h.lock != nil || h.stricter:
-		return nil, &heldSaveError{http.StatusConflict, name + "the merge rules are locked above this repository, or can't be read just now, so this list can't be changed here. Ask whoever set the lock.", true}
-	case !slices.Equal(p.shown, was):
-		return nil, &heldSaveError{http.StatusConflict, name + "the list changed since you opened the page. Here it is as it is now; change it again if you still want to.", false}
-	}
-	if err := p.l.problem(p.list); err != nil {
-		return nil, &heldSaveError{http.StatusUnprocessableEntity, name + err.Error() + ".", false}
-	}
-	list := slices.Clone(p.list)
-	*p.l.own(st) = &list
-	return p.l.changes(was, list), nil
-}
-
-// folderPicks are both lists a post of the rules form sent.
-type folderPicks []folderPick
-
-// foldersSent reads both lists from a post of the rules form.
-func foldersSent(r *http.Request) folderPicks {
-	return folderPicks{standaloneList.sent(r), linkedList.sent(r)}
-}
-
-// apply is folderPick.apply for each list, with what changes in all.
-func (ps folderPicks) apply(st *settings.Settings, base config.Config, h mergeHold) ([]mergerule.Change, error) {
-	var out []mergerule.Change
-	for _, p := range ps {
-		ch, err := p.apply(st, base, h)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ch...)
-	}
-	return out, nil
-}
-
-// saved is apply for a save of the rules; with reset ("Use the server's
-// rules") the repository's own lists go too.
-func (ps folderPicks) saved(st *settings.Settings, base config.Config, h mergeHold, reset bool) ([]mergerule.Change, error) {
-	if !reset {
-		return ps.apply(st, base, h)
-	}
-	var out []mergerule.Change
-	for _, p := range ps {
-		was := p.l.inForce(st.Apply(base))
-		*p.l.own(st) = nil
-		out = append(out, p.l.changes(was, p.l.inForce(st.Apply(base)))...)
-	}
-	return out, nil
-}
 
 // folderChanges says what changes in both lists from before to after.
 func folderChanges(before, after config.Config) []mergerule.Change {
@@ -741,59 +669,6 @@ func (h mergeHold) check(s *Server, save mergerule.Policy) (levelCheck, *levelPr
 	return levelAllowed(h.chain, server, h.ref, d, save)
 }
 
-// rulesPage is the repository's Rules tab: the merge rules, then how work
-// is handed out (the repository's settings). Each form keeps its own Save
-// and its own address, and comes back here after saving.
-func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
-	s.rulesPageWith(w, r, "")
-}
-
-// rulesPageWith is rulesPage; refresh, when set, is the address the page
-// asks again by itself (a page drawn from kept state: keptHost).
-func (s *Server) rulesPageWith(w http.ResponseWriter, r *http.Request, refresh string) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
-		return
-	}
-	s.rememberRepo(w, r, repo)
-	q := r.URL.Query()
-	f := s.newMergeForm(r, repo)
-	f.Saved = q.Get("saved") == savedRules
-	f.Unchanged = f.Saved && q.Get("unchanged") == "1"
-	if q.Get("saved") == savedAnswer {
-		f.Answers.Saved, f.Answers.Unchanged = true, q.Get("unchanged") == "1"
-	}
-	if q.Get("saved") == savedSet {
-		f.Set.Saved, f.Set.Unchanged = true, q.Get("unchanged") == "1"
-	}
-	if f.Saved {
-		switch q.Get("review") {
-		case "looser":
-			f.Changes = mergerule.ReviewChanges(mergerule.Policy{Review: mergerule.Review{OtherPerson: true}}, mergerule.Policy{})
-		case "stricter":
-			f.Changes = mergerule.ReviewChanges(mergerule.Policy{}, mergerule.Policy{Review: mergerule.Review{OtherPerson: true}})
-		}
-	}
-	f.Required = q.Get("required") == "1"
-	f.Bypassed = f.Required && q.Get("bypass") == "1"
-	f.BypassLooser = setupcheck.AdminBypassLooser()
-	f.Stop = resumedView(r, repo, f.Stop)
-	if f.Mode != nil {
-		f.Mode.Saved = q.Get("mode") == "saved"
-	}
-	if f.CheckOn {
-		f.Require = s.requireState(r.Context(), repo)
-	}
-	var sf *settingsForm
-	if s.Settings != nil {
-		sf = s.formFor(r, repo)
-		sf.Saved, sf.Cleared = q.Get("saved") == savedSettings, q.Get("cleared") == "1"
-	}
-	f.TryPR, f.Try, f.TryErr = tryPull(s, r, repo)
-	f.RefreshHref = refresh
-	s.renderRules(w, r, repo, f, sf)
-}
-
 // modeRulesWords keeps the rules' own "allowed" visible on the Rules
 // page's check while the mode holds the answer (Watch only, Hand out
 // work): the answer stays "can't be merged yet" (modeMerge, fail closed),
@@ -808,16 +683,6 @@ func (s *Server) modeRulesWords(ans *mergeAnswer) {
 	default:
 		ans.Why = "The rules would allow this. " + ans.Why
 	}
-}
-
-// renderMerge shows the Rules page with problem on the merge rules form.
-func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, problem string) {
-	if problem != "" { // else the form's own (mergeFormFor's: the ID can't be read)
-		f.Problem = problem
-	}
-	f.brakeChoices() // f.Policy may be what was sent (Add, a preset, a refused save)
-	f.ReviewerPicks = s.reviewerPicksFor(repo, f.Policy.Reviewers)
-	s.renderRules(w, r, repo, f, nil)
 }
 
 // resumeFormFor is the little of the rules form that "Resume merging" on
@@ -837,7 +702,6 @@ func (s *Server) resumeFormFor(r *http.Request, repo string, canEdit bool) *merg
 // saveMerge handles the rules form: every button posts the whole form, so
 // changes made on the page are kept until Save.
 func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
-	w = s.hxRulesBody(w, r)
 	if s.Settings == nil {
 		http.NotFound(w, r)
 		return
@@ -852,6 +716,12 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostFormValue("action")
+	if !newPagesAction(r, action) {
+		// The old Rules page's (oldrules.go): nothing is saved.
+		movedOn(w, r, mergingPath(repo))
+		return
+	}
+	w = s.hxRulesBody(w, r) // a press on Merging gets its body back
 	if isSourcesAction(action) {
 		// Rules › More › Where tasks come from (tasksources.go): it
 		// checks who may change it itself.
@@ -889,13 +759,7 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 			s.answerProblem(w, r, repo, f, code, problem)
 			return
 		}
-		if r.Header.Get("HX-Request") != "true" {
-			// htmx swaps in only a 2xx answer: the Advanced preview
-			// (action=preview) shows the problem above the open pull
-			// requests (#merge-problem) only when the answer is 200.
-			w.WriteHeader(code)
-		}
-		s.renderMerge(w, r, repo, f, problem)
+		answerMerging(s, w, r, repo, "", code, panels.Result{Problem: problem})
 	}
 	if problem != "" {
 		fail(http.StatusServiceUnavailable, problem)
@@ -908,16 +772,6 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 	if f.Loading {
 		fail(http.StatusServiceUnavailable, "Couldn't read the saved settings. Nothing changed. Try again in 1 minute.")
 		return
-	}
-	confirmed := false
-	if action == "confirm_looser" {
-		// "Use it" under the brake's "Looser:" lines: the save it
-		// confirms, checked again against those lines (saveMergePolicy).
-		action, confirmed = r.PostFormValue("looser_action"), true
-		if action != "save" && action != "reset" {
-			fail(http.StatusUnprocessableEntity, "Couldn't save the merge rules. Nothing changed. Reload the page and try again.")
-			return
-		}
 	}
 	if action == "resume_merging" {
 		// "Resume merging" after a bad merge stopped it (#1014): admins,
@@ -944,120 +798,24 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
-	if action == noTestsAdd || action == noTestsRemove {
-		// Rules › More › "Needs no tests" (rules.go): "Looser:" first
-		// when adding, saved at once when removing.
-		s.saveNoTests(w, r, repo, f, action)
-		return
+	name, _ := strings.CutPrefix(action, "answer:")
+	// One of the levels, picked on the first run (rules.go): saved at once,
+	// or "Looser:" first.
+	s.saveAnswer(w, r, repo, f, name)
+}
+
+// newPagesAction reports whether a post to …/settings/merge with action came
+// from one of the pages there are now: where tasks come from (Work and
+// Agents), the checklist (Knowledge), Resume merging (Merging and Today) and
+// the first run's level. Every other action was the old Rules page's.
+func newPagesAction(r *http.Request, action string) bool {
+	switch {
+	case fromOldRules(r):
+		return false
+	case isSourcesAction(action), action == checklistSave, action == checklistReset, action == "resume_merging":
+		return true
 	}
-	if action == riskyTwoAction {
-		// "Use 2 reviewer agents for risky files" on What's on now
-		// (rules.go): only ever stricter, so saved at once.
-		s.saveRiskyTwo(w, r, repo, f)
-		return
-	}
-	if name, ok := strings.CutPrefix(action, "answer:"); ok {
-		// One of the four answers (rules.go): saved at once, or "Looser:"
-		// first.
-		s.saveAnswer(w, r, repo, f, name)
-		return
-	}
-	if v := r.PostFormValue("v"); v != "" {
-		// The rule lines are changed on the page (Add, Move, a preset)
-		// against the rules it was first shown with: keep that version,
-		// so Save still checks against it.
-		f.Version = v
-	}
-	// The brake (merge.max_per_hour, merge.stop_after_break) is read from
-	// the form when the page has it (brake=1); a looser value saves only
-	// with its "Looser:" lines confirmed (saveMergePolicy).
-	p, problem := parsePolicy(r)
-	verb, arg, _ := strings.Cut(action, ":")
-	i, _ := strconv.Atoi(arg)
-	if !linesSent(r) {
-		// The Rules page sends no rule lines (Customize is the one
-		// editor for them): the lines are the ones shown, as saved, never
-		// "no lines". Save takes them again from what is saved, under the
-		// lock (saveMergePolicy).
-		switch verb {
-		case "preset", "add", "delete", "up", "down":
-			fail(http.StatusUnprocessableEntity, "Nothing was saved: rule lines are changed under Folders with their own rule.")
-			return
-		}
-		p = keepLines(p, f.Policy)
-	}
-	// "Needs no tests" isn't on this form (Rules › More saves it, #3913):
-	// the list shown, and on Save the one saved (saveMergePolicy).
-	p.NeedsNoTests = slices.Clone(f.Policy.NeedsNoTests)
-	// Nor merge.queue (#4719): the one shown; on Save the one saved
-	// (saveMergePolicy).
-	p.Queue = f.Policy.Queue
-	switch verb {
-	case "preset":
-		if pre, ok := mergerule.Preset(arg); ok {
-			// Not part of a preset: review.other_person stays as ticked,
-			// and the accounts typed as trusted reviewer agents stay.
-			pre.Review, pre.Reviewers = p.Review, p.Reviewers
-			// Nor the brake: its picks stay as chosen on the page.
-			pre = pre.WithBrake(&p).WithSwitches(&p)
-			// Nor agent checks (#154): kept as ticked; nor "Needs
-			// no tests" (#3913).
-			pre.AgentChecks = p.AgentChecks
-			pre.NeedsNoTests = p.NeedsNoTests
-			// Nor merge.queue (#4719).
-			pre.Queue = p.Queue
-			p, problem = pre, ""
-		}
-	case "add":
-		if len(p.Rules) < mergerule.MaxRules {
-			p.Rules = append(p.Rules, mergerule.Rule{Then: mergerule.Outcome{Kind: mergerule.People, People: 1}})
-			f.Open = len(p.Rules)
-		}
-		p.Preset = ""
-	case "delete":
-		if i >= 1 && i <= len(p.Rules) {
-			p.Rules = append(p.Rules[:i-1], p.Rules[i:]...)
-		}
-		p.Preset = ""
-	case "up", "down":
-		j := i - 1
-		k := j - 1
-		if verb == "down" {
-			k = j + 1
-		}
-		if j >= 0 && j < len(p.Rules) && k >= 0 && k < len(p.Rules) {
-			p.Rules[j], p.Rules[k] = p.Rules[k], p.Rules[j]
-		}
-		p.Preset = ""
-	case "reset":
-		s.saveMergePolicy(w, r, repo, f, nil, confirmed)
-		return
-	case "save":
-		if problem == "" {
-			if err := p.Validate(); err != nil {
-				problem = err.Error()
-			}
-		}
-		if problem == "" {
-			s.saveMergePolicy(w, r, repo, f, &p, confirmed)
-			return
-		}
-	}
-	if problem == "" {
-		// A preview (or Add, Remove, Move) decides the open pull requests
-		// under these rules: rules Save would refuse decide none.
-		if err := p.Validate(); err != nil {
-			problem = err.Error()
-		}
-	}
-	f.Policy, f.Dirty = p, true
-	if problem != "" && r.Header.Get("HX-Request") != "true" {
-		// htmx swaps in only a 2xx answer: the redraw the form posts on
-		// each change (action=preview) must still replace the list, so it
-		// never keeps showing rules that are no longer the ones shown.
-		w.WriteHeader(http.StatusUnprocessableEntity)
-	}
-	s.renderMerge(w, r, repo, f, problem)
+	return strings.HasPrefix(action, "answer:") && r.PostFormValue("page") == firstRunPage
 }
 
 // saveMergePolicy saves merge as repo's merge rules (nil: the server's)
@@ -1104,157 +862,6 @@ func looserChanges(cur, next mergerule.Policy, dragged ...int) (changes []merger
 	return changes, looserTexts(changes), nil
 }
 
-func (s *Server) saveMergePolicy(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, merge *mergerule.Policy, confirmed bool) {
-	by, at := s.user(r), s.Now().UTC()
-	sent := r.PostFormValue("v")
-	brakeSent := r.PostFormValue("brake") == "1"
-	lines, pick := linesSent(r), foldersSent(r)
-	// Browsers send line breaks in form values as CRLF: the lines are
-	// compared as they were shown.
-	confirm := postedConfirm(r)
-	var (
-		looser  []string
-		stale   bool
-		invalid error
-	)
-	// The rules a repository without its own follows: the server's, or
-	// once levels are read, those in force from the levels above.
-	base, err := s.rulesBase(r.Context(), repo)
-	if err != nil {
-		f.AdvancedOpen = true
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		s.renderMerge(w, r, repo, f, "Nothing was saved: "+err.Error())
-		return
-	}
-	heldBefore := s.heldVersionsOf(r.Context(), repo)
-	before, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
-		looser, stale, invalid = nil, false, nil
-		if sent != "" && sent != rulesVersion(st.Apply(base).Merge, st.Merge != nil) {
-			stale = true
-			return
-		}
-		next := merge
-		if next != nil {
-			c := *next
-			if !lines {
-				// No rule lines sent: the saved ones, exactly, as they
-				// are now (fail closed: never read as "no lines").
-				c = keepSavedLines(c, *st, base)
-			}
-			// "Needs no tests" is never on this form (#3913): the list
-			// as it is now, re-read under the lock, so a save here
-			// never drops it, nor one added meanwhile.
-			if st.Merge != nil {
-				c.NeedsNoTests = slices.Clone(st.Merge.NeedsNoTests)
-			} else {
-				c.NeedsNoTests = slices.Clone(st.Apply(base).Merge.NeedsNoTests)
-			}
-			// Nor merge.queue (#4719): as saved, re-read under the lock
-			// (unset stays unset, inherited).
-			c.Queue = savedQueue(st.Merge)
-			if brakeSent {
-				// The choice in force kept as it is: what is saved stays
-				// (an unset value stays inherited).
-				inForce := st.Apply(base).Merge
-				c = c.KeepBrakeInForce(st.Merge, inForce).KeepSwitchesInForce(st.Merge, inForce)
-			} else {
-				c = c.WithBrake(st.Merge).WithSwitches(st.Merge)
-			}
-			next = &c
-		}
-		trial := *st
-		trial.Merge = next
-		// What gets looser, against the rules in force now (re-read under
-		// the lock): the lines (ChangesLines, as Customize lists them),
-		// review.* and the brake.
-		cur, nxt := st.Apply(base).Merge, trial.Apply(base).Merge
-		var folders []mergerule.Change
-		if _, looser, invalid = looserChanges(cur, nxt); invalid == nil {
-			folders, invalid = pick.saved(&trial, base, f.hold, next == nil)
-		}
-		if invalid != nil {
-			return // nothing saved
-		}
-		if looser = append(looser, looserTexts(folders)...); len(folders) > 0 && sameRules(cur, nxt) {
-			next = st.Merge // only the folders changed: inherited rules stay so
-		}
-		if len(looser) > 0 && !(confirmed && confirm == looserKey(looser)) {
-			return // never looser without "Looser:" first
-		}
-		looser = nil
-		st.Merge, st.StandaloneFolders, st.LinkedFolders, st.UpdatedBy, st.UpdatedAt = next, trial.StandaloneFolders, trial.LinkedFolders, by, at
-	})
-	if err == nil && invalid != nil {
-		err = invalid
-	}
-	if err == nil && stale {
-		g := s.mergeFormFor(r, repo, true)
-		g.AdvancedOpen = true
-		w.WriteHeader(http.StatusConflict)
-		s.renderMerge(w, r, repo, g, "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; change them again if you still want to.")
-		return
-	}
-	if err == nil && len(looser) > 0 {
-		// The lines first, with "Use it" (the same form, confirmed).
-		f.AdvancedOpen, f.Dirty = true, merge != nil
-		if merge != nil {
-			f.Policy = *merge
-		}
-		f.BrakeLooser, f.BrakeConfirm, f.BrakeAction = looser, looserKey(looser), "save"
-		if merge == nil {
-			f.BrakeAction = "reset"
-		}
-		w.WriteHeader(http.StatusConflict)
-		s.renderMerge(w, r, repo, f, "")
-		return
-	}
-	if err != nil {
-		f.AdvancedOpen = true
-		code, msg, _ := heldRefused(err, http.StatusUnprocessableEntity)
-		w.WriteHeader(code)
-		s.renderMerge(w, r, repo, f, msg)
-		return
-	}
-	changes := mergerule.ReviewChanges(before.Apply(base).Merge, after.Apply(base).Merge)
-	s.forgetMerge(repo)
-	s.forgetRulesFacts(repo) // read under the rules before
-	s.queueRepoChecks(repo)  // open pull requests may change verdict
-	to := repoPath(repo) + "/rules?saved=" + savedRules
-	folders := folderChanges(before.Apply(base), after.Apply(base))
-	if reflect.DeepEqual(before.Merge, after.Merge) && len(folders) == 0 {
-		to += "&unchanged=1"
-	} else {
-		// The Saved line at the top of the page says what changed, with
-		// Undo (undoLineFor), as for a choice saved anywhere else on Rules.
-		to += s.savedChangedQuery(r.Context(), repo, heldBefore, before, after, base)
-	}
-	for _, c := range changes {
-		s.Log.Info("merge rules change", "repo", repo, "by", by, "change", c.Text)
-		to += "&review=" + c.Kind
-	}
-	for _, c := range slices.Concat(mergerule.BrakeChanges(before.Apply(base).Merge, after.Apply(base).Merge), mergerule.SwitchChanges(before.Apply(base).Merge, after.Apply(base).Merge), folders) {
-		s.Log.Info("merge rules change", "repo", repo, "by", by, "change", c.Text)
-	}
-	s.Log.Info("merge rules saved", "repo", repo, "by", by)
-	if merge == nil {
-		if sf, changed := s.handoutChanged(r, repo); changed {
-			// "Use the defaults" with changes not saved yet under "How
-			// work is handed out": the page comes back with them as
-			// sent (still not saved), so this reset never drops them.
-			g := s.newMergeForm(r, repo)
-			g.Saved, g.Unchanged = true, reflect.DeepEqual(before.Merge, after.Merge)
-			g.Changes = changes
-			s.renderRules(w, r, repo, g, sf)
-			return
-		}
-	}
-	if strings.Contains(to, "&changed=") {
-		to += "#saved-line"
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
-}
-
 // savedQueue is merge.queue as saved, the repository's own saved rules
 // (nil: none): "" (not set, the level above's) when they don't set it. It
 // is on no form, so every save that rebuilds the rules keeps it from here,
@@ -1265,123 +872,6 @@ func savedQueue(saved *mergerule.Policy) string {
 		return ""
 	}
 	return saved.Queue
-}
-
-// linesSent says whether a post carries rule lines (n, r1_…, default_…).
-// The Rules page sends none any more (ui design, "Layout (amendment,
-// 2026-11-20)": rule lines are edited only in Customize): a post without
-// them keeps the saved lines exactly (keepLines, keepSavedLines), so it
-// can never drop or loosen a line.
-func linesSent(r *http.Request) bool {
-	return r.PostForm != nil && r.PostForm.Has("n")
-}
-
-// keepLines is p with the rule lines of saved: its lines, its default line
-// (the last one, "everything else") and the preset they came from.
-// Everything else (trusted reviewers, review.*, agent checks, the brake)
-// stays as p has it.
-func keepLines(p, saved mergerule.Policy) mergerule.Policy {
-	p.Rules = slices.Clone(saved.Rules)
-	p.Default = saved.Default
-	p.Preset = saved.Preset
-	return p
-}
-
-// keepSavedLines is p with the rule lines saved in st: the repository's
-// own when it has them, else the ones it follows (st over base), as the
-// page showed them. Called under the settings lock, so a line saved
-// meanwhile (in Customize, another tab) is kept, not overwritten.
-func keepSavedLines(p mergerule.Policy, st settings.Settings, base config.Config) mergerule.Policy {
-	if st.Merge != nil {
-		return keepLines(p, *st.Merge)
-	}
-	return keepLines(p, st.Apply(base).Merge)
-}
-
-// parsePolicy reads the rules form. Blank numbers mean no limit. A post
-// without rule lines (linesSent false) reads as none here: callers put the
-// saved ones back (keepLines, keepSavedLines) before anything is decided
-// or saved.
-func parsePolicy(r *http.Request) (mergerule.Policy, string) {
-	var p mergerule.Policy
-	problem := ""
-	num := func(field string) int {
-		v := strings.TrimSpace(r.PostFormValue(field))
-		if v == "" {
-			return 0
-		}
-		n, err := strconv.Atoi(v)
-		if err != nil && problem == "" {
-			problem = "Type whole numbers for lines, files, people and reviewer agents, or leave them empty."
-		}
-		return n
-	}
-	outcome := func(prefix string) mergerule.Outcome {
-		o := mergerule.Outcome{Kind: r.PostFormValue(prefix + "then")}
-		switch o.Kind {
-		case mergerule.People:
-			o.People = num(prefix + "people")
-		case mergerule.ReviewerAgent:
-			o.Reviewers = num(prefix + "reviewers")
-			if o.Reviewers == 0 && strings.TrimSpace(r.PostFormValue(prefix+"reviewers")) != "" {
-				o.Reviewers = -1 // a typed 0 is out of range (only a blank box means 1)
-			}
-		}
-		return o
-	}
-	n, _ := strconv.Atoi(r.PostFormValue("n"))
-	n = min(max(n, 0), mergerule.MaxRules)
-	for i := 1; i <= n; i++ {
-		pre := fmt.Sprintf("r%d_", i)
-		p.Rules = append(p.Rules, mergerule.Rule{
-			Name: strings.TrimSpace(r.PostFormValue(pre + "name")),
-			When: mergerule.Cond{
-				Touches:  words(r.PostFormValue(pre+"touches"), false),
-				OnlyIn:   words(r.PostFormValue(pre+"only"), false),
-				MaxLines: num(pre + "lines"),
-				MaxFiles: num(pre + "files"),
-				Labels:   words(r.PostFormValue(pre+"labels"), true),
-				CI:       r.PostFormValue(pre + "ci"),
-				Alerts:   r.PostFormValue(pre + "alerts"),
-				OpenedBy: r.PostFormValue(pre + "by"),
-				// Ticked or not: a rule saved with it keeps it, as the
-				// page shows it ticked.
-				OutsidePaths: r.PostFormValue(pre+"outside") != "",
-			},
-			Then: outcome(pre),
-		})
-	}
-	p.Default = outcome("default_")
-	p.Reviewers = words(r.PostFormValue("reviewers"), false)
-	if r.PostFormValue("reviewer_pick") == "1" {
-		// The page with tick boxes: the ticked accounts, then any typed.
-		// An unticked saved account is removed.
-		p.Reviewers = append(slices.Clone(r.PostForm["reviewer"]), p.Reviewers...)
-	}
-	p.Review.OtherPerson = r.PostFormValue("review_other_person") != ""
-	p.AgentChecks = r.PostFormValue("agent_checks") != ""
-	p.Preset = r.PostFormValue("preset")
-	if r.PostFormValue("brake") == "1" {
-		// "Slow merging down": picked, never typed; a value that isn't
-		// one of the choices is refused by Validate.
-		p.MaxPerHour = num("max_per_hour")
-		p.StopAfterBreak = r.PostFormValue("stop_after_break")
-		// "Wait for a fresh base before merging" (#3764): a tick box,
-		// sent only when ticked.
-		on := r.PostFormValue("fresh_base") != ""
-		p.FreshBase = &on
-		// "An approval counts after main is merged in" (#5062): a tick
-		// box in the same form, sent only when ticked.
-		carry := r.PostFormValue("approval_carries_over") != ""
-		p.ApprovalCarriesOver = &carry
-		// "Undo the merge by itself" (#5306), in "When a merge breaks
-		// main": a tick box, sent only when ticked.
-		revert := r.PostFormValue("auto_revert") != ""
-		p.AutoRevert = &revert
-	}
-	// Trusted reviewer accounts aren't part of a preset: typed ones keep
-	// the preset's name (Normalize).
-	return p.Normalize(), problem
 }
 
 // perHourValues are the merges-per-hour choices (mergerule.DefaultMaxPerHour

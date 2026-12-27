@@ -3,13 +3,14 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/safe"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/safe"
 
 	"github.com/mergepace/mergepace/internal/store"
 )

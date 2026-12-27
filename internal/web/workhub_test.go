@@ -3,8 +3,6 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -13,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 func getJSON(t *testing.T, url, key string) (int, map[string]any) {

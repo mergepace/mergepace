@@ -89,9 +89,6 @@ func TestSecurityPageForAdmins(t *testing.T) {
 	if strings.Contains(body, "F9") {
 		t.Error("another repository's finding is listed")
 	}
-	if _, rules := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(rules, `href="/r/acme/app/security"`) {
-		t.Error("Rules › More doesn't link an admin to Security")
-	}
 }
 
 // #5352: anyone but an admin gets the "no access" page and no link, and

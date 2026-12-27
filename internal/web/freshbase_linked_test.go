@@ -2,12 +2,7 @@ package web
 
 import (
 	"context"
-	"html"
-	"net/http"
-	"net/url"
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
@@ -157,77 +152,4 @@ func TestLinkedFoldersUnderLevels(t *testing.T) {
 			t.Fatal("levels unread: want every folder")
 		}
 	})
-}
-
-// On Rules › Merge safety: empty by default; a group added saves at once
-// (stricter); one removed asks "Looser:" first; a list that can't be used
-// is refused; under a lock it is shown and can't be changed (#920).
-func TestRulesLinkedFolders(t *testing.T) {
-	t.Parallel()
-	srv, app, _, c := signedInMergeSite(t)
-	page := func() string { _, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); return b }
-	form := func(from, lines string) url.Values {
-		v := pageForm(t, from)
-		v.Set("action", "save")
-		v.Set("linked_folders", lines)
-		return v
-	}
-	saved := func() []string { return app.Settings.Config("acme/app").Merging.LinkedFolders }
-
-	empty := page()
-	if !strings.Contains(empty, "Folders that belong together") || pageForm(t, empty).Get("linked_folders") != "" {
-		t.Fatalf("not on the page, or not empty by default:\n%s", empty)
-	}
-	if resp, b := sendMerge(t, c, srv.URL, form(empty, " backend/migrations/ +backend/db\r\n")); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("a group added: %d\n%s", resp.StatusCode, b)
-	}
-	if got := saved(); !slices.Equal(got, []string{linkedLine}) {
-		t.Fatalf("saved %q, want %q", got, linkedLine)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Merge != nil {
-		t.Errorf("only the folders changed, but the server's rules were saved as the repository's own")
-	}
-	if !strings.Contains(page(), "1 group of folders that count as one") {
-		t.Errorf("the row doesn't say the group is on")
-	}
-	if resp, b := sendMerge(t, c, srv.URL, form(page(), "backend/db")); resp.StatusCode < 400 || !strings.Contains(b, "Nothing was saved") || !strings.Contains(b, "names one folder") {
-		t.Fatalf("one folder on a line: %d\n%s", resp.StatusCode, b)
-	}
-	resp, b := sendMerge(t, c, srv.URL, form(page(), ""))
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(html.UnescapeString(b), "Looser: the folders in "+linkedLine+" no longer count as one") {
-		t.Fatalf("a group removed: %d\n%s", resp.StatusCode, b)
-	}
-	if got := saved(); !slices.Equal(got, []string{linkedLine}) {
-		t.Fatalf("removed unconfirmed: %q", got)
-	}
-	if resp, b := sendMergeConfirmed(t, c, srv.URL, form(page(), "")); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("confirmed: %d\n%s", resp.StatusCode, b)
-	}
-	if got := saved(); len(got) != 0 {
-		t.Fatalf("removed, still %q", got)
-	}
-}
-
-// Under a lock on the merge rules the list in force is shown and can't be
-// changed, on the page or by a post (#920).
-func TestRulesLinkedFoldersLocked(t *testing.T) {
-	t.Parallel()
-	srv, app, _, fl, _ := levelsSite(t)
-	app.Settings.Base.Merging.LinkedFolders = []string{linkedLine}
-	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: levelsMerges, Lock: levels.Locked})
-	app.LevelsChanged()
-	page := html.UnescapeString(getPage(t, srv.URL))
-	if !regexp.MustCompile(`<textarea[^>]*name="linked_folders"[^>]* disabled>` + regexp.QuoteMeta(linkedLine) + `</textarea>`).MatchString(page) {
-		t.Fatalf("not shown as locked:\n%s", page)
-	}
-	v := pageForm(t, page)
-	v.Set("action", "save")
-	v.Set("linked_shown", linkedLine)
-	v.Set("linked_folders", "")
-	if resp, b := sendMergeConfirmed(t, noFollow(), srv.URL, v); resp.StatusCode < 400 || !strings.Contains(b, "Nothing was saved") {
-		t.Fatalf("under the lock: %d\n%s", resp.StatusCode, b)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.LinkedFolders != nil {
-		t.Fatalf("saved %q under the lock", *st.LinkedFolders)
-	}
 }

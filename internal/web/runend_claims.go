@@ -2,9 +2,10 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/interrupted"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/interrupted"
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"

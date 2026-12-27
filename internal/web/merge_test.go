@@ -4,6 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -19,20 +32,6 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
-	"html"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 )
 
 func mergeSite(t *testing.T) (*httptest.Server, *Server, *prHost) {
@@ -52,16 +51,6 @@ func mergeSite(t *testing.T) (*httptest.Server, *Server, *prHost) {
 	app.Settings = &settings.Store{Base: cfg}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, ConfigFor: byName(app.Settings), Now: time.Now}
 	app.APIToken = "tok"
-	// Rules builds aren't kept between loads here (#4200): the page tests
-	// that count reads, or change what the page reads in the fakes without
-	// an event, expect each load to read afresh. rulesSavedSite turns
-	// keeping back on.
-	app.rulesFlights.keep = -1
-	// A first load of Rules waits for its whole build, not the page's
-	// quick wait: on a busy CI runner the build can take longer, and the
-	// page tests would then see "still reading" instead of the page.
-	// Tests of that state set a short rulesWait themselves.
-	app.rulesWait = time.Minute
 	// The saved log of keys' claims, empty: a server with a database sets
 	// it with AgentClaimed, and the server-wide access key's approvals read
 	// it (#1633). Tests that need it missing set it to nil.
@@ -111,16 +100,6 @@ func canMerge(t *testing.T, srv string, pr int) (int, map[string]any) {
 	return post(t, srv+"/api/v1/can-merge", "tok", `{"repo":"acme/app","pr":`+fmtInt(pr)+`}`)
 }
 
-func rulesForm(rules ...url.Values) url.Values {
-	v := url.Values{"n": {fmtInt(len(rules))}, "default_then": {"people"}, "default_people": {"1"}}
-	for i, r := range rules {
-		for k, vals := range r {
-			v["r"+fmtInt(i+1)+"_"+k] = vals
-		}
-	}
-	return v
-}
-
 func sendMerge(t *testing.T, c *http.Client, site string, v url.Values) (*http.Response, string) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, site+"/r/acme/app/settings/merge", strings.NewReader(v.Encode()))
@@ -133,26 +112,6 @@ func sendMerge(t *testing.T, c *http.Client, site string, v url.Values) (*http.R
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
-}
-
-// sendMergeConfirmed is sendMerge for a save of looser rules: when the page
-// lists "Looser:" lines first (409, "Use it"), it presses "Use it" with
-// those lines, as a person does.
-func sendMergeConfirmed(t *testing.T, c *http.Client, site string, v url.Values) (*http.Response, string) {
-	t.Helper()
-	resp, b := sendMerge(t, c, site, v)
-	m := regexp.MustCompile(`name="confirm" value="([^"]*)">\s*<input type="hidden" name="looser_action" value="([^"]*)">`).FindStringSubmatch(b)
-	if resp.StatusCode != http.StatusConflict || m == nil {
-		return resp, b
-	}
-	w := url.Values{}
-	for k, vals := range v {
-		w[k] = vals
-	}
-	w.Set("action", "confirm_looser")
-	w.Set("looser_action", m[2])
-	w.Set("confirm", html.UnescapeString(m[1]))
-	return sendMerge(t, c, site, w)
 }
 
 // signedInMergeSite is mergeSite with GitHub sign-in and the GitHub App
@@ -173,17 +132,6 @@ func signedInMergeSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.
 	mountApp(t, srv, app)
 	browser, _ := signIn(t, srv, "good")
 	return srv, app, h, browser
-}
-
-// tryBox returns the "Pull request #" input of the Try it form.
-func tryBox(t *testing.T, body string) string {
-	t.Helper()
-	i := strings.Index(body, `<input id="try-pr"`)
-	if i < 0 {
-		t.Fatalf("no Try it box:\n%s", body)
-	}
-	j := strings.Index(body[i:], ">")
-	return body[i : i+j+1]
 }
 
 func testCanMergeIgnoresChangesAsked(t *testing.T, trusted bool) {

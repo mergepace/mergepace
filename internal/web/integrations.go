@@ -506,7 +506,6 @@ func (s *Server) integrationEvent(c integrationCall, kind, detail string) {
 	if s.Events != nil {
 		s.Events.Add(events.Event{Repo: c.repo, Kind: kind, Agent: c.who, Detail: c.spec.Title + ": " + detail})
 	}
-	s.dropRules(c.repo) // Rules shows the connection: no page kept from before it
 	if c.spec.Area == integration.AreaTaskSource && kind != eventIntegrationTested && s.Router != nil {
 		s.Router.Invalidate(c.repo) // its tasks come, change or go now, not in a minute
 	}
@@ -1594,8 +1593,6 @@ type errorToolCard struct {
 func errorToolRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPart(s, w, r) }))
 	mux.Handle("POST /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPress(s, w, r) }))
-	mux.Handle("GET /r/{owner}/{name}/"+errorsQuestionPost, s.ui(func(w http.ResponseWriter, r *http.Request) { errorsPart(s, w, r) }))
-	mux.Handle("POST /r/{owner}/{name}/"+errorsQuestionPost, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { saveErrorsQuestion(s, w, r) }))
 }
 
 // errorToolConnection is repo's connection to its error tool, nil when it

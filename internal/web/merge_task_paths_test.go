@@ -2,9 +2,10 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/events"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
 )
 
 // A merge decision reads the task's Paths from its saved first claim

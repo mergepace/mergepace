@@ -4,13 +4,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 func TestMergeCheckFollowsEvents(t *testing.T) {
@@ -103,8 +101,8 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 	h.mu.Unlock()
 	send("pull_request", `{"action":"synchronize",`+repo+`,"pull_request":{"number":42,"state":"open","head":{"ref":"claude/x"}}}`)
 	waitUntil(t, "the check to be turned off", func() bool { return app.checkOff("acme/app") })
-	if _, body := get(t, noFollow(), srv.URL+"/r/acme/app/rules"); !strings.Contains(body, "GitHub refused Mergepace's check") {
-		t.Fatalf("the rules page doesn't say the check was refused (off=%v, posts %v)\n%s", app.checkOff("acme/app"), posts(), body)
+	if _, body := get(t, noFollow(), srv.URL+"/r/acme/app/merging"); !strings.Contains(html.UnescapeString(body), "GitHub refuses Mergepace's check here.") {
+		t.Fatalf("Merging doesn't say the check was refused (off=%v, posts %v)\n%s", app.checkOff("acme/app"), posts(), body)
 	}
 }
 
@@ -162,10 +160,10 @@ func TestMergeCheckRetriesAndRunsOnePerPR(t *testing.T) {
 
 	// Tightening the rules checks open pull requests again.
 	before := posts()
-	v := rulesForm()
-	v.Set("action", "save")
+	c := noFollow()
+	v := customizeFields(t, customizePage(t, c, srv.URL))
 	v.Set("default_then", "never")
-	if resp, _ := sendMerge(t, noFollow(), srv.URL, v); resp.StatusCode != http.StatusSeeOther {
+	if resp, _ := postCustomize(t, c, srv.URL, v, "save"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save: %d", resp.StatusCode)
 	}
 	wait(before + 1)
@@ -174,30 +172,5 @@ func TestMergeCheckRetriesAndRunsOnePerPR(t *testing.T) {
 	h.mu.Unlock()
 	if !strings.Contains(last, "failure") {
 		t.Fatalf("after tightening the rules: %s", last)
-	}
-}
-
-// While the repository's ID can't be read, the rules form says so
-// (mergeFormFor), and a redraw with no problem of its own (a preview, Add)
-// keeps that text rather than clearing it.
-func TestRenderMergeKeepsIDUnknownText(t *testing.T) {
-	t.Parallel()
-
-	_, app := settingsSite(t)
-	withRepoIDs(app, &repoIDHost{})
-	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil)
-	f := app.mergeFormFor(r, "acme/app", true)
-	if f.Problem != settings.ErrRepoIDUnknown.Error() {
-		t.Fatalf("form problem %q", f.Problem)
-	}
-	w := httptest.NewRecorder()
-	app.renderMerge(w, r, "acme/app", f, "")
-	if f.Problem != settings.ErrRepoIDUnknown.Error() || !strings.Contains(w.Body.String(), html.EscapeString(settings.ErrRepoIDUnknown.Error())) {
-		t.Fatalf("after a redraw: problem %q\n%s", f.Problem, w.Body.String())
-	}
-	// A problem of the redraw's own replaces it.
-	app.renderMerge(httptest.NewRecorder(), r, "acme/app", f, "Only the repository's admins can change its merge rules.")
-	if !strings.HasPrefix(f.Problem, "Only the repository's admins") {
-		t.Fatalf("own problem: %q", f.Problem)
 	}
 }

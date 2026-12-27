@@ -3,12 +3,13 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // #1073: the Connect page lists each waiting worker with who its agents

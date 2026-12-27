@@ -60,7 +60,6 @@ func mergingRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/merging", s.ui(leanPage(s, drawMerging)))
 	// The rule lines (customize.go), and the pages Rules had.
 	mux.Handle("GET /r/{owner}/{name}/merging/rules", s.ui(s.customizePage))
-	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
 	for _, old := range []string{"customize", "merge", "loaded"} {
 		mux.Handle("GET /r/{owner}/{name}/rules/"+old, s.ui(rulesPartMoved(s, old)))
 	}
@@ -96,10 +95,6 @@ func rulesPartMoved(s *Server, old string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		repo, ok := s.pathRepo(w, r)
 		if !ok {
-			return
-		}
-		if old == "merge" && isHX(r) && r.Header.Get("HX-Boosted") == "" {
-			s.changeMergeShow(w, r) // as rulesPageQuick
 			return
 		}
 		to := mergingAt(repo, map[string]string{"customize": "folders", "merge": "level", "loaded": "eng"}[old])

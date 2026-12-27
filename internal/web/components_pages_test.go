@@ -19,8 +19,6 @@ func TestPagesUseSharedComponents(t *testing.T) {
 		max  int
 	}{
 		{"templates/customize.html", 0},
-		{"templates/changemerge.html", 0},
-		{"templates/settings.html", 0},
 	} {
 		b, err := os.ReadFile(c.file)
 		if err != nil {

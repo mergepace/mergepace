@@ -1,12 +1,13 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/agenttoken"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
 )
 
 // A pause with an "until" ends by itself then, once, with an event.

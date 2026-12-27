@@ -580,8 +580,7 @@ type Server struct {
 	baseReads    map[string]baseEntry                                       // "repo#pr" → the last read of when its base branch changed (under mu, see keepBaseRead)
 	checks       *checkQueue                                                // the merge rules check (see check.go)
 	requires     *listcache.LRU[string, requireEntry]                       // repo → is the check required (under mu)
-	rulesFlights rulesFlightSet                                             // the Rules page's builds under way, by repository and viewer (rulesquick, merge.go)
-	rulesWait    time.Duration                                              // how long a first load of Rules waits for its build; 0 is rulesQuickWait (tests set it)
+	soons        soonSet                                                    // every page's builds behind their frame (levelpages_pages.go)
 	rulesFacts   rulesFactsIndex                                            // repo, then pr → the Rules page's last read of its facts (a lock per repository, see rulesprs.go)
 	repoLists    map[string]*repoListEntry                                  // person → last list of repositories (under mu, see repos.go)
 	frameSetups  map[string]*frameSetup                                     // repo → last Setup numbers for the page frame (under mu, see hoststate.go)
@@ -700,7 +699,6 @@ type Server struct {
 	// teamFacts is the Agents page's saved git-host facts per repository (teamsnap.go).
 	teamFacts snapCache[teamPageFacts]
 	// rulesFacts is the Rules page's saved git-host facts per repository (rulessnap.go).
-	rulesSnapFacts snapCache[rulesPageFacts]
 	// readTeamFactsFn replaces the read of those facts (tests).
 	readTeamFactsFn func(ctx context.Context, repo string) (teamPageFacts, bool)
 	// readReportFacts replaces the router read of those facts (tests).
@@ -1070,14 +1068,12 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"work":            {"templates/worksources.html", "templates/integration_fields.html"},
 	"admin":           nil,
 	"operator":        nil,
-	"settingspage":    nil,
+	"settingspage":    {"templates/digestcard.html", "templates/integration_fields.html"},
 	"devparts":        nil,
 	"devmessages":     nil,
 	"merging":         {"templates/mergingparts.html"},
-	"rules":           {"templates/mergingparts.html", "templates/digestcard.html", "templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"customize":       nil,
-	"changemerge":     nil,
 	"invite":          nil,
 	"levels":          {"templates/people.html", "templates/integration_fields.html"},
 	"checking":        nil,
@@ -1282,16 +1278,12 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
 	mux.Handle("GET /r/{owner}/{name}/report.json", s.ui(s.reportJSON))
-	s.levelPagesRoutes(mux)                                               // the organization's page (levelpages.go)
-	mergingRoutes(s, mux)                                                 // mergingpage.go
-	mux.Handle("GET /r/{owner}/{name}/rules/fold", s.ui(s.rulesFoldPart)) // rulesparts.go
-	// The Rules pickers: folders and labels from the code host (pickers.go).
+	s.levelPagesRoutes(mux) // the organization's page (levelpages.go)
+	mergingRoutes(s, mux)   // mergingpage.go
+	oldRulesRoutes(s, mux)  // what the old Rules page called (oldrules.go)
 	// Customize your rules (customize.go): the lines as sentences, picked.
-	mux.Handle("GET /r/{owner}/{name}/rules/more", s.ui(s.rulesMorePart))
 	mux.Handle("POST /r/{owner}/{name}/rules/customize", s.settingsUI(s.saveCustomize))
 	mux.Handle("POST /r/{owner}/{name}/rules/undo", s.settingsUI(s.undoRules))
-	// "Which pull requests come from agents" (rules.go): saved at once.
-	mux.Handle("POST /r/{owner}/{name}/rules/agents", s.settingsUI(s.saveAgentPRs))
 	// Rules › Principles (rulesprinciples.go): saved at once.
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
