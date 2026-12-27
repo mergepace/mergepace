@@ -509,7 +509,12 @@ var defs = append([]Def{
 	{Setting: AgentDetection, Name: "Which pull requests come from agents", Today: "Agents.BranchPrefixes, Agents.Authors",
 		allowed:     "a list of branch prefixes and a list of accounts",
 		StricterWay: "more prefixes and accounts: repositories can only add", zero: Detection{},
-		combine: func(floor, v any) any { return addDetection(floor.(Detection), v.(Detection)) }},
+		combine: func(floor, v any) any { return addDetection(floor.(Detection), v.(Detection)) },
+		// The prefixes and accounts today's form refused (#1486).
+		strict: func(v any) error {
+			d := v.(Detection)
+			return viaSettings(func(st *settings.Settings) { st.AgentBranchPrefixes, st.AgentAuthors = d.BranchPrefixes, d.Authors })
+		}},
 	{Setting: Mode, Name: "Mode", Today: "Settings.Mode",
 		allowed:     "watch_only, hand_out_work or full",
 		StricterWay: "Watch only, then Hand out work, then Full: repositories can only move towards Watch only", zero: "",

@@ -194,3 +194,28 @@ func TestEveryDefSaysWhatIsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// The branch prefixes and accounts of agent_detection are checked as today's
+// settings check them: one Mergepace can't use is refused, at every level.
+func TestValidateAgentDetection(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		d    Detection
+		want string
+	}{
+		{Detection{BranchPrefixes: []string{"bot/", "/bad"}}, `The branch prefix "/bad" can't be used`},
+		{Detection{BranchPrefixes: []string{"has space/"}}, `The branch prefix "has space/" can't be used`},
+		{Detection{Authors: []string{"not a name"}}, `The account "not a name" can't be used`},
+	} {
+		for _, ref := range []Ref{orgRef, repoRef} {
+			err := (Level{Ref: ref, Settings: one(AgentDetection, set(c.d))}).Validate()
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%+v at %v: %v, want %q", c.d, ref, err, c.want)
+			}
+		}
+	}
+	good := Detection{BranchPrefixes: []string{"bot/"}, Authors: []string{"my-agent[bot]"}}
+	if err := (Level{Ref: repoRef, Settings: one(AgentDetection, set(good))}).Validate(); err != nil {
+		t.Errorf("%+v: %v", good, err)
+	}
+}
