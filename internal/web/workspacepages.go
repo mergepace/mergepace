@@ -84,11 +84,14 @@ func oldProjectsPage(s *Server) http.HandlerFunc {
 	}
 }
 
+// movedTo sends an old address on. For now only (303): a browser keeps a
+// permanent redirect, and would go on to a page that an older version, put
+// back, doesn't have.
 func movedTo(w http.ResponseWriter, r *http.Request, to string, q url.Values) {
 	if len(q) > 0 {
 		to += "?" + q.Encode()
 	}
-	http.Redirect(w, r, to, http.StatusMovedPermanently)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // answerLevelPart answers a press made with script in place: the groups, the
