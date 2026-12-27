@@ -259,7 +259,11 @@ Language models that recovery asks to explain stuck work (area `model`,
 [design](design/recovery/README.md)) are adapters in `internal/model`: each
 has `Ask` and `Test`, registers in `model.Registry`, and passes the model kit
 `internal/model/modeltest` on top of the conformance kit. Today:
-`openaicompat` (any chat-completions API) and `anthropic`. See
+`anthropic`, `openai` and `groq` (each a thin adapter that gives the shared
+`openaicompat` call its own address, and its reply-limit name through
+`openaicompat.Flavor`), and `openaicompat` itself for any other
+chat-completions API. An adapter may say where it sits in the provider list
+(`model.Ranked`); the rest come last. See
 [Model connections](guide/reference/model-connections.md).
 
 People signing in with their company (area `identity`) go through one

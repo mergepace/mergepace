@@ -117,6 +117,9 @@ type addAgentsData struct {
 	RoutineRoles []string
 	// RoutineServes is RoutineRoles in plain words: "builders and reviewers".
 	RoutineServes string
+	// ModelKeyHref is where a key for the AI helper is added (the
+	// workspace's model-key page), "" when the repository isn't known.
+	ModelKeyHref string
 	// OtherOpen is true when the page was opened for one of the other ways
 	// (a link with where, role or the CI choices), so its steps show.
 	OtherOpen bool
@@ -172,6 +175,9 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		a.Where = whereCI
 	}
 	a.For = q.Get("role")
+	if owner, _, ok := strings.Cut(d.Repo, "/"); ok && owner != "" {
+		a.ModelKeyHref = modelKeyPage(url.PathEscape(owner))
+	}
 	if st, _ := r.Context().Value(routineStateKey{}).(*routineState); st != nil {
 		a.For = st.Values["role"]
 	}
