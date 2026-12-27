@@ -34,6 +34,13 @@ func (d kindStartsDB) KindsOnHead(_ context.Context, repo string, pr int, head s
 	return out, nil
 }
 
+// databaseStart is s-00000000e1, a Database reviewer start on pull
+// request 42's head abc123 through launcher l-1, made a minute ago.
+func databaseStart() launcher.Start {
+	return launcher.Start{ID: "s-00000000e1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleReviewer, Rule: "review_kind", Kind: "Database",
+		PR: 42, Head: "abc123", At: time.Now().Add(-time.Minute), Result: launcher.ResultSent}
+}
+
 // kindStartApp is startInfoApp's server with the Database kind in force
 // for acme/app, and s-00000000e1 a reviewer start made for it on pull
 // request 42's head abc123, beside the general reviewer's s-00000000a1. A
@@ -41,8 +48,7 @@ func (d kindStartsDB) KindsOnHead(_ context.Context, repo string, pr int, head s
 func kindStartApp(t *testing.T) (*Server, *kindStartsDB) {
 	t.Helper()
 	_, app, db, _ := startInfoApp(t)
-	db.starts = append(db.starts, launcher.Start{ID: "s-00000000e1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleReviewer, Rule: "review_kind", Kind: "Database",
-		PR: 42, Head: "abc123", At: time.Now().Add(-time.Minute), Result: launcher.ResultSent})
+	db.starts = append(db.starts, databaseStart())
 	kdb := &kindStartsDB{db}
 	app.Launch.Store = kdb
 	app.Settings = &settings.Store{Base: app.Router.Config}

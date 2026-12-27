@@ -4,10 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/approvals"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -22,8 +20,7 @@ func kindKeySite(t *testing.T, advice bool) (*Server, *prHost, func(int) map[str
 	srv, app, h := mergeSite(t)
 	db := withReviewerKey(t, app, "octo", 1)
 	db.mu.Lock()
-	db.starts = append(db.starts, launcher.Start{ID: "s-00000000e1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleReviewer, Rule: "review_kind", Kind: "Database",
-		PR: 42, Head: "abc123", At: time.Now().Add(-time.Minute), Result: launcher.ResultSent})
+	db.starts = append(db.starts, databaseStart())
 	db.mu.Unlock()
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
 		st.Kinds = []reviewkinds.Kind{{Name: "Database", Files: []string{"web/**"}, Text: "Locks on large tables.", Size: reviewkinds.SizeStandard, Advice: advice}}
@@ -219,4 +216,3 @@ func hasFact(facts []message.Fact, mark rune, text string) bool {
 	}
 	return false
 }
-

@@ -936,16 +936,7 @@ func (db *DB) LoadApprovals(ctx context.Context, now time.Time) ([]approvals.App
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (approvals.Approval, error) {
-		var a approvals.Approval
-		var answers []byte
-		if err := row.Scan(&a.Repo, &a.PR, &a.SHA, &a.Agent, &a.At, &a.TokenNonce, &a.MakerID, &a.Group, &a.Base, &a.RulesVersion, &answers, &a.Kind); err != nil {
-			return a, err
-		}
-		list, err := readAnswers(answers)
-		a.Principles = list
-		return a, err
-	})
+	return pgx.CollectRows(rows, scanApproval)
 }
 
 // Approvals is the approvals.Backend on db (#919): every approval is
@@ -961,7 +952,7 @@ var _ approvals.Backend = (*ApprovalRows)(nil)
 // approvalColumns are the approvals columns as scanApproval reads them.
 // base is "" for an approval saved before bases were recorded (#1631);
 // principles is the reviewer's principle answers (#3723), [] when none;
-// kind is the kind of reviewer it was given as (#1234), '' for the general one.
+// kind is the kind of reviewer it was given as (#1234), ” for the general one.
 const approvalColumns = `repo, pr, sha, agent, at, token_nonce, maker_id, setup_group, base, rules_version, principles, kind`
 
 func scanApproval(row pgx.CollectableRow) (approvals.Approval, error) {
