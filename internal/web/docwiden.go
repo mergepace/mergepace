@@ -13,6 +13,7 @@ package web
 // isn't read (as before), never a connection reading more.
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -213,4 +215,71 @@ func levelWiden(ctx context.Context, s *Server, r *http.Request, c *levelCall, d
 		return http.StatusServiceUnavailable, why + " The document was added, but nothing reads it: remove it, then try again."
 	}
 	return code, why
+}
+
+// docsUnreadAct is the press of Remove beside one entry a connection may
+// read, on its form.
+const docsUnreadAct = "docs-unread"
+
+// docsReadsRepos is the most repositories whose documents are read to
+// title the entries: past it, an entry may show without a title.
+const docsReadsRepos = 20
+
+// docsReads are the rows of what conn, the workspace's connection to name,
+// may read (docconnect.ReadsOf): titled by a document on the workspace's
+// Rules or a served repository's (the first docsReadsRepos), read from the
+// database only, each with Remove. noReads says it reads nothing when it
+// lists nothing.
+func docsReads(ctx context.Context, s *Server, c *levelCall, name string, conn store.Connection, post string) (rows []uiRow, noReads string) {
+	src, ok := sources.Default.Lookup(name)
+	through, ok2 := sources.ThroughOf(src)
+	if !ok || !ok2 {
+		return nil, ""
+	}
+	var refs []agentrules.Reference
+	if db := s.referenceStore(); db != nil {
+		add := func(level, at string) {
+			if got, err := db.References(ctx, level, at); err == nil {
+				for _, x := range got {
+					refs = append(refs, x.Reference)
+				}
+			}
+		}
+		add(store.RefLevelOrganization, store.RefAt(c.target.Owner, c.ref.ID))
+		for _, repo := range conn.MayServe[:min(len(conn.MayServe), docsReadsRepos)] {
+			add(store.RefLevelRepository, repo)
+		}
+	}
+	for _, e := range docconnect.ReadsOf(through, conn, refs) {
+		rows = append(rows, uiRow{Title: cmp.Or(e.Title, e.Entry), Line: e.Line(),
+			Action: &uiAction{Label: docconnect.RemoveLabel, Post: post, Plain: true, Aria: docconnect.RemoveLabel + " " + e.Entry,
+				Fields: []uiField{{Name: "act", Value: docsUnreadAct}, {Name: "integration", Value: name}, {Name: "key", Value: e.Key}, {Name: "entry", Value: e.Entry}}}})
+	}
+	if len(rows) == 0 {
+		noReads = src.Spec().Title + " reads nothing yet. Add a document on Rules, and let it read it there."
+	}
+	return rows, noReads
+}
+
+// docsUnread is Remove beside one entry: the connection, saved through the
+// workspace's integrations API (which checks who may and records it),
+// without that entry. Narrowing never asks first.
+func docsUnread(s *Server, w http.ResponseWriter, r *http.Request, slug, wsName string, spec integration.Spec, conn store.Connection, found bool, show func(int, orgResult)) {
+	key, entry := r.PostFormValue("key"), strings.TrimSpace(r.PostFormValue("entry"))
+	src, _ := sources.Default.Lookup(spec.Name)
+	through, ok := sources.ThroughOf(src)
+	var scope map[string]string
+	if ok && found {
+		scope, ok = docconnect.Without(through, conn, key, entry)
+	}
+	if !ok || !found {
+		show(http.StatusConflict, orgResult{docs: &docsPosted{name: spec.Name, failed: "Nothing was removed: " + spec.Title + " no longer lists that. Reload the page to see what it reads now."}})
+		return
+	}
+	body := map[string]any{"options": conn.Options, "scope": scope}
+	if ans := callWorkspaceIntegration(s, r, slug, spec.Name, http.MethodPut, body, access.Connect, s.putIntegration); ans.Code >= 300 {
+		show(ans.Code, orgResult{docs: &docsPosted{name: spec.Name, failed: "Nothing was removed. " + ans.Error}})
+		return
+	}
+	show(http.StatusOK, orgResult{docs: &docsPosted{name: spec.Name, done: spec.Title + " for " + wsName + " no longer reads " + entry + ". Documents there stop being read."}})
 }

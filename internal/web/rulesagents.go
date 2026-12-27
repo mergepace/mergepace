@@ -245,12 +245,12 @@ type agentRulesView struct {
 	Confirm                                  string
 	// AskTitle and UseLabel are the question's line and yes button when
 	// they aren't the usual ones ("Let it read this document").
-	AskTitle, UseLabel                       string
-	NoSignIn                                 bool // adding references needs sign-in
-	Warning, Order                           string
-	MaxRules, MaxRefs                        int
-	MaxChars, MaxBlockChars                  int
-	Chars                                    int // the level's characters so far
+	AskTitle, UseLabel      string
+	NoSignIn                bool // adding references needs sign-in
+	Warning, Order          string
+	MaxRules, MaxRefs       int
+	MaxChars, MaxBlockChars int
+	Chars                   int // the level's characters so far
 
 	// Add a skill (#179): its folder, name, when and roles, as posted.
 	NewSkillAddress, NewSkillName, NewSkillWhen string
