@@ -400,7 +400,7 @@ func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) {
 			what := strings.ToLower(FailsName(l.Block.Fails()))
 			switch {
 			case l.OffUntilPicked:
-				what = "off until you pick its folder"
+				what = "off until you give the text to look for"
 			case !l.Block.IsPrinciple():
 				what = "only told, and the merge rule for risky files goes on"
 			}

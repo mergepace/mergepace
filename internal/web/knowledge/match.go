@@ -54,7 +54,9 @@ func Match(words string) (o Offer, ok bool) {
 	case testWords.MatchString(words):
 		return packed(agentrules.PackTests, principles.CodeWithoutTests)
 	case docWords.MatchString(words):
-		return packed(agentrules.PackDocs, principles.CodeWithoutDocs)
+		// No ready-made rule: which docs describe a change depends on the
+		// repository, so the reviewer decides.
+		return Offer{}, false
 	case smallWords.MatchString(words):
 		return packed(agentrules.PackSmall, principles.MaxLines)
 	case taskWords.MatchString(words):

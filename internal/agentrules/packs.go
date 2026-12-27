@@ -32,8 +32,8 @@ type PackLine struct {
 	// Says is what it checks and what happens, in plain words, as the pack
 	// line shows it.
 	Says string
-	// OffUntilPicked: added switched off (Advise) until a person picks a
-	// folder on Rules; Says tells how.
+	// OffUntilPicked: added switched off (Advise) until a person gives the text to
+	// look for on Rules; Says tells how.
 	OffUntilPicked bool
 	// RiskyFilesRule: it points to the merge rule for risky files, which
 	// adding the pack turns on when it is off (a stricter change).
@@ -66,10 +66,10 @@ func Packs() []Pack {
 				Text: "Changes to risky files (secrets, migrations, CI, sign-in, the rules for agents) are not merged until the strong reviewer approves. This is the merge rule for risky files."},
 				Says:           "Risky files need the strong reviewer: it points to the merge rule, which is turned on when it was off.",
 				RiskyFilesRule: true},
-			{Block: rule("Outside calls in one place",
-				"Calls to other services go through one folder. Don't add new network calls anywhere else.",
-				principles.Check{Kind: principles.AddsPattern, Pattern: "net/http"}, Advise),
-				Says:           "No new outside calls outside a folder you pick: checked by a rule. Warn once it is on; off until you pick the folder (Edit it, tick the folder under Except in, and set it to Warn).",
+			{Block: Block{Title: "Outside calls in one place",
+				Text:      "Calls to other services go through one folder. Don't add new network calls anywhere else.",
+				Principle: Principle{CheckedBy: ByReviewer, WhenFails: Advise}},
+				Says:           "Calls to other services go through one place: off until you give the text that shows a call in your code (Edit it, type the text to look for, and set it to Warn).",
 				OffUntilPicked: true},
 		}},
 		{PackSmall, "Small pull requests", []PackLine{
@@ -89,10 +89,8 @@ func Packs() []Pack {
 				Says: "Code changed without tests: checked by a rule. Send back."},
 		}},
 		{PackDocs, "Docs in step", []PackLine{
-			{Block: rule("Docs change with code", "When code changes, the docs that describe it change in the same pull request.",
-				principles.Check{Kind: principles.CodeWithoutDocs, Paths: []string{"docs/**", "**/*.md"}}, Warn,
-				"src/**", "lib/**", "app/**", "cmd/**", "internal/**", "pkg/**"),
-				Says: "Code in src, lib, app, cmd, internal or pkg changed without a docs change: checked by a rule. Warn. Edit it to pick your own folders."},
+			{Block: reviewer("Docs change with code", "When a change alters what someone sees, sets up, calls or runs, the docs that describe it change in the same pull request."),
+				Says: "A change that alters what someone sees, sets up, calls or runs comes with a change to the docs that describe it: checked by the reviewer. Warn."},
 			{Block: reviewer("No doc left wrong", "The reviewer checks that no document is left wrong by the change."),
 				Says: "No doc is left wrong: checked by the reviewer. Warn."},
 		}},
