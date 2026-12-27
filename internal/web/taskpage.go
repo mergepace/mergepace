@@ -703,7 +703,10 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.AgentChecks = agentChecksOn(ctx, s, r, repo, pr)
 	}
 	if pr > 0 {
-		v.MustRead = mustReadOn(s, repo, pr)
+		var reading bool
+		if v.MustRead, reading = whatWasRead(ctx, s, repo, task, pr); reading {
+			v.Loading = true
+		}
 	}
 
 	// For engineers.
