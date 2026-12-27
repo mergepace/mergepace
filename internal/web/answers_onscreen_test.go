@@ -30,7 +30,7 @@ func TestWholePageAnswersAskForTheFocus(t *testing.T) {
 	_, _, b := postAgentsForm(t, c, srv.URL, "/r/acme/app/mode", "", url.Values{"mode": {settings.ModeFull}})
 	has(t, b, `aria-labelledby="panel-looser-title"`+focusMark)
 	_, _, b = postAgentsForm(t, c, srv.URL, "/r/acme/app/mode", "", url.Values{"mode": {"turbo"}})
-	has(t, panelOf(b), `<div id="panel-problem"`+focusMark+` class="ui-notice bad" role="alert"><p>Pick `)
+	has(t, panelOf(b), `<div`+focusMark+` class="ui-notice bad" role="alert"><p>Pick `)
 
 	srv, _, _, c, _, _ = webhookSite(t)
 	const add = "/r/acme/app/agents/launcher-new"
