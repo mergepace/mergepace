@@ -127,9 +127,13 @@ func notRunNote(c store.AgentCheck) string {
 // works the pull request's merge check out again.
 func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	r = freshListAnswer(r)  // it changes the list of pull requests: read it again
-	w = s.hxRulesBody(w, r) // from the page: the Rules body comes back, not a reload
+	w = s.hxRulesBody(w, r) // from Merging: its body comes back, not a reload
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
+		return
+	}
+	if fromOldRules(r) {
+		movedOn(w, r, mergingPath(repo)) // the old Rules page's: nothing is saved
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
@@ -202,7 +206,6 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("agent check marked not run here", "repo", repo, "pr", pr, "head", p.Head.SHA, "check", name, "by", by)
 	s.forgetPR(repo, pr)
 	s.dropRulesFacts(repo, pr)
-	rulesSnap.stale(s, repo)
 	s.queueCheck(repo, pr)
 	if r.Header.Get("HX-Target") == "agent-checks" { // on its page or panel: the checks as saved now
 		checks := &agentChecksView{Head: p.Head.SHA, List: s.rulesRowChecks(ctx, repo, pr, p.Head.SHA), MayMark: true}

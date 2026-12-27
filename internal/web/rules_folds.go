@@ -8,10 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -23,40 +21,10 @@ import (
 // folds are the ones settings.html and rules.html draw; their ids are the
 // deep links (#more-<item>) other pages can point to.
 
-// MoreValue is the summary line of the fold item: the setting as it is now,
-// in words. An unknown item says nothing.
-func (f settingsForm) MoreValue(item string) string {
-	switch item {
-	case "more-labels":
-		l := f.Label
-		if l == "" {
-			l = f.Base.Label
-		}
-		return "Task label: " + l
-	case "more-conflicts":
-		return onOff(f.TeamConflicts)
-	case "more-train":
-		if f.Train != config.TrainAuto {
-			return "Off"
-		}
-		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests") + trainsAtOnceFold(f.TrainsAtOnce)
-	case "more-stop":
-		return "Removes what Mergepace left here, and lists what it can't"
-	}
-	return ""
-}
-
 // MoreOpen says a More fold is drawn open: something in the form needs a
 // look (a problem, a "Looser:" question, changes not saved yet).
 func (f settingsForm) MoreOpen() bool {
 	return f.Problem != "" || f.BarProblem != "" || len(f.Looser) > 0 || f.Open || f.Moving
-}
-
-func onOff(on bool) string {
-	if on {
-		return "On"
-	}
-	return "Off"
 }
 
 // ---- Needs no tests (#3913) ------------------------------------------------
@@ -79,10 +47,6 @@ const noTestsJump = "no-tests"
 
 // The actions of "Needs no tests" (saveMerge): add the folders picked, or
 // remove one.
-const (
-	noTestsAdd    = "no_tests_add"
-	noTestsRemove = "no_tests_remove"
-)
 
 // noTestsMaxOpened bounds the folders opened deeper in the picker
 // (?nt_open=), so a link can't make the page walk the whole tree.
@@ -272,172 +236,6 @@ func noTestsRowWhy(why string) string {
 	return why
 }
 
-// noTestsPicked are the patterns a "Needs no tests" post names: the folders
-// ticked, then one typed ("docs" or "docs/" means the folder, docs/**),
-// once each, at most mergerule.MaxPatterns.
-func noTestsPicked(r *http.Request) []string {
-	var out []string
-	add := func(g string) {
-		g = strings.TrimSpace(g)
-		if g == "" || slices.Contains(out, g) || len(out) >= mergerule.MaxPatterns {
-			return
-		}
-		out = append(out, g)
-	}
-	for _, g := range r.PostForm["pattern"] {
-		add(g)
-	}
-	if typed := strings.TrimSpace(r.PostFormValue("pattern_typed")); typed != "" {
-		// A folder's name, with no wildcard and no file extension: the
-		// folder and everything in it.
-		dir := strings.Trim(typed, "/")
-		if last := dir[strings.LastIndex(dir, "/")+1:]; dir != "" && !strings.ContainsAny(dir, `*?[\`) && (strings.HasSuffix(typed, "/") || !strings.Contains(last, ".")) {
-			typed = dir + "/**"
-		}
-		add(typed)
-	}
-	return out
-}
-
-// saveNoTests saves a change to "Needs no tests" (action noTestsAdd or
-// noTestsRemove), for an admin (saveMerge checked it, fresh): adding
-// patterns shows "Looser:" first and saves only once those exact lines come
-// back confirmed; removing saves at once. Every pattern added is checked
-// against the risky files in force first (refused with its reason), and the
-// rules again under the lock (Validate, through looserChanges). The rest of
-// the rules stay exactly as they are.
-func (s *Server) saveNoTests(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, action string) {
-	f.Jump = noTestsJump
-	show := func(code int, edit func(*noTestsView)) {
-		g := s.mergeFormFor(r, repo, f.CanEdit)
-		g.Jump = noTestsJump
-		if g.NoTests == nil {
-			g.NoTests = &noTestsView{Repo: repo}
-		}
-		g.NoTests.Open = true
-		edit(g.NoTests)
-		w.WriteHeader(code)
-		s.renderMerge(w, r, repo, g, "")
-	}
-	picked := noTestsPicked(r)
-	if len(picked) == 0 {
-		show(http.StatusUnprocessableEntity, func(v *noTestsView) { v.Problem = "Nothing was saved: pick a folder first." })
-		return
-	}
-	add := action == noTestsAdd
-	if add {
-		risky := s.noTestsRisky(r.Context(), repo, f.Policy)
-		for _, g := range picked {
-			if why := mergerule.NeedsNoTestsProblem(g, risky); why != "" {
-				show(http.StatusUnprocessableEntity, func(v *noTestsView) { v.Problem = "Nothing was saved. " + why })
-				return
-			}
-		}
-	}
-	base, err := s.rulesBase(r.Context(), repo)
-	if err != nil {
-		show(http.StatusServiceUnavailable, func(v *noTestsView) { v.Problem = "Nothing was saved: " + err.Error() })
-		return
-	}
-	sent, confirm := r.PostFormValue("v"), postedConfirm(r)
-	by, at := s.user(r), s.Now().UTC()
-	before := s.heldVersionsOf(r.Context(), repo)
-	var (
-		looser           []string
-		stale, unchanged bool
-		invalid          error
-		refusal          *levelProblem
-	)
-	stBefore, stAfter, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
-		looser, stale, unchanged, invalid, refusal = nil, false, false, nil, nil
-		cur := st.Apply(base).Merge
-		if sent != rulesVersion(cur, st.Merge != nil) {
-			stale = true
-			return
-		}
-		// The rules as they are, with only the list changed. The brake and
-		// merge.queue as saved (unset stays unset, inherited), as
-		// Customize saves them.
-		save := cur
-		save.Rules = slices.Clone(cur.Rules)
-		save.Reviewers = slices.Clone(cur.Reviewers)
-		save = save.WithBrake(st.Merge).WithSwitches(st.Merge)
-		save.Queue = savedQueue(st.Merge)
-		list := slices.Clone(cur.NeedsNoTests)
-		if add {
-			for _, g := range picked {
-				if !slices.Contains(list, g) {
-					list = append(list, g)
-				}
-			}
-		} else {
-			list = slices.DeleteFunc(list, func(g string) bool { return slices.Contains(picked, g) })
-		}
-		if len(list) == len(cur.NeedsNoTests) {
-			unchanged = true
-			return
-		}
-		save.NeedsNoTests = list
-		// The levels above (#5087, #5235): a lock refuses, and so does a
-		// looser list under "only stricter", in Change who may merge's words.
-		if _, refusal = f.hold.check(s, save); refusal != nil {
-			return // nothing saved
-		}
-		trial := *st
-		trial.Merge = &save
-		next := trial.Apply(base).Merge
-		if _, looser, invalid = looserChanges(cur, next); invalid != nil {
-			return // nothing saved
-		}
-		if len(looser) > 0 && confirm != looserKey(looser) {
-			return // never looser without "Looser:" first
-		}
-		looser = nil
-		st.Merge, st.UpdatedBy, st.UpdatedAt = &save, by, at
-	})
-	if err == nil {
-		err = invalid
-	}
-	switch {
-	case err != nil:
-		code, msg, held := heldRefused(err, http.StatusUnprocessableEntity)
-		if !held {
-			msg = "Nothing was saved. " + msg
-		}
-		show(code, func(v *noTestsView) { v.Problem = msg })
-		return
-	case refusal != nil:
-		show(refusal.code, func(v *noTestsView) { v.Problem = refusal.detail })
-		return
-	case stale:
-		show(http.StatusConflict, func(v *noTestsView) {
-			v.Problem = "Nothing was saved: these rules changed since you opened the page. They now show as they are; pick again if you still want to."
-		})
-		return
-	case len(looser) > 0:
-		show(http.StatusConflict, func(v *noTestsView) {
-			v.Looser, v.Ask, v.Confirm = looser, picked, looserKey(looser)
-			if v.Version == "" {
-				v.Version = sent
-			}
-		})
-		return
-	}
-	to := repoPath(repo) + "/rules?saved=" + savedNoTests + "&open=" + noTestsJump
-	if unchanged {
-		http.Redirect(w, r, to+"&unchanged=1#more-no-tests", http.StatusSeeOther)
-		return
-	}
-	s.forgetMerge(repo)
-	s.forgetRulesFacts(repo)
-	s.queueRepoChecks(repo)
-	for _, c := range mergerule.NeedsNoTestsChanges(stBefore.Apply(base).Merge, stAfter.Apply(base).Merge) {
-		s.Log.Info("merge rules change", "repo", repo, "by", by, "change", c.Text)
-	}
-	s.Log.Info("merge rules saved", "repo", repo, "by", by)
-	http.Redirect(w, r, to+changedQuery(before, s.heldVersionsOf(r.Context(), repo), wroteOf(stBefore, stAfter, base))+"#saved-line", http.StatusSeeOther)
-}
-
 // savedNoTestsText is "Saved: Needs no tests: X → Y" for the merge rules'
 // change at the call's level just saved: X the list before (from its
 // history), Y the list now.
@@ -487,13 +285,4 @@ func noTestsTitles(list []string) string {
 		titles = append(titles, patternTitle(g))
 	}
 	return noTestsWords(titles)
-}
-
-// trainsAtOnceFold is merge.trains_at_once for the train fold's summary:
-// nothing for the default (auto), else how many trains test at once.
-func trainsAtOnceFold(v string) string {
-	if v == "" || v == config.TrainsAtOnceAuto {
-		return ""
-	}
-	return " · " + plural(config.TrainsAtOnceOf(v), "train", "trains") + " at once"
 }

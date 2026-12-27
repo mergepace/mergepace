@@ -4,13 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/store"
-	"github.com/mergepace/mergepace/internal/usage"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +14,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // budgetDB is the store the Budget block reads: each level's usage (by its

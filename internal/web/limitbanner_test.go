@@ -4,7 +4,6 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -84,65 +83,6 @@ func TestLimitBannersNotAdmin(t *testing.T) {
 	}
 	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once.") {
 		t.Errorf("reviewers text = %q", got[1].Text)
-	}
-}
-
-// Raising "Reviewers at once" (the Agents page posts it) shows the "Looser:" line first
-// and saves only on "Use it"; a stale version or a value out of range
-// saves nothing.
-func TestRaiseReviewersAtOnce(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	ctx := context.Background()
-	cfg, rev, ok := app.usageNow(ctx, "acme/app")
-	if !ok || rev != 2 {
-		t.Fatalf("reviewers now: %d, %v", rev, ok)
-	}
-	send := func(value, version string, confirm bool) (*http.Response, string) {
-		v := url.Values{"repo": {"acme/app"}, "action": {setReviewers}, "review_parallel": {value}, "v": {version}}
-		if confirm {
-			v.Set("confirm", "1")
-		}
-		return sendForm(t, c, site.URL, v)
-	}
-	version := limitVersion(setReviewers, cfg, rev)
-	resp, body := send("4", version, false)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser: up to 4 reviewers at once, instead of 2.") ||
-		!strings.Contains(body, `name="review_parallel" value="4"`) {
-		t.Fatalf("raise: %d\n%s", resp.StatusCode, body)
-	}
-	if _, rev, _ := app.usageNow(ctx, "acme/app"); rev != 2 {
-		t.Fatalf("saved before Use it: %d", rev)
-	}
-	// The budget's version isn't this setting's: it is stale.
-	if resp, _ := send("4", setVersion(cfg), true); resp.StatusCode != http.StatusConflict {
-		t.Fatalf("other version: %d", resp.StatusCode)
-	}
-	for _, v := range []string{"0", "51", "x", ""} {
-		if resp, body := send(v, version, true); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Reviewers at once must be from 1 to 50") {
-			t.Fatalf("value %q: %d", v, resp.StatusCode)
-		}
-	}
-	resp, _ = send("4", version, true)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=set#set-for-you" {
-		t.Fatalf("Use it: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	cfg, rev, _ = app.usageNow(ctx, "acme/app")
-	if rev != 4 || cfg.Pace.DailyStarts != 24 {
-		t.Fatalf("after: reviewers %d, starts %d", rev, cfg.Pace.DailyStarts)
-	}
-	// The same again changes nothing; a lower value is stricter: no
-	// "Looser:" line, saved at once.
-	if resp, _ := send("4", limitVersion(setReviewers, cfg, rev), false); resp.Header.Get("Location") != "/r/acme/app/rules?saved=set&unchanged=1#set-for-you" {
-		t.Fatalf("again: %d %s", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if resp, _ := send("1", limitVersion(setReviewers, cfg, rev), false); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("lower: %d", resp.StatusCode)
-	}
-	if _, rev, _ := app.usageNow(ctx, "acme/app"); rev != 1 {
-		t.Fatalf("lowered to %d, want 1", rev)
 	}
 }
 

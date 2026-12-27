@@ -2,14 +2,6 @@ package web
 
 import (
 	"errors"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/integration/secret"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/prompts"
-	"github.com/mergepace/mergepace/internal/settings"
 	"html"
 	"io"
 	"log/slog"
@@ -18,6 +10,15 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/prompts"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // "Add an agent" leads with the one setup line for a routine that serves

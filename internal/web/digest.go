@@ -665,7 +665,7 @@ func (s *Server) digestShow(w http.ResponseWriter, r *http.Request, repo string,
 		// outcome (a refusal is said inside it: htmx drops other answers).
 		admin, _ := s.mayEdit(r.Context(), r, repo)
 		if card := s.digestCard(page, repo, admin); card != nil {
-			s.renderHX(w, r, "rules", "digest-card", card)
+			s.renderHX(w, r, "settingspage", "digest-card", card)
 			return
 		}
 	}

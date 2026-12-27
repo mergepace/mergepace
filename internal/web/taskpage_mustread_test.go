@@ -2,10 +2,11 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/agentrules"
 	"html"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
 )
 
 // The pull request's page lists what its agent read, from the lines its

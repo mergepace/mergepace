@@ -113,7 +113,7 @@ func TestPhoneTargetsInCSS(t *testing.T) {
 		".work-filters a { min-width: 44px;",
 		".settings-nav a { min-height: 44px;",
 		".appbar .brand { min-height: 44px; }",
-		".task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }",
+		".task-back a, a.back, .ui-row-title > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("the Phone pass block lacks %q", want)

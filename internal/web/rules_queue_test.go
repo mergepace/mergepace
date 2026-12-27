@@ -1,69 +1,27 @@
 package web
 
 import (
-	"html"
 	"net/http"
-	"net/url"
-	"reflect"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 // queueSaves are the saves from a page that rebuild a repository's merge
-// rules. merge.queue is on none of their forms, so each must keep it as
+// rules (the panels keep it too: TestSmallPanelsKeepWhatTheyDontShow).
+// merge.queue is on none of their forms, so each must keep it as
 // saved (#4719). Each makes a change that is saved (stricter, or confirmed
 // with "Use it"), so a save that rebuilds the rules really happens.
 var queueSaves = []struct {
 	name string
 	save func(t *testing.T, site string, app *Server)
 }{
-	{"answer on Rules", func(t *testing.T, site string, app *Server) {
-		resp, b := pick(t, site, "people_approve", rulesVersionOn(t, getPageWith(t, noFollow(), site)))
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("pick: %d\n%s", resp.StatusCode, b)
-		}
-	}},
 	{"Customize", func(t *testing.T, site string, app *Server) {
 		c := noFollow()
 		v := customizeFields(t, customizePage(t, c, site))
 		v.Set("default_then", mergerule.Never)
 		if resp, b := postCustomize(t, c, site, v, "save"); resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"preset, then Save on the rules form", func(t *testing.T, site string, app *Server) {
-		c := noFollow()
-		v := rulesForm()
-		v.Set("action", "preset:people_approve")
-		if resp, b := sendMerge(t, c, site, v); resp.StatusCode != http.StatusOK {
-			t.Fatalf("preset: %d\n%s", resp.StatusCode, b)
-		}
-		v.Set("action", "save")
-		v.Set("default_then", mergerule.Never)
-		if resp, b := sendMergeConfirmed(t, c, site, v); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"Save on Rules", func(t *testing.T, site string, app *Server) {
-		c := noFollow()
-		v := openRules(t, c, site)
-		sendLines(t, app, v)
-		v.Set("default_then", mergerule.Never)
-		if resp, b := sendForm(t, c, site, v); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d\n%s", resp.StatusCode, b)
-		}
-	}},
-	{"Needs no tests", func(t *testing.T, site string, app *Server) {
-		app.pickerHost = noTestsTree()
-		c := noFollow()
-		resp, b := noTestsSend(t, c, site, noTestsAdd, nil, "docs/**")
-		m := noTestsConfirm.FindStringSubmatch(b)
-		if resp.StatusCode != http.StatusConflict || m == nil {
-			t.Fatalf("add: %d\n%s", resp.StatusCode, b)
-		}
-		if resp, b := noTestsSend(t, c, site, noTestsAdd, url.Values{"confirm": {html.UnescapeString(m[1])}}, "docs/**"); resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("Use it: %d\n%s", resp.StatusCode, b)
 		}
 	}},
 }
@@ -79,36 +37,6 @@ func queueSite(t *testing.T, server, queue string) (string, *Server) {
 	p.Queue = queue
 	saveLines(t, app, p)
 	return srv.URL, app
-}
-
-// With merge.queue saved, each save keeps it, and changes nothing else
-// than the same save does on a repository without it: the whole saved
-// rules are compared.
-func TestRulesSavesKeepSavedQueue(t *testing.T) {
-	t.Parallel()
-	for _, c := range queueSaves {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			site, app := queueSite(t, "", "github")
-			c.save(t, site, app)
-			got := savedMerge(app)
-			if got == nil || got.Queue != "github" {
-				t.Fatalf("merge.queue not kept: %+v", got)
-			}
-
-			site, plain := queueSite(t, "", "")
-			c.save(t, site, plain)
-			want := savedMerge(plain)
-			if want == nil {
-				t.Fatal("the same save without a queue saved nothing")
-			}
-			g := *got
-			g.Queue = ""
-			if !reflect.DeepEqual(g, *want) {
-				t.Fatalf("the save changed more than without a queue:\n%+v\nwant %+v", g, *want)
-			}
-		})
-	}
 }
 
 // merge.queue not set on the repository stays not set: each save keeps it

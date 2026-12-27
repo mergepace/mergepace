@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"net/http"
-	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -18,89 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 )
-
-func TestMergeRulesReviewerCount(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	v := rulesForm(url.Values{"name": {"Sensitive"}, "touches": {"auth/**"}, "then": {"reviewer_agent"}, "reviewers": {"2"}, "people": {"1"}})
-	v.Set("default_then", "reviewer_agent")
-	v.Set("default_reviewers", "3")
-	v.Set("action", "save")
-	if resp, body := sendMergeConfirmed(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d %s", resp.StatusCode, body)
-	}
-	st, _ := app.Settings.Get("acme/app")
-	if st.Merge == nil || st.Merge.Rules[0].Then != (mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}) ||
-		st.Merge.Default != (mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 3}) {
-		t.Fatalf("saved: %+v", st.Merge)
-	}
-	// What's on now shows the saved numbers.
-	code, body := get(t, c, srv.URL+"/r/acme/app/rules")
-	if code != http.StatusOK || !strings.Contains(body, "2 reviewer agents") {
-		t.Fatalf("page: %d\n%s", code, body)
-	}
-	if _, out := canMerge(t, srv.URL, 42); out["allowed"] != false || !strings.Contains(out["why"].(string), "3 reviewer agents approve (0 so far)") {
-		t.Fatalf("can merge: %v", out)
-	}
-
-	// 1 is stored as the plain "Reviewer agent approves", so a preset stays itself.
-	// low_risk by name: Default() is only_docs since #137, whose reviewer
-	// agent is "Everything else", not line 5.
-	pre, _ := mergerule.Preset("low_risk")
-	v = url.Values{"n": {fmtInt(len(pre.Rules))}, "preset": {"low_risk"}, "default_then": {"people"}, "default_people": {"1"}, "action": {"save"}}
-	for i, r := range pre.Rules {
-		n := "r" + fmtInt(i+1) + "_"
-		v.Set(n+"name", r.Name)
-		v.Set(n+"touches", strings.Join(r.When.Touches, " "))
-		v.Set(n+"only", strings.Join(r.When.OnlyIn, " "))
-		if r.When.MaxLines > 0 {
-			v.Set(n+"lines", fmtInt(r.When.MaxLines))
-		}
-		if r.When.MaxFiles > 0 {
-			v.Set(n+"files", fmtInt(r.When.MaxFiles))
-		}
-		v.Set(n+"ci", r.When.CI)
-		v.Set(n+"alerts", r.When.Alerts)
-		v.Set(n+"then", r.Then.Kind)
-		v.Set(n+"people", fmtInt(max(r.Then.People, 1)))
-		v.Set(n+"reviewers", "1")
-	}
-	if resp, body := sendMergeConfirmed(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save preset: %d %s", resp.StatusCode, body)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Merge == nil || st.Merge.Preset != "low_risk" || st.Merge.Rules[4].Then.Reviewers != 0 {
-		t.Fatalf("preset round trip: %+v", st.Merge)
-	}
-
-	// Out of range or not a number: explained, not saved.
-	for _, n := range []string{"0", "6", "two"} {
-		v := rulesForm(url.Values{"then": {"reviewer_agent"}, "reviewers": {n}})
-		v.Set("action", "save")
-		resp, body := sendMerge(t, c, srv.URL, v)
-		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "reviewer agents") {
-			t.Errorf("reviewers %q: %d", n, resp.StatusCode)
-		}
-		if strings.Contains(body, `value="-1"`) || strings.Contains(body, `value="0"`) {
-			t.Errorf("reviewers %q: the page shows a number below 1", n)
-		}
-	}
-}
-
-func TestMergeReviewerHint(t *testing.T) {
-	t.Parallel()
-
-	srv, _, _ := mergeSite(t)
-	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
-	want := "Reviewer agents can also approve through Mergepace (<code>approve_pr</code>, or <code>mergepace approve</code>): that counts when the reviewing agent session never claimed a task in this repository."
-	if !strings.Contains(body, want) {
-		t.Fatalf("hint missing the new wording:\n%s", body)
-	}
-	if strings.Contains(body, "never worked on the pull request&#39;s task") || strings.Contains(body, "never worked on the pull request's task") {
-		t.Fatal("hint still has the old wording")
-	}
-}
 
 // changesAsked looks people up newest review first, and stops once a
 // verdict already found is at least as new as every review left.

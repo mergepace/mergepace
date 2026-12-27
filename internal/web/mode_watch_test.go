@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -176,7 +177,7 @@ func TestModeKeptBySettings(t *testing.T) {
 	}
 }
 
-// On the Rules page: an admin picks a mode; stricter saves at once, looser
+// On Merging (its panel posts to /mode): an admin picks a mode; stricter saves at once, looser
 // shows "Looser:" first and saves only with "Use it"; others can't; keys
 // can't; Watch only is refused while GitHub requires the check.
 func TestModePage(t *testing.T) {
@@ -210,8 +211,8 @@ func TestModePage(t *testing.T) {
 	}
 	mode := func() string { return app.Settings.For("acme/app").ModeNow() }
 
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, "What Mergepace does") || !strings.Contains(b, `value="watch_only"`) {
-		t.Fatalf("the Rules page doesn't offer the mode:\n%s", b)
+	if _, _, b := panelHX(t, c, srv.URL, http.MethodGet, "/r/acme/app/panel/who", nil); !strings.Contains(b, `value="watch_only"`) {
+		t.Fatalf("Merging's panel doesn't offer the mode:\n%s", b)
 	}
 	setPerm("write")
 	if code, _ := post(url.Values{"mode": {"watch_only"}}, ""); code != http.StatusForbidden || mode() != settings.ModeFull {
@@ -229,8 +230,8 @@ func TestModePage(t *testing.T) {
 		t.Fatalf("Watch only: %d %s", code, b)
 	}
 	app.forgetRequire("acme/app")
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, "Mergepace is only watching: this check won't hold merges until you turn it on.") {
-		t.Fatalf("the Require screen doesn't say the check won't hold merges:\n%s", b)
+	if _, _, b := panelHX(t, c, srv.URL, http.MethodGet, "/r/acme/app/panel/enforce", nil); !strings.Contains(html.UnescapeString(b), "Mergepace is only watching: this check holds no merge until you let it work.") {
+		t.Fatalf("the Enforce panel doesn't say the check won't hold merges:\n%s", b)
 	}
 	// Looser: nothing saved until "Use it".
 	code, b := post(url.Values{"mode": {"full"}}, "")

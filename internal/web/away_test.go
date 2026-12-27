@@ -96,13 +96,13 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 		t.Fatalf("away events: %+v", got)
 	}
 	want := "Away until " + day.Format("Mon Jan 2") + ". Only urgent alerts are sent."
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/agents"} {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/merging", "/r/acme/app/agents"} {
 		if _, b := get(t, c, site+path); !strings.Contains(b, want) || !strings.Contains(b, "I'm back") || strings.Contains(b, `id="away-open"`) {
 			t.Fatalf("%s while away: want the notice with I'm back and no sheet", path)
 		}
 	}
 	setPerm("write")
-	_, b := get(t, c, site+"/r/acme/app/rules")
+	_, b := get(t, c, site+"/r/acme/app/merging")
 	if !strings.Contains(b, want) || strings.Contains(b, "I'm back") {
 		t.Fatal("someone without admin access: want the notice and no I'm back")
 	}
@@ -152,7 +152,7 @@ func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 	if st := awaySaved(app); !st.Paused.On(app.Now()) || st.ModeNow() != settings.ModeHandOut {
 		t.Fatalf("after I'm back %+v; want both still stricter", st)
 	}
-	_, b := get(t, c, site+"/r/acme/app/rules")
+	_, b := get(t, c, site+"/r/acme/app/today")
 	for _, want := range []string{`id="away-back"`, "Looser: merging and starting agents come back.", "Looser: Mergepace and agents will merge", `action="/r/acme/app/away/use"`, ">Use it<"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("way back lacks %q", want)

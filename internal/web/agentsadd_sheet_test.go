@@ -2,16 +2,17 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/agents"
-	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/prompts"
 	"html"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/prompts"
 )
 
 // #3308: the sheet's steps come from the kind's Spec: each step's copy

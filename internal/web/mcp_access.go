@@ -243,7 +243,6 @@ func (s *Server) dropAccessFacts(ctx context.Context, kinds []string, scope stri
 	}
 	// What Rules shows is built from these answers: no kept page may outlive
 	// a change to them (#4200).
-	s.dropRules(scope)
 	for _, k := range kinds {
 		switch k {
 		case factRequire:
