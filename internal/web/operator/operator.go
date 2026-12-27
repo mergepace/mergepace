@@ -544,7 +544,10 @@ func (h *handler) caseView(ctx context.Context, db Store, id int64) (*View, bool
 	}
 	n := h.numbers(ctx, db, c.Owner)
 	cv := &CaseView{ID: c.ID, Owner: c.Owner, Sentence: sentence(c), From: sourceName(c.Source), Open: c.Open()}
-	cv.Facts = append(cv.Facts, "Opened "+when(c.Opened, h.Now())+".", "Last seen "+when(c.LastSeen, h.Now())+".")
+	cv.Facts = append(cv.Facts, "Opened "+when(c.Opened, h.Now())+".")
+	if !c.LastSeen.IsZero() {
+		cv.Facts = append(cv.Facts, "Last seen "+when(c.LastSeen, h.Now())+".")
+	}
 	if c.Version != "" {
 		cv.Facts = append(cv.Facts, "On version "+c.Version+".")
 	}

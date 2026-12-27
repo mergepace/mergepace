@@ -377,7 +377,7 @@ func TestAdminPageRemovingStates(t *testing.T) {
 	}
 	_, body = get(t, c, site.URL+"/admin/workspaces?removed=nohost")
 	app.orgDeleter().wg.Wait()
-	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its projects and its repositories' settings stay", `<a href="/admin/workspace/nohost">nohost</a> and press Remove again to remove them too.`} {
+	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its groups and its repositories' settings stay", `<a href="/admin/workspace/nohost">nohost</a> and press Remove again to remove them too.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("without its code host: no %q\n%s", want, body)
 		}
@@ -548,7 +548,7 @@ func TestAdminRemoveListsOwnSettings(t *testing.T) {
 	with := part(false)
 	wantAll(t, with, line, "<li>Settings of its repositories</li>")
 	without := part(true)
-	if strings.Contains(without, line) || !strings.Contains(without, "Its projects and its repositories' settings stay") {
+	if strings.Contains(without, line) || !strings.Contains(without, "Its groups and its repositories' settings stay") {
 		t.Errorf("without its code host:\n%s", without)
 	}
 }

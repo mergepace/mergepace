@@ -12,7 +12,7 @@ tab, a board from **Up next** to **Merged today**: each card says why the
 task waits or who works on it.
 
 **Today** opens with how many things need you, or **Nothing needs you**, and
-one sentence about the rest, with **Pause everything…** and **Going away?**
+one sentence about the rest, with **Pause** and **Go away**
 under it. When the page shows what Mergepace saved, it says how old it is
 ("Updated 3 minutes ago"). Beside it are the first three things that need
 you. The first is open, with its button and a **Why** where there is one;
@@ -105,7 +105,7 @@ rare values under **Changed less often**.
 
 ### Projects
 
-A project groups some of a workspace's repositories, so you see them
+A group puts some of a workspace's repositories together, so you see them
 together. It holds no settings: those are on the workspace and on each
 repository. Make one on the workspace's **Home**, in **Group repositories**. See
 [Workspaces and projects](workspaces-and-projects.md).

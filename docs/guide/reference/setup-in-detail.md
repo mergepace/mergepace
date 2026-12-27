@@ -79,7 +79,7 @@ Open Mergepace and choose **Sign in with GitHub**. The page is titled
 uses your GitHub account, reads which repositories you can see and changes
 nothing. **How it works** (above) shows on the repository's Setup until
 the first steps are done. You land on the
-front page, which lists your repositories, grouped by project, with
+front page, which lists your repositories, under their groups, with
 problems first. It opens with one answer to "Is everything OK?": "2
 repositories need you", naming the one that needs you most, or "Nothing
 needs you" when none does. While some repositories haven't answered, it says
@@ -88,12 +88,12 @@ exact count. Its one filled button is **Open <repository>**, for the
 repository that needs you most: it opens that repository's Setup while setup
 steps are left, and it shows only while something needs you. The **Needs you**
 lines sit under the **More: this week across all repositories** fold. With one
-repository, `/` still shows the list, with **New project** above it; it opens
+repository, `/` still shows the list, with **New group** above it; it opens
 its Setup instead until setup is done. Every page's header shows where you are
-(owner › project › repository, each a link, the project left out when it holds
+(owner › group › repository, each a link, the group left out when it holds
 only this repository). On a phone or a narrow window the header shows only the
 repository; its menu leads to the rest. Its **Switch** menu lists your workspaces and
-repositories and always ends with **New project**.
+repositories and always ends with **New group**.
 Until a repository is set up, the front page shows **Get started** with the
 next step.
 
@@ -138,7 +138,7 @@ which you set on the **Agents** page. A repository you add starts on **Low** (2 
 starts a day, 1 reviewer at once), so a small plan doesn't run out. If your
 plan allows more, pick Normal or High there. You
 can change it any time. A new repository also starts with **An approval counts
-after main is merged in** on (turn it off in **Merging › Whose approval counts**, under **Changed less often**); a workspace, project or server that locks it off, or allows only
+after main is merged in** on (turn it off in **Merging › Whose approval counts**, under **Changed less often**); a workspace, group or server that locks it off, or allows only
 stricter, keeps it off. Repositories Mergepace already had keep their settings.
 On a server that uses a GitHub token instead of the GitHub App, a repository
 starts on **Low** too, and in **Watch only**, the first time a webhook or an agent
@@ -156,7 +156,7 @@ If the server's settings file lists workspaces (`orgs:`), whoever runs
 the server also sees **Waiting for GitHub to confirm** on Setup for each
 account it names that the app isn't installed on yet. Press **Install on
 GitHub** and install the app there: the account joins its workspace, and
-the repositories the file lists for its projects join them, as soon as GitHub
+the repositories the file lists for its groups join them, as soon as GitHub
 confirms. Nothing else to do; the step goes away by itself.
 
 If your code host has no merge queue, Setup also shows **Ready pull requests

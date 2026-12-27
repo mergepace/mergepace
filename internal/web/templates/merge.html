@@ -159,7 +159,7 @@
     <li class="ui-row ui-row-wrap" id="other-person">
       {{template "safety-head" (index .Safety "other-person")}}
       <div class="ui-row-body"><label><input type="checkbox" name="review_other_person" value="1" {{if .Policy.Review.OtherPerson}}checked{{end}}{{if $dis}} disabled{{end}}> Only another person's approval counts</label>
-      <p class="hint">On: whoever built a pull request (its author, and the people whose claims covered the files it changes) can't approve it: not through their keys or connector sessions, and not by their own GitHub review. An agent's pull request that no claim leads to needs another person's approval on GitHub. Off (the default): a solo owner's reviewer key counts.</p></div>
+      <p class="hint">On: whoever built a pull request (its author, and the people whose agents took a task on the files it changes) can't approve it: not through their keys or connector sessions, and not by their own GitHub review. An agent's pull request that no task leads to needs another person's approval on GitHub. Off (the default): a solo owner's reviewer key counts.</p></div>
     </li>
     <li class="ui-row ui-row-wrap" id="approvers">
       {{template "safety-head" (index .Safety "approvers")}}

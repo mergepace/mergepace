@@ -266,11 +266,11 @@ func pausedHereTx(ctx context.Context, tx pgx.Tx, repoKey string, in []launcher.
 }
 
 // ErrPauseHereOwn refuses "Pause here" for a repository's own launcher.
-var ErrPauseHereOwn = errors.New("this is the repository's own launcher, not one from its organization or project: pause it with its own Pause instead")
+var ErrPauseHereOwn = errors.New("this is the repository's own launcher, not one from its organization or group: pause it with its own Pause instead")
 
 // ErrPauseHereNotInForce refuses "Pause here" for a launcher that isn't
 // one from the repository's organization or project serving it now.
-var ErrPauseHereNotInForce = errors.New("this launcher doesn't start agents for this repository now, so it can't be paused here: only a launcher from its organization or project that serves it can. Reload the Agents page to see the launchers that serve it")
+var ErrPauseHereNotInForce = errors.New("this launcher doesn't start agents for this repository now, so it can't be paused here: only a launcher from its organization or group that serves it can. Reload the Agents page to see the launchers that serve it")
 
 // SetPausedHere pauses (paused true) or resumes (false) launcherID for the
 // repository r only ("Pause here", #221): by is who did it. Only a
@@ -468,7 +468,7 @@ func LauncherOrg(l launcher.Launcher) string {
 
 // errNoLauncherOrg refuses to seal the secret of a launcher at an
 // organization or a project that names no organization.
-var errNoLauncherOrg = errors.New("a launcher at an organization or a project keeps its organization's login as its repository, e.g. acme; add it again from its organization's page")
+var errNoLauncherOrg = errors.New("a launcher at an organization or a group keeps its organization's login as its repository, e.g. acme; add it again from its organization's page")
 
 // SealLauncherSecret seals plain, l's secret, bound to l's ID, with the
 // key of its organization (LauncherOrg; secret.Sealer.SealOrg: the server

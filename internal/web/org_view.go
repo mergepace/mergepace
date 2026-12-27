@@ -602,7 +602,7 @@ func workspaceHomeRows(ctx context.Context, s *Server, r *http.Request, v *level
 }
 
 // projectNoSettingsText is what a project's page says about its rules.
-const projectNoSettingsText = "Projects group repositories. Their rules come from the workspace and each repository."
+const projectNoSettingsText = "A group puts repositories together. Their rules come from the workspace and each repository."
 
 // projectHead is what a project's page offers its workspace's members
 // (#656): Add repositories, a checklist of the workspace's repositories
@@ -626,7 +626,7 @@ func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPa
 		h.Answer = "No repository is in " + c.project.Name + " yet."
 		if _, total, _ := s.projectRepos(ctx, r, c); total > 0 {
 			// Repositories this person can't see aren't an empty project.
-			h.Answer = "This project's repositories aren't shown to you. Ask an admin of the workspace for access."
+			h.Answer = "This group's repositories aren't shown to you. Ask an admin of the workspace for access."
 		} else if v.CanGroup {
 			h.Answer += " Add repositories to it here."
 		}

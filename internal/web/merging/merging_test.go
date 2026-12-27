@@ -46,6 +46,28 @@ func TestUnreadRulesSayNothing(t *testing.T) {
 	}
 }
 
+// The row of tests that fail at random never says Off while a task is made
+// for each.
+func TestFlakyRow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		f           Facts
+		value, line string
+	}{
+		{Facts{}, "Off", ""},
+		{Facts{OnTasks: true}, "A task for each", "They aren't run again."},
+		{Facts{OnMain: true}, "Main only", "Run them again on main."},
+		{Facts{OnMain: true, OnTasks: true}, "Main only", "Run them again on main. You get a task for each one."},
+		{Facts{OnMain: true, OnPulls: true, OnTasks: true}, "Everywhere", "Run them again on main and on pull requests. You get a task for each one."},
+	} {
+		row := ui.Row{}
+		tc.f.Known = true
+		if tc.f.Show("flaky", &row); row.Value != tc.value || row.Line != tc.line {
+			t.Errorf("%+v: %q, %q; want %q, %q", tc.f, row.Value, row.Line, tc.value, tc.line)
+		}
+	}
+}
+
 // Each switch asks once when it goes on, and nothing when it goes off.
 func TestWritesAsks(t *testing.T) {
 	t.Parallel()

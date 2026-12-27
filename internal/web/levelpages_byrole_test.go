@@ -57,7 +57,7 @@ func TestViewerSeesEveryRepository(t *testing.T) {
 		t.Fatalf("a Viewer: %d", code)
 	}
 	wantIn(t, "a Viewer's Home", page, "2 repositories. You see them through your role here.", "Seen through your role", "acme/app", "acme/secret", roleReposWhat)
-	wantNotIn(t, "a Viewer's Home", page, `href="/r/acme/app`, `href="/r/acme/secret`, "Make a project")
+	wantNotIn(t, "a Viewer's Home", page, `href="/r/acme/app`, `href="/r/acme/secret`, "Make a group")
 }
 
 // The titles of a repository's ready tasks come with it, from what is kept:

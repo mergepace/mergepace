@@ -644,9 +644,9 @@ minute (`mergepace work` does so by itself).
 Usage numbers need the server's database. Ask whoever runs the server.
 
 <a id="levels-no-repos"></a>
-**"Workspace and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open."**
+**"Workspace and group settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open."**
 Without sign-in with GitHub and without the GitHub App, Mergepace can't tell
-which repositories, and so which workspaces and projects, you can open, so
+which repositories, and so which workspaces and groups, you can open, so
 it can't find any of them, even when the name is right. Ask whoever runs the
 server to set up sign-in with GitHub or the GitHub App
 ([hosting](../hosting.md)). Until then, change settings one repository at a
@@ -690,7 +690,7 @@ All of the workspace's agents and people together made as many calls
 to Mergepace's API or connector this minute as the server allows. Wait a
 minute (the answer's `Retry-After` says how long), then try again. If your
 agents hit it often, make them ask less often, or ask whoever runs the
-server for more. **Pause everything** still works while it shows, so you
+server for more. **Pause** still works while it shows, so you
 can always stop the repository's agents.
 
 <a id="fair-share"></a>

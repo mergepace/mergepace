@@ -1,6 +1,6 @@
 {{/* A workspace's People (peoplepage.go): one list of who is here, their role and where it comes from, with Remove, and the open invites with Withdraw. Inviting and the company's sign-in are side panels. Built on the shared rows, pills, actions and choice cards. Every form posts without script; each answer is this page again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
-<section class="mp-section" id="people"{{if .Swap}} hx-swap-oob="true"{{end}} aria-labelledby="people-title">
+<section class="mp-section mp-features" id="people"{{if .Swap}} hx-swap-oob="true"{{end}} aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
   {{if .Problem}}<p class="card error-card" role="alert">{{.Problem}}</p>
   {{else}}
@@ -10,6 +10,7 @@
   {{if .List}}<ul class="ui-rows" aria-labelledby="people-title">{{range .List}}{{template "row" .}}{{end}}</ul>
   {{else}}{{template "empty" (uiEmpty "Nobody is listed here yet.")}}{{end}}
   {{with .HostsNote}}<p class="hint" id="hosts-note">{{.}}</p>{{end}}
+  {{with .Rows}}<ul>{{range .}}<li>{{template "mp-feature" .}}</li>{{end}}</ul>{{end}}
   {{end}}
 </section>
 {{end}}{{end}}

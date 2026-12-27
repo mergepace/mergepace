@@ -4,7 +4,7 @@ Every detail. For the short version, read [How to set rules for a workspace](../
 
 A workspace's page holds rules and limits for every repository in it at once: who may merge once tests pass, whether agents take tasks, what happens when a merge breaks main, trusted reviewer accounts and which files are risky, and how much agents may do (agents at once, agent starts a day, reviewers at once, the usage budget and more limits). A repository that sets nothing itself follows them. You can also say what repositories may do with each one: change it freely, only make it stricter, or not change it at all.
 
-A project holds no rules: it groups repositories, and each one follows the workspace.
+A group holds no rules: it puts repositories together, and each one follows the workspace.
 
 ## Open the page
 
@@ -13,7 +13,7 @@ Open `/w/` and the workspace's address on your Mergepace server, for example `ht
 You see the page when you can open at least one repository of an account connected to that workspace in Mergepace. A workspace with no connected account yet opens on its settings page, **Workspace settings:** and its name, only for the person who made it when sign-in with GitHub is on, and without sign-in only for whoever may change repository settings. Press **Connect to** next to a GitHub organization or account you own. Without sign-in, that person can also rename the workspace, but can't delete it. Until then its other tabs say **Connect an account first**, and to anyone else its address answers as if no workspace had it. The heading is **Workspace:** and its name. It has four tabs:
 
 - **Home**: what needs you, the repositories and the week. Its **Group
-  repositories** panel puts repositories into projects.
+  repositories** panel puts repositories into groups.
 - **Defaults**: what every repository here starts with, under **Agents**,
   **Knowledge** and **Merging**. See
   [Set limits for every repository](#set-limits-for-every-repository). A
@@ -28,7 +28,7 @@ On its **Workspace** page, the workspace's owners change **Name and address**: t
 
 ## Connect and disconnect accounts
 
-**Connected accounts** lists each account connected to the workspace, for example "GitHub organization acme · 3 repositories, 2 in projects" (the repositories you can see), with **Move to another workspace** for its admins, and **Disconnect** for the owners of a connected account on its code host and whoever made the workspace. A role given in Mergepace isn't enough to disconnect one, because that makes rules looser.
+**Connected accounts** lists each account connected to the workspace, for example "GitHub organization acme · 3 repositories, 2 in groups" (the repositories you can see), with **Move to another workspace** for its admins, and **Disconnect** for the owners of a connected account on its code host and whoever made the workspace. A role given in Mergepace isn't enough to disconnect one, because that makes rules looser.
 
 - **Disconnect** first says what it does, starting "Looser:": the account's repositories stop taking the rules and limits of the workspace. Press **Disconnect** to do it, or **Keep it connected**. Disconnecting the last account takes you back to the home page.
 - **Move to another workspace** first shows what moving changes; see [Move an account to another workspace](../workspaces-and-projects.md#move-an-account-to-another-workspace).
@@ -40,7 +40,7 @@ On its **Workspace** page, the workspace's owners change **Name and address**: t
 
 ## Delete the workspace
 
-On its **Workspace** page, the workspace's owners find **Delete this workspace**. It lists what goes: its projects and every setting at it and below it, with their history; its people's roles, connections and launchers with their secrets; and what Mergepace keeps about the repositories of its connected accounts, which are disconnected. Nothing changes on the code host. Type the workspace's name exactly as shown and press **Delete it**.
+On its **Workspace** page, the workspace's owners find **Delete this workspace**. It lists what goes: its groups and every setting at it and below it, with their history; its people's roles, connections and launchers with their secrets; and what Mergepace keeps about the repositories of its connected accounts, which are disconnected. Nothing changes on the code host. Type the workspace's name exactly as shown and press **Delete it**.
 
 You need to own every account connected to it on GitHub, since each one's data is deleted; otherwise nothing is deleted, and the page says so. Disconnect the ones you don't own first, or ask their owners. The workspace goes at once; its repositories' data is deleted in the background, as [Deleting everything](../what-mergepace-keeps.md#deleting-everything) describes.
 
@@ -86,7 +86,7 @@ Rules for agents add up: every agent working in a repository here gets the serve
 
 Rules for agents and references are the exception to locks: a lock only stops new ones. Rules and references a repository set before the lock keep being sent to agents, marked "Added before acme locked rules". Below the lock, a repository can still remove its own, or keep them, but can't add one or change one: "acme locked rules: you can remove this block, not change it."
 
-Rules a project had when projects became groups still go to the repositories that were in it then, shown as **Rules from project Mobile app** ([Settings, rules and pauses](../workspaces-and-projects.md#settings-rules-and-pauses)).
+Rules a group had when projects became groups still go to the repositories that were in it then, shown as **Rules from project Mobile app** ([Settings, rules and pauses](../workspaces-and-projects.md#settings-rules-and-pauses)).
 
 ### The merge train
 
@@ -119,7 +119,7 @@ working in a repository here is told, for any agent tool. It works like
 - The workspace holds at most 10 rules, as each repository does, 2,000 characters each and 4,000 in all; a save over a limit is refused with what to shorten.
 - When this server locked rules, the section says so ("nothing new can be added here …"), and the rules set here before the lock show as text, with only **Remove this rule**. Changing one is refused: "acme locked rules: you can remove this block, not change it."
 - Under **Documents the rules point to** the workspace's admins **Add a document** (a reference) with the same form as on a repository's page: pick where it is, paste its address and give it a title, then press **Save**. Every repository here gets it, after the server's documents and before the repository's own. A document in a repository must be in an account connected to this workspace and one you can read yourself; one in another account is refused ("other belongs to another account. Copy the document into acme."). Each document shows the version pinned and when it was last read, and a newer version waits for **Accept**, as on a repository's page ([references](../../agent-rules.md#references-documents-your-rules-point-to)). Taking one off lists what gets looser first. When this server locked references, no new document can be added here.
-- The section ends with "If rules disagree, the higher level wins: server, then workspace, then project, then repository."
+- The section ends with "If rules disagree, the higher level wins: server, then workspace, then group, then repository."
 
 Only the owners of a connected account on GitHub change rules for agents and documents; a role given in Mergepace alone doesn't. The workspace's rules show to people who can read a private repository here, or push to a public one; anyone else sees "From workspace acme (not shown)", with no titles. Documents show only to those owners, and to people who can push to a repository here that gets them: pushing to a public repository shows only the documents that are public web pages, since others are never sent to a public repository. Anyone else sees "N references not shown", with no titles, addresses or versions. Never put secrets in rules: every agent reads them.
 
@@ -154,7 +154,7 @@ Because a change here reaches every one of those repositories:
 
 With one connected account, its owners change anything.
 
-When an account is disconnected or moved to another workspace, its repositories stop getting this workspace's values, and leave its projects.
+When an account is disconnected or moved to another workspace, its repositories stop getting this workspace's values, and leave its groups.
 
 ## Choose what repositories may change
 
@@ -208,7 +208,7 @@ changes saved for the workspace: who, what, the value before and after, and when
 ## Find who changed what
 
 To see everything that changed in the workspace in the last 400 days, open **Everything changed here** under **Recent changes**, in **Workspace ›
-Download everything**. It lists each change and action, newest first, with who made it ("Mergepace" when Mergepace made it itself) and when: values and locks, projects made, renamed, deleted or brought back, and repositories added, removed or moved. **Show older** loads the next 50. To undo a change, use **Restore** in **Recent changes**; a deleted project comes back with **Undo
+Download everything**. It lists each change and action, newest first, with who made it ("Mergepace" when Mergepace made it itself) and when: values and locks, groups made, renamed, deleted or brought back, and repositories added, removed or moved. **Show older** loads the next 50. To undo a change, use **Restore** in **Recent changes**; a deleted group comes back with **Undo
 the delete** in Home's **Group repositories** panel.
 
 The workspace's admins see each entry in full, with its "Looser:" lines. Everyone else sees each entry's first words only, because the rest can name repositories, rules for agents or budget amounts they can't see; the list then says "Some entries are shortened here". An entry about a repository you can't open says, for example, "A repository you can't see was moved.", with no name.
@@ -239,4 +239,4 @@ The page says why, with what to do next:
 - **Only the admins of acme on GitHub can change them.** Ask an owner of the account.
 - **Mergepace can't tell who administers GitHub organization acme yet.** An owner of it gives the Mergepace app "Members: read" on GitHub; the page links to where.
 - **Workspace settings can't be changed without sign-in with GitHub.** Whoever runs this server turns sign-in on ([GitHub App](../../github-app.md)). Values already set keep applying.
-- **Workspace and project settings need a database.** Whoever runs this server sets `DATABASE_URL`.
+- **Workspace and group settings need a database.** Whoever runs this server sets `DATABASE_URL`.

@@ -72,6 +72,9 @@ func rulesMoved(r *http.Request, repo string) string {
 		return to
 	}
 	q := r.URL.Query()
+	if q.Get("away") == "1" {
+		return awayOpenHref(repo)
+	}
 	switch q.Get("open") {
 	case "recent":
 		return changesAt(repo)
@@ -206,6 +209,7 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	f.OnMain = panels.On(text("ci.rerun_failed_on_main")) || panels.On(v.Value("ci.rerun_failed_on_main").Text)
 	f.RerunWaits = s.rerunNotAllowed(repo, f.OnMain)
 	f.OnPulls = panels.On(v.kept("ci.rerun_stopped_on_pulls").Text) || panels.On(v.kept("ci.rerun_reported_flaky_on_pulls").Text)
+	f.OnTasks = panels.On(v.kept("flaky.issues").Text)
 	t, ok := (*pickerTree)(nil), false
 	if keptHost(ctx) {
 		if kept, has := s.trees().Cached(repo); has {

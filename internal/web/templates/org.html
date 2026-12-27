@@ -111,7 +111,7 @@
 {{$many := or .Several (gt (len $.Head.Owners) 1)}}
 <div class="org-head">
   <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
-  {{if $.Head.NewProject}}<a class="button" href="{{$.Head.NewProject}}">New project</a>{{end}}
+  {{if $.Head.NewProject}}<a class="button" href="{{$.Head.NewProject}}">New group</a>{{end}}
   {{if $.Head.NewOrg}}<a class="button{{if $many}} primary{{end}}" href="{{$.Head.NewOrg}}">New workspace</a>{{end}}
 </div>
 {{if .Reading}}

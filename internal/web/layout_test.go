@@ -867,9 +867,8 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 	}
 }
 
-// "Pause everything…" on Today must look like a button that works: the
-// summary sets its own colour (the base fold rule's muted grey made it look
-// switched off), and the layout slips beside it stay fixed (#541).
+// Pause and Go away on Today must look like controls that work: they set
+// their own colour (a muted grey once made Pause look switched off), and the layout slips beside it stay fixed (#541).
 func TestPauseEverythingLooksEnabled(t *testing.T) {
 	t.Parallel()
 
@@ -879,15 +878,15 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 	}
 	var found bool
 	for _, line := range strings.Split(string(css), "\n") {
-		if strings.HasPrefix(line, ".today-head .pause-fold > summary, ") {
+		if strings.HasPrefix(line, ".today-head .panel-link { ") {
 			found = true
 			if !strings.Contains(line, "color: var(--fg)") {
-				t.Fatalf("Pause everything keeps the muted colour: %s", line)
+				t.Fatalf("Pause keeps the muted colour: %s", line)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("Today's Pause everything rule is gone: update this test")
+		t.Fatal("Today's Pause rule is gone: update this test")
 	}
 	has(t, string(css),
 		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)

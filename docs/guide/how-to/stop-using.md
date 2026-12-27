@@ -85,7 +85,7 @@ saved since). If your server has no database, there's nothing to remove:
 restart the server and what Mergepace keeps about the account goes, and
 its agents' claims when they expire. Otherwise ask whoever runs the server to
 remove it. If a deletion started without knowing the account's GitHub
-server, its projects and its repositories' settings wait: on a server
+server, its groups and its repositories' settings wait: on a server
 connected to GitHub, press **Delete this account's data** (or
 **Remove**) again to delete them too; on one that isn't, they stay until it
 is. While it deletes, the page says when a batch didn't go through:

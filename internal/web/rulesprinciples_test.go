@@ -529,7 +529,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	app.keepRepoFacts("acme/app", false, 5) // still acme's, as saved for the levels
 
 	page := knowledgeOf(t, c, srv.URL)
-	for _, want := range []string{"Org principle", "From the workspace.", "Project principle", "From project " + levelsProject.Name + "."} {
+	for _, want := range []string{"Org principle", "From the workspace.", "Project principle", "From group " + levelsProject.Name + "."} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q:\n%s", want, page)
 		}
@@ -539,7 +539,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	}
 	// Only stricter choices: the project's Block merge offers Send back alone.
 	sel := principlesPanel(t, c, srv.URL, "r1.project:p1")
-	if !strings.Contains(sel, "As set by project "+levelsProject.Name) || !strings.Contains(sel, `value="send_back"`) || strings.Contains(sel, `value="block_merge"`) || strings.Contains(sel, `value="warn"`) || strings.Contains(sel, `value="advise"`) {
+	if !strings.Contains(sel, "As set by group "+levelsProject.Name) || !strings.Contains(sel, `value="send_back"`) || strings.Contains(sel, `value="block_merge"`) || strings.Contains(sel, `value="warn"`) || strings.Contains(sel, `value="advise"`) {
 		t.Fatalf("project choices:\n%s", sel)
 	}
 
@@ -650,8 +650,8 @@ func TestRuleLevelWordsWithoutName(t *testing.T) {
 	}{
 		{"organization without a name", agentrules.From{Level: agentrules.LevelOrganization}, "the workspace"},
 		{"organization with a name", agentrules.From{Level: agentrules.LevelOrganization, Name: "acme"}, "the workspace"},
-		{"project without a name", agentrules.From{Level: agentrules.LevelProject}, "your project"},
-		{"project with a name", agentrules.From{Level: agentrules.LevelProject, Name: "Mobile app"}, "project Mobile app"},
+		{"group without a name", agentrules.From{Level: agentrules.LevelProject}, "your group"},
+		{"group with a name", agentrules.From{Level: agentrules.LevelProject, Name: "Mobile app"}, "group Mobile app"},
 	} {
 		if got := ruleLevelWords(tc.f); got != tc.want {
 			t.Errorf("%s: ruleLevelWords = %q, want %q", tc.name, got, tc.want)

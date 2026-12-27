@@ -48,8 +48,8 @@ const (
 	projectVersionsText    = `Send JSON: {"versions": […]}: the versions from the preview (POST /api/v1/projects/preview), so a change made since isn't missed.`
 	projectPreviewBodyText = `Send JSON: {"repo": "owner/name", "to": "project ID"} ("to": "" takes it out of its project), {"repos": ["owner/name", …], "to": "project ID"}, {"name": "Mobile app", "repos": ["owner/name", …]} for a new project, or {"delete": "project ID"}.`
 	projectReposText       = `Send the repositories to move as {"repos": ["owner/name", …]}.`
-	projectNoTargetText    = "Name the project to move them to (to), or a name (name) to make a new one."
-	projectMakeOrgText     = "Name the workspace to make the project in: ?org={owner}."
+	projectNoTargetText    = "Name the group to move them to (to), or a name (name) to make a new one."
+	projectMakeOrgText     = "Name the workspace to make the group in: ?org={owner}."
 	projectRepoQueryText   = "Name the repository: ?repo={owner}/{name}."
 )
 
@@ -294,7 +294,7 @@ func (s *Server) apiMakeProject(w http.ResponseWriter, r *http.Request, c *level
 	}
 	s.LevelsChanged()
 	writeJSON(w, http.StatusCreated, projectDoneOut{Project: &projectOut{ID: p.ID, Name: p.Name, Org: levelRefOf(c.ref)},
-		Message: "Made project " + p.Name + ". Move repositories into it next."})
+		Message: "Made group " + p.Name + ". Move repositories into it next."})
 }
 
 // makeProjectWithRepos is POST /api/v1/projects with "repos" and the
@@ -359,5 +359,5 @@ func (s *Server) apiRenameProject(w http.ResponseWriter, r *http.Request, c *lev
 		org = c.chain.Org.Level.Ref
 	}
 	writeJSON(w, http.StatusOK, projectDoneOut{Project: &projectOut{ID: c.ref.ID, Name: name, Org: levelRefOf(org)},
-		Message: "Renamed project " + c.ref.Name + " to " + name + "."})
+		Message: "Renamed group " + c.ref.Name + " to " + name + "."})
 }

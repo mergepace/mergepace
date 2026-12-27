@@ -717,7 +717,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
 	}
-	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
+	lv.Work = "Task tools are connected on each repository's Work page."
 	return lv
 }
 
@@ -759,7 +759,7 @@ func (s *Server) sourceRepoCounts(ctx context.Context, r *http.Request, c *level
 		login := strings.ToLower(a.Login)
 		line := plural(seen[login], "repository", "repositories")
 		if n := inProjects[login]; n > 0 {
-			line += ", " + strconv.Itoa(n) + " in projects"
+			line += ", " + strconv.Itoa(n) + " in groups"
 		}
 		return line + "."
 	}
@@ -1091,7 +1091,7 @@ func unlinkSourcePost(ctx context.Context, s *Server, w http.ResponseWriter, r *
 		// organization's rules, which may make them looser.
 		show(http.StatusOK, orgResult{unlink: &orgUnlinkAsk{Account: *held, Title: "Disconnect " + name + " from " + mo.org.Name + "?",
 			Lines: []string{
-				"Looser: its repositories stop taking the rules and limits of " + mo.org.Name + " and its projects; each keeps only its own and this server's.",
+				"Looser: its repositories stop taking the rules and limits of " + mo.org.Name + " and its groups; each keeps only its own and this server's.",
 				"An owner of it and an admin of " + mo.org.Name + " can connect it again later.",
 			}}})
 		return
@@ -2018,7 +2018,7 @@ func movePreviewOf(ctx context.Context, s *Server, r *http.Request, db moveStore
 	}
 	pv.Lines = append(pv.Lines, gain,
 		"Loses access: everyone whose role is in "+from.own.Name+" only. People who can open its repositories on "+hostName+" keep that access.",
-		"Its repositories leave the projects of "+from.own.Name+" and keep their own changes. Its key, its launchers and this month's counts move with it.",
+		"Its repositories leave the groups of "+from.own.Name+" and keep their own changes. Its key, its launchers and this month's counts move with it.",
 		end)
 	return pv, nil
 }

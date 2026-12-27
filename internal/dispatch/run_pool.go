@@ -462,7 +462,7 @@ const SameAccountWhy = "signing in as the same account as your builders, so its 
 
 // SameAccountNoRunsAsWhy is SameAccountWhy for a launcher with no "runs as"
 // account: Setup's one-click fix comes first, the reviewer key after it (#2977).
-const SameAccountNoRunsAsWhy = "signing in as the same account as your builders, so its approvals don't count here: on Setup, press \"Use my account for the reviewer launchers\", or pick another account for it on the Agents page (Connections › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
+const SameAccountNoRunsAsWhy = "signing in as the same account as your builders, so its approvals don't count here: on Setup, press \"Use my account for the reviewer connections\", or pick another account for it on the Agents page (Connections › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
 
 // name is the launcher's name on the Agents page: its role, and its tier
 // when that isn't standard.

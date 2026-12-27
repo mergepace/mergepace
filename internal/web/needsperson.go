@@ -967,7 +967,7 @@ func mustReadUnreadRow(u unreadRef, repo string) uiRow {
 	case agentrules.LevelOrganization:
 		where = "the workspace"
 	case agentrules.LevelProject:
-		where = strings.TrimSpace("the project " + u.From.Name)
+		where = strings.TrimSpace("the group " + u.From.Name)
 	}
 	return uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn},
 		Details: []string{"Set by " + where + ".", "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."},

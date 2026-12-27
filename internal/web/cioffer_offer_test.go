@@ -357,7 +357,7 @@ func TestCIOfferCountedInBadgeAndStatusIssue(t *testing.T) {
 		t.Fatalf("badge %d, want %d", n, before+1)
 	}
 	lines, ok := app.waitingLines(ctx, "acme/app")
-	if !ok || !slices.ContainsFunc(lines, func(l waitingLine) bool { return l.Text == "Setup: Add the launcher." }) {
+	if !ok || !slices.ContainsFunc(lines, func(l waitingLine) bool { return l.Text == "Setup: Add the connection." }) {
 		t.Fatalf("status issue lines %+v %v", lines, ok)
 	}
 	db.readErr = nil
@@ -368,7 +368,7 @@ func TestCIOfferCountedInBadgeAndStatusIssue(t *testing.T) {
 		t.Fatalf("badge after Don't add it: %d, want %d", n, before)
 	}
 	lines, _ = app.waitingLines(ctx, "acme/app")
-	if slices.ContainsFunc(lines, func(l waitingLine) bool { return l.Text == "Setup: Add the launcher." }) {
+	if slices.ContainsFunc(lines, func(l waitingLine) bool { return l.Text == "Setup: Add the connection." }) {
 		t.Fatalf("status issue still has the row: %+v", lines)
 	}
 }

@@ -349,7 +349,7 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case keyReviewerNoKey:
 		if can.RunsAs {
 			// Its handler answers the whole page, so it reloads as before.
-			add(setupLink{Text: "Use my account for the reviewer launchers", Action: "/r/" + repo + "/setup/" + setupRunsAsMe, Reload: true})
+			add(setupLink{Text: "Use my account for the reviewer connections", Action: "/r/" + repo + "/setup/" + setupRunsAsMe, Reload: true})
 		}
 		add(link("Open Agents", "/r/"+repo+"/agents?open=keys"))
 	case keyPlannerAgent:
@@ -363,11 +363,11 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 		if r.Problem == ciProblemExpired {
 			add(link("Open the file again", "/r/"+repo+"/agents?where="+whereCI+"#ci-steps"))
 		} else {
-			button(can.Edit, "Add the launcher", setupAddLauncher)
+			button(can.Edit, "Add the connection", setupAddLauncher)
 		}
 		if can.Edit {
 			add(setupLink{Text: "Don't add it", Action: "/r/" + repo + "/setup/" + setupDropLauncher,
-				Ask: "Don't add the CI launcher? Mergepace forgets it; you can make the file again on Agents, In my CI."})
+				Ask: "Don't add the CI connection? Mergepace forgets it; you can make the file again on Agents, In my CI."})
 		}
 	case setupcheck.KeyDroppedStatus:
 		// One next action, for an admin: the Rules fold with the pair

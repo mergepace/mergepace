@@ -124,16 +124,16 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 		cur = before.Project.ID
 	}
 	if from != nil && !strings.EqualFold(cur, *from) {
-		name := "that project"
+		name := "that group"
 		if pc := (&levelCall{db: db}); s.readProjectLevel(ctx, r, pc, *from) == nil {
-			name = "project " + pc.ref.Name
+			name = "group " + pc.ref.Name
 		}
-		return plan, &levelProblem{code: http.StatusConflict, detail: repo + " isn't in " + name + ", so there's nothing to take out. Reload the Projects tab."}
+		return plan, &levelProblem{code: http.StatusConflict, detail: repo + " isn't in " + name + ", so there's nothing to take out. Reload the page."}
 	}
 	if strings.EqualFold(cur, to) {
-		where := `"Not in a project"`
+		where := `"Not in a group"`
 		if before.Project != nil {
-			where = "project " + before.Project.Name
+			where = "group " + before.Project.Name
 		}
 		return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in " + where + ", so nothing moves."}
 	}
@@ -152,7 +152,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 		return plan, problemOf(s, err)
 	} else if !in(rc.sr.Host, rc.sr.OwnerID) {
 		return plan, &levelProblem{code: http.StatusConflict,
-			detail: repo + " isn't in project " + pc.ref.Name + "'s workspace. A project holds its own workspace's repositories only."}
+			detail: repo + " isn't in group " + pc.ref.Name + "'s workspace. A group holds its own workspace's repositories only."}
 	}
 	if to != "" {
 		if p := s.notHeld(ctx, db, pc, rc.sr); p != nil {
@@ -371,7 +371,7 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 			cur = rc.chain.Project.ID
 		}
 		if to != "" && strings.EqualFold(cur, to) {
-			return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in project " + rc.chain.Project.Name + ", so it doesn't move. Leave it out."}
+			return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in group " + rc.chain.Project.Name + ", so it doesn't move. Leave it out."}
 		}
 		list = append(list, one{rc, cur})
 	}
@@ -407,7 +407,7 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 	for _, o := range list {
 		if !in(o.rc.sr.Host, o.rc.sr.OwnerID) {
 			return plan, &levelProblem{code: http.StatusConflict,
-				detail: o.rc.repo + " isn't in this workspace. A project holds its own workspace's repositories only."}
+				detail: o.rc.repo + " isn't in this workspace. A group holds its own workspace's repositories only."}
 		}
 		if p := s.notHeld(ctx, db, target, o.rc.sr); p != nil {
 			return plan, p
@@ -515,11 +515,11 @@ func (s *Server) planDelete(ctx context.Context, r *http.Request, c *levelCall) 
 	pv, err := levels.DeletePreview(c.ref.Name, moves, server)
 	if err != nil {
 		return plan, &levelProblem{code: http.StatusServiceUnavailable,
-			detail: "Mergepace can't tell what deleting this project changes just now (" + err.Error() + "), so nothing was changed."}
+			detail: "Mergepace can't tell what deleting this group changes just now (" + err.Error() + "), so nothing was changed."}
 	}
 	if more := len(repos) - len(moves); more > 0 {
 		// DeletePreview counted only the repositories it was given.
-		pv.Lines[0] = "Deleting project " + c.ref.Name + " moves its " + plural(len(repos), "repository", "repositories") + ` to "Not in a project".`
+		pv.Lines[0] = "Deleting group " + c.ref.Name + " moves its " + plural(len(repos), "repository", "repositories") + ` to "Not in a group".`
 		// Before "Nothing changes until you delete it.".
 		n := len(pv.Lines) - 1
 		pv.Lines = append(pv.Lines[:n:n], "And "+plural(more, "more repository", "more repositories")+", not listed here.", pv.Lines[n])
@@ -620,7 +620,7 @@ func (s *Server) moveProjectRepo(w http.ResponseWriter, r *http.Request, c *leve
 	many := len(body.Repos) > 0
 	switch {
 	case repo == "" && !many, repo != "" && many, many && to == "":
-		writeProblem(w, http.StatusBadRequest, projectRepoQueryText+` Or send {"repos": [...], "versions": [...]} to move several into the project.`, nil)
+		writeProblem(w, http.StatusBadRequest, projectRepoQueryText+` Or send {"repos": [...], "versions": [...]} to move several into the group.`, nil)
 		return
 	case body.Versions == nil:
 		writeProblem(w, http.StatusBadRequest, projectVersionsText, nil)
@@ -658,9 +658,9 @@ func (s *Server) moveProjectRepo(w http.ResponseWriter, r *http.Request, c *leve
 		return
 	}
 	s.LevelsChanged()
-	msg := "Moved " + plan.repo.Name + " to project " + c.ref.Name + "."
+	msg := "Moved " + plan.repo.Name + " to group " + c.ref.Name + "."
 	if to == "" {
-		msg = "Took " + plan.repo.Name + ` out of project ` + c.ref.Name + `: it is now in "Not in a project".`
+		msg = "Took " + plan.repo.Name + ` out of group ` + c.ref.Name + `: it is now in "Not in a group".`
 	}
 	writeJSON(w, http.StatusOK, projectDoneOut{Message: msg, Lines: plan.preview.Lines, Looser: plan.preview.Looser})
 }
@@ -710,9 +710,9 @@ func (s *Server) commitMoves(ctx context.Context, r *http.Request, pdb projectsS
 func movedWords(plan movePlan, project string) string {
 	n := plural(len(plan.many), "repository", "repositories")
 	if plan.newName != "" {
-		return "Made project " + project + " with " + n + "."
+		return "Made group " + project + " with " + n + "."
 	}
-	return "Moved " + n + " to project " + project + "."
+	return "Moved " + n + " to group " + project + "."
 }
 
 // problem is the refusal of an edit that isn't OK.

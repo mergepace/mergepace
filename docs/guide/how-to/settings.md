@@ -7,8 +7,8 @@ panel beside the page. Anything that can't be undone still asks first there.
 - **You**: **What reaches you** (the email that says something needs you, and
   **Your digest**), **How you sign in** (your sign-ins, and each browser and app
   that is signed in) and **Delete your account**. Opened from a repository, the
-  **What reaches you** panel also has **Going away** (**Set dates** opens the
-  [Going away dialog](go-away.md)), an issue on GitHub (**Turn it on**) and the
+  **What reaches you** panel also has **Go away** (**Set dates** opens
+  [its panel](go-away.md) on Today), an issue on GitHub (**Turn it on**) and the
   repository's **Daily digest** card.
 - **Plan**: only on a server with plans. Each of your workspaces, with its plan
   and its merged agent pull requests this month. Only a workspace's admins can

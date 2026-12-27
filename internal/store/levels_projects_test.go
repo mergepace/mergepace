@@ -39,7 +39,7 @@ func TestRepoInOneProject(t *testing.T) {
 	if !errors.As(err, &other) || other.Project != "Mobile app" {
 		t.Fatalf("err = %v, want already in Mobile app", err)
 	}
-	if err.Error() != "fabrikam/app is already in project Mobile app. Move it from there instead." {
+	if err.Error() != "fabrikam/app is already in group Mobile app. Move it from there instead." {
 		t.Fatalf("message %q", err)
 	}
 	// Another organization's repository can't join.
@@ -427,7 +427,7 @@ func TestProjectCaps(t *testing.T) {
 		t.Fatalf("the last one: %v", err)
 	}
 	_, err = db.MakeProject(ctx, "github.com", "100", "fabrikam", "One more", alice)
-	if err == nil || err.Error() != "This organization already has 1000 projects, the most it can have. Delete one it no longer needs, then make this one." {
+	if err == nil || err.Error() != "This organization already has 1000 groups, the most it can have. Delete one it no longer needs, then make this one." {
 		t.Fatalf("err = %v, want the cap", err)
 	}
 	if _, err := db.MakeProject(ctx, "github.com", "101", "other", "One more", alice); err != nil {
@@ -444,7 +444,7 @@ func TestProjectCaps(t *testing.T) {
 		t.Fatalf("the last one: %v", err)
 	}
 	err = db.AddRepo(ctx, p.ID, webRepo, alice)
-	if err == nil || err.Error() != "Project Mobile app already holds 10000 repositories, the most one project can hold. Remove one it no longer needs, or put fabrikam/web in another project." {
+	if err == nil || err.Error() != "Group Mobile app already holds 10000 repositories, the most one group can hold. Remove one it no longer needs, or put fabrikam/web in another group." {
 		t.Fatalf("err = %v, want the cap", err)
 	}
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
@@ -504,7 +504,7 @@ func TestAddRepoRaceAndRename(t *testing.T) {
 		}
 	}
 	err := db.AddRepo(ctx, b.ID, appRepo, alice)
-	if err == nil || err.Error() != "fabrikam/app changed projects while it was being added. Try again." {
+	if err == nil || err.Error() != "fabrikam/app changed groups while it was being added. Try again." {
 		t.Fatalf("err = %v, want try again", err)
 	}
 	if err := db.AddRepo(ctx, b.ID, appRepo, alice); err != nil {
@@ -551,7 +551,7 @@ func TestDeleteProjectChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := db.AuditFor(ctx, p.Ref(), 1)
-	if len(list) != 1 || list[0].Summary != "Deleted project Client X; its 1 repository is now in no project. Looser: risky files." {
+	if len(list) != 1 || list[0].Summary != "Deleted group Client X; its 1 repository is now in no group. Looser: risky files." {
 		t.Errorf("audit: %+v", list)
 	}
 }

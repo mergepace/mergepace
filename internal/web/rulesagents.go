@@ -704,7 +704,7 @@ func rulesFromText(f agentrules.From) string {
 	case agentrules.LevelOrganization:
 		return "from the workspace"
 	case agentrules.LevelProject:
-		return "from project " + f.Name
+		return "from group " + f.Name
 	}
 	return "from repository " + f.Name
 }

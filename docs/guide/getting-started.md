@@ -29,7 +29,7 @@ repositories with something for you), **Slowest** (only those with a time
 to merge or a wait this week) or **All** (the default). The address keeps
 what you picked, so you can bookmark it or share it. The card at the top
 always counts every repository, whatever the list shows. Under the list are
-**Add a repository ↗** (when the GitHub App is installed) and **Projects and
+**Add a repository ↗** (when the GitHub App is installed) and **Groups and
 their limits**.
 
 ## 1. Sign in and pick the repository

@@ -205,14 +205,14 @@
     <ul>
       {{if not .NoHost}}<li>Its own settings and their history</li>
       <li>Settings of its repositories</li>
-      <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Org}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
+      <li>Its groups and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Org}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
       <li>Launchers and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
       <li>Claims</li>
       <li>Usage</li>
       <li>Stats and history</li>
     </ul>
-    {{if .NoHost}}<p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>{{end}}
+    {{if .NoHost}}<p>Its groups and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>{{end}}
     <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too. With a sign-in here more than 15 minutes old, this asks you to sign in again first.</p>
     {{template "operator-why" .Reasons}}
     <button type="submit" class="danger">Remove {{.Org}}</button>

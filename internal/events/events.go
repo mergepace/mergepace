@@ -438,7 +438,7 @@ const (
 	LauncherTierChanged  = "launcher_tier_changed"  // its tier changed: Detail names the new one
 	LauncherRolesChanged = "launcher_roles_changed" // its roles changed: Detail names the new ones, then the old ones and whose approvals now count (#4496)
 	// LauncherRunsAsChanged: a person gave a launcher the GitHub login its
-	// runs sign in as (Setup's "Use my account for the reviewer launchers",
+	// runs sign in as (Setup's "Use my account for the reviewer connections",
 	// #2956). Detail: the launcher, then ": now runs as <login> (was
 	// <before>)", "no one" when it ran as no one.
 	LauncherRunsAsChanged = "launcher_runs_as_changed"

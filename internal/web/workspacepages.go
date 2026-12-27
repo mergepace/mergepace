@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // The pages of a workspace and what their side panels hold beside questions
@@ -111,6 +112,7 @@ func (s *Server) answerLevelPart(w http.ResponseWriter, r *http.Request, v *leve
 		return s.renderHX(w, r, "levels", "projects-answer", v)
 	case at.people != nil:
 		s.fillLevelPeople(r, v, at.sp, at.people)
+		peopleRows(ctx, s, r, v)
 		if v.People.In == "" {
 			return s.renderHX(w, r, "levels", "people", v)
 		}
@@ -152,9 +154,7 @@ func fillWorkspacePage(ctx context.Context, s *Server, r *http.Request, v *level
 		v.State = nil // the list says who may change it
 		s.fillLevelPeople(r, v, at.sp, at.people)
 		v.Roles = wspages.RoleRows()
-		if v.People.Problem == "" {
-			v.Sections = workspaceRows(ctx, s, r, v, featurelist.People)
-		}
+		peopleRows(ctx, s, r, v)
 	case orgTabLinked:
 		v.State = nil // each panel says who may change what it holds
 		v.Sections = workspaceRows(ctx, s, r, v, featurelist.Workspace)
@@ -162,6 +162,22 @@ func fillWorkspacePage(ctx context.Context, s *Server, r *http.Request, v *level
 		v.State = nil
 		v.Decisions = s.orgDecisions(ctx, at.repos)
 		v.Answer = orgDecisionsAnswer(len(at.repos))
+	}
+}
+
+// peopleRows are the rows of People: those of the list's own section go in it,
+// so one thing has one card.
+func peopleRows(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
+	v.Sections = nil
+	if v.People.Problem != "" {
+		return
+	}
+	for _, sec := range workspaceRows(ctx, s, r, v, featurelist.People) {
+		if sec.Title == "People" {
+			v.People.Rows = sec.Rows
+		} else {
+			v.Sections = append(v.Sections, sec)
+		}
 	}
 }
 
@@ -311,6 +327,14 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 			now := strings.TrimSuffix(say("atonce"), strconv.Itoa(a.Most))
 			row.Line = strings.TrimSuffix(now, ", ") + ", " + plural(a.Most, "agent", "agents") + " at once."
 		}
+	case "d2":
+		if vals.problem == "" {
+			row.Line = "When main breaks: " + lowerFirst(say("broken")) + ". When work is stuck: " + lowerFirst(say("stuck")) + "."
+		}
+	case "d3":
+		if vals.problem == "" {
+			row.Line = "Every repository starts with " + wording.AndList(startsWith(f, vals)) + "."
+		}
 	case "d5":
 		own, _ := v.at.c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
 		row.Value, row.Tone = "None yet", ""
@@ -325,6 +349,23 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 			}
 		}
 	}
+}
+
+// startsWith are the agents a new repository starts with: builders and
+// reviewers, who are always there, and each other job that is on.
+func startsWith(f featurelist.Feature, vals *panelValues) []string {
+	out := []string{"builders", "reviewers"}
+	for _, id := range f.Holds {
+		held, _ := featureAt(id)
+		if held.Switch != "" && panels.Now(held, vals) != "Off" {
+			name := held.Name
+			if name[1:2] == strings.ToLower(name[1:2]) { // not "AI helper"
+				name = lowerFirst(name)
+			}
+			out = append(out, "the "+name)
+		}
+	}
+	return out
 }
 
 // defaultMore is what a default's panel holds under its questions.

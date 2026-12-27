@@ -763,7 +763,7 @@ func heldPlace(r levels.Ref) string {
 	case levels.Org:
 		return "the workspace"
 	case levels.Group:
-		return "project " + r.Name
+		return "group " + r.Name
 	}
 	return "this repository"
 }

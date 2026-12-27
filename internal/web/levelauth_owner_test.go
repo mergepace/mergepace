@@ -186,13 +186,13 @@ func TestCanEditLevel(t *testing.T) {
 
 	answer("octo", acmeAdmin, http.StatusOK)
 	check("organization admin", app.mayEditLevel(ctx, post(), org), true, "")
-	check("project, organization admin", app.mayEditLevel(ctx, post(), project), true, "")
+	check("group, organization admin", app.mayEditLevel(ctx, post(), project), true, "")
 
 	// An admin of the repository who is only a member of the organization.
 	answer("octo", acmeMember, http.StatusOK)
 	only := "Only the admins of acme on GitHub can change them."
 	check("organization member", app.mayEditLevel(ctx, post(), org), false, only)
-	check("project, organization member", app.mayEditLevel(ctx, post(), project), false, only)
+	check("group, organization member", app.mayEditLevel(ctx, post(), project), false, only)
 
 	// The answer for another account (a renamed login) is no.
 	answer("octo", `{"state":"active","role":"admin","user":{"login":"octo","id":9},"organization":{"login":"acme","id":50}}`, http.StatusOK)

@@ -223,7 +223,7 @@ func TestSetUpAgainKeepsOldWhenRemoveFails(t *testing.T) {
 		t.Fatalf("%d launchers, want the new one added and the old one kept", len(e.db.saved))
 	}
 	_, page := get(t, e.c, e.site+onTeam(loc))
-	has(t, page, "The new launcher works. Couldn&#39;t remove the old one: press Remove on it.")
+	has(t, page, "The new connection works. Couldn&#39;t remove the old one: press Remove on it.")
 	has(t, launcherRowOf(t, page, "l-old"), "Stopped: rando")
 	if ev := launcherEvents(e.app); len(ev) != 1 {
 		t.Fatalf("events %+v, want one entry", ev)

@@ -99,17 +99,17 @@ func (h *handler) sections(ctx context.Context, db Store, v *View) []ui.Features
 			case "o1":
 				s.Rows, s.Line = v.Rows, v.Empty
 			case "o2":
-				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-workspaces", Title: f.Name, Line: f.Line}, workspacesAt))
+				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-workspaces", Title: f.Name, Line: f.Line, Value: "Open"}, workspacesAt))
 			case "o4":
 				if _, ok := db.(PeopleStore); ok {
-					s.Rows = append(s.Rows, opens(ui.Row{ID: "look-people", Title: f.Name, Line: f.Line}, peopleAt))
+					s.Rows = append(s.Rows, opens(ui.Row{ID: "look-people", Title: f.Name, Line: f.Line, Value: "Open"}, peopleAt))
 				}
 			case "o3":
-				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-log", Title: f.Name, Line: f.Line}, logAt))
+				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-log", Title: f.Name, Line: f.Line, Value: "Open"}, logAt))
 			case "o5":
-				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-weak", Title: f.Name, Line: f.Line}, weakPath))
+				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-weak", Title: f.Name, Line: f.Line, Value: "Open"}, weakPath))
 			case "o6":
-				row := ui.Row{ID: "look-server", Title: f.Name, Line: f.Line}
+				row := ui.Row{ID: "look-server", Title: f.Name, Line: f.Line, Value: "Open"}
 				if conns := h.connsRow(ctx, db); len(conns) > 0 { // how full the database is, at a glance
 					row.Value, row.Tone = conns[0].Pill.Text, conns[0].Pill.Tone
 					if row.Tone == ui.ToneBad {

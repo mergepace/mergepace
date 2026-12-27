@@ -61,13 +61,13 @@ var (
 
 // Sentences of the settings API.
 const (
-	levelsOffText  = "Workspace and project settings aren't in use on this server yet. Change this repository's settings on its Merging page."
-	levelsNoDBText = "Workspace and project settings need a database. Whoever runs this server sets DATABASE_URL."
+	levelsOffText  = "Workspace and group settings aren't in use on this server yet. Change this repository's settings on its Merging page."
+	levelsNoDBText = "Workspace and group settings need a database. Whoever runs this server sets DATABASE_URL."
 	// levelsNoReposText: without sign-in with GitHub and without the GitHub
 	// App, Mergepace has no list of the repositories a person can open, so
 	// it can't find any organization or project (#2902).
-	levelsNoReposText = "Workspace and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open. Whoever runs this server sets one of them up. Until then, change settings one repository at a time: ?repo={owner}/{name}."
-	levelQueryText    = "Name a workspace, project or repository: ?org={owner}, ?project={project id} or ?repo={owner}/{name}."
+	levelsNoReposText = "Workspace and group settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open. Whoever runs this server sets one of them up. Until then, change settings one repository at a time: ?repo={owner}/{name}."
+	levelQueryText    = "Name a workspace, group or repository: ?org={owner}, ?project={project id} or ?repo={owner}/{name}."
 	levelKeyOrgText   = "Access keys read only their own repository's settings. Use ?repo={owner}/{name}."
 	levelSignInText   = "Sign in to Mergepace in your browser to see these settings."
 	levelVersionText  = "Send the version you read (version, from GET on the same address), so a change made meanwhile isn't overwritten."

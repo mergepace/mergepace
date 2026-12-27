@@ -85,13 +85,13 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return who + " took " + task
 	case events.ClaimReleased:
 		if e.Detail == "takeover" {
-			return who + "'s claim on " + task + " was taken over"
+			return who + "'s work on " + task + " was taken over"
 		}
 		if e.Detail == route.SilentStartKind {
-			return who + "'s claim on " + task + " was given back: its run stopped calling Mergepace after pushing its pull request"
+			return who + "'s work on " + task + " was given back: its run stopped calling Mergepace after pushing its pull request"
 		}
 		if e.Detail == route.StalledReason {
-			return who + "'s claim on " + task + " was given back: " + route.StalledReason
+			return who + "'s work on " + task + " was given back: " + route.StalledReason
 		}
 		if why, ok := strings.CutPrefix(e.Detail, route.GiveBackWhyPrefix); ok {
 			return who + " gave back " + task + ": " + why
@@ -332,7 +332,7 @@ func eventTextAt(e events.Event, now time.Time) string {
 		a, rest := launcherWords(e.Detail)
 		return who + " moved " + a + " from the replaced repository to this one" + rest
 	case events.LauncherRunsAsSeen:
-		return who + " looked at the launcher accounts that were set to run as them"
+		return who + " looked at the connections that were set to run as them"
 	case events.LaunchBudgetChanged:
 		return who + " changed the daily start budget: " + e.Detail
 	case events.LaunchPaused:

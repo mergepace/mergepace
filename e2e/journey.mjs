@@ -164,7 +164,7 @@ await step("a reader sees no button that changes anything", async () => {
       }
       for (const el of document.querySelectorAll("main a, main button")) {
         const words = el.innerText.trim().replace(/\s+/g, " ");
-        if (/^(Add a task|Edit|Remove|Move up|Pause everything|Turn on)/.test(words)) out.push(`"${words}"`);
+        if (/^(Add a task|Edit|Remove|Move up|Pause|Go away|Turn on)/.test(words)) out.push(`"${words}"`);
       }
       return out;
     });
