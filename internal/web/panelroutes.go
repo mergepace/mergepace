@@ -478,14 +478,6 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 		}
 		base, id, _ := strings.Cut(self, "/panel/")
 		f, _ := featurelist.ByID(id)
-		if f.Confirm != "" && r.URL.Path == strings.TrimSuffix(base, "/settings")+confirmFields[f.Confirm].post {
-			// Asked for in the panel first; the handler checks it as well.
-			name := confirmName(s, r, s.ownerSeen(r, strings.TrimPrefix(base, "/w/")), f)
-			if typed := strings.TrimSpace(r.PostFormValue(confirmFields[f.Confirm].field)); name != "" && typed != name && (f.Confirm != "account" || !strings.EqualFold(typed, name)) {
-				show(panels.Result{Problem: "Type " + name + " to go on."})
-				return
-			}
-		}
 		plain := r.Clone(context.WithValue(r.Context(), panelPressKey{}, true))
 		for name := range plain.Header {
 			if strings.HasPrefix(name, "Hx-") {
@@ -521,6 +513,15 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 // panelPressKey marks the run of a handler whose answer shows in the panel
 // (panelAnswers): what it refuses is a line of text, not a page of its own.
 type panelPressKey struct{}
+
+// typeName is what a delete says when the name typed isn't name: in the panel,
+// which says what goes, only what to type; elsewhere is what its page says.
+func typeName(r *http.Request, name, elsewhere string) string {
+	if pressedInPanel(r) {
+		return "Type " + name + " to go on."
+	}
+	return elsewhere
+}
 
 func pressedInPanel(r *http.Request) bool { return r.Context().Value(panelPressKey{}) != nil }
 

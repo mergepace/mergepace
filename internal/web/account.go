@@ -501,7 +501,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	// deletes nothing (#2933).
 	if !strings.EqualFold(strings.TrimSpace(r.PostFormValue("confirm")), login) {
 		s.unsureLaunchers(r, db, a, v)
-		s.answerAccount(w, r, http.StatusBadRequest, v, "Type "+login+" to delete your account.")
+		s.answerAccount(w, r, http.StatusBadRequest, v, typeName(r, login, "Type "+login+" to delete your account."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
@@ -549,7 +549,7 @@ func (s *Server) deleteCompanyAccount(w http.ResponseWriter, r *http.Request, wh
 		return
 	}
 	if v.Login == "" || !strings.EqualFold(strings.TrimSpace(r.PostFormValue("confirm")), v.Login) {
-		s.answerAccount(w, r, http.StatusBadRequest, v, "Type "+v.Login+" to delete your account.")
+		s.answerAccount(w, r, http.StatusBadRequest, v, typeName(r, v.Login, "Type "+v.Login+" to delete your account."))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), accountWriteWait)
