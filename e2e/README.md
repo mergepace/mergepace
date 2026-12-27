@@ -15,7 +15,7 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
 
-It also opens every row of each page with Enter alone and checks the panel the
+On a phone in light and a computer in dark it also opens every row of each page with Enter alone and checks the panel the
 same way: the keyboard goes in, Tab stays in, Escape closes it back onto the
 row, and nothing in it is cut off.
 

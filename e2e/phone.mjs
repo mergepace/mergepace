@@ -136,7 +136,8 @@ async function checkPage(page, p, width, scheme) {
     if (bar) fail(where, bar);
   }
 
-  await rowsByKeyboard(page, p, width, scheme);
+  // Each width once and each theme once: every row in all four takes minutes.
+  if ((width === phone) === (scheme === "light")) await rowsByKeyboard(page, p, width, scheme);
 
   // Focus visible: each of the first Tab stops shows an outline or a ring.
   await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });

@@ -941,7 +941,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-head p { overflow-wrap: anywhere; }
 .today-head h2 { font-size: var(--fs-lg); margin: var(--sp-3) 0 var(--sp-1); }
 .today-head [id="status-live"] > p.card, .today-head [id="status-live"] > form { margin: 0 0 var(--sp-4); }
-.today-head .sc-actions, .today-head .status .ui-act { margin-top: var(--sp-3); }
+.today-head .sc-actions, .today-head .status p.actions { margin-top: var(--sp-3); }
 .today-head .facts { margin: var(--sp-3) 0 0; }
 .today-head [id="pause-block"] .card { margin: var(--sp-3) 0 0; }
 /* Someone who may do neither sees no empty row under the answer. */
@@ -1296,7 +1296,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 @media (max-width: 599px) { .mp-features h2 a { display: inline-flex; align-items: center; min-height: 44px; } }
 .mp-panel-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); background: var(--panel); border-radius: var(--r-sm); padding: var(--sp-3); margin: 0 0 var(--sp-4); }
 .mp-panel .ui-fold { margin: 0 0 var(--sp-4); }
-.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--fg) 25%, transparent); }
+.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--ink) 50%, transparent); }
 .mp-panel[hidden] { display: none; }
 .mp-panel-box { width: min(480px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border-left: 1px solid var(--line); padding: var(--sp-5); }
 .mp-panel-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
