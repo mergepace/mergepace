@@ -517,7 +517,7 @@ type customizeView struct {
 	// mergeSaveCheck).
 	FloorNotes, FloorLooser []string
 	// Looser are the "Looser:" lines a Save stopped on; Confirm sends them
-	// back with "Use it".
+	// back with the yes button.
 	Looser  []string
 	Confirm string
 	// Saved, Unchanged: after a Save. Stale: the rules changed since the

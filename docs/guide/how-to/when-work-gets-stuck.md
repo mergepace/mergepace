@@ -52,8 +52,8 @@ stuck**, under **When something goes wrong**. To change it:
      fixed list, then tells you what it did and whether it helped. Before it
      saves, Mergepace shows what gets looser: *Mergepace may hand out tasks
      again, pause a connection, update a branch, run checks again, end a dead
-     claim and start one extra fixer without asking you.* Press **Use it** to
-     go on, or keep what you have.
+     claim and start one extra fixer without asking you.* Press **Let it do
+     more** to go on, or keep what you have.
    - **Nothing**: rules only, as before.
 
 It never merges, approves, closes, comments, pushes, or changes a setting, a

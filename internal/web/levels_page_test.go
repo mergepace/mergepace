@@ -97,7 +97,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	// Looser is refused with who can, never asked as "Looser:" to confirm.
 	body = post(url.Values{"agents": {"8"}, "v.agents": {version(org, levels.Agents)}})
 	mustHave(t, "looser", body, "Nothing was saved: This change makes the repositories in this workspace looser, so only an owner of acme on GitHub can make it.")
-	mustNot(t, "looser", body, ">Use it<")
+	mustNot(t, "looser", body, "ui-looser")
 	// More agents kept working is looser too.
 	_, body = ps.page("cat", http.MethodPost, "/w/acme/panel/z_fewest", url.Values{"agents.fewest": {"3"}, "v.agents.fewest": {version(org, levels.Agents)}})
 	mustHave(t, "more kept working", body, "Nothing was saved: This change makes the repositories in this workspace looser")

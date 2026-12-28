@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -781,7 +782,7 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 	version, confirm, by, at := r.PostFormValue("v"), postedConfirm(r), s.user(r), s.Now().UTC()
 	var (
 		stale, unchanged bool
-		looser           []string
+		less             []string
 		problem          error
 		undo             []uiField
 	)
@@ -791,7 +792,7 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 		return
 	}
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
-		stale, unchanged, looser, problem = false, false, nil, nil
+		stale, unchanged, less, problem = false, false, nil, nil
 		if version != checklistVersion(st.PRChecklist) {
 			stale = true
 			return
@@ -825,10 +826,10 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 			unchanged = true
 			return
 		}
-		if looser = checklistLooser(was, now); len(looser) > 0 && confirm != looserKey(looser) {
+		if less = checklistLooser(was, now); len(less) > 0 && confirm != looserKey(less) {
 			return // never looser without "Looser:" first
 		}
-		looser = nil
+		less = nil
 		undo = checklistUndo(st.PRChecklist, was)
 		st.PRChecklist, st.UpdatedBy, st.UpdatedAt = next, by, at
 	})
@@ -846,8 +847,8 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 	case stale:
 		answer(http.StatusConflict, panels.Result{Problem: panelStale})
 		return
-	case len(looser) > 0:
-		answer(http.StatusConflict, panels.Result{Ask: looser, Confirm: looserKey(looser), Posted: r.PostForm})
+	case len(less) > 0:
+		answer(http.StatusConflict, panels.Result{Ask: less, Say: looser.Of("pr_checklist"), Confirm: looserKey(less), Posted: r.PostForm})
 		return
 	case unchanged:
 		answer(http.StatusOK, panels.Result{Note: levelUnchanged})

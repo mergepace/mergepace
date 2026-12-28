@@ -92,7 +92,10 @@ func TestWorkspaceDefaultsSave(t *testing.T) {
 				t.Fatalf("asked %v, %d saves; want asked %v\n%s", asked, len(o.fl.savesMade()), tc.asks, body)
 			}
 			if tc.asks {
-				wantIn(t, "question", body, "Looser:", ">Use it<", "Keep it as it is")
+				wantIn(t, "question", body, "Looser:", "<summary>Details</summary>", "Keep it as it is")
+				if strings.Contains(body, ">Use it<") {
+					t.Error("the button says the yes button")
+				}
 				body = o.pickDefault("/w/acme", tc.id, tc.key, tc.value, "0", "confirm", confirmOf(t, body))
 			}
 			saves := o.fl.savesMade()
@@ -231,9 +234,9 @@ func TestWorkspaceRestore(t *testing.T) {
 	wantIn(t, "recent", page, "Take a task back after: not set → 60 minutes without news", "octo · ", `action="/w/fabrikam/rules"`)
 	back := form("setting", "claim_minutes", "act", "restore", "v", "1")
 	_, page = o.post("/w/fabrikam/rules", back)
-	wantIn(t, "looser", page, `data-panel="ws4"`, "Looser: a quiet agent keeps its task 120 minutes, instead of 60.", ">Use it<", "Keep 60 minutes without news")
+	wantIn(t, "looser", page, `data-panel="ws4"`, "Looser: a quiet agent keeps its task 120 minutes, instead of 60.", ">Undo it<", "Keep 60 minutes without news")
 	if len(o.fl.savesMade()) != 1 {
-		t.Fatal("restored before Use it")
+		t.Fatal("restored before the yes button")
 	}
 	back.Set("confirm", "x")
 	if _, page = o.post("/w/fabrikam/rules", back); len(o.fl.savesMade()) != 1 || !strings.Contains(page, "Something changed since this question was shown") {

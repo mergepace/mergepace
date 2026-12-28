@@ -382,6 +382,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 	lines = widen.looserLines(lines)
 	if len(lines) > 0 && f.confirm != looserKey(lines) {
 		show(http.StatusOK, func(a *agentRulesView) {
+			a.Say = agentRulesSay(own, next, ownRefs, nextRefs)
 			a.askLooser(lines, a.Page)
 			widen.ask(a.LooserUI)
 			a.keepPosted(f)

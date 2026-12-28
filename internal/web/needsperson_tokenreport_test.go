@@ -88,18 +88,18 @@ func TestTokenReportNeedsYouAndApply(t *testing.T) {
 }
 
 // A looser suggestion is never applied without its "Looser:" confirmation:
-// Apply asks and saves nothing, the suggestion keeps waiting, and Use it
+// Apply asks and saves nothing, the suggestion keeps waiting, and the yes button
 // with the lines shown saves it and marks it applied.
 func TestTokenReportLooserAsksFirst(t *testing.T) {
 	t.Parallel()
 	app, press, _, _, _, fl := proposalsSitePlain(t, "admin")
 	mem, kept := keepTokens(t, app, settingSuggestion(60.0))
 	code, out := press(tokenApplyPath(kept[0].ID), nil)
-	if code != http.StatusOK || !strings.Contains(out, "Looser:") || !strings.Contains(out, ">Use it</button>") {
+	if code != http.StatusOK || !strings.Contains(out, "Looser:") || !strings.Contains(out, ">Allow more</button>") {
 		t.Fatalf("answered %d without the question:\n%s", code, out)
 	}
 	if st, _ := mem.state(kept[0].ID); st != helperuse.StateWaiting || len(settingSaves(fl, levels.MaxPerHour)) != 0 {
-		t.Fatalf("before Use it: %s, saved %v", st, settingSaves(fl, levels.MaxPerHour))
+		t.Fatalf("before the yes button: %s, saved %v", st, settingSaves(fl, levels.MaxPerHour))
 	}
 	m := regexp.MustCompile(`name="confirm" value="([0-9a-f]+)"`).FindStringSubmatch(out)
 	if m == nil {
@@ -107,10 +107,10 @@ func TestTokenReportLooserAsksFirst(t *testing.T) {
 	}
 	code, out = press(tokenApplyPath(kept[0].ID), url.Values{"confirm": {m[1]}})
 	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 60 an hour") {
-		t.Fatalf("Use it answered %d:\n%s", code, out)
+		t.Fatalf("the yes button answered %d:\n%s", code, out)
 	}
 	if st, _ := mem.state(kept[0].ID); st != helperuse.StateApplied {
-		t.Fatalf("after Use it: %s", st)
+		t.Fatalf("after the yes button: %s", st)
 	}
 }
 

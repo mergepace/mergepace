@@ -49,7 +49,7 @@ as one that did. The merge check says so in one sentence.
 **How careful**, the first row of **Your choices** on **Merging**, asks one
 question with four choices: **Only people approve**, **Careful**, **Balanced**
 and **Fast**, described below. Pick one and save. A looser one lists every
-**Looser:** line and waits for **Use it**. A new choice keeps who reads risky
+**Looser:** line and waits for your yes. A new choice keeps who reads risky
 files: a person, or a reviewer agent. When only you can approve pull requests,
 a person never could, so the question says that a reviewer agent does.
 
@@ -77,7 +77,7 @@ counts** and **Speed**. How many agents may work at once and how many agents
 start a day are set on **Agents**, in **Agents at once**. Open a row to change
 it; a rare value is under **Changed less often** in its panel. If a choice makes
 things looser (more merges, or turning **Mergepace presses the button** on), the
-panel lists the **Looser:** lines first and waits until you press **Use it**.
+panel lists the **Looser:** lines first and waits until you confirm.
 
 ## Customize your rules
 
@@ -96,7 +96,7 @@ saved.
 
 Saving there works like the sets. A change that is the same or stricter
 saves at once. A change that is looser first lists the **Looser:** lines
-under **Before you save**, and nothing is saved until you press **Use it**.
+under **Before you save**, and nothing is saved until you confirm.
 Each line whose pull requests could now merge more easily gets its own
 **Looser:** line, and so does **Everything else**: removing several lines
 at once lists every one of them, with the easiest outcome its pull
@@ -203,7 +203,7 @@ statuses you trust** under **Changed less often**, type the **Status name** your
 it is **Posted by**, then press **Add**. Mergepace looks the account up on
 GitHub and keeps its ID, so a login someone else takes after a rename never
 counts; a name that isn't an account is refused. It shows what gets looser first and
-saves only when you press **Use it**. Only that status from that account
+saves only when you confirm. Only that status from that account
 counts; every other status from a commit author is still ignored, and a
 failing or pending status counts as usual. **Remove** takes a pair off at once.
 
@@ -262,7 +262,7 @@ Today. Switching it back on lists what gets looser first.
 Each panel on **Merging** saves with its one button, and then says what changed
 with an **Undo**. A choice that is looser (an approval that counts after main is
 merged in, or no wait for a fresh base) lists the **Looser:** lines first and
-saves only when you press **Use it**. None of them changes your rule lines:
+saves only when you confirm. None of them changes your rule lines:
 those change only on the rules page.
 
 Next: [How to add a second agent](../how-to/add-a-second-agent.md), or

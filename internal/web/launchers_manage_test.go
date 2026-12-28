@@ -326,7 +326,7 @@ func TestLaunchersFixedReadsEventLauncher(t *testing.T) {
 
 // #3931: moving the builder to another account makes the reviewer that
 // runs as the builders' old account count as another reviewer: the Save
-// lists that reviewer under "Looser:" and saves nothing until "Use it".
+// lists that reviewer under "Looser:" and saves nothing until the yes button.
 // Moving the reviewer to the builders' account lists nothing.
 func TestConnectionChangeBuilderAccountLooser(t *testing.T) {
 	t.Parallel()
@@ -340,7 +340,7 @@ func TestConnectionChangeBuilderAccountLooser(t *testing.T) {
 		t.Fatalf("the builder's move: %d %v\n%s", code, hd, body)
 	}
 	if l := connOf(t, db, "l-b"); l.RunsAs != "mallory" {
-		t.Fatalf("saved before Use it: %+v", l)
+		t.Fatalf("saved before the yes button: %+v", l)
 	}
 	move.Set("confirm", formValue(t, body, "confirm"))
 	code, hd, body = postHX(t, browser, site, path, move)

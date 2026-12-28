@@ -6,7 +6,7 @@ package web
 // status name and the account that posts it, whose success counts even
 // when that account made commits in the pull request. An admin adds or
 // removes a pair; adding one is looser, so its "Looser:" line is shown
-// first and nothing is saved until Use it. The fold saves at the
+// first and nothing is saved until the yes button. The fold saves at the
 // repository's level through the code the settings API uses
 // (checkLevelChange, then commitLevelChange), so the page and PUT
 // /api/v1/levels/settings/ci.trusted_statuses can't drift: the admin
@@ -22,6 +22,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/looser"
 )
 
 // ciStatusesPost is POST /r/{owner}/{name}/rules/ci-statuses.
@@ -73,12 +74,12 @@ type ciPair struct {
 	Text string
 }
 
-// ciAsk is the "Looser:" question of an added pair: Use it saves the same
+// ciAsk is the "Looser:" question of an added pair: the yes button saves the same
 // pair; Keep leaves the list as it is.
 type ciAsk struct {
 	Lines    []string
 	Name, By string
-	// Key is what Use it sends back to confirm exactly these lines.
+	// Key is what the yes button sends back to confirm exactly these lines.
 	Key string
 }
 
@@ -153,15 +154,15 @@ func (v *ciStatusesView) NoticeUI() *uiNotice {
 }
 
 // LooserUI is the question before an added pair: its "Looser:" lines,
-// then Use it and Keep the list as it is.
+// then the yes button and Keep the list as it is.
 func (v *ciStatusesView) LooserUI() *uiLooser {
 	if v.Res == nil || v.Res.Ask == nil {
 		return nil
 	}
 	a := v.Res.Ask
 	post := "/r/" + v.Repo + "/" + ciStatusesPost
-	return &uiLooser{ID: "ci-statuses-looser", Lines: a.Lines,
-		Use: &uiAction{Label: "Use it", Post: post, Primary: true, Target: "#" + rulesBodyID, Fields: []uiField{
+	return (&uiLooser{ID: "ci-statuses-looser", Lines: a.Lines,
+		Use: &uiAction{Post: post, Primary: true, Target: "#" + rulesBodyID, Fields: []uiField{
 			{Name: "v", Value: strconv.FormatInt(v.Version, 10)}, {Name: "act", Value: ciActAdd}, {Name: "name", Value: a.Name}, {Name: "by", Value: a.By}, {Name: "confirm", Value: a.Key}}},
-		Keep: &uiAction{Label: "Keep the list as it is", Href: "/r/" + v.Repo + "/rules#" + ciStatusesJump}}
+		Keep: &uiAction{Href: "/r/" + v.Repo + "/rules#" + ciStatusesJump}}).In(looser.Of("ci.trusted_statuses"))
 }

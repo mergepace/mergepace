@@ -178,7 +178,7 @@ func TestChangeTierAutomatic(t *testing.T) {
 		t.Fatalf("Automatic read as stronger didn't ask first: %d %v\n%s", code, hd, body)
 	}
 	if !db.pickedNow("l-b") {
-		t.Fatal("saved before Use it")
+		t.Fatal("saved before the yes button")
 	}
 	confirm := formValue(t, body, "confirm")
 	code, hd, body = post("l-b", "auto", url.Values{"confirm": {confirm}})

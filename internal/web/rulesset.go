@@ -72,12 +72,12 @@ type setState struct {
 	Limits *limitsCard
 }
 
-// setConfirm is the "Looser:" confirmation of a control's change: "Use it"
+// setConfirm is the "Looser:" confirmation of a control's change: the yes button
 // sends Field=Value back with Action and the version it confirmed.
 type setConfirm struct {
 	Action, Field, Value string
 	Lines                []string
-	// Version is the version Lines were worked out against: "Use it"
+	// Version is the version Lines were worked out against: the yes button
 	// sends it, so it saves only if nothing changed in between.
 	Version string
 }

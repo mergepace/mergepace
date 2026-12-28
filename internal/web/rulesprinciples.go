@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -338,7 +339,7 @@ type principlesView struct {
 	// Problem is why a save saved nothing; Stale: the page was out of date.
 	Problem string
 	Stale   bool
-	// Looser are the "Looser:" lines of a save not made yet; "Use it" sends
+	// Looser are the "Looser:" lines of a save not made yet; the yes button sends
 	// the same form back with Confirm.
 	Looser  []string
 	Confirm string
@@ -525,7 +526,7 @@ func principleSaved(action string, was, now *agentrules.Block, newID string) (te
 // access is checked again here, whatever the page showed. The save is made
 // only when the version sent (v) is still the one in force, read under the
 // settings lock; one that could let a pull request pass that failed before
-// shows the "Looser:" lines first and saves only when "Use it" sends them
+// shows the "Looser:" lines first and saves only when the yes button sends them
 // back (confirm), then becomes a Needs-you item for admins as other rule
 // saves do (docs/design/ui, "Layout (amendment, 2026-11-20)").
 func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
@@ -836,7 +837,7 @@ func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo s
 			id = knowledge.Of(knowledge.CheckID, form.ID)
 		}
 	}
-	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, Post: repoPath(repo) + "/rules/principles"}
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Say: looser.Of(looser.CheckedRule), Confirm: v.Confirm, Post: repoPath(repo) + "/rules/principles"}
 	if v.Edit != nil {
 		for _, why := range []string{v.Edit.TitleError, v.Edit.TextError, v.Edit.RuleError} {
 			if why != "" {

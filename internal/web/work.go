@@ -111,6 +111,8 @@ type workBoard struct {
 	// running trains, then what merges next and why; none when nothing is
 	// ready and no train runs.
 	MergeLine []uiRow
+	// NoAgent is said over the board while no agent can start and none works.
+	NoAgent *ui.Notice
 }
 
 // workFilter is one of All / Needs you / Mine.
@@ -158,11 +160,13 @@ type workIn struct {
 	// turn is the order agents get tasks in here.
 	turn route.Turn
 	// line is the merge line, built from saved facts (mergeLineFor).
-	line  mergeline.View
-	login string
-	show  string
-	all   bool
-	now   time.Time
+	line mergeline.View
+	// nobody is said while no agent can start and none works.
+	nobody *ui.Notice
+	login  string
+	show   string
+	all    bool
+	now    time.Time
 }
 
 // workCard is a card, with whether it is the viewer's (Mine).
@@ -206,8 +210,11 @@ func workEmpty(d liveData, show string) *uiEmpty {
 		return &uiEmpty{Text: "No task or pull request here is yours.", Action: &ui.Action{Label: "Show all", Href: repoPath(repo) + "/tasks"}}
 	}
 	then := "An agent takes it in its turn."
-	if d.Paused {
+	switch {
+	case d.Paused:
 		then = "It waits here while the repository is paused."
+	case d.noAgent():
+		then = "It waits here until an agent can start."
 	}
 	if d.host != nil { // tasks come from issues on the main host only
 		return &uiEmpty{Text: "Nothing is on the way. Add a task. " + then}
@@ -219,7 +226,7 @@ func workEmpty(d liveData, show string) *uiEmpty {
 func buildWorkBoard(in workIn) workBoard {
 	d := in.d
 	repo := d.Repo
-	b := workBoard{Repo: repo, Show: in.show, All: in.all}
+	b := workBoard{Repo: repo, Show: in.show, All: in.all, NoAgent: in.nobody}
 	own := map[string]ownTaskRow{}
 	for _, t := range in.own {
 		own[t.Ref] = t
@@ -644,6 +651,9 @@ func (s *Server) workInFor(r *http.Request, repo string, v *taskListView) (in wo
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}
+	if !in.d.Paused && in.d.Starters.Stuck() && len(in.d.Working) == 0 && in.d.Status.Agents == 0 {
+		in.nobody = nobodyStarts(in.d.Starters, repoPath(repo), s.canEdit(r.Context(), r, repo))
+	}
 	in.line = mergeLineFor(r.Context(), s, in.d, in.now)
 	return in, true
 }
@@ -740,7 +750,8 @@ func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
 func (v *taskListView) Head(repo string) ui.PageHead {
 	h := ui.PageHead{Title: workTitle, Line: workLine}
 	if v.CanWrite && !v.Adding && v.Editing == "" {
-		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1", Primary: true}
+		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1",
+			Primary: v.Board == nil || v.Board.NoAgent == nil} // one filled button: connecting an agent comes first
 	}
 	return h
 }

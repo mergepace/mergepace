@@ -24,7 +24,7 @@ On **Merging**, open **How careful**, pick one of three choices and save:
   reviewer agent approves the rest.
 - **Fast**: everything merges once tests pass, except risky files.
 
-A looser choice lists its "Looser:" lines first and waits for **Use it**. Since
+A looser choice lists its "Looser:" lines first and waits for your yes. Since
 nobody but you can approve, it also says that a reviewer agent reads risky files
 instead of a person; the choices you pick later keep that.
 

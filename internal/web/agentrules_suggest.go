@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn/runner"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/repoprompt"
@@ -324,7 +325,7 @@ func promptTexts(was, now string) template.HTML {
 // saveAgentRules' checks. Apply makes the edit under the settings lock on
 // the rules as they are then, with the levels' checks and the rules'
 // limits; one that replaces a text lists what gets looser first and saves
-// only when "Use it" sends those lines back. Only once it is saved is the
+// only when the yes button sends those lines back. Only once it is saved is the
 // suggestion marked applied.
 func (s *Server) decidePrompt(w http.ResponseWriter, r *http.Request, repo string, apply bool, problem func(int, string)) {
 	if s.HelperUses.Store == nil {
@@ -388,7 +389,9 @@ func (s *Server) decidePrompt(w http.ResponseWriter, r *http.Request, repo strin
 		problem(http.StatusConflict, promptNoRule)
 		return
 	case len(lines) > 0 && confirm != looserKey(lines):
-		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) { v.Looser, v.Confirm = lines, looserKey(lines) })
+		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
+			v.Looser, v.Confirm, v.Say = lines, looserKey(lines), looser.Of(looser.ChangeRule)
+		})
 		return
 	}
 	for _, l := range lines {

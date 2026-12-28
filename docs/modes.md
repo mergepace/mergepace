@@ -69,7 +69,7 @@ Mergepace reads and decides everything, and acts on nothing:
   before it merged, and one the rules allowed by then isn't listed as held. Pick 3, 7 or 14 days at the top of the Report, then **Changes merged**.
 - **Turn on, on Today.** While the repository is in Watch only, Today's
   **Needs you** has **Turn on** for admins. It asks on that page: it lists
-  what gets looser ("Looser: …") and changes nothing until **Use it**. It
+  what gets looser ("Looser: …") and changes nothing until you confirm. It
   goes back to the mode the repository was in before Watch only; a new
   repository, or one where the server's settings don't allow **Full**, goes
   to **Hand out work**. What was saved shows there with **Undo**. Other people
@@ -78,7 +78,7 @@ Mergepace reads and decides everything, and acts on nothing:
   only, admins see **Turn on** under that section (filled after a day of
   watching). It opens **Who merges** on the **Merging** page, where you
   pick the mode; it first lists what gets looser ("Looser: …") and waits
-  for **Use it**. Other people see "Only the repository's admins can turn
+  for your yes. Other people see "Only the repository's admins can turn
   Mergepace on."
 
 You can't switch to Watch only while GitHub requires Mergepace's check:
@@ -113,5 +113,5 @@ allow ([merge-rules.md](merge-rules.md), "Mergepace merges").
 An admin picks the mode on the repository's **Merging** page, under **Who
 merges**. A stricter mode (towards Watch only) is saved at once. A
 looser one first lists what Mergepace will now do ("Looser: …") and waits
-for **Use it**. While Mergepace can't check the repository on GitHub, only a
+for your yes. While Mergepace can't check the repository on GitHub, only a
 stricter mode can be picked. Keys and agents can't change the mode.

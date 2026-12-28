@@ -217,7 +217,7 @@ func (o *levelPageSite) post(target string, form url.Values, prep ...func(*http.
 
 var confirmField = regexp.MustCompile(`name="confirm" value="([^"]+)"`)
 
-// confirmOf is the key a question's "Use it" sends back.
+// confirmOf is the key a question's the yes button sends back.
 func confirmOf(t *testing.T, page string) string {
 	t.Helper()
 	m := confirmField.FindStringSubmatch(page)

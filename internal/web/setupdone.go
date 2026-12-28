@@ -42,6 +42,9 @@ type setupState struct {
 // setupNeed is one Needs-you item: what is to do and its one action.
 type setupNeed struct {
 	Text, Action, Href string
+	// Agents: it is that no agent can start for some work, which the state
+	// card then leaves to it.
+	Agents bool
 }
 
 // setupNames are the optional steps left, each a link to its step on Setup.
@@ -151,6 +154,10 @@ func (s *Server) setupCounted(ctx context.Context, repo string) (d setupData, pu
 // first task, so it connected and tasks are on (firstRunSteps).
 var firstRunSeenDone = &firstRun{Done: true, AgentDone: true, TasksOn: true, Took: true}
 
+// gapPaused reports whether the agent plan's row r is about connections that
+// are only paused (agentplan's Sentence ends with it).
+func gapPaused(r setupcheck.Row) bool { return strings.HasSuffix(r.Title, " paused") }
+
 // setupNeedOf is the one Needs-you item for todo checks to do after the
 // steps are done: one check names itself and opens its card on Setup;
 // more than one (or one Setup counts without a card of its own) says how
@@ -162,7 +169,10 @@ func setupNeedOf(repo string, problems []setupcheck.Row, todo int) *setupNeed {
 	if todo == 1 && len(problems) == 1 && problems[0].Title != "" {
 		r := problems[0]
 		if r.Key == keyAgentPlan {
-			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Add an agent", Href: agentsAt(repo, agentspage.Add)}
+			if gapPaused(r) {
+				return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Resume", Href: agentsAt(repo, agentspage.Connections), Agents: true}
+			}
+			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Connect an agent", Href: agentsAt(repo, agentspage.Add), Agents: true}
 		}
 		anchor := "setup-" + r.Key
 		if r.Key == keyAgentsTakeTasks {

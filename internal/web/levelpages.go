@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
@@ -141,13 +142,14 @@ type levelLock struct {
 // levelAsk is a question asked before a save: the "Looser:" lines of a
 // value or a restore, or the confirmation of a lock change.
 type levelAsk struct {
-	// Lines are what the question lists; Looser says some get looser.
-	Lines  []string
-	Looser bool
-	// Fields are what "Use it" sends back, Key among them.
+	// Lines are what the question lists.
+	Lines []string
+	// Fields are what the yes button sends back, Key among them.
 	Fields []levelField
-	// Button is the confirming button's words; Keep the other choice's.
-	Button, Keep string
+	// Say is the question in plain words; Keep names what stays, when there
+	// are better words for it than Say's.
+	Say  looser.Question
+	Keep string
 	// Moved: the question changed since it was last shown.
 	Moved bool
 }
@@ -165,7 +167,7 @@ type levelResult struct {
 	Problem string
 	// Post is where the result's forms post; Page the Rules tab's address.
 	Post, Page string
-	// Target is the card the answer to Undo and Use it replaces.
+	// Target is the card the answer to Undo and the yes button replaces.
 	Target string
 	// agentRules is what a post of Rules for agents left for that section
 	// (levelAgentRulesSave): the section opens, with it applied.

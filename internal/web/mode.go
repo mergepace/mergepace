@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -182,8 +183,8 @@ func modeNote(repo, was, mode string, err error) *proposalNote {
 	var need *errModeNeedsConfirm
 	switch {
 	case errors.As(err, &need):
-		return &proposalNote{Ask: &proposalAsk{Title: "Nothing is changed yet.", Post: post, Fields: []levelField{{"mode", mode}},
-			Lines: need.lines, Confirm: looserKey(need.lines), Keep: "Cancel"}}
+		return &proposalNote{Ask: &proposalAsk{Say: looser.Of(string(levels.Mode)), Post: post, Fields: []levelField{{"mode", mode}},
+			Lines: need.lines, Confirm: looserKey(need.lines)}}
 	case err != nil:
 		return &proposalNote{Problem: err.Error()}
 	}
@@ -628,7 +629,7 @@ type modeView struct {
 	Saved   bool
 	Problem string
 	// Looser are the "Looser:" lines of a change not made yet, to Pick:
-	// "Use it" sends Confirm back.
+	// the yes button sends Confirm back.
 	Looser  []string
 	Pick    string
 	Confirm string
@@ -644,11 +645,9 @@ func (v *modeView) LooserUI(held string) *uiLooser {
 	if held != "" {
 		fields = append(fields, "lv", held)
 	}
-	use := uiPostAction("Use it", repoPath(v.Repo)+"/mode", fields...)
+	use := uiPostAction("", repoPath(v.Repo)+"/mode", fields...)
 	use.Plain, use.Primary = true, true
-	ask := uiLooserAsk("mode-ask", use, &uiAction{Label: "Cancel", Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...)
-	ask.Title = "Nothing is changed yet."
-	return ask
+	return uiLooserAsk("mode-ask", use, &uiAction{Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...).In(looser.Of(string(levels.Mode)))
 }
 
 // modeChoice is one mode's button.
@@ -1031,7 +1030,7 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 	_, err := s.setMode(r.Context(), repo, s.heldByOf(r), mode, postedConfirm(r))
 	if err == nil && inPanel(r) {
 		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Saved: "Who merges"})
-		return // "Use it" in the panel
+		return // the yes button in the panel
 	}
 	if !inPanel(r) && s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
 		return // pressed on Today
@@ -1043,7 +1042,7 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules?mode=saved#mode", http.StatusSeeOther)
 		return
 	case errors.As(err, &need):
-		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Say: looser.Of(string(levels.Mode)), Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
 		return
 	case errors.As(err, &me):
 		answerMerging(s, w, r, repo, "who", me.code, panels.Result{Problem: me.msg})

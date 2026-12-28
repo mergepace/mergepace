@@ -178,7 +178,7 @@ account, naming the status. It shows only then, and goes away once the
 pair is trusted or the status isn't left out any more. Repository admins get
 **Review it**: it opens **Test statuses you trust** (**Merging › For engineers**) with the
 status and account filled in. Press **Add**, read what gets looser, and press
-**Use it** to trust the pair; nothing is saved before that. Anyone else sees
+**Trust it** to trust the pair; nothing is saved before that. Anyone else sees
 the row without the button. See
 [Trusted CI statuses](merge-rules-in-detail.md#trust-your-own-cis-status).
 

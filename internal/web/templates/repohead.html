@@ -68,13 +68,13 @@
 {{/* The picks of a Set up button, also asked on Today › Needs you. */}}
 {{define "setupfields"}}{{range .}}{{$f := .}}<p class="field">{{if .Multi}}<span>{{.Label}}</span>{{range .Options}} <label><input type="checkbox" name="{{$f.Name}}" value="{{.Value}}"> {{.Text}}</label>{{end}}{{else}}<label>{{.Label}}{{if .Options}} <select name="{{.Name}}">{{range .Options}}<option value="{{.Value}}">{{.Text}}</option>{{end}}</select>{{else}} <input type="text" name="{{.Name}}" placeholder="{{.Placeholder}}" autocomplete="off">{{end}}</label>{{end}}{{with .Hint}}<br><span class="hint">{{.}}</span>{{end}}</p>{{end}}{{end}}
 
-{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, for an admin when it isn't the control that opens the panel Go away, and, once it has ended with a stricter choice still on, the "Looser:" question with "Use it". A nil .Away gives an empty block. Its posts swap only this block. */}}
+{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, for an admin when it isn't the control that opens the panel Go away, and, once it has ended with a stricter choice still on, the "Looser:" question with the yes button. A nil .Away gives an empty block. Its posts swap only this block. */}}
 {{define "awayblock"}}<div id="away-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
 <div class="ui-notice warn" role="status"><p>Away until {{.Day}}. Only urgent alerts are sent.</p>{{if .CanEdit}}
   <form method="post" action="/r/{{.Repo}}/away/end" class="ui-act" hx-post="/r/{{.Repo}}/away/end" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit">I'm back</button></form>{{end}}</div>
 {{else if .Form}}{{if .Looser}}
 <div class="ui-notice" role="status" id="away-back"><p>You're back. Nothing is looser until you say so.{{range .Looser}}<br>{{.}}{{end}}</p>
-  <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Use it</button></form></div>
+  <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Go back to before</button></form></div>
 {{end}}{{if not .NoLink}}<p class="head-panel"><a id="away-open" class="panel-link" href="/r/{{.Repo}}/today?open=away" hx-get="/r/{{.Repo}}/panel/away" hx-target="#panel" hx-swap="outerHTML" aria-haspopup="dialog">Go away</a></p>{{end}}
 {{end}}{{end}}</div>{{end}}
 {{/* awayfields is the form in the panel Go away (away.go awayPanel): the day and the two choices, each only stricter. */}}

@@ -108,7 +108,7 @@ func TestDevPartsShowsThePanel(t *testing.T) {
 	_, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
 	has(t, body, `<a class="mp-feature" id="feature-atonce"`, `<span class="mp-feature-value">6</span>`, `class="mp-panel in-page" data-panel="atonce"`,
 		`name="example-busy" value="6" checked`, `Another number <span class="hint">(agents)</span>`, `Saved: Agents at once 8 → 6`, `Changed less often`,
-		`id="example-looser-title">Looser:`, `name="example-locked" value="2" disabled`, `Only the repository&#39;s admins can change this.`,
+		`id="example-looser-title">More agents may work at the same time.`, `name="example-locked" value="2" disabled`, `Only the repository&#39;s admins can change this.`,
 		`<a class="button danger ui-act" href="/dev/parts">Delete it</a>`, `Type acme to go on.`, `<div id="panel" hidden></div>`,
 		`<option value="a" selected>The wiki</option>`, `What agents get`)
 	locked := body[strings.Index(body, `data-panel="atonce-locked"`):strings.Index(body, `data-panel="ws5"`)]

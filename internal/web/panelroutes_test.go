@@ -100,7 +100,7 @@ func panelForm(panel string) url.Values {
 	return form
 }
 
-// panelUseIt is what "Use it" on a "Looser:" question sends.
+// panelUseIt is what the yes button on a "Looser:" question sends.
 func panelUseIt(panel string) url.Values {
 	form := url.Values{}
 	for _, m := range panelInputRe.FindAllStringSubmatch(looserFormRe.FindString(panel), -1) {
@@ -243,7 +243,7 @@ func TestPanelWithoutScript(t *testing.T) {
 	if code != http.StatusOK || p.saved(levels.MaxPerHour) != 10 {
 		t.Fatalf("looser: %d, saved %v", code, p.saved(levels.MaxPerHour))
 	}
-	has(t, page, "<h1", `class="ui-looser"`, "Use it")
+	has(t, page, "<h1", `class="ui-looser"`, "Allow more")
 	if code, _ := undoPost(t, p.c, p.srv.URL, "/r/acme/app/panel/speed", panelUseIt(html.UnescapeString(page))); code != http.StatusSeeOther || p.saved(levels.MaxPerHour) != 60 {
 		t.Errorf("use it: %d, saved %v", code, p.saved(levels.MaxPerHour))
 	}

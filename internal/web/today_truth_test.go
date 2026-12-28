@@ -149,7 +149,7 @@ func TestSetupNeedAfterSetupIsDone(t *testing.T) {
 	app.plans.Note("acme/app", p, now.Add(-agentplan.GapFor-time.Minute))
 	app.plans.Note("acme/app", p, now)
 	st := app.setupStateFor(context.Background(), "acme/app")
-	want := setupNeed{Text: "The repository needs a builder and none is connected", Action: "Add an agent", Href: "/r/acme/app/agents?open=addagent"}
+	want := setupNeed{Text: "The repository needs a builder and none is connected", Action: "Connect an agent", Href: "/r/acme/app/agents?open=addagent", Agents: true}
 	if st.Req != 1 || st.Need == nil || *st.Need != want {
 		t.Errorf("no builder: %+v, need %+v, want %+v", st, st.Need, want)
 	}

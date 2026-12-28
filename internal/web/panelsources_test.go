@@ -30,7 +30,7 @@ func plannerAsk(t *testing.T, st *sourcesTest, value string) string {
 
 const plannerLooser = "Looser: Mergepace may create tasks in GitHub issues, and agents may build them without a person adding the label."
 
-// Picking the code host's issues asks first and saves only on Use it for that
+// Picking the code host's issues asks first and saves only on the yes button for that
 // very question; going back to the planner saves at once.
 func TestPlannerPanelAsksFirst(t *testing.T) {
 	t.Parallel()
@@ -45,7 +45,7 @@ func TestPlannerPanelAsksFirst(t *testing.T) {
 		t.Fatalf("a yes to another question:\n%s", panelText(body))
 	}
 	if v, set := plannerTasksSaved(fl); set {
-		t.Fatalf("saved %v before Use it", v)
+		t.Fatalf("saved %v before the yes button", v)
 	}
 	_, _, body := panelHX(t, st.c, st.srv.URL, http.MethodPost, plannerPanel, panelUseIt(ask))
 	if v, set := plannerTasksSaved(fl); !set || v != config.PlannerTasksGitHub {

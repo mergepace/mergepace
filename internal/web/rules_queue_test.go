@@ -11,7 +11,7 @@ import (
 // rules (the panels keep it too: TestSmallPanelsKeepWhatTheyDontShow).
 // merge.queue is on none of their forms, so each must keep it as
 // saved (#4719). Each makes a change that is saved (stricter, or confirmed
-// with "Use it"), so a save that rebuilds the rules really happens.
+// with the yes button), so a save that rebuilds the rules really happens.
 var queueSaves = []struct {
 	name string
 	save func(t *testing.T, site string, app *Server)

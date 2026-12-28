@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
@@ -814,7 +815,7 @@ func (d liveData) NeedRows() []uiRow {
 		use := d.needPost("Let it merge", "/principles/let-merge", "pr", strconv.Itoa(w.PR), "head", w.Head, "principle", w.Principle, "looser", "yes")
 		add(uiRow{ID: id, Title: w.Text, Href: w.Link, Line: "Open it, then fix it or close it.", Pill: &uiPill{Text: "Blocked", Tone: toneWarn},
 			Details: []string{"A newer commit that passes can merge."},
-			Fold:    &uiFold{Summary: "Let it merge", Looser: uiLooserAsk(id+"-ask", use, nil, w.Looser())},
+			Fold:    &uiFold{Summary: "Let it merge", Looser: uiLooserAsk(id+"-ask", use, nil, w.Looser()).In(looser.Of(looser.OneMerge))},
 			Also:    []*uiAction{needWhy(whyPRPath(d.Repo, w.PR))},
 			Action:  &uiAction{Label: "Look at it ↗", Href: w.Link}})
 	}
@@ -843,7 +844,11 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
-		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
+		act := needLink(n.Action, n.Href)
+		if n.Agents && d.startFix != nil {
+			act = d.startFix
+		}
+		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: act})
 	case d.SetupReq() > 0:
 		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}

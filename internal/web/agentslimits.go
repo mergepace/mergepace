@@ -10,6 +10,7 @@ package web
 // known and has no control (fail closed).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -478,12 +479,12 @@ type limitStep struct {
 	res  *limitsResult
 	code int
 	// lines are the "Looser:" lines to ask about before saving; confirm is
-	// the key "Use it" sends back for them; keep is the "Keep …" button.
+	// the key the yes button sends back for them; keep is the "Keep …" button.
 	lines   []string
 	confirm string
 	keep    string
 	// value is the number asked for (Longest run, Review rounds and the
-	// saved numbers), for the question's "Use it".
+	// saved numbers), for the question's the yes button.
 	value int
 	// commit saves it and says what was saved. Called once, after the
 	// question, if any, was answered.
@@ -644,7 +645,7 @@ func (s *Server) prepareLevelLimit(ctx context.Context, w http.ResponseWriter, r
 	// defaults for what no level sets: the levels' preview counts a value
 	// where none was set as looser, which would ask about every shorter run.
 	ck.inForce = s.limitLooser(c, d, def, prev.Value, change)
-	// "Use it" sends back a key of the lines it was shown, so a change made
+	// the yes button sends back a key of the lines it was shown, so a change made
 	// meanwhile that changes them asks again.
 	lines := ck.allLooser()
 	keep := "Keep " + was
@@ -680,7 +681,7 @@ func (s *Server) finishLimit(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	if len(st.lines) > 0 && r.PostFormValue("confirm") != st.confirm {
-		ask := &limitsAsk{Key: st.def.Key, Name: st.def.Name, Lines: st.lines, Keep: st.keep, Version: limitsVersion(f.vals)}
+		ask := &limitsAsk{Setting: cmp.Or(string(st.def.Level), st.def.Key), Key: st.def.Key, Name: st.def.Name, Lines: st.lines, Keep: st.keep, Version: limitsVersion(f.vals)}
 		if st.def.Level == "" {
 			ask.Value = st.value
 		} else {
@@ -711,7 +712,7 @@ func (s *Server) savedLimit(ctx context.Context, repo string, st limitStep, res 
 	return res
 }
 
-// limitsPosted is what "Use it" sends back to save the same again: the
+// limitsPosted is what the yes button sends back to save the same again: the
 // limit's own boxes of the post.
 func limitsPosted(r *http.Request, key string) []stepperField {
 	var extra []stepperField

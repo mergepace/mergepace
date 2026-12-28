@@ -330,8 +330,7 @@ file. A task without a `Paths:` line isn't held by this list, and people's
 pull requests don't hold anything through it.
 
 The list is empty by default. Adding a file saves at once; removing one is
-looser, so Mergepace shows the "Looser:" line first and saves only when you
-choose **Use it**. Only the repository's admins can change it. An
+looser, so Mergepace shows the "Looser:" line first and saves only when you confirm. Only the repository's admins can change it. An
 organization or project can set it for all its repositories with the
 settings API (`routing.one_at_a_time`, see
 [the API reference](guide/reference/agent-tools-and-api.md)), and lock it,
@@ -344,7 +343,7 @@ Mergepace hands out a task in a folder with no open agent pull request before
 one in a folder that already has some. This is on by default. To turn it off,
 answer **No** to **Quiet folders first** in **Work › Order**, under **Changed less often** (the `routing.folders_first` setting). Off, tasks keep their
 plain order. Turning it off is looser, so Mergepace shows the "Looser:" line
-first and saves only when you choose **Use it**. Only the repository's admins
+first and saves only when you confirm. Only the repository's admins
 can change it. An organization or project can set it with the settings API
 (`routing.folders_first`), and lock it, or let repositories only turn it on
 ("only stricter").
@@ -635,7 +634,7 @@ Only the repository's admins can change them. They are put over the server's
 `.mergepace.yml` values; what you leave as it is keeps following the server.
 Turning docs tasks or release notes on, watching more folders, or making release
 notes come sooner shows a "Looser:" line first, because it makes more work for
-agents (and so more starts); nothing is saved until you press "Use it". Turning
+agents (and so more starts); nothing is saved until you confirm. Turning
 them off needs no confirmation. A value Mergepace can't read counts as off.
 
 If no folder is picked while the server sets some, the server's folders stay;
@@ -672,7 +671,7 @@ Only the repository's admins can change them. Raising the planner shows the
 "Looser:" lines first ("Agents may answer builders' questions, write task
 issues, make existing issues ready and set tier labels", and from Questions
 and plans on, "Agents may create task issues that builders take");
-nothing is saved until you press "Use it". Lowering it needs no confirmation.
+nothing is saved until you confirm. Lowering it needs no confirmation.
 A value Mergepace can't read counts as Off, and a number of starts outside 1
 to 50 counts as 6.
 
@@ -710,7 +709,7 @@ Only the repository's admins can change it. Picking Mergepace asks first:
 "Looser: Mergepace may create tasks in GitHub issues, and agents may build
 them without a person adding the label." On a public repository, or one whose
 visibility Mergepace can't read, it adds "Text from strangers can influence
-what the planner writes." Nothing is saved until you press **Use it**. Going
+what the planner writes." Nothing is saved until you confirm. Going
 back to the planner needs no confirmation.
 
 An organization or a project can set it for its repositories and lock it
@@ -904,7 +903,7 @@ Set the improver in **Agents › Improver**, and **Improver runs a day** under
 **Changed less often** there, or in
 `.mergepace.yml`. Only the repository's admins can change them.
 Turning it on shows "Looser: An agent may open bug and idea issues about how
-the team works" first; nothing is saved until you press "Use it". Changing how
+the team works" first; nothing is saved until you confirm. Changing how
 often, or turning it off, needs no confirmation. A value Mergepace can't read
 counts as Off, and a number of starts outside 1 to 50 counts as 4.
 

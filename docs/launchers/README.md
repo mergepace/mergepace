@@ -320,7 +320,7 @@ looser, under "Before you save":
 - reviewer approvals that now count as another reviewer's, because it now runs
   as an account your builders don't run as.
 
-Nothing is saved until you press **Use it**; **Keep it as it is** puts the
+Nothing is saved until you confirm; **Keep it as it is** puts the
 form back. If someone else changed the connection after you opened the form,
 Save saves nothing and shows the form again as it is now. Each change goes in
 What happened with who made it (roles, tier, the account it runs as and the

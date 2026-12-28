@@ -238,7 +238,7 @@ func TestAgentsSeenPage(t *testing.T) {
 		t.Fatalf("accepted by %q", a.AcceptedBy)
 	}
 	if code, _ := post("only-known", url.Values{"on": {"0"}}); code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents {
-		t.Fatalf("turning it off without Use it must ask first: %d", code)
+		t.Fatalf("turning it off without the yes button must ask first: %d", code)
 	}
 	list, _ := app.SeenAgents.Store.AgentsSeen(ctx, "acme/app")
 	key := looserKey(onlyKnownLooser(list))
@@ -1159,7 +1159,7 @@ func postOnlyKnownBody(t *testing.T, srv *httptest.Server, c *http.Client, v url
 }
 
 // #845: turning "Only known agents" off asks first with the "Looser:"
-// lines (how many wait, up to three names); Use it saves, Keep (a plain
+// lines (how many wait, up to three names); the yes button saves, Keep (a plain
 // link) changes nothing, and a page made before another agent started to
 // wait asks again with the list as it is now.
 func TestOnlyKnownOffAsksFirst(t *testing.T) {
@@ -1180,7 +1180,7 @@ func TestOnlyKnownOffAsksFirst(t *testing.T) {
 	if code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents {
 		t.Fatalf("first press: %d, on still %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
 	}
-	for _, want := range []string{"Looser: a new agent gets work without being accepted.", "2 agents waiting to be accepted get work at once (w-a, w-b).", "Use it", "Keep"} {
+	for _, want := range []string{"Looser: a new agent gets work without being accepted.", "2 agents waiting to be accepted get work at once (w-a, w-b).", "Let them work", "Keep it on"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("question lacks %q:\n%s", want, page)
 		}
@@ -1193,11 +1193,11 @@ func TestOnlyKnownOffAsksFirst(t *testing.T) {
 	app.SeenAgents.Forget("acme/app")
 	code, page = postOnlyKnownBody(t, srv, c, url.Values{"on": {"0"}, "confirm": {oldKey}})
 	if code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents || !strings.Contains(page, "3 agents waiting") {
-		t.Fatalf("stale Use it: %d %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
+		t.Fatalf("stale the yes button: %d %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
 	}
 	list, _ = app.SeenAgents.Store.AgentsSeen(ctx, "acme/app")
 	if code, _ := postOnlyKnownBody(t, srv, c, url.Values{"on": {"0"}, "confirm": {looserKey(onlyKnownLooser(list))}}); code != http.StatusSeeOther || app.Settings.For("acme/app").OnlyKnownAgents {
-		t.Fatalf("Use it: %d, on %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
+		t.Fatalf("the yes button: %d, on %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
 	}
 	// Turning it on stays one press.
 	if code, _ := postOnlyKnownBody(t, srv, c, url.Values{"on": {"1"}}); code != http.StatusSeeOther || !app.Settings.For("acme/app").OnlyKnownAgents {

@@ -169,7 +169,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 // rules' version, re-read under the settings lock; what gets looser
 // (ChangesLines against the rules in force, plus review.* and the brake,
 // which stay as they are) saves only once those exact "Looser:" lines come
-// back confirmed ("Use it"). Nothing loosens without them. ownOK: rules
+// back confirmed (the yes button). Nothing loosens without them. ownOK: rules
 // the repository follows from a level above may be saved as its own (see
 // saveRulesEdit).
 func (s *Server) customizeSave(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, lines []editLine, def mergerule.Outcome, missing, open string, ownOK bool) {

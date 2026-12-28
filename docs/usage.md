@@ -199,7 +199,7 @@ under **How much**. Its panel sets or changes this repository's budget:
   **Only tell me** (nothing is held; agents keep starting).
 - A smaller budget, or a first one, saves at once, with **Undo**. A bigger
   budget, **Only tell me** and removing it ask first: every line that gets
-  looser is listed after **Looser:**, and nothing is saved until **Use it**.
+  looser is listed after **Looser:**, and nothing is saved until you confirm.
   Undo goes through the same check.
 - Only the repository's admins can change it. A budget locked by the workspace
   or server shows **Set by the workspace** and can't be changed, and a budget

@@ -341,6 +341,10 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case setupcheck.KeyAgent:
 		add(link("Add an agent", "/r/"+repo+"/agents?open=addagent"))
 	case keyAgentPlan:
+		if gapPaused(r) {
+			add(link("Open Connections", agentsAt(repo, "connections")))
+			break
+		}
 		add(link("Add agents", "/r/"+repo+"/agents?open=addagent"))
 	case keyReviewerAccount:
 		add(setupLink{Text: "Pick an account", Href: setupPickAccountHref(repo), Primary: true})

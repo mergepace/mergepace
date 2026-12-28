@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
@@ -25,7 +26,7 @@ import (
 // the page lists every "Looser:" line (answerLines: the answers' sentences
 // and the line-by-line comparison Customize makes, never only the
 // strictest), with what the open pull requests would do under the pick,
-// "Use it" and "Keep <current>". Without admin access the choices are
+// the yes button and "Keep <current>". Without admin access the choices are
 // shown and can't be picked.
 
 // ownRulesNow is what "Keep …" calls rules that none of the choices are.
@@ -268,7 +269,7 @@ func (v *changeMergeView) AddReviewerUI() *uiAction {
 }
 
 // PickLooser is what a pick that lets more through shows first: the
-// "Looser:" lines with Use it and Keep; nil when there is no such pick.
+// "Looser:" lines with the yes button and Keep; nil when there is no such pick.
 func (v *changeMergeView) PickLooser() *uiLooser {
 	p := v.Pick
 	if p == nil {
@@ -278,7 +279,7 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	if p.Risky != "" {
 		extra = append(extra, "risky", p.Risky)
 	}
-	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", v.pickFields(p.Version, extra...)...)
+	use := uiPostAction("", "/r/"+v.Repo+"/settings/merge", v.pickFields(p.Version, extra...)...)
 	use.Primary, use.Name, use.Value = true, "action", "answer:"+p.Name
 	keep := &uiAction{Label: "Keep " + v.Current, Swap: "outerHTML"}
 	switch v.Page {
@@ -299,12 +300,10 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	}
 	ask := uiLooserAsk("change-looser", use, keep, lines...)
 	if p.Fix != nil {
-		use.Label, use.Primary, ask.Fix = saveAnyway, false, p.Fix
-		if len(lines) == 1 {
-			ask.Title = "Nothing is saved yet:"
-		}
+		use.Primary, ask.Fix = false, p.Fix
+		return ask.In(looser.Of(looser.Alone))
 	}
-	return ask
+	return ask.In(cmp.Or(p.Say, looser.Of("merge")))
 }
 
 // counts is how many open pull requests could merge and would wait.

@@ -118,6 +118,17 @@ type Facts struct {
 	Has     map[launcher.Role]bool
 	// Seen: an agent has asked for work here.
 	Seen bool
+	// Ready is whether an agent can start here, Starts the jobs one can
+	// start for now, and Waits those only a paused connection does.
+	Ready         Ready
+	Starts, Waits map[launcher.Role]bool
+	// NoReview is why no code change can merge, "" while a reviewer can
+	// approve one or none is asked for (Ready.Reviews).
+	NoReview string
+	// Now is how many agents may work at once now, and Fewer why that is
+	// less than the setting, "" when it isn't.
+	Now   int
+	Fewer string
 	// Connected is how many connections there are, and Stopped how many of
 	// them need a person.
 	Connected, Stopped int
@@ -129,7 +140,21 @@ type Facts struct {
 }
 
 // idle are the values of a job or connection that does nothing now.
-var idle = []string{"", "Off", "None", "None yet", "None, only the rules"}
+var idle = []string{"", "Off", "None", waits, paused, "None, only the rules"}
+
+// What a job that is on says while no agent can start for it.
+const (
+	waits  = "Waits for an agent"
+	paused = "Paused"
+)
+
+// waiting is which of the two role's job says.
+func (f Facts) waiting(role launcher.Role) string {
+	if f.Waits[role] {
+		return paused
+	}
+	return waits
+}
 
 // Say puts on row, feature id's, what only the page knows: who is at work,
 // how many are connected, and that a job is on with nobody to do it.
@@ -143,6 +168,8 @@ func (f Facts) Say(id string, row *ui.Row) {
 	switch {
 	case id == "budget" && f.Used != "":
 		row.Line = f.Used + " tokens used in the last 7 days."
+	case id == "atonce" && f.Fewer != "":
+		row.Line = "Now " + strconv.Itoa(f.Now) + ": " + f.Fewer + "."
 	case id == Connections && f.Read:
 		row.Value = "None"
 		if f.Connected > 0 {
@@ -161,13 +188,16 @@ func (f Facts) Say(id string, row *ui.Row) {
 		switch n := f.Working[role]; {
 		case n > 0:
 			row.Value = strconv.Itoa(n) + " working"
-		case f.Has[role]:
+		case f.Starts[role]:
 			row.Value = "On"
 		default:
-			row.Value = "None yet"
+			row.Value = f.waiting(role)
+		}
+		if f.NoReview != "" && id != Builders {
+			row.Line, row.Tone = strings.TrimSpace(row.Line+" "+f.NoReview), ui.ToneWarn
 		}
 	case row.Value != "Off" && !f.Has[role]:
-		row.Pill = &ui.Pill{Text: "No agent does it", Tone: ui.ToneWarn}
+		row.Pill = &ui.Pill{Text: f.waiting(role), Tone: ui.ToneWarn}
 	}
 }
 

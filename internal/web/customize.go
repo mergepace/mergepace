@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/safe"
 )
@@ -617,14 +619,14 @@ func (v *customizeView) NoApproversUI() *uiNotice {
 }
 
 // LooserUI is what a Save that lets more through asks first: the "Looser:"
-// lines with Use it and Cancel, both submitting the page's form.
+// lines with the yes button and Cancel, both submitting the page's form.
 func (v *customizeView) LooserUI() *uiLooser {
 	if len(v.Looser) == 0 {
 		return nil
 	}
-	use := uiFormAction("Use it", "customize-form", "action", "save")
+	use := uiFormAction("", "customize-form", "action", "save")
 	use.Primary = true
-	return uiLooserAsk("customize-looser", use, uiFormAction("Cancel", "customize-form", "action", "cancel"), v.Looser...)
+	return uiLooserAsk("customize-looser", use, uiFormAction("", "customize-form", "action", "cancel"), v.Looser...).In(looser.Of(string(levels.Merge)))
 }
 
 // ChangeNotes are the "Before you save" lines as notices: a looser one is

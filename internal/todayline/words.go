@@ -8,8 +8,9 @@ type HeadIn struct {
 	MainRed bool
 	Paused  bool
 	// Unread: the pull requests couldn't be read, so nothing is claimed
-	// about them. NoAgent: no agent has connected.
-	Unread, NoAgent bool
+	// about them. NoAgent: no agent can start, and none comes by itself.
+	// ByHand: none can start, but one a person starts asks for work here.
+	Unread, NoAgent, ByHand bool
 	// Land is the label a pull request with no task merges by, "" while none
 	// does: then nothing waits for an agent.
 	Land string
@@ -57,6 +58,9 @@ func Heading(in HeadIn) (title, text string, add bool) {
 		return nothingMoves, in.Next, false
 	}
 	text = "Add a task and an agent starts on it."
+	if in.ByHand {
+		text = "Add a task, and the next agent you start gets it."
+	}
 	if in.LastAsked != "" {
 		text += " An agent last asked for work " + in.LastAsked + "."
 	}

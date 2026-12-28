@@ -17,6 +17,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -158,6 +159,8 @@ type answerCard struct {
 type answerConfirm struct {
 	Name, Title, Risky, Version string
 	Lines                       []string
+	// Say is the question in plain words.
+	Say looser.Question
 	// Alone: risky files get a reviewer agent because nobody else can
 	// approve here (riskyReader).
 	Alone bool
@@ -497,7 +500,7 @@ func riskyChangeText(was, now any) (text string, only bool) {
 // only when the version sent is still the rules' version, re-read under
 // the settings lock: a pick that makes nothing looser saves at once; one
 // that does, or that leaves the repository's own rules, shows the "Looser:"
-// (and "Removed:") lines first, and saves only once "Use it" sends that
+// (and "Removed:") lines first, and saves only once the yes button sends that
 // same version back with confirm. Picking the answer that is already in
 // force saves nothing, so a double click saves once.
 func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, name string) {
@@ -537,6 +540,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		out     answerResult
 		lines   []string
 		problem string
+		say     looser.Question
 		refusal *levelProblem
 	)
 	stBefore, stAfter, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
@@ -581,7 +585,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 			lines = append(lines, nobody.Line)
 		}
 		if (ask || nobody.Line != "") && !confirmed {
-			out = answerConfirmFirst
+			out, say = answerConfirmFirst, looser.Merge(cur, next)
 			return
 		}
 		out = answerSaved
@@ -620,7 +624,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 	case out == answerConfirmFirst:
 		// The page it was picked on lists the lines, and what the open
 		// pull requests would do under the pick.
-		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Alone: alone, Fix: nobody.Fix}
+		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Say: say, Alone: alone, Fix: nobody.Fix}
 		if riskyReviewer {
 			pick.Risky = riskyReviewerChoice
 		}
@@ -699,7 +703,7 @@ const savedAnswer = "answer"
 // answerLines are the lines a pick's confirmation lists, from cur, the
 // rules in force, to next, with changes (mergerule.Changes, the answers'
 // sentences); leaving: cur is the repository's own rules, none of the
-// answers. ask is whether "Use it" must come first: when leaving, when
+// answers. ask is whether the yes button must come first: when leaving, when
 // anything is looser by the answers' sentences or by the line-by-line
 // comparison Customize makes (with review.* and the brake), and for a
 // kind of change this page doesn't know (fail closed).
@@ -744,7 +748,7 @@ func answerLines(cur, next mergerule.Policy, changes []mergerule.Change, leaving
 	return lines, ask, nil
 }
 
-// looserOrUnknown reports whether a change of kind needs "Use it" first:
+// looserOrUnknown reports whether a change of kind needs the yes button first:
 // anything looser, and any kind this page doesn't know (fail closed).
 func looserOrUnknown(kind string) bool {
 	switch kind {
@@ -790,13 +794,15 @@ type undoLine struct {
 	// it; "" otherwise.
 	Why string
 	// Lines are the "Looser:" lines of an undo that asks first (Ask), with
-	// Use it and Cancel; Confirm is what Use it sends back (undoKey of
+	// the yes button and Cancel; Confirm is what the yes button sends back (undoKey of
 	// Lines), so the undo saves only the lines shown. Problem is why an
 	// undo restored nothing.
 	Ask     bool
 	Lines   []string
 	Confirm string
 	Problem string
+	// Say is the question in plain words.
+	Say looser.Question
 }
 
 // undoStale is why an undo or a Restore saved nothing when the setting
@@ -1244,7 +1250,7 @@ func undoValueText(d levels.Def, v any) string {
 }
 
 // undoAsk is the question or the problem of an undo that wasn't saved at
-// once. It saves nothing: "Use it" posts to the undo.
+// once. It saves nothing: the yes button posts to the undo.
 func (s *Server) undoAsk(ctx context.Context, r *http.Request, repo string, setting levels.Setting, v, problem string) *undoLine {
 	line := &undoLine{Repo: repo}
 	d, ok := levels.Lookup(setting)
@@ -1274,7 +1280,7 @@ func (s *Server) undoAsk(ctx context.Context, r *http.Request, repo string, sett
 	case p != nil:
 		line.Problem = "Nothing was restored: " + p.detail
 	case len(lines) > 0:
-		line.Ask, line.Lines, line.Confirm = true, lines, undoKey(lines)
+		line.Ask, line.Say, line.Lines, line.Confirm = true, looser.Of(string(setting)).Undo(), lines, undoKey(lines)
 	default:
 		return nil
 	}
@@ -1349,7 +1355,7 @@ func undoFailClosed(d levels.Def, have []string, cur, to any, unread bool) []str
 	return add
 }
 
-// undoKey is what "Use it" on an undo's question sends back to confirm
+// undoKey is what the yes button on an undo's question sends back to confirm
 // exactly lines: a hash of them, so the form stays small (undoRules reads at
 // most 4 KiB) however many lines the merge rules give.
 func undoKey(lines []string) string {
@@ -1380,7 +1386,7 @@ func (s *Server) valueWith(c *levelCall, d levels.Def, value any) (any, error) {
 }
 
 // undoRules is POST /r/<owner>/<name>/rules/undo: "Undo" in the Saved line,
-// and "Use it" after a "Looser:" question (confirm=1). The admin check is
+// and the yes button after a "Looser:" question (confirm=1). The admin check is
 // made again here, whatever the page showed. It puts back the value saved
 // before the version sent, through planRestore (the code PUT …/restore
 // uses); when that makes anything looser it asks first.
@@ -1424,7 +1430,7 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, ask+"#saved-line", http.StatusSeeOther)
 		return
 	}
-	// The "Looser:" lines are worked out again now. "Use it" sends back
+	// The "Looser:" lines are worked out again now. The yes button sends back
 	// the lines it was shown (undoKey); when they differ now (a level
 	// above changed since the question), or none were sent, the question
 	// comes back with the lines as they are now, and nothing is saved

@@ -117,7 +117,7 @@ type mergeForm struct {
 	Stops   []choice
 	// BrakeLooser are the "Looser:" lines of a save the brake made looser,
 	// shown before anything is saved; BrakeConfirm sends them back with
-	// "Use it", and BrakeAction is the save to do then ("save" or
+	// the yes button, and BrakeAction is the save to do then ("save" or
 	// "reset").
 	BrakeLooser []string
 	// Base is the server's merge rules: a Merge safety value that differs
@@ -839,7 +839,7 @@ func newPagesAction(r *http.Request, action string) bool {
 // weaker stop, no wait for a fresh base, or "Use the server's rules" dropping the repository's own),
 // nothing is saved until its "Looser:" lines come back confirmed
 // (confirmed, with the same lines): the page lists them first, with
-// "Use it". Nothing loosens without them (fail closed).
+// the yes button. Nothing loosens without them (fail closed).
 //
 // The page sends the version of the rules it was shown with (v): when the
 // rules changed since (an answer picked on this page with script, or

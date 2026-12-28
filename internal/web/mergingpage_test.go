@@ -212,7 +212,7 @@ func TestMergingSwitches(t *testing.T) {
 			}
 			_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+id, panelUseIt(body))
 			if !switchOn(p, key) {
-				t.Fatalf("Use it didn't turn it on:\n%s", body)
+				t.Fatalf("the yes button didn't turn it on:\n%s", body)
 			}
 			for other := range mergingSwitches {
 				if other != key && switchOn(p, other) {
@@ -633,7 +633,7 @@ func TestModeAnswersOnMerging(t *testing.T) {
 	_, _, body = p.hx(http.MethodPost, "/r/acme/app/mode", form)
 	has(t, body, `data-panel="who"`, "Saved")
 	if got := p.saved(levels.Mode); got == settings.ModeWatch { // full is the default, so nothing is kept
-		t.Errorf("mode %v after Use it", got)
+		t.Errorf("mode %v after the yes button", got)
 	}
 	body = noScript(url.Values{"mode": {"turbo"}})
 	has(t, body, `data-panel="who"`, `role="alert"`)

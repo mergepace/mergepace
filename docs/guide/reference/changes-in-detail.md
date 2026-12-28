@@ -24,7 +24,7 @@ Anyone who can open the repository's pages sees the list.
 The newest change of each setting has **Undo**. Press it to put back the value from before that change.
 
 - If that is the same or stricter, it saves at once and the page says what it saved, for example "Saved: Merges an hour: 3 → 2", with **Undo**.
-- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: “Merges an hour” was 2 an hour (from this repository), now 5 an hour (from workspace acme)." **Use it** saves; **Keep** leaves things as they are. The saved change keeps the same lines in its history.
+- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: “Merges an hour” was 2 an hour (from this repository), now 5 an hour (from workspace acme)." One plain sentence over them says what happens. The button that names the change saves it; the other one says what stays. The saved change keeps the same lines in its history.
 - If Mergepace can't read or compare the values just now, it counts the change as looser and asks the same way.
 - If the setting changed since you opened the page, nothing is saved: the page says so and shows the list as it is now. Press **Undo** again if you still want to.
 
@@ -44,7 +44,7 @@ When you're signed in, **Today** lists, under **Needs you**, the changes saved a
 - Reloading Today, or coming back within half an hour, keeps the same list. After that, your next visit starts from this one.
 - Mergepace keeps when you last opened Today for each repository, so it's the same after a restart and on every server. See [What Mergepace keeps](../what-mergepace-keeps.md).
 
-The newest change of each setting has **Undo** (**Restore the earlier rules** for **How careful**), for admins. It works exactly like **Undo** above and takes you to **Merging**: if the change back makes anything looser, nothing is saved until you see the "Looser:" lines and press **Use it**.
+The newest change of each setting has **Undo** (**Restore the earlier rules** for **How careful**), for admins. It works exactly like **Undo** above and takes you to **Merging**: if the change back makes anything looser, nothing is saved until you see what gets looser and press **Undo it**; **Leave it** keeps the change on.
 
 ## See why Mergepace did something to a pull request or a task
 

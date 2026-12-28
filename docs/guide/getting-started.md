@@ -87,8 +87,8 @@ Pick **Careful** (a reviewer reads every change, except docs; the default),
 are enough, except for risky files), then **Use this**. These are the same
 three choices as on **Merging**, where you can change it any time. **Use this** on
 the choice already picked goes straight on to the tour. A choice that lets
-more through first lists what gets looser, right under it: press **Use it**
-to save it, or **Keep Careful** (or whichever choice is in force) to go on
+more through first says what will happen, right under it: press the button
+that says it (such as **Let agents merge**) to save it, or **Keep Careful** (or whichever choice is in force) to go on
 with nothing changed. Only admins of the repository can pick; everyone else
 sees the choice and presses **Next**.
 

@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -645,18 +646,16 @@ func onlyKnownLooser(list []agents.Agent) []string {
 
 // onlyKnownAsk is the question before "Only known agents" goes off, from
 // the agents list as it is now; nil when posted is already the key of its
-// lines (Use it). A list that can't be read gives an error.
+// lines (the yes button). A list that can't be read gives an error.
 func onlyKnownAsk(list []agents.Agent, repo, posted string) *uiLooser {
 	lines := onlyKnownLooser(list)
 	key := looserKey(lines)
 	if posted == key {
 		return nil
 	}
-	use := uiPostAction("Use it", repoPath(repo)+"/agents/only-known", "on", "0", "confirm", key)
+	use := uiPostAction("", repoPath(repo)+"/agents/only-known", "on", "0", "confirm", key)
 	use.Plain, use.Primary = true, true
-	ask := uiLooserAsk("only-known-ask", use, &uiAction{Label: "Keep", Href: seenView{Repo: repo}.OpenLink()}, lines...)
-	ask.Title = "Nothing is changed yet."
-	return ask
+	return uiLooserAsk("only-known-ask", use, &uiAction{Href: seenView{Repo: repo}.OpenLink()}, lines...).In(looser.Of(looser.OnlyKnown))
 }
 
 // acceptSeenBefore accepts, by who, each of repo's agents not accepted yet

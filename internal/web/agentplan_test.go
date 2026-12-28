@@ -527,7 +527,7 @@ func TestAgentPlanCountsRunning(t *testing.T) {
 
 // A busy waiting worker's run covers its tier (the worker isn't waiting, yet
 // starts more once free); a run of a paused launcher covers nothing, so the
-// gap shows and says what to add.
+// gap shows and says what to add, or to resume the paused one.
 func TestAgentPlanRunningCoversOnlyWhileItsLauncherStarts(t *testing.T) {
 	t.Parallel()
 
@@ -561,7 +561,11 @@ func TestAgentPlanRunningCoversOnlyWhileItsLauncherStarts(t *testing.T) {
 			if p.Gap != tc.wantGap || (b.Missing > 0) != tc.wantGap {
 				t.Errorf("gap %v missing %d, want gap %v: %q", p.Gap, b.Missing, tc.wantGap, b.Text)
 			}
-			if tc.wantGap && !strings.Contains(b.Text, "No strong builder launcher: add one on the Agents tab") {
+			want := "No strong builder launcher: add one on the Agents tab"
+			if tc.l.Paused {
+				want = "No strong builder launcher is running: the one connected is paused. Press Resume on the Agents tab"
+			}
+			if tc.wantGap && !strings.Contains(b.Text, want) {
 				t.Errorf("text %q doesn't say what to add", b.Text)
 			}
 		})

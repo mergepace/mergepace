@@ -1365,6 +1365,15 @@ document.addEventListener("change", function (e) {
     empty.hidden = true;
     behind(false);
     p.replaceWith(empty);
+    // Closed at a question: what became of what it asked about.
+    var word = p.getAttribute("data-closed"), box = document.getElementById("said");
+    if (word && box) {
+      var note = document.createElement("p");
+      note.className = "card";
+      note.setAttribute("role", "status");
+      note.textContent = word;
+      box.replaceChildren(note);
+    }
     var row = back();
     if (!row) { var main = document.getElementById("main"); if (main && !main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1"); row = main; }
     if (row) row.focus({ preventScroll: true });

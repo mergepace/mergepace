@@ -50,7 +50,7 @@ func TestAgentsPageStates(t *testing.T) {
 
 	// Nothing yet: the header with its current tab, the empty states, no old page.
 	b := page()
-	has(b, `<a href="/r/acme/app/agents" aria-current="page">Agents</a>`, "Connect your first agent", "Nothing is connected yet.", "Add an agent", "Access keys",
+	has(b, `<a href="/r/acme/app/agents" aria-current="page">Agents</a>`, "Connect an agent", "Nothing is connected yet.", "Add an agent", "Access keys",
 		"No keys yet. Agents that sign in (Claude Code, Cursor, Codex) don't need one.", `value="laptop-1"`, "What is it for?", "Make the key")
 	lacks(b, "A key leaked?", "Pausing agents needs write access", "New key", `href="#new-key"`)
 
@@ -68,7 +68,7 @@ func TestAgentsPageStates(t *testing.T) {
 	_, b = getTeam(t, http.DefaultClient, site+"/r/acme/app/agents?open=paused-agents")
 	has(b, `aria-label="Pause octo/builder"`, `aria-label="Resume octo/paused"`, `action="/r/acme/app/agents/pause"`, `action="/r/acme/app/agents/resume"`,
 		"Waiting for work", ">Paused<")
-	lacks(b, "None has asked for work yet", "Connect your first agent")
+	lacks(b, "None has asked for work yet", "No agent is connected")
 
 	// Making a key: the answer shows it once; a reload neither shows it nor makes another.
 	req, _ := http.NewRequest(http.MethodPost, site+"/connect/tokens", strings.NewReader(url.Values{"repo": {repo}, "name": {"GitHub Actions launcher"}}.Encode()))

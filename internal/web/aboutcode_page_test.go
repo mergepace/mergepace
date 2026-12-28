@@ -36,7 +36,7 @@ func TestAboutCodeTurnsOffAndOn(t *testing.T) {
 		t.Fatalf("turning it on asked nothing:\n%s", body)
 	}
 	if on, _, _ := aboutCodeNow(context.Background(), p.app, "acme/app"); on {
-		t.Fatal("saved before Use it")
+		t.Fatal("saved before the yes button")
 	}
 	if body := p.save("code", url.Values{"prompts.about_code": {config.AboutCodeOn}}); !strings.Contains(body, "Mostly Go.") {
 		t.Fatalf("after on:\n%s", body)

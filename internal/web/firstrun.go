@@ -59,6 +59,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -1178,7 +1179,7 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 		}
 	}
 	if len(res.Ask) > 0 {
-		use := uiPostAction(cmp.Or(res.UseLabel, "Use it"), l.Post)
+		use := uiPostAction("", l.Post)
 		for _, name := range slices.Sorted(maps.Keys(res.Posted)) {
 			if name != panels.ConfirmField {
 				use.Fields = append(use.Fields, ui.Field{Name: name, Value: res.Posted.Get(name)})
@@ -1187,7 +1188,7 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 		use.Fields = append(use.Fields, ui.Field{Name: panels.ConfirmField, Value: res.Confirm})
 		use.Plain, use.Primary = true, res.Fix == nil
 		keep := &uiAction{Label: "Not now", Href: firstRunHref(repo, stepLand)}
-		l.Looser = uiLooserAsk("first-land-looser", use, keep, res.Ask...)
+		l.Looser = uiLooserAsk("first-land-looser", use, keep, res.Ask...).In(cmp.Or(res.Say, looser.Unnamed))
 		l.Looser.Title, l.Looser.Fix = res.AskTitle, res.Fix
 	}
 	return l

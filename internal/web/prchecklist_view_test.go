@@ -96,7 +96,7 @@ func TestChecklistFoldSaves(t *testing.T) {
 		t.Fatalf("looser: %d\n%s", resp.StatusCode, b)
 	}
 	if st, _ := app.Settings.Get("acme/app"); st.PRChecklist.Tests != nil {
-		t.Fatalf("saved before Use it: %+v", st.PRChecklist)
+		t.Fatalf("saved before the yes button: %+v", st.PRChecklist)
 	}
 	m := regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindAllStringSubmatch(b, -1)
 	if len(m) < 1 {
@@ -108,7 +108,7 @@ func TestChecklistFoldSaves(t *testing.T) {
 	resp, _ = sendMerge(t, c, srv.URL, withConfirm(form, html.UnescapeString(m[len(m)-1][1])))
 	st, _ = app.Settings.Get("acme/app")
 	if resp.StatusCode != http.StatusOK || st.PRChecklist.Tests == nil || *st.PRChecklist.Tests || st.PRChecklist.Docs == nil || !*st.PRChecklist.Docs {
-		t.Fatalf("Use it: %d, saved %+v", resp.StatusCode, st.PRChecklist)
+		t.Fatalf("the yes button: %d, saved %+v", resp.StatusCode, st.PRChecklist)
 	}
 	// Back to what the levels above give.
 	page = checklistPage(t, c, srv.URL, "r2")

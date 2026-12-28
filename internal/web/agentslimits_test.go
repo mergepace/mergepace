@@ -63,15 +63,15 @@ func TestMoreLimitsLevelRowsSaveAndReadBack(t *testing.T) {
 	if got := fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value; got != 2 {
 		t.Fatalf("stored review_rounds %v, want 2", got)
 	}
-	// Longer asks "Looser:" first and saves on Use it.
+	// Longer asks "Looser:" first and saves on the yes button.
 	code, b = u.postLimits(url.Values{"run_minutes": {"300"}, "v": {u.limitsVersion()}}, true)
-	if code != http.StatusOK || !strings.Contains(b, "Looser:") || !strings.Contains(b, ">Use it</button>") {
+	if code != http.StatusOK || !strings.Contains(b, "Looser:") || !strings.Contains(b, `class="primary">`) || strings.Contains(b, "Use it") {
 		t.Fatalf("longer run: %d\n%s", code, b)
 	}
 	if got := fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value; got != 120 {
-		t.Fatalf("saved before Use it: %v", got)
+		t.Fatalf("saved before the yes button: %v", got)
 	}
-	// Use it sends back the key it was shown.
+	// the yes button sends back the key it was shown.
 	key := fieldAfter(b, `name="confirm" value="`, `"`)
 	code, b = u.postLimits(url.Values{"run_minutes": {"300"}, "confirm": {key}, "v": {u.limitsVersion()}}, true)
 	if code != http.StatusOK || !strings.Contains(b, "Saved: Longest run 120 minutes → 300 minutes") {
@@ -330,14 +330,14 @@ func TestMoreLimitsFormRowsSaveAndReadBack(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(b, "Saved: Plan limits 95% → 80%") {
 		t.Fatalf("plan: %d\n%s", code, b)
 	}
-	// A higher percent is looser: asked first, saved on Use it.
+	// A higher percent is looser: asked first, saved on the yes button.
 	form := url.Values{"limit": {"plan_limit"}, "percent": {"90"}}
 	code, b = set(form)
 	if code != http.StatusOK || !strings.Contains(b, "Looser: agents keep starting until a plan is 90% used, instead of 80%.") {
 		t.Fatalf("looser plan: %d\n%s", code, b)
 	}
 	if got, _ := fl.level(apiRepo).Level.Settings[levels.PlanLimit].Value.(settings.PlanLimit); got.Percent != 80 {
-		t.Fatalf("saved before Use it: %+v", got)
+		t.Fatalf("saved before the yes button: %+v", got)
 	}
 	form.Set("confirm", fieldAfter(b, `name="confirm" value="`, `"`))
 	if code, b = set(form); code != http.StatusOK || !strings.Contains(b, "Saved: Plan limits 80% → 90%") {
@@ -373,7 +373,7 @@ func TestMoreLimitsFormRowsSaveAndReadBack(t *testing.T) {
 	form.Set("confirm", fieldAfter(b, `name="confirm" value="`, `"`))
 	set(form)
 	if fl.level(apiRepo).Level.Settings[levels.BiggestTask].IsSet() {
-		t.Fatalf("still set after Use it")
+		t.Fatalf("still set after the yes button")
 	}
 }
 
@@ -555,13 +555,13 @@ func TestMoreLimitsOpenTasksAndWaitingWorkers(t *testing.T) {
 		if got := fl.level(apiRepo).Level.Settings[c.set].Value; fmt.Sprint(got) != c.lower {
 			t.Fatalf("stored %s %v, want %s", c.key, got, c.lower)
 		}
-		// Raising asks first and saves on Use it.
+		// Raising asks first and saves on the yes button.
 		code, b = u.postLimits(url.Values{c.key: {c.looser}, "v": {u.limitsVersion()}}, true)
-		if code != http.StatusOK || !strings.Contains(b, "Looser:") || !strings.Contains(b, ">Use it</button>") {
+		if code != http.StatusOK || !strings.Contains(b, "Looser:") || !strings.Contains(b, `class="primary">`) || strings.Contains(b, "Use it") {
 			t.Fatalf("raise %s: %d\n%s", c.key, code, b)
 		}
 		if got := fl.level(apiRepo).Level.Settings[c.set].Value; fmt.Sprint(got) != c.lower {
-			t.Fatalf("%s saved before Use it: %v", c.key, got)
+			t.Fatalf("%s saved before the yes button: %v", c.key, got)
 		}
 		key := fieldAfter(b, `name="confirm" value="`, `"`)
 		code, b = u.postLimits(url.Values{c.key: {c.looser}, "confirm": {key}, "v": {u.limitsVersion()}}, true)

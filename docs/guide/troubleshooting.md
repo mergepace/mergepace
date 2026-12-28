@@ -173,7 +173,7 @@ Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
 **Most agents at once**), admins see **Change it** next to the message.
 It opens the **Agents** page, where the same numbers are under **Agents at once** (**Reviewers at once** is under **Reviewers**): pick a higher
 value from the list (the current one is picked already; the higher ones are
-under **Looser:**) and press **Use it**. Mergepace shows what gets looser
+under **Looser:**) and press **Allow more**. Mergepace shows what changes
 before it saves.
 
 <a id="starts-almost-used"></a>

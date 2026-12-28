@@ -134,7 +134,7 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 }
 
 // Away mode's two choices stay when it ends; the way back lists what gets
-// looser first and loosens only when an admin presses Use it.
+// looser first and loosens only when an admin presses the yes button.
 func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 	t.Parallel()
 
@@ -153,7 +153,7 @@ func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 		t.Fatalf("after I'm back %+v; want both still stricter", st)
 	}
 	_, b := get(t, c, site+"/r/acme/app/today")
-	for _, want := range []string{`id="away-back"`, "Looser: merging and starting agents come back.", "Looser: Mergepace and agents will merge", `action="/r/acme/app/away/use"`, ">Use it<"} {
+	for _, want := range []string{`id="away-back"`, "Looser: merging and starting agents come back.", "Looser: Mergepace and agents will merge", `action="/r/acme/app/away/use"`, ">Go back to before<"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("way back lacks %q", want)
 		}
@@ -164,21 +164,21 @@ func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 		t.Fatal("someone without admin access sees the way back")
 	}
 	if st, _ := postPage(t, c, site, "/r/acme/app/away/use", url.Values{}); st != http.StatusForbidden || !awaySaved(app).Paused.On(app.Now()) {
-		t.Fatalf("write access presses Use it: %d", st)
+		t.Fatalf("write access presses the yes button: %d", st)
 	}
 
 	setPerm("admin")
 	if st, _ := postPage(t, c, site, "/r/acme/app/away/use", url.Values{}); st != http.StatusSeeOther {
-		t.Fatalf("Use it: %d", st)
+		t.Fatalf("the yes button: %d", st)
 	}
 	st := awaySaved(app)
 	if st.Paused != nil || st.ModeNow() != settings.ModeFull {
-		t.Fatalf("after Use it %+v; want resumed and Full", st)
+		t.Fatalf("after the yes button %+v; want resumed and Full", st)
 	}
 	if _, b := get(t, c, site+"/r/acme/app/rules"); strings.Contains(b, "away-back") {
-		t.Fatal("the way back still shows after Use it")
+		t.Fatal("the way back still shows after the yes button")
 	}
 	if got := awaySaved(app).AwayLooser(app.Now()); len(got) != 0 {
-		t.Fatalf("AwayLooser after Use it: %v; want none", got)
+		t.Fatalf("AwayLooser after the yes button: %v; want none", got)
 	}
 }

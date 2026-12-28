@@ -135,7 +135,7 @@ func (s *Server) moveToRules(w http.ResponseWriter, r *http.Request, savedAs str
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
-// No reloads (#2971): the Rules page's saves (Save, Use it, Use the
+// No reloads (#2971): the Rules page's saves (Save, the yes button, Use the
 // defaults, Resume merging) swap the page's body (rulesBodyID), not the
 // whole page: a save changes the versions its forms send (rule lines,
 // hand-out, levels), so the forms come back with it. The handlers still
@@ -279,7 +279,7 @@ func questionLooserLines(was, now string) []string {
 	return []string{fmt.Sprintf("Looser: the question label was %q, now %q; issues with the %q label would be handed out to agents.", was, now, was)}
 }
 
-// looserKey is what "Use it" sends back to confirm exactly lines.
+// looserKey is what the yes button sends back to confirm exactly lines.
 func looserKey(lines []string) string { return strings.Join(lines, "\n") }
 
 // postedConfirm is the form's confirm value as looserKey writes it: a

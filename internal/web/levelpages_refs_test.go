@@ -108,7 +108,7 @@ func TestLevelReferencesAdd(t *testing.T) {
 	rm := levelRulesForm("0", "rv", "1", "ref_remove.0", "1")
 	_, page = o.post("/w/acme/rules", rm)
 	if len(o.fl.savesMade()) != 1 || !strings.Contains(agentRulesFold(t, page), "Looser:") {
-		t.Fatalf("removed before Use it:\n%s", agentRulesFold(t, page))
+		t.Fatalf("removed before the yes button:\n%s", agentRulesFold(t, page))
 	}
 	rm.Set("confirm", rulesConfirm(t, page))
 	if code, _ := o.post("/w/acme/rules", rm); code != http.StatusOK || len(o.fl.savesMade()) != 2 {

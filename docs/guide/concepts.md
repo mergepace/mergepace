@@ -203,8 +203,8 @@ under **Needs you**.
 
 Turning it on is one press. Turning it off asks first: it lists what gets
 looser (a new agent gets work without being accepted, and how many agents
-waiting to be accepted get work at once, with up to three names). **Use it**
-turns it off; **Keep** changes nothing. If something changed since you
+waiting to be accepted get work at once, with up to three names). **Let them
+work** turns it off; **Keep it on** changes nothing. If something changed since you
 opened the page, for example another agent started to wait, it asks again
 with the list as it is now.
 

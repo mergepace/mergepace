@@ -186,11 +186,13 @@ type limitsResult struct {
 
 // limitsAsk is the "Looser:" confirmation of one limit.
 type limitsAsk struct {
+	// Setting is what the limit is saved as, for the question's words.
+	Setting         string
 	Key, Name, Keep string
 	Value           int
 	Lines           []string
 	Version         string
-	// Extra is everything else "Use it" sends back, and Confirm the key of
+	// Extra is everything else the yes button sends back, and Confirm the key of
 	// the lines asked (the limits kept at levels; "" sends 1).
 	Extra   []stepperField
 	Confirm string

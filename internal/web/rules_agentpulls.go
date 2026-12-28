@@ -61,7 +61,7 @@ type agentsView struct {
 	Problem string
 	Stale   bool
 	// Looser are the "Looser:" lines of a save not made yet; Confirm and
-	// Action are what "Use it" sends back.
+	// Action are what the yes button sends back.
 	Looser          []string
 	Confirm, Action string
 	// Unchanged: the last save changed nothing.

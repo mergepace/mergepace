@@ -1,12 +1,14 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
@@ -243,9 +246,9 @@ type agentRulesView struct {
 	Stale                                    bool
 	Looser                                   []string
 	Confirm                                  string
-	// AskTitle and UseLabel are the question's line and yes button when
-	// they aren't the usual ones ("Let it read this document").
-	AskTitle, UseLabel      string
+	// Say is the question in plain words, and AskTitle the line under it.
+	Say                     looser.Question
+	AskTitle                string
 	NoSignIn                bool // adding references needs sign-in
 	Warning, Order          string
 	MaxRules, MaxRefs       int
@@ -680,13 +683,13 @@ func (v *agentRulesView) fillReadOnly() {
 }
 
 // askLooser puts the "Looser:" question of a save in the section: lines,
-// and Use it, which sends the form again with their key, or Cancel, back to
+// and the yes button, which sends the form again with their key, or Cancel, back to
 // page.
 func (v *agentRulesView) askLooser(lines []string, page string) {
 	v.Looser, v.Confirm = lines, looserKey(lines)
-	v.LooserUI = &uiLooser{ID: "agent-rules-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
-		Use:  &uiAction{Label: "Use it", Form: "agent-rules-form", Name: "action", Value: agentRulesSave, Primary: true},
-		Keep: &uiAction{Label: "Cancel", Href: page + "?open=addrule"}}
+	v.LooserUI = (&uiLooser{ID: "agent-rules-looser", Lines: lines,
+		Use:  &uiAction{Form: "agent-rules-form", Name: "action", Value: agentRulesSave, Primary: true},
+		Keep: &uiAction{Href: page + "?open=addrule"}}).In(cmp.Or(v.Say, looser.Of(string(levels.AgentRules))))
 }
 
 // stackLockName is the name of the highest level of stack, above its last
@@ -1081,7 +1084,7 @@ func nextBlocks(blocks []agentrules.Block, f agentRulesForm) []agentrules.Block 
 }
 
 // keepPosted shows the form f as it was posted, so a refused save or the
-// "Looser:" question loses nothing typed or ticked, and Use it sends the
+// "Looser:" question loses nothing typed or ticked, and the yes button sends the
 // same change again: each rule's and reference's title, text and Remove,
 // and the new rule and reference.
 func (v *agentRulesView) keepPosted(f agentRulesForm) {
@@ -1121,7 +1124,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 		edit(v)
 	}
 	post := repoPath(repo) + "/rules/agent-rules"
-	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, UseLabel: v.UseLabel, Post: post}
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, Say: v.Say, Post: post}
 	switch {
 	case v.Stale:
 		res.Problem = panelStale
@@ -1138,13 +1141,48 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 	answerKnowledge(s, w, r, repo, knowledge.PanelOf(r.PostForm, st.AgentRules, st.AgentReferences, v.Saved != ""), code, res)
 }
 
+// undoingField says that a post puts an earlier save back.
+const undoingField = "undoing"
+
+// agentRulesSay is the question of going from one level's rules and documents
+// to the next ones, in plain words: agents stop getting one, or get it changed.
+func agentRulesSay(rules, nextRules []agentrules.Block, refs, nextRefs []agentrules.Reference) looser.Question {
+	var qs []looser.Question
+	less := func(gone, changed bool, remove, change string) {
+		switch {
+		case gone:
+			qs = append(qs, looser.Of(remove))
+		case changed:
+			qs = append(qs, looser.Of(change))
+		}
+	}
+	gone, changed := lessOf(rules, nextRules, func(b agentrules.Block) string { return b.Title })
+	less(gone, changed, looser.RemoveRule, looser.ChangeRule)
+	gone, changed = lessOf(refs, nextRefs, func(r agentrules.Reference) string { return r.Title })
+	less(gone, changed, looser.RemoveDocument, looser.ChangeDocument)
+	if len(qs) == 0 {
+		return looser.Of(string(levels.AgentRules))
+	}
+	return looser.Join(qs...)
+}
+
+// lessOf reports whether next leaves out one of was, by name, or changes one.
+func lessOf[T any](was, next []T, name func(T) string) (gone, changed bool) {
+	for _, w := range was {
+		i := slices.IndexFunc(next, func(n T) bool { return name(n) == name(w) })
+		gone = gone || i < 0
+		changed = changed || i >= 0 && !reflect.DeepEqual(next[i], w)
+	}
+	return gone, changed
+}
+
 // saveAgentRules is POST /r/<owner>/<name>/rules/agent-rules: Save (the
 // rules and references as the form shows them) and Accept (the held version
 // of one of the repository's references). Admin access is checked again
 // here, whatever the page showed. A save is made only when the version sent
 // is still the one in force, read under the settings lock; one that could
 // let a pull request pass that failed before (a removed rule) lists the
-// "Looser:" lines first and saves only when "Use it" sends them back. A new
+// "Looser:" lines first and saves only when the yes button sends them back. A new
 // reference past the organization's 10 MB is refused before anything is
 // saved.
 func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
@@ -1318,6 +1356,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		out                int
 		msg                string
 		lines              []string
+		was, wanted        settings.Settings      // before a save that asks first, and what it asks for
 		wasRefs, savedRefs []agentrules.Reference // the references before and after a save
 		wasRules           []agentrules.Block
 	)
@@ -1339,7 +1378,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		lines = agentRulesLooser(*st, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
 		lines = f.widen.looserLines(lines)
 		if len(lines) > 0 && f.confirm != looserKey(lines) {
-			out = ask
+			out, was, wanted = ask, *st, next
 			return
 		}
 		out = saved
@@ -1363,9 +1402,12 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		return
 	case out == ask:
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
-			v.Looser, v.Confirm = lines, looserKey(lines)
+			v.Looser, v.Confirm, v.Say = lines, looserKey(lines), agentRulesSay(was.AgentRules, wanted.AgentRules, was.AgentReferences, wanted.AgentReferences)
 			if f.widen != nil {
-				v.AskTitle, v.UseLabel = f.widen.askTitle(), docconnect.WidenLabel
+				v.AskTitle, v.Say = f.widen.Ask(), f.widen.say()
+			}
+			if r.PostFormValue(undoingField) != "" {
+				v.Say = v.Say.Undo()
 			}
 		})
 		return
@@ -1391,6 +1433,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved, v.UndoFields = knowledge.Undo(wasRules, after.AgentRules, wasRefs, after.AgentReferences, agentRulesVersion(after))
+		if len(v.UndoFields) > 0 {
+			v.UndoFields = append(v.UndoFields, uiField{Name: undoingField, Value: "1"})
+		}
 		if note := knowledge.FollowNow(wasRefs, after.AgentReferences); note != "" {
 			v.Saved += " " + note
 		}

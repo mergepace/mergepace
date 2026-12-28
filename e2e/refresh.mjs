@@ -219,7 +219,7 @@ for (const width of [390, 1280]) {
     await page.locator("#needs-suggestions > summary").click().catch(() => {});
     if (!(await isOpen("#needs-suggestions"))) await page.locator("#needs-suggestions > summary").click();
     await turnOn.click();
-    await page.locator("#proposal-note button", { hasText: "Use it" }).click();
+    await page.locator("#proposal-note .ui-looser-actions form button").click();
     await page.waitForFunction(() => document.getElementById("said").innerText.includes("Saved"));
     await refresh();
     check(await onScreen("#proposal-note"), at("“Saved” with Undo isn't on screen after a refresh"));

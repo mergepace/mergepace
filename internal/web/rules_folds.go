@@ -36,7 +36,7 @@ func (f settingsForm) MoreOpen() bool {
 // picked from the repository's tree, the picker Customize uses for the files
 // a line holds; a folder mergerule.NeedsNoTestsProblem refuses says why and
 // can't be picked. Adding one is looser, so it shows "Looser:" first and
-// saves only after "Use it"; removing one is stricter and saves at once,
+// saves only after the yes button; removing one is stricter and saves at once,
 // with Undo (the one saving model). Admins only, as for every rule.
 
 // savedNoTests is ?saved= after a save of "Needs no tests".
@@ -74,7 +74,7 @@ type noTestsView struct {
 	FoldersProblem string
 	FoldersNote    string
 	// Looser are the "Looser:" lines of an addition not saved yet, Ask the
-	// patterns it adds, and Confirm what "Use it" sends back.
+	// patterns it adds, and Confirm what the yes button sends back.
 	Looser  []string
 	Ask     []string
 	Confirm string

@@ -72,7 +72,7 @@ func TestWatcherAway(t *testing.T) {
 }
 
 // The "You're back" row's button opens the repository's page, where the
-// "Looser:" question waits for Use it (away.go).
+// "Looser:" question waits for the yes button (away.go).
 func TestNoteRowsAwayBackButton(t *testing.T) {
 	t.Parallel()
 

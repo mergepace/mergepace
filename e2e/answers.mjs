@@ -53,8 +53,12 @@ for (const width of [390, 1280]) {
   };
   await inPanel("who", "Agents take tasks too.");
   await shot("mode");
-  check(await onScreen("#panel button", "Use it"), "Who merges: the question isn't on screen");
+  check(await onScreen("#panel button", "Let it do more"), "Who merges: the question isn't on screen");
   check(await focusIn("#panel"), "Who merges: the question isn't read out (no focus)");
+  // Closed at the question: it says that nothing changed.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#said").textContent.includes("Nothing was changed."));
+  check(await onScreen("#said p", "Nothing was changed."), "Who merges: closing at the question says nothing on screen");
 
   // Turn on, on Today: asked, answered and undone there.
   const said = page.locator("#said");
@@ -65,16 +69,16 @@ for (const width of [390, 1280]) {
   };
   await open("/r/acme/app/today");
   await turnOn.click();
-  await answered("Nothing is changed yet.");
+  await answered("Mergepace will do more by itself.");
   await shot("turn-on");
-  check(await onScreen("#said button", "Use it"), "Turn on: the question isn't on screen");
+  check(await onScreen("#said button", "Let it do more"), "Turn on: the question isn't on screen");
   check(await focusIn("#said [data-focus]"), "Turn on: the question isn't read out (no focus)");
-  await said.locator("a", { hasText: "Cancel" }).click();
+  await said.locator("a", { hasText: "Keep it as it is" }).click();
   await settled();
-  check((await said.textContent()).trim() === "" && await turnOn.count() === 1, "Turn on: Cancel didn't close the question");
+  check((await said.textContent()).trim() === "" && await turnOn.count() === 1, "Turn on: Keep it as it is didn't close the question");
   await turnOn.click();
-  await answered("Nothing is changed yet.");
-  await said.locator("button", { hasText: "Use it" }).click();
+  await answered("Mergepace will do more by itself.");
+  await said.locator("button", { hasText: "Let it do more" }).click();
   await answered("Saved. Mergepace hands out tasks, starts agents and merges");
   await shot("turned-on");
   check(await turnOn.count() === 0, "Turn on: it is on, and Today still offers it");
@@ -169,15 +173,15 @@ for (const width of [390, 1280]) {
   await shot("new-rule");
   check(await onScreen("#line-4 button", "Remove"), "Customize: the new rule isn't on screen");
 
-  // Save asks first when something gets looser; Cancel goes back to Save.
+  // Save asks first when something gets looser; the other button goes back to Save.
   await open("/r/acme/app/merging/rules");
   await edited(() => page.locator("select[name=default_then]").selectOption({ label: "the agent merges it" }));
   await page.locator("#customize-bar button", { hasText: "Save" }).click();
   await page.waitForSelector("#customize-looser");
   await settled();
   await shot("customize-save");
-  check(await onScreen("#customize-looser button", "Use it"), "Customize: Save's question isn't on screen");
-  await page.locator("#customize-looser button", { hasText: "Cancel" }).click();
+  check(await onScreen("#customize-looser button", "Ask for less"), "Customize: Save's question isn't on screen");
+  await page.locator("#customize-looser button", { hasText: "Keep it as it is" }).click();
   await page.waitForSelector("#customize-looser", { state: "detached" });
   await settled();
   check(await onScreen("#before-save h2", "Before you save"), "Customize: Cancel left the question's place");
@@ -235,7 +239,7 @@ for (const width of [390, 1280]) {
   check(await date.isVisible(), "Pause: picking a date shows no date to fill in");
 
   // How careful, in its panel: the question comes in it. Keep leaves the
-  // rules in force; Use it saves, on the last pass, as the checks above need
+  // rules in force; the other button saves, on the last pass, as the checks above need
   // the rules they start with.
   const picked = () => page.evaluate(() => document.querySelector("#panel input[name=merge]:checked")?.value);
   await inPanel("level", "Fast");
@@ -249,11 +253,11 @@ for (const width of [390, 1280]) {
   check((await picked()) === "own", `How careful: Keep left ${await picked()} picked`);
   if (width === 1280) {
     await inPanel("level", "Fast");
-    await page.locator("#panel button", { hasText: "Use it" }).click();
+    await page.locator("#panel .ui-looser button").first().click();
     await page.waitForSelector("#panel .ui-saved");
     await settled();
     await shot("level-saved");
-    check((await picked()) === "tests_pass", `How careful: Use it left ${await picked()} picked`);
+    check((await picked()) === "tests_pass", `How careful: the yes left ${await picked()} picked`);
     check((await page.locator("#feature-level").textContent()).includes("Fast"), "How careful: the row behind doesn't say the new level");
   }
 
@@ -264,7 +268,7 @@ for (const width of [390, 1280]) {
   await first.locator("button", { hasText: "Use this" }).click();
   await first.waitForSelector("#level-ask-title");
   await first.waitForTimeout(300);
-  check(await onScreen(".ui-looser button", "Use it", first), "First run: the level's question isn't on screen");
+  check(await onScreen(".ui-looser button", "Let agents merge", first), "First run: the level's question isn't on screen");
   check(await focusIn(".ui-looser", first), "First run: the level's question isn't read out (no focus)");
 
   await first.context().close();

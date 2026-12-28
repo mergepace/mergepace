@@ -69,12 +69,12 @@ func TestSetupDroppedStatusRow(t *testing.T) {
 	if _, ok := e.saved(); ok || len(e.fl.savesMade()) != saves {
 		t.Fatal("opening the page saved")
 	}
-	// Save asks first: the pair is saved only after Use it.
+	// Save asks first: the pair is saved only after the yes button.
 	if _, _, ask := panelHX(t, e.browser, e.site, http.MethodPost, "/r/acme/app/panel/z_ts", form); !strings.Contains(ask, "Looser:") {
 		t.Fatalf("no Looser question:\n%s", ask)
 	}
 	if _, ok := e.saved(); ok {
-		t.Fatal("saved before Use it")
+		t.Fatal("saved before the yes button")
 	}
 }
 
@@ -111,7 +111,7 @@ func TestSetupDroppedStatusRowNeedsAdminForButton(t *testing.T) {
 }
 
 // trust saves line in the Trusted CI statuses panel, as its admin would,
-// with "Use it" when it asks first.
+// with the yes button when it asks first.
 func (e ciEnv) trust(line string) {
 	e.t.Helper()
 	e.app.LevelsChanged()
