@@ -243,3 +243,25 @@ func TestSavedFor(t *testing.T) {
 		t.Error("a read that failed gave no error")
 	}
 }
+
+// Only the branch named for that very claim on that task is its own.
+func TestIsFor(t *testing.T) {
+	t.Parallel()
+	b := BranchFor("#12", "l1", time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC))
+	for _, c := range []struct {
+		branch, task, id string
+		want             bool
+	}{
+		{b, "#12", "l1", true},
+		{b, "#12", "l2", false},
+		{b, "#1", "l1", false},
+		{b, "", "l1", false},
+		{b, "#12", "", false},
+		{b + "x", "#12", "l1", false},
+		{"feat/12", "#12", "l1", false},
+	} {
+		if got := IsFor(c.branch, c.task, c.id); got != c.want {
+			t.Errorf("IsFor(%q, %q, %q) = %v", c.branch, c.task, c.id, got)
+		}
+	}
+}

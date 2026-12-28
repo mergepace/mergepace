@@ -29,6 +29,9 @@ func TestAStoppedRunIsToldOnceItsTaskWentOn(t *testing.T) {
 	if ends, err := s.ReadEnds("o/r", clock); err != nil || len(ends) != 0 {
 		t.Fatalf("ends %+v %v, want none told", ends, err)
 	}
+	if ends, err := s.ReadEveryEnd("o/r", clock); err != nil || len(ends) != 1 || ends[0].ID != a.ID {
+		t.Fatalf("every end %+v %v, want the stopped run's", ends, err)
+	}
 	if n, err := s.ReleaseTaskEnded("o/r", "#3", "done", EndTaskClosed); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}

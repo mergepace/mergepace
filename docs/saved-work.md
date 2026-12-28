@@ -35,6 +35,8 @@ It works for repositories on GitHub, on a server with a database (Mergepace reme
   ```
 
   `Mergepace-Stopped` is `credits`, `time_limit` or `error`; it is left out when the run ended by itself. `Mergepace-Resets-At` is there only when the reset time is known.
+
+  The push itself brings these lines to Mergepace, so a run that can't reach it still says why it stopped. After `credits`, the account's connections wait: one run tries again at the reset time (each day when it is more than a day away), or after 30 minutes and then every hour when no time is known, and once a run calls in, the others follow. Mergepace reads the lines only on the claim's own saved branch, pushed by the account the run called in as. They can only make starts wait, never start or end anything.
 - **It never stops the agent.** Any failure (no saved branch, a push refused, git missing) ends quietly. The last save's lines are in `.git/mergepace-save.log`.
 
 ## The saved branch

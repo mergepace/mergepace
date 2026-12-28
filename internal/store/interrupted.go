@@ -115,10 +115,11 @@ const (
 // from since on: each final report with end plan_limit of a start
 // Mergepace made, as a fresh hold of the account its run signed in as (the
 // start's connector login, else the report's sender; a report with neither
-// is left out), with the latest reset its plan windows named (zero: none).
+// is left out), with the reset the report named, else the latest one its
+// plan windows named (zero: none).
 // The newest first, at most maxCreditStops.
 func (db *DB) CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error) {
-	rows, err := db.pool.Query(ctx, `SELECT lower(coalesce(nullif(s.mcp_login, ''), u.login)), u.start_id, u.received_at, u.plan
+	rows, err := db.pool.Query(ctx, `SELECT lower(coalesce(nullif(s.mcp_login, ''), u.login)), u.start_id, u.received_at, u.plan, u.resets_at
 		FROM usage_reports u
 		LEFT JOIN launcher_starts s ON lower(s.repo) = lower(u.repo) AND s.id = u.start_id
 		WHERE lower(u.repo) = lower($1) AND u.received_at >= $2 AND u.end_reason = 'plan_limit' AND u.kind <> 'snapshot'
@@ -132,10 +133,13 @@ func (db *DB) CreditStops(ctx context.Context, repo string, since time.Time) ([]
 	for rows.Next() {
 		h := interrupted.AccountHold{Repo: strings.ToLower(repo)}
 		var plan []byte
-		if err := rows.Scan(&h.Account, &h.Start, &h.Since, &plan); err != nil {
+		var resets *time.Time
+		if err := rows.Scan(&h.Account, &h.Start, &h.Since, &plan, &resets); err != nil {
 			return nil, err
 		}
-		h.ResetsAt = latestReset(plan)
+		if h.ResetsAt = latestReset(plan); resets != nil {
+			h.ResetsAt = resets.UTC()
+		}
 		out = append(out, h)
 	}
 	return out, rows.Err()

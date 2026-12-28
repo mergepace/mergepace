@@ -313,7 +313,7 @@ func TestRunHash(t *testing.T) {
 }
 
 // A run stopped by the code host's limit reports end code_host_limit,
-// optionally with resets_at, which only that end may carry (#719).
+// optionally with resets_at (#719).
 func TestCodeHostLimit(t *testing.T) {
 	base := `{"repo": "acme/app", "report_id": "r1", "tokens": {"read": 1}, "kind": "final", "end": "code_host_limit"%s}`
 	r, err := Parse([]byte(fmt.Sprintf(base, `, "resets_at": "2026-11-01T12:40:00Z"`)), now)
@@ -346,13 +346,10 @@ func TestCodeHostLimit(t *testing.T) {
 		t.Fatalf("clamped until %v", until)
 	}
 
-	// Any other end isn't a code host limit, and can't carry resets_at.
+	// Any other end isn't a code host limit.
 	r, _ = Parse([]byte(`{"repo": "acme/app", "report_id": "r1", "tokens": {"read": 1}, "kind": "final", "end": "plan_limit", "resets_at": "2026-11-01T12:40:00Z"}`), now)
 	if _, ok := r.CodeHostLimitUntil(now); ok {
 		t.Fatal("plan_limit counted as a code host limit")
-	}
-	if p := r.Validate(now); len(p) != 1 || !strings.Contains(p[0], `"resets_at" goes only with`) {
-		t.Fatalf("Validate: %q", p)
 	}
 	r, _ = Parse([]byte(fmt.Sprintf(base, `, "resets_at": "soon"`)), now)
 	if p := r.Validate(now); len(p) != 1 || !strings.Contains(p[0], "RFC 3339") {
@@ -405,6 +402,29 @@ func TestTaskNamesMergepaceHandsOutAreAccepted(t *testing.T) {
 		r.Task = task
 		if p := r.Validate(now); len(p) != 0 {
 			t.Errorf("task %q refused: %q", task, p)
+		}
+	}
+}
+
+// A run out of its own plan's credits says when they come back with
+// resets_at, kept to at most a week ahead; an end that isn't a limit can't
+// (#1472).
+func TestPlanLimitTakesResetsAt(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ end, resets, kept, refused string }{
+		{EndPlanLimit, "2026-11-01T15:45:00Z", "2026-11-01T15:45:00Z", ""},
+		{EndPlanLimit, "2026-11-04T12:00:00Z", "2026-11-04T12:00:00Z", ""}, // over a day away: tried daily until then
+		{EndPlanLimit, "2027-01-01T00:00:00Z", "2026-11-08T12:00:00Z", ""},
+		{EndPlanLimit, "", "", ""},
+		{EndPlanLimit, "soon", "soon", "RFC 3339"},
+		{"done", "2026-11-01T15:45:00Z", "2026-11-01T15:45:00Z", `"resets_at" goes only with "end": "code_host_limit" or "plan_limit"`},
+	} {
+		r := Report{Repo: "acme/app", ReportID: "r1", Kind: "final", End: c.end, ResetsAt: c.resets}
+		read := int64(1)
+		r.Tokens.Read = &read
+		problems := strings.Join(r.Validate(now), "; ")
+		if r.ResetsAt != c.kept || (problems == "") != (c.refused == "") || !strings.Contains(problems, c.refused) {
+			t.Errorf("%s %q: kept %q, problems %q; want %q, %q", c.end, c.resets, r.ResetsAt, problems, c.kept, c.refused)
 		}
 	}
 }

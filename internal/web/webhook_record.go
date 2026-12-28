@@ -17,10 +17,13 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	landlabel "github.com/mergepace/mergepace/internal/landing"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // recordEvents notes pull requests opening, being pushed to and closing,
@@ -691,6 +694,12 @@ type webhookPayload struct {
 	Repositories        []repoRef       `json:"repositories"`
 	RepositoriesAdded   []repoRef       `json:"repositories_added"`
 	RepositoriesRemoved []repoRef       `json:"repositories_removed"`
+	// HeadCommit is, on push events, the branch's new head: its message is
+	// read only on a claim's saved branch (noteSavedStop).
+	HeadCommit *struct {
+		ID      string `json:"id"`
+		Message string `json:"message"`
+	} `json:"head_commit"`
 	// Comment is checked for, and read only for a "Decision:" suggestion
 	// (decisionsuggest.go): never followed.
 	Comment json.RawMessage `json:"comment"`
@@ -817,4 +826,87 @@ func mergedTitle(t string) string {
 		t = string(r[:events.TitleMax-1]) + "…"
 	}
 	return t
+}
+
+// accountHolder keeps an account out of credits (the launcher store,
+// *store.DB, is one).
+type accountHolder interface {
+	HoldAccount(ctx context.Context, h interrupted.AccountHold) (interrupted.AccountHold, error)
+}
+
+// noteSavedStop reads why a run stopped from its last save
+// (docs/design/resume/README.md, section 2; #1472): the fixed lines of the
+// message of the commit pushed to branch, which the push event itself carries,
+// so nothing is read from the git host. They count only on the saved branch
+// Mergepace named for a claim, pushed by the account that claim's run called
+// in as, and only to hold that account's starts while it is out of credits
+// (interrupted.HoldFromSave). Anything else, and anything that can't be read,
+// changes nothing: the silence rules then decide, as for a run that left no
+// word.
+func (s *Server) noteSavedStop(ctx context.Context, repo, branch string, p *webhookPayload) {
+	if !savework.Named(branch) || p.Sender == nil || p.HeadCommit == nil || p.HeadCommit.ID != p.After {
+		return
+	}
+	holder, ok := s.Launch.Store.(accountHolder)
+	said := savework.Parse(p.HeadCommit.Message)
+	if !ok || said.Reason == "" {
+		return
+	}
+	startID, account, err := s.savedBranchRun(ctx, repo, branch)
+	if err != nil {
+		s.Log.Warn("saved work: couldn't read whose saved branch was pushed to, so why its run stopped isn't used", "repo", repo, "err", err)
+		return
+	}
+	if account == "" || !strings.EqualFold(account, p.Sender.Login) || !strings.EqualFold(startID, said.StartID) {
+		return
+	}
+	s.Log.Info("saved work: a run's last save says why it stopped", "repo", repo, "start", startID, "why", said.Reason)
+	h, ok := interrupted.HoldFromSave(said, repo, startID, account, pushTime(p.Repository, s.Now()))
+	if !ok {
+		return
+	}
+	if _, err := holder.HoldAccount(ctx, h); err != nil {
+		s.Log.Warn("saved work: couldn't hold the starts of an account out of credits", "repo", repo, "start", startID, "err", err)
+		return
+	}
+	s.Launch.kickIfLaunchers(repo) // so the account's next try is planned
+}
+
+// savedBranchRun is the run whose claim branch was named for
+// (savework.IsFor), among repo's claims now and those that ended lately: its
+// start's ID and the account it called in as. Both are "" when there is none,
+// it wasn't started by Mergepace, or it never called in.
+func (s *Server) savedBranchRun(ctx context.Context, repo, branch string) (startID, account string, err error) {
+	if s.Router == nil || s.Router.Leases == nil {
+		return "", "", nil
+	}
+	now := s.Now()
+	claims, err := s.Router.Leases.ReadActive(repo, now)
+	if err != nil {
+		return "", "", err
+	}
+	ends, err := s.Router.Leases.ReadEveryEnd(repo, now)
+	if err != nil {
+		return "", "", err
+	}
+	agent := ""
+	for _, l := range claims {
+		if savework.IsFor(branch, l.Task, l.ID) {
+			agent = l.Agent
+		}
+	}
+	for _, e := range ends {
+		if savework.IsFor(branch, e.Task, e.ID) {
+			agent = e.Agent
+		}
+	}
+	_, id, ok := launcher.StartIDFromAgent(agent)
+	if !ok {
+		return "", "", nil
+	}
+	st, found, err := s.findStart(ctx, repo, id, now)
+	if err != nil || !found {
+		return "", "", err
+	}
+	return st.ID, st.MCPLogin, nil
 }
