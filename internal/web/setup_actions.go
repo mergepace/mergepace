@@ -132,6 +132,8 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 		p.Key = keyAgentsTakeTasks
 	case setupUsageReport:
 		p.Key = setupcheck.KeyUsageReport
+	case setupSaveWork:
+		p.Key = keySaveWork
 	case setupStarterTests, setupCIFirstStep:
 		p.Key = setupcheck.KeyTests
 	case setupRepoFilesTask:
@@ -141,7 +143,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	takeTasks := action == setupTakeTasks || action == setupWatchFirst
-	if (takeTasks || action == setupUsageReport || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
+	if (takeTasks || action == setupUsageReport || action == setupSaveWork || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
 		// As on the Merging page (modePage): only a person changes the mode.
 		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Setup or Merging page.", http.StatusForbidden)
 		return
@@ -218,6 +220,20 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.renderSetupPage(w, r, repo, p)
+		return
+	}
+	if action == setupSaveWork {
+		// One press turns saving on and opens the pull request; a person
+		// merges it.
+		opened, code, text := s.saveWorkPress(r, repo, who)
+		if code != 0 {
+			refuse(code, text)
+			return
+		}
+		p.Opened = &opened
+		if !s.setupAnswer(w, r, repo, p) {
+			s.renderSetupPage(w, r, repo, p)
+		}
 		return
 	}
 	if action == setupCIFirstStep {

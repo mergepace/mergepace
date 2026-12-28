@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -249,8 +251,12 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 		}
 		if !h.Freed() {
 			if at, ok := calledInSince(starts, account, h.Since); ok {
-				if _, err := cs.FreeAccount(ctx, account, h.Since, at); err != nil {
+				freed, err := cs.FreeAccount(ctx, account, h.Since, at)
+				if err != nil {
 					return err
+				}
+				if freed && r.Events != nil && !h.ResetsAt.IsZero() {
+					r.Events.Add(events.Event{At: at, Repo: h.Repo, Kind: events.CreditsBack, Detail: strconv.Itoa(int(max(0, at.Sub(h.ResetsAt)) / time.Minute))})
 				}
 				h.FreedAt = at
 			}

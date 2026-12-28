@@ -135,5 +135,5 @@ func mergeFlowLines(ctx context.Context, log *slog.Logger, x StatsStore, er team
 	} else if err != nil {
 		log.Warn("report merge flow: the trains", "repo", repo, "err", err)
 	}
-	return stats.MergeFlowLines(in, from, end)
+	return append(stats.MergeFlowLines(in, from, end), stats.InterruptedLines(in.Events, from, end)...)
 }

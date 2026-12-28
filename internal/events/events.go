@@ -165,6 +165,18 @@ const (
 	// only). Older events end after the kinds. Recorded once per start.
 	// Stats only.
 	StartEmpty = "start_empty"
+	// RunInterrupted: a run stopped (out of credits, a time limit, a crash)
+	// while it held a claim, with its work not handed in
+	// (docs/design/resume/README.md, section 7; #1475). Task is the task,
+	// Agent the claim's agent; Detail is the whole minutes of work lost: from
+	// the last save, or the claim when nothing was saved, to the run's last
+	// call. Recorded once per claim. Stats only.
+	RunInterrupted = "run_interrupted"
+	// CreditsBack: the first run of an account called in after its credits
+	// ran out. Detail is the whole minutes from the reset the stop named to
+	// that call (0 when it came before); nothing is recorded when no reset
+	// was named. Stats only.
+	CreditsBack = "credits_back"
 	// WatchdogHealed: the watchdog fixed a stall by itself (#3952): it
 	// started a builder for ready tasks nobody was on (idle_team), checked
 	// a green, approved pull request's merge again (approved_not_merged)
@@ -413,6 +425,7 @@ func ParseFlakyFiles(detail string) (commit, job string, tests, files []string) 
 // among a repository's newest events: there can be many of them, and
 // Recent (pages, stuck work, Setup) would lose the events it reads to them.
 var statsOnly = map[string]bool{PRPhase: true, TaskHeld: true, TaskSeen: true, TaskAsked: true, PRSize: true, PROutsidePaths: true, TestRun: true, StartHeld: true, MergeHoldStarted: true, MergeHoldEnded: true, StartEmpty: true, WatchdogHealed: true,
+	RunInterrupted: true, CreditsBack: true,
 	OnboardingStep: true, ApproveRefused: true, StuckSeen: true, FollowUp: true,
 	IssueClosed: true, IssueChanged: true, TaskQuestion: true, PRReverts: true, TaskCausedBy: true,
 	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true,

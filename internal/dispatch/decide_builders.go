@@ -40,6 +40,9 @@ func (d *decider) newWork() {
 		return
 	}
 	tier := d.newWorkTier()
+	if d.planSlows(tier) {
+		return
+	}
 	// The watchdog's builder (WatchdogStart) isn't held for the builders
 	// started before it: none of them is working.
 	watchdog := f.WatchdogStart

@@ -10,6 +10,7 @@ import (
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -386,6 +387,24 @@ func (d dispatchUsage) PlanReports(ctx context.Context, repo string, levels []st
 	return db.PlanReports(ctx, repo, levels, since)
 }
 
+// CreditStops and UsageReports are what the dispatcher learns a plan's limit
+// from (dispatch.StopReader).
+func (d dispatchUsage) CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error) {
+	db, err := d.l.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.CreditStops(ctx, repo, since)
+}
+
+func (d dispatchUsage) UsageReports(ctx context.Context, repo string, from, to time.Time) ([]store.UsageReport, error) {
+	db, err := d.l.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.UsageReports(ctx, repo, from, to)
+}
+
 func (d dispatchUsage) UsageEstimates(ctx context.Context, repos []string) ([]store.UsageEstimate, error) {
 	db, err := d.l.db()
 	if err != nil {
@@ -443,7 +462,8 @@ func (u handOutUsage) Limits(ctx context.Context, repo string, now time.Time) (r
 		return route.UsageLimits{}, err
 	}
 	out.PlanHeldUntil, out.PlanWindow = handOutPlanHold(repo, c, reports, now)
-	return out, nil
+	out.PlanSlow, err = dispatch.PlanSlowOf(ctx, db, repo, c, reports, now)
+	return out, err
 }
 
 // Reserve reserves want in tx, the claim's own transaction, against the

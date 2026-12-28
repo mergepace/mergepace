@@ -624,8 +624,14 @@ func (s *Server) permissionWithID(ctx context.Context, login string, userID int6
 	}
 	// Lookups for the same person and repository that run at the same time
 	// share one GitHub call, so a burst of connector writes doesn't spend
-	// the installation's request limit. The shared answer carries both.
-	out, err := s.sharedAccountCtx(ctx, key, func() (accountAnswer, error) {
+	// the installation's request limit. The shared answer carries both. A
+	// write joins only another write's: a page's own lookup may have been
+	// answered before the access was removed (#1608).
+	flight := key
+	if fresh {
+		flight = "fresh|" + key
+	}
+	out, err := s.sharedAccountCtx(ctx, flight, func() (accountAnswer, error) {
 		// A lookup that ended between the check above and this call has
 		// kept its answer: use it, so the burst makes one read, not two.
 		if !fresh {

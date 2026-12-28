@@ -131,6 +131,7 @@ func (s *Server) setupCounted(ctx context.Context, repo string) (d setupData, pu
 	add(s.trainRow(ctx, repo))
 	add(s.rerunRow(ctx, repo))
 	add(s.droppedStatusRow(ctx, repo))
+	add(s.saveWorkRow(ctx, repo, false))
 	off := s.putOff(ctx, repo)
 	add(s.agentsTakeTasksRow(ctx, repo, off))
 	putOff = slices.ContainsFunc(rows, func(r setupcheck.Row) bool { return hiddenPutOff(r, off) })

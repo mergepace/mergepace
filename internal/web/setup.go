@@ -466,6 +466,9 @@ const (
 	// setupUsageReport is "Add the usage report" (#2993): Mergepace opens
 	// a pull request with the hook and the merged settings.
 	setupUsageReport = "usage-report"
+	// setupSaveWork is "Save work as it goes" (#1478): Mergepace turns
+	// save_work on and opens a pull request with the script and its hooks.
+	setupSaveWork = "save-work"
 	// setupRunsAsMe is "Use my account for the reviewer connections"
 	// (#2908), registered with the launcher routes (reviewersRunAsMe).
 	setupRunsAsMe = "reviewers-run-as-me"
@@ -972,7 +975,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 			}
 		}
 	}
-	if p.Key == setupcheck.KeyUsageReport && (p.Opened != nil || p.Text != "") {
+	if (p.Key == setupcheck.KeyUsageReport || p.Key == keySaveWork) && (p.Opened != nil || p.Text != "") {
 		usagePressed(&sd, p)
 	}
 	if idErr != nil && sd.Error == "" {
@@ -1200,10 +1203,14 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 				rows = append(slices.Clone(rows), row)
 			}
 			rows = s.withNoTestsWaiting(r.Context(), repo, rows)
+			if row, ok := s.saveWorkRow(r.Context(), repo, true); ok {
+				rows = append(slices.Clone(rows), row)
+			}
 			sd = setupRows(s.webBase(), repo, s.ciDocsURL(), rows, can, putOff)
 			sd.bind(s)
 			sd.Repo, sd.Checked, sd.Ready, sd.CanEdit = repo, checked, true, can.Edit
 			s.usageCards(r, repo, &sd)
+			s.saveWorkCard(r.Context(), repo, &sd)
 		}
 	}
 	v.Page = sd
@@ -1350,12 +1357,13 @@ type setupStep struct {
 }
 
 // setupStepKeys are the checks that are a step; every other check stays
-// under "Other checks". The repository's files are neither: they are on
+// under "Other checks" (a server that can save work has one more, "Saved
+// work"). The repository's files are neither: they are on
 // Knowledge, and here they only say whether it runs tests (noTestRun).
 var setupStepKeys = map[string]bool{
 	setupcheck.KeyInstalled: true, setupcheck.KeyTaskLabel: true, setupcheck.KeyRequired: true,
 	setupcheck.KeyAgent: true, setupcheck.KeyUsageReport: true, setupcheck.KeyReviewers: true,
-	keyAgentsTakeTasks: true, setupcheck.KeyRepoFiles: true,
+	keyAgentsTakeTasks: true, setupcheck.KeyRepoFiles: true, keySaveWork: true,
 }
 
 // setFlow works out the 9 steps from the rows it has (the checks Setup
@@ -1411,6 +1419,11 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	}
 	if d.NoModes {
 		steps = steps[:len(steps)-1]
+	}
+	// Only a server that can save work has the step (saveWorkRow).
+	if row := byKey[keySaveWork]; row != nil {
+		at := slices.IndexFunc(steps, func(st setupStep) bool { return st.Title == "Usage reports" }) + 1
+		steps = slices.Insert(steps, at, setupStep{Title: "Saved work", Row: row, Done: done(keySaveWork), Optional: true, Unread: unread(keySaveWork)})
 	}
 	// Nothing merges in a repository that runs no tests, so running them is a
 	// step there, after who may merge, until they do (#609).

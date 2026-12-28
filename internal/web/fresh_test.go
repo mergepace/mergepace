@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,6 +109,60 @@ func TestCancelTokenAsksForAccessAgain(t *testing.T) {
 	set("admin")
 	if code, _ := cancel(); code != http.StatusOK {
 		t.Fatalf("cancel as admin: %d, want 200", code)
+	}
+}
+
+// slowAnswer keeps the first answer about a person's access until release is
+// closed, and says on got when it has it.
+type slowAnswer struct {
+	next         http.RoundTripper
+	used         atomic.Bool
+	got, release chan struct{}
+}
+
+func (h *slowAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := h.next.RoundTrip(r)
+	if strings.HasSuffix(r.URL.Path, "/permission") && h.used.CompareAndSwap(false, true) {
+		close(h.got)
+		<-h.release
+	}
+	return resp, err
+}
+
+// A change never uses the answer to a page's own question that GitHub gave
+// before: it asks again, also while that one is still on its way (#1608).
+func TestChangeDoesNotJoinAPagesLookup(t *testing.T) {
+	t.Parallel()
+
+	_, app := connectorApp(t, "admin")
+	set, _ := permSwitch(t, app, "admin")
+	h := &slowAnswer{next: app.GitHub.HTTP.Transport, got: make(chan struct{}), release: make(chan struct{})}
+	app.GitHub.HTTP.Transport = h
+	ctx := context.Background()
+	page := make(chan string, 1)
+	go func() {
+		perm, _ := app.permission(ctx, "octo", 1, "acme/app", false)
+		page <- perm
+	}()
+	<-h.got
+	set("read")
+	change := make(chan string, 1)
+	go func() {
+		perm, _ := app.permission(ctx, "octo", 1, "acme/app", true)
+		change <- perm
+	}()
+	select {
+	case perm := <-change:
+		if perm != "read" {
+			t.Errorf("the change got %q, want read", perm)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the change waited for the page's lookup")
+	}
+	close(h.release)
+	<-page
+	if perm, _ := app.permission(ctx, "octo", 1, "acme/app", false); perm != "read" {
+		t.Errorf("the page's older answer replaced the newer one: %q", perm)
 	}
 }
 

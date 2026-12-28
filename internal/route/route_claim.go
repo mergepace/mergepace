@@ -235,7 +235,11 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 			return res, nil
 		}
 	}
-	if res, ok := h.held(); ok {
+	res, held := h.held()
+	if !held && len(own) == 0 && len(taken) == 0 && !fixesOpenPull(snap, task) {
+		res, held = h.heldNew(r.handedOutTier(repo, task))
+	}
+	if held {
 		t := Task{Ref: task, Paths: paths}
 		res.Task = &t
 		return res, nil

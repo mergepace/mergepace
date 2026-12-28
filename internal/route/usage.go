@@ -79,6 +79,41 @@ func (l UsageLimits) HeldNow(now time.Time) (Result, bool) {
 	return Result{}, false
 }
 
+// heldNew is the wait for a new task of tier while a plan window is nearly
+// used, or false when none waits: a fix, a review and the claims in hand go
+// on (docs/design/resume/README.md, section 6; #1475).
+func (h *handOut) heldNew(tier string) (Result, bool) {
+	if h == nil {
+		return Result{}, false
+	}
+	until, percent, held := h.limits.PlanSlow.HoldsNew(tier == TierStrong, h.now)
+	if !held {
+		return Result{}, false
+	}
+	what := "task"
+	if percent == usage.SlowPercent {
+		what = "big task"
+	}
+	return Result{Status: Wait, Why: PlanLimit, Reason: fmt.Sprintf("Your agents' plan is %d%% used, so no new %s is handed out and the work in progress can finish. Stop now; new work starts again at %s.", percent, what, clock(until))}, true
+}
+
+// withoutHeld is tasks without those that wait for a plan window that is
+// nearly used (heldNew). wait is the answer when that leaves none.
+func (h *handOut) withoutHeld(tasks []Task) (left []Task, wait Result, none bool) {
+	if h == nil || h.limits.PlanSlow == (usage.PlanSlow{}) {
+		return tasks, Result{}, false
+	}
+	for _, t := range tasks {
+		res, held := h.heldNew(t.Tier)
+		if !held {
+			left = append(left, t)
+			continue
+		}
+		wait = res
+	}
+	return left, wait, len(left) == 0 && len(tasks) > 0
+}
+
 // HoldAnswer is the wait for a hand-out of w that doesn't fit hold: its
 // code (usage_budget or usage_pace) and sentence, with no amounts for a
 // shared budget.
@@ -167,6 +202,9 @@ type UsageLimits struct {
 	// (e.g. five_hour).
 	PlanHeldUntil time.Time
 	PlanWindow    string
+	// PlanSlow is until when new tasks wait for a plan window that is nearly
+	// used (dispatch.PlanSlowOf); work in flight goes on.
+	PlanSlow usage.PlanSlow
 	// Budgets are every budget in the repository's chain, as read now;
 	// Chain the same budgets as the reserving transaction checks them
 	// again (in the same order).
