@@ -698,15 +698,14 @@ type Server struct {
 	// live holds each repository's last computed Overview cards (liveCache,
 	// overview.go).
 	live liveCache
-	// reportFacts is the Report's saved git-host facts per repository (reportsnap.go).
-	reportFacts snapCache[reportFacts]
+
+	reportState // the Report's facts and numbers (reportsnap.go)
+
 	// teamFacts is the Agents page's saved git-host facts per repository (teamsnap.go).
 	teamFacts snapCache[teamPageFacts]
 	// rulesFacts is the Rules page's saved git-host facts per repository (rulessnap.go).
 	// readTeamFactsFn replaces the read of those facts (tests).
 	readTeamFactsFn func(ctx context.Context, repo string) (teamPageFacts, bool)
-	// readReportFacts replaces the router read of those facts (tests).
-	readReportFactsFn func(ctx context.Context, repo string) (reportFacts, bool)
 
 	// changes tells the open Overview streams that something changed
 	// (changed.go).

@@ -18,6 +18,10 @@ own:
 | **What Mergepace learned** | The trials, the changes Mergepace made with **Undo**, **Mergepace fixed by itself** |
 | **Suggestions** | The first suggestion, **What to change** |
 
+When new numbers take a moment to work out, the page shows the last finished
+ones first and says so, such as "Numbers from 5 minutes ago · updating". The new
+ones replace them by themselves.
+
 An old link to one part (`/report#github-calls`) opens the panel it is in.
 What each part says:
 

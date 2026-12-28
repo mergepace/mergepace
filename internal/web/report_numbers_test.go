@@ -394,7 +394,7 @@ func TestTooFewAndUsualTimeAreOne(t *testing.T) {
 		if got := app.weekFor(context.Background(), "acme/app").Tiles[1].Num; got != c.want {
 			t.Errorf("%d merged: Today says %q, want %q", c.merged, got, c.want)
 		}
-		b := reportBodyOf(app, httptest.NewRequest("GET", "/", nil), "acme/app", 7, false)
+		b := reportBodyOf(app, httptest.NewRequest("GET", "/", nil), "acme/app", 7, false, reportKeptNow)
 		if _, got, _ := weekrows.Say(weekrows.Time, weekFactsOf(b, statsNow)); got != c.want {
 			t.Errorf("%d merged: the Report says %q, want %q", c.merged, got, c.want)
 		}

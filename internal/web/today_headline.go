@@ -18,28 +18,28 @@ import (
 // It reads nothing from the code host. ok is false without a database or
 // when the rows can't be read.
 func (s *Server) headlineFor(ctx context.Context, repo string, now time.Time) (stats.HeadlineNumbers, bool) {
-	return s.headlineOver(ctx, repo, weekDays, now)
-}
-
-// headlineOver is the six headline numbers of a repository's last days
-// days against the same number of days before: Today and the digest ask for
-// a week, the Report for the period its person picked, and the same days
-// give the same numbers on each.
-func (s *Server) headlineOver(ctx context.Context, repo string, days int, now time.Time) (stats.HeadlineNumbers, bool) {
 	x := s.statsStore()
 	if x == nil {
 		return stats.HeadlineNumbers{}, false
 	}
-	from, to := statsPeriod(days, now)
+	return s.headlineOver(ctx, &reportRead{x: x, repo: repo, now: now}, weekDays)
+}
+
+// headlineOver is the six headline numbers of rd's repository's last days
+// days against the same number of days before: Today and the digest ask for
+// a week, the Report for the period its person picked, and the same days
+// give the same numbers on each.
+func (s *Server) headlineOver(ctx context.Context, rd *reportRead, days int) (stats.HeadlineNumbers, bool) {
+	from, to := statsPeriod(days, rd.now)
 	end := to.AddDate(0, 0, 1) // the period ends with today
-	rows, err := readStatsRows(ctx, x, []string{repo}, from.AddDate(0, 0, -days), to, now)
+	rows, err := rd.within(ctx, from.AddDate(0, 0, -days), to)
 	if err != nil {
-		s.Log.Warn("headline numbers", "repo", repo, "err", err)
+		s.Log.Warn("headline numbers", "repo", rd.repo, "err", err)
 		return stats.HeadlineNumbers{}, false
 	}
 	in := stats.HeadlineInput{Pulls: headlinePulls(rows.pulls), Runs: headlineRuns(rows.agents)}
 	if s.Events != nil {
-		in.Episodes = mainEpisodes(ctx, s, repo, from.AddDate(0, 0, -days))
+		in.Episodes = rd.episodes(ctx, s, from.AddDate(0, 0, -days))
 	}
 	return stats.Headline(in, from, end), true
 }
