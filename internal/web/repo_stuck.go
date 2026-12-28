@@ -221,9 +221,9 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		// most once a minute; one that can't be read shows nothing now.
 		var asked []route.Question
 		if readAsked {
-			asked, _ = questionsOf(s.Router).Asked(ctx, repo)
+			asked, _ = questionsOf(s).Asked(ctx, repo)
 		} else {
-			asked, _ = questionsOf(s.Router).AskedKept(repo)
+			asked, _ = questionsOf(s).AskedKept(repo)
 		}
 		for _, a := range asked {
 			f.Asked = append(f.Asked, askedOf(a))

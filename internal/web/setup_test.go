@@ -71,13 +71,12 @@ func inOrder(t *testing.T, body string, parts ...string) {
 	}
 }
 
-// resetJobFailures gives the test its own empty safe.Default and puts the
-// old one back afterwards.
+// resetJobFailures gives the test an empty safe.Default and puts back what
+// it held afterwards. It never replaces safe.Default: a background job of an
+// earlier test may still read it (#1534).
 func resetJobFailures(t *testing.T) {
 	t.Helper()
-	prev := safe.Default
-	safe.Default = &safe.Guard{Sleep: func(context.Context, time.Duration) {}}
-	t.Cleanup(func() { safe.Default = prev })
+	t.Cleanup(safe.Default.Fresh())
 }
 
 // tabBodies loads the Overview and the other repository tabs with a signed-in

@@ -30,7 +30,7 @@ func askedHost(t *testing.T) (*dispatchHost, string) {
 
 // askedKept is the kept questions as the dispatcher's run reads them.
 func askedKept(h *dispatchHost) (refs []string, unread bool) {
-	list, unread := questionsOf(h.app.Router).AskedKept("acme/app")
+	list, unread := questionsOf(h.app).AskedKept("acme/app")
 	for _, q := range list {
 		refs = append(refs, q.Ref)
 	}

@@ -658,7 +658,7 @@ func TestRoleWorkConcurrentColdReads(t *testing.T) {
 				return true
 			default:
 			}
-			return questionsOf(app.Router).joinersOf("questions", "acme/app") != 0
+			return questionsOf(app).joinersOf("questions", "acme/app") != 0
 		})
 		close(g.release)
 		wg.Wait()

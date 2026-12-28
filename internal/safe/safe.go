@@ -48,6 +48,7 @@ type Guard struct {
 	Sleep func(ctx context.Context, d time.Duration)
 
 	logSet atomic.Pointer[slog.Logger] // set by SetLog, safe while steps run
+	noWait atomic.Bool                 // set by Fresh: the waits take no time
 
 	mu    sync.Mutex
 	times []panicAt            // panics, oldest first, newest keepMax
@@ -176,6 +177,9 @@ func (g *Guard) wait(name string) time.Duration {
 }
 
 func (g *Guard) sleep(ctx context.Context, d time.Duration) {
+	if g.noWait.Load() {
+		return
+	}
 	if g.Sleep != nil {
 		g.Sleep(ctx, d)
 		return
@@ -193,6 +197,23 @@ func (g *Guard) now() time.Time {
 		return g.Now()
 	}
 	return time.Now()
+}
+
+// Fresh makes g forget every panic, and its waits take no time, until back
+// runs and gives it what it had. It is for a test that reads Default's
+// failures: unlike replacing Default, it is safe while another test's steps
+// still run on it.
+func (g *Guard) Fresh() (back func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	times, row, last, noWait := g.times, g.row, g.last, g.noWait.Swap(true)
+	g.times, g.row, g.last = nil, nil, nil
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.times, g.row, g.last = times, row, last
+		g.noWait.Store(noWait)
+	}
 }
 
 // SetLog replaces Log. Unlike writing Log, it is safe while steps run or

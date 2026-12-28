@@ -45,7 +45,7 @@ func (s *Server) questionOptions(ctx context.Context, repo string, lines []stuck
 	if s.Router == nil {
 		return
 	}
-	asked, _ := questionsOf(s.Router).Asked(ctx, repo)
+	asked, _ := questionsOf(s).Asked(ctx, repo)
 	for i := range lines {
 		if lines[i].Kind != stuck.NeedsAnswer {
 			continue
@@ -159,8 +159,8 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 
 	// Read fresh, not from a page that may be old: only a question still
 	// waiting, whose option is the one shown (fail closed).
-	questionsOf(s.Router).q.Forget(repo)
-	asked, _ := questionsOf(s.Router).Asked(ctx, repo)
+	questionsOf(s).q.Forget(repo)
+	asked, _ := questionsOf(s).Asked(ctx, repo)
 	var opts []string
 	found := false
 	for _, q := range asked {
@@ -199,7 +199,7 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	switch err := s.answerAsPerson(ctx, r, repo, issue, text, label); {
 	case err == nil:
-		questionsOf(s.Router).q.Forget(repo)
+		questionsOf(s).q.Forget(repo)
 		s.Router.Invalidate(repo)
 		s.Log.Info("question answered", "repo", repo, "ref", ref)
 		s.Launch.kick(repo)
@@ -214,7 +214,7 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, github.ErrLabelLeft):
 		note = "Your answer is posted on " + ref + ". Remove the label " + shown + " there to hand the task out again."
-		questionsOf(s.Router).q.Forget(repo)
+		questionsOf(s).q.Forget(repo)
 		s.Log.Warn("answer posted, label left", "repo", repo, "ref", ref, "err", err)
 	case errors.Is(err, errNoPersonAnswer), errors.Is(err, github.ErrNoPersonWrite):
 	default:

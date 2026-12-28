@@ -388,19 +388,21 @@ func (s *Server) mergedFollowUps(ctx context.Context, repo string, evs []events.
 	return list, false
 }
 
-// plannerQuestions keeps one plannerLists per router, so the questions
-// waiting for the planner are read at most once a minute per repository.
-// It stays a package variable for now: it is keyed by the router, not the
-// server, and its callers in dispatch.go were held by another task (#406).
-var plannerQuestions sync.Map // *route.Router → *plannerLists
-
-// questionsOf is r's questions and plans waiting for the planner.
-func questionsOf(r *route.Router) *plannerLists {
-	if q, ok := plannerQuestions.Load(r); ok {
-		return q.(*plannerLists)
+// questionsOf is s's questions and plans waiting for the planner, kept in
+// s so they are read at most once a minute per repository. They read
+// through s.Router, so a server given another router (tests do that) gets
+// new lists. Kept in s and not in a package variable: one keyed by the
+// router held every server a test made until the process ran out of memory
+// (#1534).
+func questionsOf(s *Server) *plannerLists {
+	kept := &s.per.planner.p
+	for {
+		q := kept.Load()
+		if q != nil && q.q.Router == s.Router {
+			return q
+		}
+		kept.CompareAndSwap(q, &plannerLists{q: &route.Questions{Router: s.Router}})
 	}
-	q, _ := plannerQuestions.LoadOrStore(r, &plannerLists{q: &route.Questions{Router: r}})
-	return q.(*plannerLists)
 }
 
 // plannerLists is route.Questions where a caller that comes while a read
