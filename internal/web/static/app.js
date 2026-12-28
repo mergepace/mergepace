@@ -95,91 +95,109 @@ document.addEventListener("click", function (e) {
     b.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) { var f = m.querySelector("input, a, button"); if (f) f.focus(); }
   }
+  function isOpen(b) { return b.getAttribute("aria-expanded") === "true"; }
   function closeAll(except) {
-    buttons().forEach(function (b) { if (b !== except && b.getAttribute("aria-expanded") === "true") set(b, false); });
+    buttons().forEach(function (b) { if (b !== except && isOpen(b)) set(b, false); });
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest(".menu-button[aria-controls]");
-    if (b) { var open = b.getAttribute("aria-expanded") !== "true"; closeAll(b); set(b, open); return; }
+    if (b) { var open = !isOpen(b); closeAll(b); back = null; set(b, open); if (open) opened(b); return; }
     if (!e.target.closest(".menu")) closeAll(null);
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     buttons().forEach(function (b) {
-      if (b.getAttribute("aria-expanded") === "true") { set(b, false); b.focus(); }
+      if (!isOpen(b)) return;
+      set(b, false);
+      (back && back.isConnected ? back : b).focus();
+      back = null;
     });
   });
-  // Find (findbox.go): the menu's own list filters as you type, and /find
-  // adds the features, tasks, pull requests and people under it. Listened for
-  // on the document: a page swapped in without a reload brings a new header.
+  // Find (findbox.go): /find answers what is typed with the features, tasks,
+  // people and places it means, and nothing typed with where one can go.
+  // Listened for on the document: a page swapped in without a reload brings a
+  // new header.
+  //
+  // back is where the keyboard was when a key opened the box: Escape puts it
+  // back there.
+  var back = null;
+  var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
   function typed(find) { return find.value.trim().replace(/\s+/g, " "); }
   function results() { return document.getElementById("find-results"); }
   // answered says the results shown are for the text in the box now.
   function answered(find) { var got = results() && results().firstElementChild; return !!got && got.getAttribute("data-q") === typed(find); }
-  // sum shows "nothing fits" only when neither list has anything, and tells a
-  // screen reader how many there are.
+  function opened(b) {
+    var find = document.getElementById("find-box");
+    if (!find || !b.classList.contains("find-button")) return;
+    find.select();
+    if (!answered(find) && window.htmx) htmx.trigger(find, "mp:find");
+  }
+  // Ctrl K, or ⌘ K on a Mac, opens the box from every page. A field that uses
+  // that key itself keeps it (it prevents the event, or is an editor), and so
+  // does a page behind an open panel or dialog.
+  document.addEventListener("keydown", function (e) {
+    if ((e.key || "").toLowerCase() !== "k" || e.altKey || e.shiftKey || e.isComposing || e.defaultPrevented) return;
+    if (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return;
+    var at = document.activeElement, b = document.querySelector(".find-button");
+    if (!b || b.closest("[inert]") || (at && at.isContentEditable)) return;
+    e.preventDefault();
+    if (!isOpen(b)) { closeAll(b); back = at && at !== document.body ? at : null; set(b, true); }
+    else document.getElementById("find-box").focus();
+    opened(b);
+  });
+  if (mac) document.addEventListener("htmx:load", macKeys);
+  function macKeys() {
+    document.querySelectorAll(".find-button").forEach(function (b) {
+      b.setAttribute("aria-keyshortcuts", "Meta+K");
+      b.querySelector(".find-key").textContent = "⌘ K";
+    });
+  }
+  if (mac) macKeys();
+  // sum tells a screen reader how many answers there are.
   function sum(find) {
     var n = matches().length, none = results().querySelector("[data-find-none]"), said = document.getElementById("find-said");
-    if (none) none.hidden = n > 0;
     if (said) said.textContent = !typed(find) ? "" : n ? n + (n === 1 ? " result" : " results") : none ? none.textContent : "";
   }
   document.addEventListener("input", function (e) {
-    var find = e.target;
-    if (!find || find.id !== "repo-find") return;
-    var q = typed(find).toLowerCase();
-    var ws = null; // the workspace the rows after it are in
-    document.querySelectorAll("#repo-menu li:not(#find-results li)").forEach(function (li) {
-      var a = li.querySelector("a"), hit = !q || (a.getAttribute("data-name") || "").toLowerCase().indexOf(q) >= 0;
-      if (li.classList.contains("menu-ws")) ws = li;
-      li.hidden = !hit;
-      // A match keeps its workspace above it, shown but not a match itself.
-      li.toggleAttribute("data-kept", false);
-      if (hit && ws && ws.hidden) { ws.hidden = false; ws.toggleAttribute("data-kept", true); }
-    });
-    document.querySelectorAll("#repo-menu [data-find-rest]").forEach(function (el) { el.hidden = !!q; });
+    if (!e.target || e.target.id !== "find-box") return;
     document.getElementById("find-failed").hidden = true;
-    if (!q) { results().replaceChildren(); sum(find); }
     mark(null);
   });
   document.addEventListener("htmx:afterSwap", function (e) {
-    var find = document.getElementById("repo-find");
+    var find = document.getElementById("find-box");
     if (!find || !e.detail || e.detail.target !== results()) return;
-    if (!typed(find)) results().replaceChildren(); // emptied while it was on its way
     mark(null);
     sum(find);
   });
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
     document.addEventListener(name, function (e) {
-      if (!e.detail || !e.detail.elt || e.detail.elt.id !== "repo-find") return;
+      if (!e.detail || !e.detail.elt || e.detail.elt.id !== "find-box") return;
       results().replaceChildren();
       document.getElementById("find-failed").hidden = false;
       document.getElementById("find-said").textContent = document.getElementById("find-failed").textContent;
     });
   });
-  // Down and Up move through the matches, Enter opens the highlighted one, or
+  // Down and Up move through the answers, Enter opens the highlighted one, or
   // the first; before the answer is in, it opens the page of results. The
-  // input keeps focus; aria-activedescendant tells screen readers which match
+  // input keeps focus; aria-activedescendant tells screen readers which one
   // is highlighted.
-  function matches() {
-    return Array.prototype.filter.call(document.querySelectorAll("#repo-menu li a"), function (a) { var li = a.closest("li"); return !li.hidden && !li.hasAttribute("data-kept"); });
-  }
+  function matches() { return Array.prototype.slice.call(document.querySelectorAll("#find-results li a")); }
   function mark(a) {
-    document.querySelectorAll("#repo-menu a.active").forEach(function (x) { x.classList.remove("active"); });
-    var find = document.getElementById("repo-find");
+    document.querySelectorAll("#find-results a.active").forEach(function (x) { x.classList.remove("active"); });
+    var find = document.getElementById("find-box");
     if (a) { a.classList.add("active"); a.scrollIntoView({ block: "nearest" }); }
     if (find) find.setAttribute("aria-activedescendant", a ? a.id : "");
   }
   document.addEventListener("keydown", function (e) {
-    if (!e.target || e.target.id !== "repo-find" || e.isComposing) return;
-    var list = matches(), cur = list.indexOf(document.querySelector("#repo-menu a.active"));
+    if (!e.target || e.target.id !== "find-box" || e.isComposing) return;
+    var list = matches(), cur = list.indexOf(document.querySelector("#find-results a.active"));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!list.length) return;
       e.preventDefault();
       var n = e.key === "ArrowDown" ? cur + 1 : cur < 0 ? list.length - 1 : cur - 1;
       mark(list[(n + list.length) % list.length]);
     } else if (e.key === "Enter") {
-      var first = typed(e.target) ? answered(e.target) : list.length === 1;
-      var pick = cur >= 0 ? list[cur] : first ? list[0] : null;
+      var pick = cur >= 0 ? list[cur] : typed(e.target) && answered(e.target) ? list[0] : null;
       if (pick || !typed(e.target)) e.preventDefault();
       if (pick) pick.click();
     }

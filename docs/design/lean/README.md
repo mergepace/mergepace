@@ -22,7 +22,7 @@ One question per page · projects become groups on the workspace Home, no tab ·
 6. **Everything saved has Undo, except what can't be undone.** That one has a red button and no Undo. Deleting a workspace or account also asks for its name.
 7. **One Needs-you number.** The bar, Today, the workspace Home and Needs you count the same saved list. An item says why, and is answered where it shows. A looser answer says "Looser:".
 8. **Everything has one home.** No page is only a list of links.
-9. **Find reaches everything:** features, rare values, things to do, tasks, people, repositories. Empty, it lists where you can go.
+9. **Find reaches everything:** features, rare values, things to do, tasks, people, repositories. Empty, it lists where you can go. It is a box of its own in the top bar, opened by Ctrl K (⌘ K on a Mac) from every page; changing repository has its own button.
 10. **Every page has these states:** first day, nothing to show, member, kept in a file, GitHub not answering, loading, paused, away.
 11. **Plain words:** tests, not CI; change, not commit. Light and dark, computer and phone.
 

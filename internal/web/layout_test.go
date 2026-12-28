@@ -95,9 +95,9 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 		`<a class="skip" href="#main">Skip to content</a>`,
 		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
-		`aria-label="acme/app. Find, or change repository"`,
+		`aria-label="acme/app. Change repository"`,
 		`aria-expanded="false"`,
-		`Find anything`,
+		`aria-label="Find a setting, task or person"`,
 		`href="/r/acme/other"`,
 		`aria-current="page"><span class="menu-name">✓ app</span></a>`,
 		`<a href="/">All repositories</a>`,
@@ -192,7 +192,7 @@ func TestRepositoryMenuWithPassword(t *testing.T) {
 	c := noFollow()
 	typePassword(t, c, srv, "pw", "")
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	has(t, body, `aria-label="acme/app. Find, or change repository"`, `Find anything`)
+	has(t, body, `aria-label="acme/app. Change repository"`, `aria-label="Find a setting, task or person"`)
 }
 
 // Pages ask GitHub for the app's name once, not on every visit.
@@ -734,29 +734,38 @@ func TestThemeContrast(t *testing.T) {
 	has(t, css, `--pill-line: color-mix(in srgb, currentColor 60%, transparent)`)
 }
 
-// #5678: the switcher's search is a combobox over its list, and every
-// match has an id, so Down, Up and Enter (app.js) can point at one.
-func TestSwitcherSearchMarkupForKeys(t *testing.T) {
+// Find is a box of its own in the bar (#1590), beside the button that changes
+// repository: it says what it finds and its key. Its input is a combobox over
+// the answers, which app.js moves through (#5678).
+func TestFindIsABoxInTheBar(t *testing.T) {
 	t.Parallel()
 
 	srv := appServer(t, "mergepace-x")
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/merging", "/", "/find"} {
+		_, page := get(t, srv.Client(), srv.URL+path)
+		box := between(page, `find-button"`, `id="find-failed"`)
+		has(t, box, `aria-controls="find-menu"`, `aria-keyshortcuts="Control+K"`, `aria-label="Find a setting, task or person"`,
+			`Find <span class="find-what">a setting, task or person</span>`, `<kbd class="find-key" aria-hidden="true">Ctrl K</kbd>`,
+			`id="find-box" role="combobox"`, `aria-controls="find-results"`, `aria-activedescendant=""`, `hx-get="/find"`,
+			`<form action="/find" method="get"`, `id="find-said" class="sr-only" role="status"`)
+		if n := strings.Count(page, `id="find-box"`); n != 1 {
+			t.Errorf("%s has %d boxes, want 1", path, n)
+		}
+		lacks(t, between(page, `id="repo-menu"`, "Not in the list?"), "Find", `type="search"`)
+	}
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	has(t, repo,
-		`id="repo-find" role="combobox"`,
-		`aria-controls="repo-menu"`,
-		`aria-activedescendant=""`,
-		`id="repo-opt-0"`,
-		`id="repo-opt-0-0"`,
-		`id="repo-opt-0-1"`)
+	has(t, repo, `id="repo-opt-0"`, `id="repo-opt-0-0"`, `id="repo-opt-0-1"`, `name="in" value="acme/app"`)
+
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, string(css), `@media (max-width: 1099px) { .find-words, .find-key { display: none; }`) // a magnifying glass on a phone
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant", "data-kept"} {
-		if !strings.Contains(string(js), want) {
-			t.Errorf("app.js lacks %s", want)
-		}
-	}
+	has(t, string(js), "ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant", `toLowerCase() !== "k"`, "e.metaKey", "e.ctrlKey", "isContentEditable")
 }
 
 // #5827: the switcher lists the organizations made with New organization
