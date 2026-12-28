@@ -247,7 +247,7 @@ func TestDocumentMustRead(t *testing.T) {
 		return nil
 	}
 	p := &ui.Panel{}
-	d.Docs(p, nil, 0, []Source{{"git", "Repository file"}, {"web", "Web page"}, {"a", "App A"}, {"b", "App B"}}, true)
+	d.Address(p, []Source{{"git", "Repository file"}, {"web", "Web page"}, {"a", "App A"}, {"b", "App B"}})
 	if g := group(p, MustField); g == nil || !g.Items[0].On || g.Items[0].Value != "off" {
 		t.Fatalf("add: %+v", p.Groups)
 	}

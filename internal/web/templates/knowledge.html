@@ -7,3 +7,16 @@
 {{define "knowledge-body"}}{{with .Knowledge}}<div id="knowledge"{{with .Refresh}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}</div>{{end}}{{end}}
+{{/* docpick is the picker in "Documents and skills" (knowledge.Pick): whose files, a search, and what it finds to tick. The search is a form of its own, so Enter searches and never adds; it takes along what is ticked. */}}
+{{define "docpick"}}<h3>Add from your files</h3>{{with .Fit}}<p class="hint">{{.}}</p>{{end}}
+<form class="mp-panel-form" id="docpick-find" method="get" action="{{.Page}}" role="search" hx-get="{{.Part}}" hx-trigger="submit, change, input changed delay:200ms from:find input[type='search']" hx-include="#docpick-add" hx-params="not action,v,open" hx-target="#docpick-list" hx-swap="outerHTML" hx-sync="this:replace"><input type="hidden" name="open" value="docs2">
+{{if .Repos}}<label class="mp-panel-field"><span>In which repository?</span><select name="in">{{range .Repos}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
+<label class="mp-panel-field"><span>Find a document, a folder or a skill</span><input type="search" name="find" value="{{.Find}}" maxlength="200" autocomplete="off" placeholder="rules"></label></form>
+<form class="mp-panel-form" id="docpick-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-include="#docpick-find" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "docpick-list" .List}}
+<div class="mp-panel-actions"><button type="submit" class="primary">{{.Save.Label}}</button>{{template "ui-action" .Paste}}</div></form>{{end}}
+{{/* docpick-list is what it lists; it asks for itself once while the files are read. */}}
+{{define "docpick-list"}}<div id="docpick-list"{{with .Wait}} hx-get="{{.}}" hx-trigger="load" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{end}}>
+{{with .Rows}}<ul class="ui-rows docpick">{{range .}}<li class="ui-row">{{if .Have}}<span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span><span class="ui-row-side"><strong>{{.Have}}</strong></span>
+{{else}}<label class="docpick-one"><input type="checkbox" name="pick" value="{{.Value}}"{{if .On}} checked{{end}}><span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span></label>{{if .WhenName}}<label class="mp-panel-field docpick-when"><span>When do agents use it?</span><input name="{{.WhenName}}" value="{{.When}}" maxlength="200" placeholder="Before fixing any failing test"></label>{{end}}{{end}}</li>{{end}}</ul>{{end}}
+<p class="hint" role="status">{{.Say}}{{with .Plain}}<noscript> <a href="{{.}}">Show them</a></noscript>{{end}}</p>{{with .Cut}}<p class="hint">{{.}}</p>{{end}}</div>{{end}}

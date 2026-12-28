@@ -58,6 +58,7 @@ const (
 	// agentRulesAddDoc and agentRulesAgainDoc add a document or skill: from
 	// its panel, and one an Undo puts back as it was.
 	agentRulesAddDoc   = "add_doc"
+	agentRulesAddDocs  = "add_docs" // the ones ticked in the picker
 	agentRulesAgainDoc = "again_doc"
 	// agentRulesStarter is Use the starter rules (an organization with no
 	// rules of its own): the starter set saved as its own rules.
@@ -880,6 +881,8 @@ type agentRulesForm struct {
 	refFiles   map[int]string
 	// newRef is a document or skill added in its panel, or put back by Undo.
 	newRef *agentrules.Reference
+	// newRefs are those ticked in the picker, added in one save.
+	newRefs []agentrules.Reference
 	// widen is "Let it read this document" for the document it adds, when
 	// the workspace's connection may not read it yet (docwiden.go).
 	widen *docWiden
@@ -993,8 +996,14 @@ func formReferences(refs []agentrules.Reference, f agentRulesForm, owner, addedB
 		}
 		out = append(out, ref)
 	}
+	added := f.newRefs
+	if why := knowledge.TooMany(len(out), len(added)); len(added) > 0 && why != "" {
+		return nil, why
+	}
 	if f.newRef != nil {
-		ref := *f.newRef
+		added = []agentrules.Reference{*f.newRef}
+	}
+	for _, ref := range added {
 		ref.AddedBy = addedBy
 		if why := newReferenceRefused(ref, owner, signedIn); why != "" {
 			return nil, why
@@ -1131,7 +1140,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 	case v.Unchanged:
 		res.Note = levelUnchanged
 	}
-	if v.Problem != "" || len(v.Looser) > 0 {
+	if v.Problem != "" || len(v.Looser) > 0 || v.Stale && strings.HasPrefix(r.PostFormValue("action"), agentRulesAdd) { // nothing typed is lost
 		res.Posted = r.PostForm
 	}
 	if len(v.UndoFields) > 0 {
@@ -1251,6 +1260,17 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 		}
 		f.newRef = &ref
 		s.saveAgentRulesForm(w, r, repo, f, problem)
+	case agentRulesAddDocs:
+		f.newRefs = knowledge.PickedDocs(r.PostForm)
+		if len(f.newRefs) == 0 {
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Tick a document first.")
+			return
+		}
+		if i := slices.IndexFunc(f.newRefs, func(ref agentrules.Reference) bool { return ref.IsSkill() && ref.When == "" }); i >= 0 {
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Say when agents use "+f.newRefs[i].Name+".")
+			return
+		}
+		s.saveAgentRulesForm(w, r, repo, f, problem)
 	case promptApply, promptSkip:
 		s.decidePrompt(w, r, repo, action == promptApply, problem)
 	default:
@@ -1321,7 +1341,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	}
 	signedIn := s.Auth != nil
 	// A new reference past the cap is refused before anything is saved.
-	if _, skill := f.newSkill(""); f.newAddress != "" || skill || f.newRef != nil {
+	if _, skill := f.newSkill(""); f.newAddress != "" || skill || f.newRef != nil || len(f.newRefs) > 0 {
 		if db := s.referenceStore(); db != nil {
 			held, holder, err := db.ReferencesHeld(r.Context(), store.RefLevelRepository, repo)
 			if err == nil && held >= agentrules.MaxReferenceBytes {
@@ -1479,6 +1499,17 @@ func (s *Server) mayReadReference(r *http.Request, repo string, f agentRulesForm
 	}
 	if ref, ok := f.newSkill(""); ok {
 		return s.mayReadNewReference(r, ownerOf(repo), ref)
+	}
+	asked := map[string]bool{} // each repository once
+	for _, ref := range f.newRefs {
+		of := strings.ToLower(gitRepoOf(ref.Address))
+		if asked[of] {
+			continue
+		}
+		asked[of] = true
+		if why, code := s.mayReadNewReference(r, ownerOf(repo), ref); why != "" {
+			return why, code
+		}
 	}
 	return "", 0
 }

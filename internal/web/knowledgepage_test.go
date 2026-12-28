@@ -357,7 +357,7 @@ func TestAgentsTextIsShown(t *testing.T) {
 func TestDocumentMustBeRead(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
-	form := p.form("docs2")
+	form := p.form("z_address")
 	if form.Get("must") != "off" {
 		t.Fatalf("the default is %q", form.Get("must"))
 	}
@@ -633,4 +633,98 @@ func TestKnowledgeDecisions(t *testing.T) {
 	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Launch.Store = &fakeLaunchers{}
 	wantIn(t, "no database", press("", url.Values{"text": {"x"}}), "DATABASE_URL")
+}
+
+// pickSite is Knowledge of acme/app whose files are paths, not read yet.
+func pickSite(t *testing.T, paths ...string) (*panelSite, *pickerFake) {
+	t.Helper()
+	p := newPanelSite(t)
+	fake := &pickerFake{head: "h1", paths: paths}
+	p.app.pickerHost = fake
+	return p, fake
+}
+
+func (p *panelSite) files(q url.Values) string {
+	p.t.Helper()
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/files?"+q.Encode(), nil)
+	if code != http.StatusOK || !strings.Contains(body, `id="docpick-list"`) {
+		p.t.Fatalf("files %v: %d\n%s", q, code, body)
+	}
+	return body
+}
+
+// Documents and skills are picked from the repository's files: the panel never
+// waits for the code host, a search keeps what is ticked, and several are
+// added in one save with one Undo.
+func TestPickDocuments(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "README.md", "docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", "docs/e.md", "docs/f.md", "docs/g.md", "docs/h.md", "skills/release/SKILL.md", "main.go")
+	body := p.open("docs2")
+	wantIn(t, "not read yet", body, "Reading the files of acme/app.", `hx-trigger="load"`, "Paste an address")
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Fatalf("the panel read the code host %d times", trees)
+	}
+	list := p.files(url.Values{"in": {"acme/app"}, "read": {"1"}})
+	wantIn(t, "list", list, "Showing 8 of 11. Search to find the others.", `value="folder acme/app:docs"`, `value="document acme/app:docs/a.md"`)
+	wantNotIn(t, "list", list, "hx-get", "main.go", "SKILL.md")
+	body = p.open("docs2")
+	wantIn(t, "kept", body, `value="document acme/app:docs/a.md"`)
+	wantNotIn(t, "kept", body, "Reading the files")
+	if _, _, trees, _ := fake.counts(); trees != 1 {
+		t.Fatalf("read %d times, want once", trees)
+	}
+	list = p.files(url.Values{"in": {"acme/app"}, "find": {"release"}, "pick": {"document acme/app:docs/a.md"}})
+	wantIn(t, "search", list, "1 found.", `value="document acme/app:docs/a.md" checked`, `value="skill acme/app:skills/release"`, `name="when.acme/app:skills/release"`)
+
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"document acme/app:docs/a.md", "skill acme/app:skills/release"}}
+	refused := p.press("/rules/agent-rules", form)
+	wantIn(t, "a skill with no when", refused, "Say when agents use release.", `data-panel="docs2"`, `value="document acme/app:docs/a.md" checked`)
+	form.Set("when.acme/app:skills/release", "Before a release")
+	saved := p.press("/rules/agent-rules", form)
+	wantIn(t, "added", saved, "Saved: 2 documents → added", ">Undo</button>", "8 more fit.", "Added")
+	st := agentSaved(t, p.app)
+	if len(st.AgentReferences) != 2 || !st.AgentReferences[1].IsSkill() || st.AgentReferences[1].When != "Before a release" || st.AgentReferences[0].AddedBy == "" {
+		t.Fatalf("saved %+v", st.AgentReferences)
+	}
+	path, undo := panelButton(t, saved, "Undo")
+	p.press(path, undo)
+	if st = agentSaved(t, p.app); len(st.AgentReferences) != 0 {
+		t.Fatalf("Undo left %+v", st.AgentReferences)
+	}
+	form = url.Values{"action": {"add_docs"}, "v": {"an older one"}, "pick": {"document acme/app:docs/b.md"}}
+	wantIn(t, "somebody saved first", p.press("/rules/agent-rules", form), panelStale, `value="document acme/app:docs/b.md" checked`)
+	form.Del("pick")
+	wantIn(t, "nothing ticked", p.press("/rules/agent-rules", form), "Tick a document first.")
+}
+
+// Another repository's files are offered to who can read it; one they can't
+// answers as one that isn't there.
+func TestPickFromAnotherRepository(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "docs/a.md")
+	var said []string
+	for _, repo := range []string{"acme/secret", "acme/none", "other/app", "not a repository"} {
+		list := p.files(url.Values{"in": {repo}, "read": {"1"}})
+		wantIn(t, repo, list, "There's no repository "+repo+" that you can read.")
+		said = append(said, strings.ReplaceAll(list, repo, "X"))
+	}
+	if said[0] != said[1] {
+		t.Errorf("one they can't read answers\n%s\none that isn't there\n%s", said[0], said[1])
+	}
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Errorf("read %d file lists", trees)
+	}
+}
+
+// A list cut short says so, and one that can't be read leaves the address.
+func TestPickWithoutTheWholeList(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "docs/a.md")
+	fake.truncated = true
+	wantIn(t, "cut", p.files(url.Values{"read": {"1"}}), "Not every file is listed. Paste its address.", "2 found.")
+	p, fake = pickSite(t)
+	fake.fail = true
+	list := p.files(url.Values{"read": {"1"}})
+	wantIn(t, "down", list, "Mergepace can't read the files of acme/app just now. Paste an address instead.")
+	wantNotIn(t, "down", list, "hx-get")
 }

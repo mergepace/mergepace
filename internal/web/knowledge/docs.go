@@ -92,10 +92,9 @@ func DocTitle(address string) string {
 	return address
 }
 
-// Docs is the panel of the documents and skills: the list, how many from
-// above (unused) agents don't get here, and the form that
-// adds one. room is false when no more fit.
-func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool) {
+// Docs is the list in the panel of the documents and skills, and how many
+// from above (unused) agents don't get here.
+func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 	for _, x := range docs {
 		row := ui.Row{Title: x.Ref.Title, Line: x.Place, Value: x.value()}
 		if x.From != "" {
@@ -109,13 +108,11 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool
 	if unused > 0 {
 		p.Rows = append(p.Rows, ui.Row{Title: wording.Count(unused, "document from above isn't", "documents from above aren't") + " for this repository", Line: "Agents don't get them here.", Value: "Not used"})
 	}
-	if !d.May {
-		return
-	}
-	if !room {
-		p.Cost = strconv.Itoa(agentrules.MaxReferences) + " documents and skills is the most. Remove one to add another."
-		return
-	}
+}
+
+// Address is the form that adds a document by its address: a page, a file or
+// a skill the picker can't list.
+func (d Desk) Address(p *ui.Panel, from []Source) {
 	names := map[string]string{"git": "In a repository", "web": "A web page"}
 	where := ui.Choices{Name: WhereField, Label: "Where is it?"}
 	var apps []Source

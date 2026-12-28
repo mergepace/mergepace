@@ -1375,6 +1375,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Stop using Mergepace (stopusing.go): admins, from the Rules tab.
 	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(decisionsMoved(s)))
 	mux.Handle("GET /r/{owner}/{name}/knowledge", s.ui(leanPage(s, drawKnowledge)))
+	mux.Handle("GET /r/{owner}/{name}/knowledge/files", s.ui(docFiles(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))

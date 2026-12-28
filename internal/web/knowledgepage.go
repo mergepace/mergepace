@@ -14,7 +14,9 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/docpick"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/looser"
@@ -539,8 +541,8 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 		} else {
 			d.Files(p, c)
 		}
-	case "docs2":
-		docsPanel(ctx, k, d, p)
+	case "docs2", knowledge.AddressID:
+		docsPanel(ctx, k, d, base == knowledge.AddressID, p)
 	case knowledge.DocID:
 		docs, _ := k.docs(ctx)
 		i := slices.IndexFunc(docs, func(x knowledge.Doc) bool { return x.ID == f.ID })
@@ -568,7 +570,10 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	}
 }
 
-func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, p *ui.Panel) {
+// docsPanel lists the documents and skills, over the picker that adds some
+// from a repository's files; address is the panel that takes an address. A
+// server that can't list files has only that one, in the picker's place.
+func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, address bool, p *ui.Panel) {
 	v := k.view
 	if v == nil {
 		return
@@ -584,8 +589,27 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, p *ui.Pa
 	for _, c := range v.Sources {
 		from = append(from, knowledge.Source{Name: c.Name, Title: c.Title})
 	}
+	if d.May && !v.RoomRef {
+		d.May, p.Cost = false, strconv.Itoa(agentrules.MaxReferences)+" documents and skills is the most. Remove one to add another."
+	}
+	if address {
+		if d.May {
+			d.Address(p, from)
+		}
+		return
+	}
 	docs, unused := k.docs(ctx)
-	d.Docs(p, docs, unused, from, v.RoomRef)
+	d.Docs(p, docs, unused)
+	switch {
+	case !d.May:
+	case k.s.pickerSource(k.repo) == nil:
+		d.Address(p, from)
+	default:
+		if pick, err := k.s.partial(tabKnowledge, "docpick", docPick(k, d, docs, p)); err == nil {
+			p.Body = pick
+		}
+	}
+	p.Rare = slices.DeleteFunc(p.Rare, func(row ui.Row) bool { return row.ID == "feature-"+knowledge.AddressID })
 	for _, n := range v.NotConnected {
 		row := ui.Row{Title: n.Text}
 		if n.Href != "" {
@@ -594,6 +618,96 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, p *ui.Pa
 			row.Line = n.Ask
 		}
 		p.Rows = append(p.Rows, row)
+	}
+}
+
+// docPick is the picker over docs, what agents already get here. Nothing in it
+// waits for the code host: a list that isn't kept is asked for by the page
+// itself, once.
+func docPick(k *knowledgeRead, d knowledge.Desk, docs []knowledge.Doc, p *ui.Panel) knowledge.Pick {
+	q := k.r.URL.Query()
+	if d.Posted != nil {
+		q = d.Posted
+	}
+	v := knowledge.Pick{Page: knowledgePath(k.repo), Part: knowledgePath(k.repo) + "/files", In: knowledge.PickFrom(q, k.repo), Find: q.Get(knowledge.PickFind),
+		Save: ui.Action{Label: "Add what is ticked", Post: d.Base + "/rules/agent-rules", Fields: []ui.Field{{Name: "action", Value: agentRulesAddDocs}, {Name: "v", Value: d.Told}}},
+		Fit:  knowledge.Fits(len(k.st.AgentReferences)), Paste: &ui.Action{Label: "Paste an address", Href: d.At.Open(knowledge.AddressID), Get: d.At.Panel(knowledge.AddressID), Target: "#panel"}}
+	repos := []string{k.repo}
+	for _, repo := range k.s.myRepos(k.r) {
+		if _, same := sameOrg(repo, ownerOf(k.repo)); same && !slices.ContainsFunc(repos, func(x string) bool { return strings.EqualFold(x, repo) }) {
+			repos = append(repos, repo)
+		}
+	}
+	slices.Sort(repos[1:])
+	if len(repos) > 1 {
+		for _, repo := range repos {
+			v.Repos = append(v.Repos, ui.PanelOption{Value: repo, Text: repo, On: strings.EqualFold(repo, v.In)})
+		}
+	}
+	v.List = docList(k, q, docs, false)
+	return v
+}
+
+// docList is the list q asks for. A file list that isn't kept, or one of
+// another repository, which the person must be able to read, is asked for
+// only with read.
+func docList(k *knowledgeRead, q url.Values, docs []knowledge.Doc, read bool) (l knowledge.PickList) {
+	in, find, had := knowledge.PickFrom(q, k.repo), q.Get(knowledge.PickFind), knowledge.Had(docs)
+	here := strings.EqualFold(in, k.repo)
+	tree, kept := k.s.trees().Cached(in)
+	if read = read || q.Get(knowledge.PickRead) != ""; !read && (!here || !kept) {
+		ask := url.Values{knowledge.PickIn: {in}, knowledge.PickFind: {find}, knowledge.PickRead: {"1"}}
+		l.Say, l.Wait = "Reading the files of "+in+".", knowledgePath(k.repo)+"/files?"+ask.Encode()
+		ask.Set("open", "docs2")
+		ask.Set("refreshed", "1")
+		l.Plain = knowledgePath(k.repo) + "?" + ask.Encode()
+		l.Rows = knowledge.Rows(in, nil, q, had)
+		return l
+	}
+	_, same := sameOrg(in, ownerOf(k.repo))
+	switch {
+	case !validRepo(in) || !same || !here && !k.s.canSee(k.r, in):
+		l.Rows, l.Say = knowledge.Rows(in, nil, q, had), "There's no repository "+in+" that you can read."
+		return l
+	case !kept:
+		got, ok := k.s.pickerTree(k.r.Context(), in)
+		if !ok {
+			l.Rows, l.Say = knowledge.Rows(in, nil, q, had), "Mergepace can't read the files of "+in+" just now. Paste an address instead."
+			return l
+		}
+		tree = got.Tree
+	}
+	found, total := docpick.Find(tree, find, knowledge.PickMost)
+	l.Rows, l.Say = knowledge.Rows(in, found, q, had), knowledge.Counted(len(found), total, find)
+	if !docpick.Whole(tree) {
+		l.Cut = "Not every file is listed. Paste its address."
+	}
+	return l
+}
+
+// docFiles is GET /r/<owner>/<name>/knowledge/files: the picker's list for a
+// search, for the people who may add a document here. It may wait for the
+// code host, as nothing else on the page does.
+func docFiles(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		if !isHX(r) { // the page has it open
+			http.Redirect(w, r, knowledgeAt(repo, "docs2"), http.StatusSeeOther)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), codehost.ReadTimeout)
+		defer cancel()
+		k := readKnowledge(ctx, s, r.WithContext(ctx), repo)
+		if k.view == nil || !k.view.CanEdit || !k.view.RefsShown || k.view.NoSignIn {
+			http.Error(w, "Only the repository's admins can add documents.", http.StatusForbidden)
+			return
+		}
+		docs, _ := k.docs(ctx)
+		w.Header().Set("Cache-Control", "no-store")
+		s.renderHX(w, r, tabKnowledge, "docpick-list", docList(k, r.URL.Query(), docs, true))
 	}
 }
 
