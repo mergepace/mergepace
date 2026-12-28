@@ -86,18 +86,20 @@ const (
 	RemoveRule     = "remove rule"
 	ChangeRule     = "change rule"
 	CheckedRule    = "checked rule"
-	OnlyKnown      = "only known agents off"
-	Connection     = "connection"
-	Job            = "job"
-	Team           = "team"
-	OneMerge       = "one merge"
-	Back           = "back from away"
-	Unlock         = "unlock"
-	Lock           = "lock"
-	OnlyStricter   = "only stricter"
-	NoBudget       = "no budget"
-	Suggestion     = "suggestion"
-	Alone          = "nobody else approves"
+)
+
+// The others: who works, and one press that lets something through.
+const (
+	OnlyKnown    = "only known agents off"
+	Connection   = "connection"
+	Job          = "job"
+	OneMerge     = "one merge"
+	Back         = "back from away"
+	Unlock       = "unlock"
+	Lock         = "lock"
+	OnlyStricter = "only stricter"
+	NoBudget     = "no budget"
+	Alone        = "nobody else approves"
 )
 
 const more, longer, letMore = "Allow more", "Allow longer", "Let it do more"
@@ -200,7 +202,6 @@ var words = map[string]Question{
 	OnlyKnown:                          {Says: "Agents you haven't accepted will get work too.", Do: "Let them work", Keep: "Keep it on"},
 	Connection:                         {Says: "This connection may do more than now.", Do: letMore},
 	Job:                                {Says: "This agent will do this job too.", Do: "Give it the job"},
-	Team:                               {Says: "More agents will work here, and do more by themselves.", Do: "Start this team"},
 	OneMerge:                           {Says: "This one change merges, though a rule holds it.", Do: "Let it merge"},
 	Back:                               {Says: "Agents will do as much as before you went away.", Do: "Go back to before", Keep: "Keep it stricter"},
 	Unlock:                             {Says: "Repositories may choose this for themselves again.", Do: "Unlock it", Keep: "Keep it locked"},
@@ -208,5 +209,4 @@ var words = map[string]Question{
 	OnlyStricter:                       {Says: "Repositories here may only choose something stricter.", Do: "Allow only stricter"},
 	NoBudget:                           {Says: "Agents may use tokens with no limit from this budget.", Do: "Remove the budget", Keep: "Keep the budget"},
 	Alone:                              {Says: "Nobody else here can approve, so every change will wait.", Do: "Save anyway"},
-	Suggestion:                         {Says: "This suggestion lets agents do more, or with fewer checks.", Do: "Apply it"},
 }
