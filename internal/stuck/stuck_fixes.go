@@ -508,6 +508,7 @@ func blocksEveryReviewer(h HeldReason) bool {
 type reviewWait struct {
 	number int
 	since  time.Time
+	rules  bool // for a rule the reviewer checks, not a merge rule
 }
 
 // waitRefs are the heads in waits as an item's Refs.
@@ -923,8 +924,18 @@ func CIHoldWhy(it Item) string {
 }
 
 // noReviewerHere is why no reviewer comes where nothing starts one
-// (Facts.NoReviewer), and NoReviewerFix what to do about it.
+// (Facts.NoReviewer), and NoReviewerFix what to do about it:
+// NoReviewerRulesFix where only rules the reviewer checks ask for one.
 const (
-	noReviewerHere = "No connection here starts reviewers."
-	NoReviewerFix  = "Add an agent that reviews on the Agents page, or start a reviewer yourself. Or pick Balanced or Fast on the Merging page, so fewer changes need one."
+	noReviewerHere     = "No connection here starts reviewers."
+	NoReviewerFix      = "Add an agent that reviews on the Agents page, or start a reviewer yourself. Or pick Balanced or Fast on the Merging page, so fewer changes need one."
+	NoReviewerRulesFix = "A rule here needs a reviewer's answer. Add an agent that reviews on the Agents page, or start a reviewer yourself. Or open the rule on the Knowledge page and pick Only warn."
 )
+
+// noReviewerFix is what to do about waits, the heads no reviewer comes for.
+func noReviewerFix(waits []reviewWait) string {
+	if slices.ContainsFunc(waits, func(w reviewWait) bool { return !w.rules }) {
+		return NoReviewerFix
+	}
+	return NoReviewerRulesFix
+}

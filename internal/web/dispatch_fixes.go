@@ -59,6 +59,7 @@ func (s *Server) prDecision(ctx context.Context, repo string, p codehost.Change,
 		}
 		return mergeAnswer{}, false
 	}
+	s.savedRulesWait(ctx, &ans)
 	s.keepAnswer(ans)
 	return ans, ans.Head == p.HeadSHA
 }

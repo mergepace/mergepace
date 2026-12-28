@@ -293,6 +293,9 @@ type PR struct {
 	// was handed it (a review hand-out). Read only when Needs is
 	// NeedsReviewer.
 	ReviewerOn bool
+	// RulesWait: what waits for the reviewer is a rule the reviewer checks
+	// (#1520), not a merge rule. Read only when Needs is NeedsReviewer.
+	RulesWait bool
 	// StartApproved: a reviewer Mergepace started already approved the
 	// head, so Mergepace starts no other for it (another start would count
 	// as the same reviewer, #1484). Read only when Needs is NeedsReviewer.
@@ -995,7 +998,7 @@ func Find(f Facts) []Item {
 			since := latest(p.TestsSince, p.HeadPushed)
 			if noReviewer >= 0 || f.NoReviewer {
 				if !since.IsZero() && f.Now.Sub(since) >= ReviewWaitingAfter {
-					waits = append(waits, reviewWait{p.Number, since})
+					waits = append(waits, reviewWait{p.Number, since, p.RulesWait})
 				}
 				break
 			}
@@ -1010,7 +1013,7 @@ func Find(f Facts) []Item {
 
 	if noReviewer < 0 && len(waits) > 0 {
 		why := noReviewerWhy(waits, noReviewerHere, ago) // sorts them, the longest first
-		add(StartBlocked, f.Repo, waits[0].since, StartBlockedAfter, why, NoReviewerFix)
+		add(StartBlocked, f.Repo, waits[0].since, StartBlockedAfter, why, noReviewerFix(waits))
 		out[len(out)-1].Refs = waitRefs(waits)
 	}
 
@@ -1284,6 +1287,9 @@ func approvals(p PR) string {
 			return "1 person's approval"
 		}
 		return fmt.Sprintf("%d people's approvals", n)
+	}
+	if p.RulesWait {
+		return "a reviewer agent's answer to a rule"
 	}
 	if n == 1 {
 		return "a reviewer agent's approval"

@@ -95,6 +95,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		if prin.holds() {
 			ans.Allowed, ans.MergeWith = false, ""
 		}
+		noteRulesWait(&ans, prin)
 		// What fails with Send back on this head, for the dispatcher's
 		// rule 5 (#3471): none forgets what an earlier head failed.
 		s.noteSendBack(repo, pr, ans.Head, prin)
@@ -127,6 +128,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		}
 		held = s.checkHeld(ans) // once: the summary and the key below agree
 		d := s.checkDraftOf(ans, held)
+		prin.Starts = ans.rulesWait && s.reviewerStarts(repo)
 		applyPrinciples(&d, &ans, prin)
 		// Watch only (mode.go): the check is neutral, never holding a
 		// merge. A mode that can't be read keeps the check as it is.

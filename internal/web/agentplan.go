@@ -255,7 +255,7 @@ func (s *Server) planWaitingRan(ctx context.Context, repo string, open []codehos
 			}
 			continue
 		}
-		out = append(out, agentplan.Review{Reviewers: ans.Outcome.ReviewersNeeded(), Strong: ans.risky || ans.alerts})
+		out = append(out, agentplan.Review{Reviewers: max(ans.Outcome.ReviewersNeeded(), 1), Strong: ans.risky || ans.alerts})
 	}
 	return out, second, unknown, true
 }
@@ -508,6 +508,7 @@ func (s *Server) planDecision(ctx context.Context, repo string, p codehost.Chang
 		}
 		return mergeAnswer{}, false
 	}
+	s.savedRulesWait(ctx, &ans)
 	s.keepAnswer(ans)
 	return ans, ans.Head == p.HeadSHA
 }

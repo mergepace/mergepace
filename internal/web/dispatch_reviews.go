@@ -21,9 +21,9 @@ import (
 // A held answer counts only when it was allowed before the hold (brake and
 // wasAllowed): a brake on an unreviewed head says nothing of its review
 // (#5480). A head waiting only for agent checks has its reviews in
-// (ChecksOnly).
+// (ChecksOnly). One a rule still waits for a review on doesn't (rulesWait).
 func reviewIsIn(ans mergeAnswer) bool {
-	return ans.Allowed || ans.ChecksOnly || (ans.brake != "" && ans.wasAllowed)
+	return !ans.rulesWait && (ans.Allowed || ans.ChecksOnly || (ans.brake != "" && ans.wasAllowed))
 }
 
 // testsRunReviewIn says the tests of ans's head are still running and the
