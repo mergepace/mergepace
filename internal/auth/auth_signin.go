@@ -26,7 +26,7 @@ func (s *Sessions) Login(w http.ResponseWriter, r *http.Request) {
 	// started can't sign this browser in as them. It carries when the
 	// sign-in began, signed, so "Sign out everywhere" ends it (#2102).
 	val := s.stateValue(id, next, s.cfg.Now())
-	http.SetCookie(w, &http.Cookie{Name: s.stateName(), Value: val, Path: "/", MaxAge: int(stateTTL.Seconds()),
+	http.SetCookie(w, &http.Cookie{Name: s.stateName(), Value: val, Path: "/", MaxAge: int(stateKept.Seconds()),
 		HttpOnly: true, Secure: s.Secure(), SameSite: http.SameSiteLaxMode})
 	q := url.Values{"client_id": {s.cfg.ClientID}, "state": {id}, "redirect_uri": {s.cfg.PublicURL + callbackPath}}
 	http.Redirect(w, r, s.cfg.GitHubURL+"/login/oauth/authorize?"+q.Encode(), http.StatusFound)
@@ -106,7 +106,10 @@ func (s *Sessions) parseState(v string, now time.Time) (id, next string, started
 // return to a link this browser's session started (StartLink) proves the
 // GitHub identity instead, and signs nobody in (linkCallback). After a
 // sign-in, an account whose sign-in methods changed since its last
-// sign-in goes to the account page first, which says so (landing).
+// sign-in goes to the account page first, which says so (landing). What
+// goes wrong is said on the Sign in page (Problem), never in GitHub's
+// words; it keeps the page asked for first only when this browser's own
+// cookie says which.
 func (s *Sessions) Callback(w http.ResponseWriter, r *http.Request) {
 	if s.linkCallback(w, r) {
 		return
@@ -118,37 +121,46 @@ func (s *Sessions) Callback(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: s.Secure(), SameSite: http.SameSiteLaxMode})
 	var next string
 	var started time.Time
+	now := s.cfg.Now()
 	if err == nil {
-		if cid, n, at, ok := s.parseState(c.Value, s.cfg.Now()); ok && ValidID(id) && cid == id {
+		if cid, n, at, ok := s.parseState(c.Value, now); ok && ValidID(id) && cid == id {
 			next, started = n, at
 		}
 	}
-	if next == "" {
-		http.Error(w, "This sign-in link has expired or was started in another browser. Sign in again.", http.StatusBadRequest)
-		return
-	}
-	if !SafeNext(next) {
+	expired := next == "" || now.Sub(started) > stateTTL
+	if next != "" && !SafeNext(next) {
 		next = "/"
 	}
+	fail := func(code int, problem string) {
+		if s.Problem == nil {
+			http.Error(w, problem, code)
+			return
+		}
+		s.Problem(w, r, code, next, problem)
+	}
+	if expired {
+		fail(http.StatusBadRequest, "This sign-in has expired or was started in another browser. Sign in again.")
+		return
+	}
 	if r.URL.Query().Get("error") != "" {
-		http.Error(w, "Sign-in was cancelled on GitHub.", http.StatusForbidden)
+		fail(http.StatusForbidden, "The sign-in was cancelled on GitHub. Sign in again to go on.")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "GitHub didn't send a sign-in code. Sign in again.", http.StatusBadRequest)
+		fail(http.StatusBadRequest, "GitHub didn't send a sign-in code. Sign in again.")
 		return
 	}
 	tok, ttl, err := s.exchange(r.Context(), code)
 	if err != nil {
 		s.cfg.Log.Warn("sign-in: code exchange failed (check the client ID, secret and callback URL)", "err", err)
-		http.Error(w, "Couldn't finish signing in with GitHub. Try again.", http.StatusBadGateway)
+		fail(http.StatusBadGateway, "Couldn't finish signing in with GitHub. Try again.")
 		return
 	}
 	user, err := s.fetchUser(r.Context(), tok)
 	if err != nil {
 		s.cfg.Log.Warn("sign-in: reading the account failed", "err", err)
-		http.Error(w, "Couldn't read your GitHub account. Try again.", http.StatusBadGateway)
+		fail(http.StatusBadGateway, "Couldn't read your GitHub account. Try again.")
 		return
 	}
 	if ttl <= 0 || ttl > sessionTTL {
@@ -158,10 +170,10 @@ func (s *Sessions) Callback(w http.ResponseWriter, r *http.Request) {
 	err = s.start(w, r, sess, SavedSession{Started: started, Identity: s.identity(user)}, "", ttl)
 	switch {
 	case errors.Is(err, ErrSignedOutSince):
-		http.Error(w, MsgSignedOutSince, http.StatusConflict)
+		fail(http.StatusConflict, MsgSignedOutSince)
 		return
 	case err != nil:
-		http.Error(w, MsgCantSignIn, http.StatusServiceUnavailable)
+		fail(http.StatusServiceUnavailable, MsgCantSignIn)
 		return
 	}
 	http.Redirect(w, r, s.landing(r.Context(), sess, next), http.StatusSeeOther)

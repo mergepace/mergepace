@@ -287,8 +287,15 @@ const (
 	// idleSlack: the idle end kept in the database is moved on only when
 	// it would end sooner than idleTTL minus this, so a session in use
 	// writes at most about once per idleSlack.
-	idleSlack      = 5 * time.Minute
-	stateTTL       = 10 * time.Minute
+	idleSlack = 5 * time.Minute
+	// stateTTL is how long signing in with GitHub, or linking it, may take.
+	stateTTL = 30 * time.Minute
+	// stateKept is how long the browser keeps such a sign-in's cookie, so
+	// one that comes back late can say so.
+	stateKept = 12 * time.Hour
+	// boundTTL is how long a sign-in elsewhere may take (SetPending), and a
+	// proven second sign-in waits for its Link press (SetLinkProof).
+	boundTTL       = 10 * time.Minute
 	accessTTL      = 5 * time.Minute
 	maxSessions    = 10000
 	maxUserSession = 20               // per account; the oldest is dropped
@@ -475,6 +482,13 @@ type Sealer interface {
 // one built as Sessions{} keeps no "no such session" answers and asks the
 // database again every time.
 type Sessions struct {
+	// Problem answers a GitHub sign-in that failed with the Sign in page,
+	// saying problem; next is the page asked for first ("" when this
+	// browser's own cookie doesn't say). LinkProblem answers a link that
+	// failed. Set before serving; nil answers with the sentence alone.
+	Problem     func(w http.ResponseWriter, r *http.Request, code int, next, problem string)
+	LinkProblem func(w http.ResponseWriter, r *http.Request, code int, problem string)
+
 	cfg      Config
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -708,7 +722,7 @@ func (s *Sessions) pendingBinding(r *http.Request) string {
 // payload is the caller's (at most MaxPending bytes): signed, not hidden,
 // so the browser holding it can read it. Starting another replaces it.
 func (s *Sessions) SetPending(w http.ResponseWriter, r *http.Request, payload []byte) error {
-	return s.setBound(w, r, s.pendingName(), pendingKind, payload)
+	return s.setBound(w, r, s.pendingName(), pendingKind, payload, boundTTL)
 }
 
 // TakePending gives back the sign-in in progress SetPending kept, and when
@@ -722,53 +736,59 @@ func (s *Sessions) TakePending(w http.ResponseWriter, r *http.Request) (payload 
 
 // setBound sets cookie name to payload (1 to MaxPending bytes), with now,
 // bound to the session r has (pendingBinding) and signed with the GitHub
-// App's client secret under kind, for stateTTL. Pending sign-ins, link
-// states and link proofs are kept so, each under its own kind, so one
-// can never be taken for another.
-func (s *Sessions) setBound(w http.ResponseWriter, r *http.Request, name, kind string, payload []byte) error {
+// App's client secret under kind; the browser keeps it for keep. Pending
+// sign-ins, link states and link proofs are kept so, each under its own
+// kind, so one can never be taken for another.
+func (s *Sessions) setBound(w http.ResponseWriter, r *http.Request, name, kind string, payload []byte, keep time.Duration) error {
 	if len(payload) == 0 || len(payload) > MaxPending {
 		return errors.New("auth: a pending sign-in is 1 to MaxPending bytes")
 	}
 	v := base64.RawURLEncoding.EncodeToString(payload) + "." + strconv.FormatInt(s.cfg.Now().UnixMicro(), 10) + "." + s.pendingBinding(r)
 	v += "." + strings.TrimPrefix(sign.Sign([]byte(s.cfg.ClientSecret), []byte(kind+v)), sign.Prefix)
-	http.SetCookie(w, &http.Cookie{Name: name, Value: v, Path: "/", MaxAge: int(stateTTL.Seconds()),
+	http.SetCookie(w, &http.Cookie{Name: name, Value: v, Path: "/", MaxAge: int(keep.Seconds()),
 		HttpOnly: true, Secure: s.Secure(), SameSite: http.SameSiteLaxMode})
 	return nil
 }
 
 // readBound reads the cookie setBound set as name under kind, leaving it:
-// ok is false when there is none, or it is older than stateTTL, from
+// ok is false when there is none, or it is older than boundTTL, from
 // another session of this browser, or its signature doesn't match.
 func (s *Sessions) readBound(r *http.Request, name, kind string) (payload []byte, started time.Time, ok bool) {
-	c, err := r.Cookie(name)
-	if err != nil || len(c.Value) > base64.RawURLEncoding.EncodedLen(MaxPending)+1+maxStartedLen+1+32+1+stateSigLen {
-		return nil, time.Time{}, false
-	}
-	parts := strings.Split(c.Value, ".")
-	if len(parts) != 4 || len(parts[3]) != stateSigLen || len(parts[1]) == 0 || len(parts[1]) > maxStartedLen {
-		return nil, time.Time{}, false
-	}
-	signed := strings.Join(parts[:3], ".")
-	if !sign.Verify([]byte(s.cfg.ClientSecret), []byte(kind+signed), sign.Prefix+parts[3]) {
-		return nil, time.Time{}, false
-	}
-	if parts[2] != s.pendingBinding(r) {
-		return nil, time.Time{}, false
-	}
-	us, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || us < 0 {
-		return nil, time.Time{}, false
-	}
-	started = time.UnixMicro(us)
-	now := s.cfg.Now()
-	if now.Sub(started) >= stateTTL || started.After(now.Add(time.Minute)) {
-		return nil, time.Time{}, false
-	}
-	payload, err = base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil || len(payload) == 0 || len(payload) > MaxPending {
+	payload, started, here, ok := s.openBound(r, name, kind)
+	if !ok || !here || s.cfg.Now().Sub(started) >= boundTTL {
 		return nil, time.Time{}, false
 	}
 	return payload, started, true
+}
+
+// openBound is readBound whatever the cookie's age and session: here says
+// whether it is of the session r has now.
+func (s *Sessions) openBound(r *http.Request, name, kind string) (payload []byte, started time.Time, here, ok bool) {
+	c, err := r.Cookie(name)
+	if err != nil || len(c.Value) > base64.RawURLEncoding.EncodedLen(MaxPending)+1+maxStartedLen+1+32+1+stateSigLen {
+		return nil, time.Time{}, false, false
+	}
+	parts := strings.Split(c.Value, ".")
+	if len(parts) != 4 || len(parts[3]) != stateSigLen || len(parts[1]) == 0 || len(parts[1]) > maxStartedLen {
+		return nil, time.Time{}, false, false
+	}
+	signed := strings.Join(parts[:3], ".")
+	if !sign.Verify([]byte(s.cfg.ClientSecret), []byte(kind+signed), sign.Prefix+parts[3]) {
+		return nil, time.Time{}, false, false
+	}
+	us, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || us < 0 {
+		return nil, time.Time{}, false, false
+	}
+	started = time.UnixMicro(us)
+	if started.After(s.cfg.Now().Add(time.Minute)) {
+		return nil, time.Time{}, false, false
+	}
+	payload, err = base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil || len(payload) == 0 || len(payload) > MaxPending {
+		return nil, time.Time{}, false, false
+	}
+	return payload, started, parts[2] == s.pendingBinding(r), true
 }
 
 // validLogin accepts a GitHub account name: letters, digits and hyphens.

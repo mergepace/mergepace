@@ -235,11 +235,11 @@ func (s *Server) mayChange(r *http.Request, who accountWho, companyOK bool, back
 // accountAnswer answers a sign-in method form that went wrong: the
 // account page, saying problem in its Sign-in methods card, with code;
 // with 200 to a boosted form's press (htmx swaps in no other answer).
-// Without a session, the problem alone.
+// Without a session, the Sign in page says it.
 func (s *Server) accountAnswer(w http.ResponseWriter, r *http.Request, code int, problem string) {
 	who, ok := s.accountWho(r)
 	if !ok {
-		http.Error(w, problem, code)
+		s.renderSignin(w, r, code, signinData{Next: settingsAt("", "signin"), GitHubProblem: problem})
 		return
 	}
 	v := s.newAccountView(r, who)
@@ -272,10 +272,20 @@ func (s *Server) linkGitHub(w http.ResponseWriter, r *http.Request) {
 	goTo(w, r, to)
 }
 
-// linkHostRoutes serves linking another code host's sign-in, and says on the
-// account page what goes wrong with one.
+// linkHostRoutes serves linking another code host's sign-in, and says what
+// goes wrong with a link on the account page, and with a GitHub sign-in on the
+// Sign in page.
 func linkHostRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("POST "+linkHostPath, s.linkOrigin(linkHost(s)))
+	if s.Auth != nil {
+		s.Auth.LinkProblem = s.accountAnswer
+		s.Auth.Problem = func(w http.ResponseWriter, r *http.Request, code int, next, problem string) {
+			if next == "/" {
+				next = "" // the home page: nothing to say about it
+			}
+			s.renderSignin(w, r, code, signinData{Next: next, GitHubProblem: problem})
+		}
+	}
 	if h := s.MoreSignIns.Hosts; h != nil {
 		h.LinkProblem = func(w http.ResponseWriter, r *http.Request, code int, problem string) {
 			s.accountAnswer(w, r, code, problem+msgNothingLinked)
