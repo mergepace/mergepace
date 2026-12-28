@@ -6,6 +6,7 @@
 {{/* knowledge-body asks for itself again once, while something in it waits for the code host's answer. */}}
 {{define "knowledge-body"}}{{with .Knowledge}}<div id="knowledge"{{with .Refresh}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
 {{template "knowledge-box" .Box}}
+{{template "knowledge-first" .First}}
 {{template "knowledge-found" .Found}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}</div>{{end}}{{end}}
@@ -36,4 +37,6 @@
 <form class="mp-panel-form" id="found-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
 {{template "docpick-rows" .Rows}}</form>
 <div class="mp-panel-actions"><button type="submit" form="found-add">{{.Save.Label}}</button>{{template "ui-action" .Hide}}</div></section>{{end}}</div>{{end}}
-{{define "knowledge-found-behind"}}<template>{{template "knowledge-found" .}}</template>{{end}}
+{{/* knowledge-first are the ready-made sets while there is no rule yet (knowledge.First). */}}
+{{define "knowledge-first"}}<div id="knowledge-first"{{if .Swap}} hx-swap-oob="true"{{end}}>{{with .Rows}}<section class="mp-section" aria-labelledby="knowledge-first-title"><h2 id="knowledge-first-title">Start with ready-made rules</h2><p class="hint">Add any of them. You can change each rule after.</p>{{template "rows" .}}</section>{{end}}</div>{{end}}
+{{define "knowledge-behind"}}<template>{{template "knowledge-first" .First}}</template><template>{{template "knowledge-found" .Found}}</template>{{end}}

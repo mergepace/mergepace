@@ -94,15 +94,15 @@ A principle is a rule with a check. Besides its title and text, it says **how it
 
 **From above.** A principle from the server, your workspace shows in the list, read only, marked with where it comes from. On a public repository, the workspace's principles show only to people with write access, as in the API; everyone else sees the server's. Your repository can't edit or remove it, only **make it stricter here**: pick a stricter "when it fails" for this repository. Only stricter choices are offered: a principle already at Block merge offers Send back alone. Picking "As set by …" (the server, workspace or project that set it) again takes your override off, which is looser, so it asks first. The stricter "when it fails" is the one in force for this repository: agents get it with their rules and the merge rules check decides the principle with it.
 
-**Ready-made sets.** Under **Add a house rule**, **Ready-made sets** adds a set of principles in one click; change or remove each one after. Each pack line says what it checks and what happens:
+**Ready-made sets.** While a repository has no house rules, **Knowledge** starts with **Start with ready-made rules**: press **Add** beside a set, and change or remove each rule after. Later they are in **Find**, as **Ready-made sets**. What each set asks of agents, and what happens to a change that doesn't follow it:
 
-| Pack | What it adds |
-|---|---|
-| **Security basics** | No secret-looking text added (rule, Block merge). Risky files need the strong reviewer: it points to the merge rule for risky files and turns it on if it was off (a stricter change, so no "Looser:"). Calls to other services go through one place (reviewer): it starts off, because only you know what a call looks like in your code; **Edit** it, switch "Who checks it?" to Mergepace, pick "A line with the text below is added", type the text to look for, and set it to Warn. |
-| **Small pull requests** | At most 400 lines and at most 20 files (rule, Warn); stays inside the task's Paths (rule, Warn). |
-| **Tests with code** | Code changed without tests (rule, Send back). |
-| **Docs in step** | A change that alters what someone sees, sets up, calls or runs comes with a change to the docs that describe it (reviewer, Warn), and no doc is left wrong (reviewer, Warn). No folder or file ending is built in, so it works in any language. |
-| **Clean code** | No dead code, clear names, no copied blocks, errors say what to do next (reviewer, Warn). |
+| Set | What it asks | What happens |
+|---|---|---|
+| **Security basics** | Keep passwords and keys out of the code, and have a strong reviewer look at risky files. | A change that adds a password or a key can't merge. Risky files wait for a strong reviewer: this turns on the merge rule for risky files if it was off (a stricter change, so no question). Agents are also asked to call other services from one place, which nothing checks yet: only you know what a call looks like in your code. To have it checked, open the rule, pick Mergepace under "Who checks it?", pick "A line with the text below is added" and type the text to look for. |
+| **Small pull requests** | Change at most 400 lines in 20 files at once, and only the files the task names. | A warning. |
+| **Tests with code** | Add a test with every change to code. | The change goes back to the agent. |
+| **Docs in step** | Change the docs together with what they describe. | The reviewer warns. No folder or file ending is built in, so it works in any language. |
+| **Clean code** | Use clear names, copy nothing, leave no dead code, and write errors that say what to do next. | The reviewer warns. |
 
 Pack principles count toward the level's limits (10 blocks, 4,000 characters). A pack that doesn't fit is refused, with how many there would be and what to remove. A pack already on shows **Added**.
 

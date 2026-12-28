@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/principles"
@@ -591,7 +592,17 @@ func TestKnowledgeFiles(t *testing.T) {
 		t.Fatalf("row %q", row)
 	}
 	_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/files", nil)
-	wantIn(t, "files", body, "Missing", "How much do they matter?", "Have an agent add them")
+	inOrder(t, body, `href="/r/acme/app/knowledge?open=z_addfiles"`, "Have an agent add them", "Missing", "How much do they matter?")
+	if n := strings.Count(body, "Have an agent add them"); n != 1 {
+		t.Errorf("offered %d times", n)
+	}
+	if n := strings.Count(body, `class="primary`) + strings.Count(body, `button primary`); n != 1 {
+		t.Errorf("%d filled buttons\n%s", n, body)
+	}
+	_, today := get(t, c, site+"/r/acme/app/live")
+	if n := strings.Count(today, "4 files are missing"); n != 1 {
+		t.Errorf("Today offers it %d times", n)
+	}
 	_, _, body = panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/z_addfiles", nil)
 	form := panelForm(body)
 	form.Set("license", "WTFPL")
@@ -602,6 +613,45 @@ func TestKnowledgeFiles(t *testing.T) {
 	wantIn(t, "made", body, "Saved: a task for the files.", "See the task", `data-panel="z_addfiles"`)
 	if got := openFilesTasks(t, list); len(got) != 1 {
 		t.Fatalf("%d tasks", len(got))
+	}
+	if _, today = get(t, c, site+"/r/acme/app/live"); strings.Contains(today, "files are missing") {
+		t.Error("Today still offers it while an agent adds them")
+	}
+}
+
+// With no agent to start, the files' panels say what is needed first, and
+// Today doesn't offer it.
+func TestKnowledgeFilesNeedAnAgent(t *testing.T) {
+	t.Parallel()
+	site, app, c, _ := filesSite(t)
+	app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{}}
+	for _, id := range []string{"files", "z_addfiles"} {
+		_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/"+id, nil)
+		wantIn(t, id, body, "An agent can add the missing files. No agent is connected.", "Connect an agent</a>")
+		if strings.Contains(body, `action="/r/acme/app/setup/repo-files"`) || strings.Contains(body, "Have an agent add them</a>") {
+			t.Errorf("%s: offered with no agent", id)
+		}
+	}
+	if _, today := get(t, c, site+"/r/acme/app/live"); strings.Contains(today, "files are missing") {
+		t.Error("Today offers it with no agent")
+	}
+}
+
+// The ready-made sets come first while there is no rule: one press adds one,
+// they go, and Undo brings them back.
+func TestKnowledgeReadyMadeFirst(t *testing.T) {
+	t.Parallel()
+	srv, _, _, c := signedInMergeSite(t)
+	const title = "Start with ready-made rules"
+	page := knowledgeOf(t, c, srv.URL)
+	inOrder(t, page, "What should agents know?", title, "Security basics", "Tests with code", `id="section-`)
+	at := strings.Index(page, `value="tests"`)
+	v := regexp.MustCompile(`name="v" value="([^"]*)"`).FindStringSubmatch(page[strings.LastIndex(page[:at], "<form"):])
+	form := url.Values{"action": {"pack"}, "pack": {"tests"}, "v": {v[1]}}
+	_, _, body := panelHX(t, c, srv.URL, http.MethodPost, "/r/acme/app/rules/principles", form)
+	wantIn(t, "added", body, "Saved: added Tests with code (1 rule).", `<div id="knowledge-first" hx-swap-oob="true"></div>`)
+	if strings.Contains(knowledgeOf(t, c, srv.URL), title) {
+		t.Error("still offered beside a rule")
 	}
 }
 

@@ -261,7 +261,7 @@ func TestPrinciplesPacks(t *testing.T) {
 	srv, app, _, c := signedInMergeSite(t)
 	sec := principlesPanel(t, c, srv.URL, "z_packs")
 	for _, want := range []string{"Ready-made sets", "Security basics", "Small pull requests", "Tests with code", "Docs in step", "Clean code",
-		"No secrets in the code: stop the merge."} {
+		"Keep passwords and keys out of the code", "A change that adds a password or a key can't merge."} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the pack list lacks %q", want)
 		}

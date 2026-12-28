@@ -842,6 +842,9 @@ func (d liveData) NeedRows() []uiRow {
 		add(uiRow{ID: "repo-ask-row", Title: "Required files need your answer", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},
 			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Setup", a.Rows[0].Link)}})
 	}
+	if d.FilesOffer != nil {
+		add(*d.FilesOffer, true)
+	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
 		act := needLink(n.Action, n.Href)

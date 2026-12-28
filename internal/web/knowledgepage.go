@@ -53,8 +53,10 @@ func knowledgeAt(repo, id string) string {
 // knowledgeView is the page.
 type knowledgeView struct {
 	Head ui.PageHead
-	// Box adds something, for who may; Found offers what the files have.
+	// Box adds something, for who may; First offers the ready-made sets and
+	// Found what the files have.
 	Box      *knowledge.Box
+	First    knowledge.First
 	Found    knowledge.Found
 	Sections []ui.Features
 	// Refresh is asked for once by the page itself, while something it shows
@@ -122,7 +124,7 @@ func drawKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo strin
 	if k.view != nil && k.view.CanEdit {
 		v.Box = &knowledge.Box{To: knowledgePath(repo) + "/add", Pick: &ui.Action{Label: "Browse files and pages", Href: knowledgeAt(repo, "docs2"), Get: repoPath(repo) + "/panel/docs2", Target: "#panel"}}
 	}
-	v.Found = foundNow(ctx, k)
+	v.First, v.Found = firstNow(k), foundNow(ctx, k)
 	if !again && s.Auth != nil && (!s.keptAccessKnown(r, repo) || k.view != nil && len(k.view.HiddenAbove) > 0) {
 		v.Refresh = knowledgePath(repo) + "?refreshed=1"
 	}
@@ -583,9 +585,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 				p.Sections = append(p.Sections, c)
 			}
 		}
-		found := foundNow(ctx, k)
-		found.Swap = true
-		p.Body += drawn(s, p, tabKnowledge, "knowledge-found-behind", found)
+		first, found := firstNow(k), foundNow(ctx, k)
+		first.Swap, found.Swap = true, true
+		p.Body += drawn(s, p, tabKnowledge, "knowledge-behind", knowledgeView{First: first, Found: found})
 	}
 }
 
@@ -698,6 +700,13 @@ func knowledgeAdd(s *Server) http.HandlerFunc {
 		page.URL, _ = url.Parse(to)
 		renderPanel(s, w, page, sp, f, panels.Result{})
 	}
+}
+
+// firstNow are the ready-made sets, offered while no rule is listed.
+func firstNow(k *knowledgeRead) knowledge.First {
+	d := knowledge.Desk{Base: repoPath(k.repo), Checked: principlesVersion(k.st)}
+	d.May = k.view != nil && k.view.CanEdit && k.view.LockNote == "" && k.note == ""
+	return d.First(k.rules())
 }
 
 // foundNow is "Already in <repository>", from the file list as it is kept: it
@@ -868,6 +877,11 @@ func filesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, a
 		for _, x := range f.view.Refused {
 			p.Rows = append(p.Rows, ui.Row{Title: x})
 		}
+		if f.toAdd(ctx, s, sp.repo) > 0 && s.canEdit(ctx, r, sp.repo) {
+			why, act := addFilesAction(ctx, s, r, sp.repo)
+			p.Main, p.Cost = act, strings.TrimSpace(p.Cost+" "+why)
+			p.Rare = slices.DeleteFunc(p.Rare, func(row ui.Row) bool { return row.ID == "feature-z_addfiles" })
+		}
 		return
 	}
 	tctx, cancel := context.WithTimeout(ctx, pageWait(knowledgeAskWait)) // who can own the code; typed without it
@@ -885,6 +899,10 @@ func filesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, a
 		}
 		return
 	}
+	if why, act := addFilesAction(ctx, s, r, sp.repo); why != "" {
+		p.Main, p.Cost = act, why
+		return
+	}
 	for _, q := range task.Fields {
 		x := ui.PanelField{Name: q.Name, Label: q.Label, Hint: q.Hint, Placeholder: q.Placeholder, Multi: q.Multi}
 		for _, o := range q.Options {
@@ -897,6 +915,47 @@ func filesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, a
 		label = "Make again"
 	}
 	p.Save = &uiAction{Label: label, Post: sp.base + "/setup/" + setupRepoFilesTask}
+}
+
+// toAdd is how many missing files an agent can add: none while its task is
+// open, or while they can't be told.
+func (f filesRead) toAdd(ctx context.Context, s *Server, repo string) int {
+	b := s.ownList()
+	if b == nil || f.row == nil || f.view.Unread != "" {
+		return 0
+	}
+	if st, err := b.RepoFilesState(ctx, repo); err != nil || st.Open {
+		return 0
+	}
+	return f.facts().Missing
+}
+
+// addFilesAction is the press that has an agent add the missing files. While
+// no agent can start, why says so and act is what helps first.
+func addFilesAction(ctx context.Context, s *Server, r *http.Request, repo string) (why string, act *ui.Action) {
+	base := repoPath(repo)
+	if ready := s.readyFor(ctx, repo); ready.Nobody() {
+		return "An agent can add the missing files. " + ready.Title() + ".", ready.Action(base, s.canEdit(ctx, r, repo))
+	}
+	return "", &ui.Action{Label: "Have an agent add them", Href: knowledgeAt(repo, "z_addfiles"), Get: base + "/panel/z_addfiles", Target: "#panel", Primary: true}
+}
+
+// filesOffer is that offer on Today, for someone who may take it, until the
+// first task for the files is made; nil for none.
+func filesOffer(ctx context.Context, s *Server, r *http.Request, repo string) *uiRow {
+	f := filesNow(ctx, s, repo)
+	n := f.toAdd(ctx, s, repo)
+	if n == 0 || s.readyFor(ctx, repo).Nobody() {
+		return nil
+	}
+	if st, err := s.ownList().RepoFilesState(ctx, repo); err != nil || st.Ref != "" {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	return &uiRow{Title: plural(n, "file is", "files are") + " missing that every repository should have", Line: "An agent can add them in one pull request, which you merge.",
+		Pill: &uiPill{Text: "Setup"}, Action: needLink("Have an agent add them", knowledgeAt(repo, "z_addfiles")), NoRush: true}
 }
 
 // keptFolders are repo's top folders in the file list Mergepace keeps; none

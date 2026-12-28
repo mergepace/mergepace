@@ -29,8 +29,7 @@ type PackLine struct {
 	// Block is the block it adds: a principle (a plain block, advice, when
 	// the line only points to a merge rule).
 	Block Block
-	// Says is what it checks and what happens, in plain words, as the pack
-	// line shows it.
+	// Says is what it checks and what happens, in plain words.
 	Says string
 	// OffUntilPicked: added switched off (Advise) until a person gives the text to
 	// look for on Rules; Says tells how.
@@ -43,7 +42,9 @@ type PackLine struct {
 // Pack is a starter pack.
 type Pack struct {
 	ID, Title string
-	Lines     []PackLine
+	// Asks is what it asks of agents, in one plain sentence.
+	Asks  string
+	Lines []PackLine
 }
 
 // Packs are the starter packs, in the order they are shown. Each call
@@ -56,47 +57,47 @@ func Packs() []Pack {
 		return Block{Title: title, Text: text, Principle: Principle{CheckedBy: ByReviewer, WhenFails: Warn}}
 	}
 	return []Pack{
-		{PackSecurity, "Security basics", []PackLine{
+		{PackSecurity, "Security basics", "Keep passwords and keys out of the code, and have a strong reviewer look at risky files.", []PackLine{
 			{Block: rule("No secrets in the code",
 				"Never add a password, token or key to the code. Read secrets from the environment.",
 				principles.Check{Kind: principles.AddsPattern, Pattern: `(?i)(secret|token|passw(or)?d|api[_-]?key)["']?\s*[:=]\s*["'][^"'\s]{12,}["']|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bghp_[0-9A-Za-z]{36}\b`, Regexp: true},
 				BlockMerge),
-				Says: "No secret-looking text added: checked by a rule. Block merge."},
+				Says: "A change that adds a password or a key can't merge."},
 			{Block: Block{Title: "Risky files need the strong reviewer",
 				Text: "Changes to risky files (secrets, migrations, CI, sign-in, the rules for agents) are not merged until the strong reviewer approves. This is the merge rule for risky files."},
-				Says:           "Risky files need the strong reviewer: it points to the merge rule, which is turned on when it was off.",
+				Says:           "A change to risky files waits for a strong reviewer.",
 				RiskyFilesRule: true},
 			{Block: Block{Title: "Outside calls in one place",
 				Text:      "Calls to other services go through one folder. Don't add new network calls anywhere else.",
 				Principle: Principle{CheckedBy: ByReviewer, WhenFails: Advise}},
-				Says:           "Calls to other services go through one place: off until you give the text that shows a call in your code (Edit it, switch \"Who checks it?\" to Mergepace, pick \"A line with the text below is added\", type the text to look for, and set it to Warn).",
+				Says:           "Agents are asked to call other services from one place. Nothing checks it yet.",
 				OffUntilPicked: true},
 		}},
-		{PackSmall, "Small pull requests", []PackLine{
+		{PackSmall, "Small pull requests", "Change at most 400 lines in 20 files at once, and only the files the task names.", []PackLine{
 			{Block: rule("Few lines changed", "Keep a pull request to 400 changed lines or fewer. Split bigger work.",
 				principles.Check{Kind: principles.MaxLines, Max: 400}, Warn),
-				Says: "At most 400 lines changed: checked by a rule. Warn."},
+				Says: "A change of more than 400 lines gets a warning."},
 			{Block: rule("Few files changed", "Keep a pull request to 20 changed files or fewer. Split bigger work.",
 				principles.Check{Kind: principles.MaxFiles, Max: 20}, Warn),
-				Says: "At most 20 files changed: checked by a rule. Warn."},
+				Says: "A change to more than 20 files gets a warning."},
 			{Block: rule("Stay inside the task's files", "Change only the files the task names. Ask for more files first.",
 				principles.Check{Kind: principles.OutsidePaths}, Warn),
-				Says: "Stays inside the task's Paths: checked by a rule. Warn."},
+				Says: "A change outside the files the task names gets a warning."},
 		}},
-		{PackTests, "Tests with code", []PackLine{
+		{PackTests, "Tests with code", "Add a test with every change to code.", []PackLine{
 			{Block: rule("Tests come with code", "Every change to code comes with a test that fails without the change.",
 				principles.Check{Kind: principles.CodeWithoutTests}, SendBack),
-				Says: "Code changed without tests: checked by a rule. Send back."},
+				Says: "Code changed without a test goes back to the agent."},
 		}},
-		{PackDocs, "Docs in step", []PackLine{
+		{PackDocs, "Docs in step", "Change the docs together with what they describe.", []PackLine{
 			{Block: reviewer("Docs change with code", "When a change alters what someone sees, sets up, calls or runs, the docs that describe it change in the same pull request."),
-				Says: "A change that alters what someone sees, sets up, calls or runs comes with a change to the docs that describe it: checked by the reviewer. Warn."},
+				Says: "The reviewer warns when a change leaves its docs behind."},
 			{Block: reviewer("No doc left wrong", "The reviewer checks that no document is left wrong by the change."),
-				Says: "No doc is left wrong: checked by the reviewer. Warn."},
+				Says: "The reviewer warns when a doc is wrong after a change."},
 		}},
-		{PackClean, "Clean code", []PackLine{
+		{PackClean, "Clean code", "Use clear names, copy nothing, leave no dead code, and write errors that say what to do next.", []PackLine{
 			{Block: reviewer("Clean code", "No dead code, clear names, no copied blocks, and errors say what to do next."),
-				Says: "No dead code, clear names, no copied blocks, errors say what to do next: checked by the reviewer. Warn."},
+				Says: "The reviewer warns about dead code, unclear names, copied code and errors that don't help."},
 		}},
 	}
 }

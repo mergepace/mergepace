@@ -983,7 +983,7 @@ const liveVersion = 1
 // answer (liveForViewer), or say how the cards are shown.
 var liveGrown = snap.NewGrown[savedLive](liveVersion,
 	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
-	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk",
+	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk", "D.FilesOffer",
 	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
 	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Refused", "D.Proposals", "D.Since")
 

@@ -844,6 +844,9 @@ type liveData struct {
 	// RepoAsk is the Needs you item for a required license or security
 	// file that waits for an answer (needsperson.go).
 	RepoAsk *repoAskNeed
+	// FilesOffer is the suggestion to have an agent add the files every
+	// repository should have (filesOffer).
+	FilesOffer *uiRow
 	// RunsAs is the Needs you item about a reviewer launcher set to run as
 	// an account, which makes approvals count (#3661), for admins until one
 	// of them opens it; nil when there is none.
@@ -1446,6 +1449,8 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
 		d.RepoAsk = n
 		d.Waiting += len(n.Rows)
+	} else if !count {
+		d.FilesOffer = filesOffer(ctx, s, r, d.Repo)
 	}
 	if n := s.apiLimitNeedFor(ctx, d.Repo); n != nil {
 		if limitShown(ctx, s, r, d.Repo) {
