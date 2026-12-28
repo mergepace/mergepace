@@ -113,9 +113,9 @@
 {{define "usage-card"}}
 {{with .Add}}
 <div class="usage-add">
-  {{with .Opened}}{{template "notice" (.Notice "The usage hook is already on the default branch. Run an agent: its report shows here." "Merge it on GitHub: this row turns done when the next run reports.")}}
-  {{else}}{{if $.Edit}}<form hx-post="{{.Action}}" hx-target="closest [data-row]" hx-swap="outerHTML" hx-sync="this:drop" method="post" action="{{.Action}}" class="inline"><button type="submit" class="{{if .Primary}}primary{{else}}secondary{{end}}">Add the usage report</button></form>
-  {{else}}<p><button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span></p>{{end}}{{end}}
+  {{if .Opened}}{{template "notice" .OpenedNotice}}
+  {{else}}{{if $.Edit}}<form hx-post="{{.Action}}" hx-target="closest [data-row]" hx-swap="outerHTML" hx-sync="this:drop" method="post" action="{{.Action}}" class="inline"><button type="submit" class="{{if .Primary}}primary{{else}}secondary{{end}}">{{.Button}}</button></form>
+  {{else}}<p><button type="button" disabled>{{.Button}}</button> <span class="hint">Ask a repository admin.</span></p>{{end}}{{end}}
   <p class="hint">{{.Line}}</p>
 </div>
 {{end}}
@@ -134,6 +134,6 @@
 </div>
 {{if .Add}}</details>{{end}}
 {{end}}
-{{if .Edit}}<p class="actions"><a class="button secondary" href="{{setupAt .Repo}}&amp;usage-test=1#setup-usage_report">Test</a></p>{{end}}
+{{if and .Edit (not .NoTest)}}<p class="actions"><a class="button secondary" href="{{setupAt .Repo}}&amp;usage-test=1#setup-usage_report">Test</a></p>{{end}}
 {{with .Test}}{{template "notice" ($.Notice .)}}{{end}}
 {{end}}

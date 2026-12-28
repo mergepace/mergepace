@@ -2,15 +2,19 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -152,6 +156,15 @@ func TestEndedRunIsInterrupted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEndedRun(t)
+			var mu sync.Mutex
+			var lost []events.Event
+			e.app.Events.OnAdd = func(ev events.Event) {
+				mu.Lock()
+				defer mu.Unlock()
+				if ev.Kind == events.RunInterrupted {
+					lost = append(lost, ev)
+				}
+			}
 			e.push(time.Minute, e.named)
 			tc.end(t, e)
 			settleBackground(t, e.app)
@@ -164,7 +177,47 @@ func TestEndedRunIsInterrupted(t *testing.T) {
 				!s.SavedAt.Equal(e.claim.Granted.Add(time.Minute).Truncate(time.Second)) || !slices.Equal(s.Paths, e.claim.Paths) || s.InARow != 1 {
 				t.Fatalf("stop %+v (claim %+v)", s, e.claim)
 			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(lost) != 1 || lost[0].Task != "#5" || lost[0].Detail != "0" {
+				t.Fatalf("events %+v, want one with no minute lost: it was saved after its last call", lost)
+			}
 		})
+	}
+}
+
+// The work lost with a run is counted from its last save to its last call
+// (#1475): a commit it pushed or a push to its saved branch, whichever is
+// later, and all of it when it saved nothing.
+func TestWorkLost(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	l := lease.Lease{ID: "l1", Repo: "acme/app", Task: "#5", Granted: at, LastSeen: at.Add(50 * time.Minute)}
+	saved := savework.BranchFor(l.Task, l.ID, l.Granted)
+	for _, c := range []struct {
+		name         string
+		commit, push time.Duration
+		want         time.Duration
+	}{
+		{"nothing saved", 0, 0, 50 * time.Minute},
+		{"a commit it pushed", 20 * time.Minute, 0, 30 * time.Minute},
+		{"its saved branch after that", 20 * time.Minute, 46 * time.Minute, 4 * time.Minute},
+		{"saved after its last call", 0, 55 * time.Minute, 0},
+	} {
+		pushes := &fakeBranchPushes{}
+		s := &Server{BranchPushes: pushes, Now: func() time.Time { return at.Add(2 * time.Hour) }, Log: slog.New(slog.DiscardHandler)}
+		var w route.RunWork
+		if c.commit > 0 {
+			w.SavedAt = at.Add(c.commit)
+		}
+		if c.push > 0 {
+			if err := pushes.SaveBranchPush(context.Background(), l.Repo, saved, at.Add(c.push)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := s.workLost(context.Background(), l, w); got != c.want {
+			t.Errorf("%s: lost %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

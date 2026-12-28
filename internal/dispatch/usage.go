@@ -109,6 +109,10 @@ func (r *Runner) gatherUsage(ctx context.Context, repo string, now time.Time) (*
 		return nil, fmt.Errorf("Couldn't read the plan reports of %s: %w", repo, err)
 	}
 	u.facts.PlanHeldUntil = planHeldUntil(repo, chain, reports, now)
+	stops, _ := r.Usage.(StopReader)
+	if u.facts.PlanSlow, err = PlanSlowOf(ctx, stops, repo, chain, reports, now); err != nil {
+		return nil, fmt.Errorf("Couldn't read the earlier stops at the plan limit of %s: %w", repo, err)
+	}
 	rows, err := r.Usage.UsageEstimates(ctx, []string{repo})
 	if err != nil {
 		return nil, fmt.Errorf("Couldn't read the usage estimates of %s: %w", repo, err)

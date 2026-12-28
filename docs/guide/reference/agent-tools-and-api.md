@@ -522,7 +522,7 @@ maintainer re-adds the label to release it
 With usage budgets in use (a budget's `reached` under `usage_budgets` is `hold`, the default, or `notify`, which only tells and holds nothing; see [usage](../../usage.md)), each task `next_task` or `claim_task` hands out
 sets aside its estimate first. When it doesn't fit, they answer `wait` with
 the reason `usage_budget` or `usage_pace`; in quiet hours, `quiet_hours`;
-after a run reported its plan limit nearly used, `plan_limit`. Each reason
+after a run reported its plan limit nearly used, `plan_limit` (new big tasks from 80% of the window and any new task from 90%). Each reason
 comes with a sentence saying when work starts again. A run past its own
 limit (most minutes, most usage or, for reviewers, most reviews per run)
 gets `run_limit` from `next_task` and `claim_task`, `renewed: false` from

@@ -6,13 +6,15 @@ Saving writes to your repository, so it is off until an admin turns it on. With 
 
 ## Turn it on
 
-Two things are needed: the setting, and the script where your agents run.
+On **Settings › Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
+
+To do it by hand instead, two things are needed: the setting, and the script where your agents run.
 
 1. **The setting**, [`save_work`](guide/reference/settings-file.md#save_work), at any level:
    - for one repository, on **Agents › Connections**, under **Changed less often**: **Save work as it goes**;
    - for a workspace or a repository, with the [settings API](guide/reference/agent-tools-and-api.md): `save_work` set to `"on"` (`/api/v1/levels/settings/save_work`);
    - for every repository on your own server, in its `.mergepace.yml`: `save_work: on`.
-2. **The script.** Runs that [`mergepace work`](worker.md) starts have it already. For Claude Code, add it by hand as [below](#with-claude-code), until Setup has a button for it. Any other agent that can run a command can call it [by hand](#by-hand).
+2. **The script.** Runs that [`mergepace work`](worker.md) starts have it already. For Claude Code, add it as [below](#with-claude-code). Any other agent that can run a command can call it [by hand](#by-hand).
 
 A workspace, or the server's file, can lock it off for the levels below. Any value Mergepace can't read counts as off.
 
@@ -52,7 +54,7 @@ When Mergepace hands the task out again, the answer has a `resume_note` ([what i
 
 ## With Claude Code
 
-Copy [`mergepace-save.sh`](agents/claude-code/mergepace-save.sh) to `.claude/hooks/mergepace-save.sh` and add its hooks to `.claude/settings.json`:
+Setup's **Save work as it goes** adds these two files. By hand: copy [`mergepace-save.sh`](agents/claude-code/mergepace-save.sh) to `.claude/hooks/mergepace-save.sh` and add its hooks to `.claude/settings.json`:
 
 ```json
 {

@@ -173,8 +173,8 @@ func (d *decider) watchdogHolds() {
 	}
 }
 
-// usageWake is the earliest of the budgets' FreesAt, QuietUntil and
-// PlanHeldUntil that is still ahead; zero when none is.
+// usageWake is the earliest of the budgets' FreesAt, QuietUntil,
+// PlanHeldUntil and PlanSlow that is still ahead; zero when none is.
 func (d *decider) usageWake() time.Time {
 	var at time.Time
 	pick := func(t time.Time) {
@@ -184,6 +184,8 @@ func (d *decider) usageWake() time.Time {
 	}
 	pick(d.f.Usage.QuietUntil)
 	pick(d.f.Usage.PlanHeldUntil)
+	pick(d.f.Usage.PlanSlow.Big)
+	pick(d.f.Usage.PlanSlow.New)
 	for _, b := range d.f.Usage.Budgets {
 		pick(b.FreesAt)
 	}
