@@ -17,7 +17,8 @@ import (
 // the stored rows and saved events: nothing is read from the code host.
 // Numbers that aren't recorded (test minutes, free tasks left, commits by
 // people) are left to the lines to hide.
-func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, rows statsRows, from, to time.Time) {
+func (v *reportStatsView) moreOf(ctx context.Context, s *Server, rd *reportRead, rows statsRows, from, to time.Time) {
+	repo := rd.repo
 	end := to.AddDate(0, 0, 1)
 	in := stats.MoreInput{Pulls: headlinePulls(rows.pulls)}
 	if s.Events != nil {
@@ -27,8 +28,8 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, ro
 		in.MostAgents = st.MaxAgents
 	}
 	if u := v.Usage; u != nil && !u.Hidden && !u.Failed {
-		if rd := s.reportUsageReader(); rd != nil {
-			if days, err := rd.UsageDays(ctx, []string{repo}, from, to); err == nil {
+		if usage := s.reportUsageReader(); usage != nil {
+			if days, err := usage.UsageDays(ctx, []string{repo}, from, to); err == nil {
 				for _, d := range days {
 					in.RunsReported += d.RunsReported
 					in.Runs += d.RunsReported + d.RunsNotKnown
@@ -46,9 +47,9 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, ro
 	if r, ok := s.Usage.(teamEventReader); ok {
 		eventReader = r
 	}
-	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, s.statsStore(), eventReader, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
+	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, rd, eventReader, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
 		return s.trainHistoryFor(ctx, repo, since)
-	}, repo, from, end, s.Now())...)
+	}, from, end)...)
 	if l, ok := attachedMoreLine(ctx, s.Launch.Store, s.Log, repo, s.Now()); ok {
 		v.MoreLines = append(v.MoreLines, l)
 	}
@@ -106,12 +107,10 @@ func revertsOf(evs []events.Event) []stats.Revert {
 // pull request rows, saved events and ended trains only, no read of the code
 // host. A part that can't be read leaves its numbers out, never shown as 0.
 // [from, end) is the period; trains reads the ended trains since a time.
-func mergeFlowLines(ctx context.Context, log *slog.Logger, x StatsStore, er teamEventReader, trains func(time.Time) ([]store.EndedMergeTrain, bool, error), repo string, from, end, now time.Time) []stats.MoreLine {
-	if x == nil {
-		return nil
-	}
+func mergeFlowLines(ctx context.Context, log *slog.Logger, rd *reportRead, er teamEventReader, trains func(time.Time) ([]store.EndedMergeTrain, bool, error), from, end time.Time) []stats.MoreLine {
+	repo := rd.repo
 	before := from.Add(-end.Sub(from))
-	rows, err := readStatsRows(ctx, x, []string{repo}, before, end.AddDate(0, 0, -1), now)
+	rows, err := rd.within(ctx, before, end.AddDate(0, 0, -1))
 	if err != nil {
 		log.Warn("report merge flow", "repo", repo, "err", err)
 		return nil

@@ -181,8 +181,12 @@ type reportBody struct {
 	Err      string
 	Busy     bool // couldn't start a read now; the part tries again shortly
 	Rep      *replay.Report
+	// Older is "Numbers from 5 minutes ago · updating" while the numbers are
+	// the last finished ones and new ones are being made (reportNumbers).
+	Older string
 	// Updated is when the numbers shown were worked out: now for the
-	// tiles counted from the stored numbers (they are read on each visit),
+	// tiles counted from the stored numbers (they are read on each visit;
+	// when the last finished ones were made while Older says so),
 	// the start of the GitHub read for the tiles counted from it (#5651).
 	Updated time.Time
 	// Poll is true while the part has more to bring in: a read that runs,
@@ -190,7 +194,7 @@ type reportBody struct {
 	Poll bool
 	// Again says how a ready Report brings in a newer read ("" when none
 	// is due): "load" on the page, so opening it starts one when the read
-	// shown is over refreshAge old, then "every 15s" while that runs.
+	// shown is over refreshAge old, then "every 15s" while that runs. "load" too while Older is set.
 	Again string
 	// NewerSoon: the report shown is too old to download while a newer one
 	// is being read (downloadWaits).
@@ -388,11 +392,13 @@ func (s *Server) storedRedDays(ctx context.Context, repo string, rep *replay.Rep
 }
 
 // reportBodyFor reads the stored report (starting one when start is set
-// and there is none) and builds what the Report shows under its header.
-func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show string, limit int, before string, start, seeUsage, changeBack bool, mayUndo func() bool, facts *reportFacts) *reportBody {
+// and there is none) and builds what the Report shows under its header. Its
+// numbers may be the last finished ones, no older than oldest (reportNumbers).
+func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show string, limit int, before string, start, seeUsage, changeBack bool, mayUndo func() bool, facts *reportFacts, oldest time.Duration) *reportBody {
 	b := &reportBody{Repo: repo, Days: days, Show: show, Limit: limit, Before: before, host: hostInfo(s.Router, repo)}
 	c, ok, busy := s.latestOrStart(repo, days, start)
 	b.Busy = busy
+	var made time.Time // when Stats was
 	switch {
 	case !ok:
 		b.State, b.Poll = "start", true
@@ -414,12 +420,18 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 		for _, h := range c.Report.HotFiles {
 			b.Hot = append(b.Hot, hotRow{Path: h.Path, AtOnce: h.MaxOverlap + 1})
 		}
-		b.Stats = s.reportStatsViewFor(ctx, repo, days, seeUsage, mayUndo, facts)
+		b.Stats, made = reportNumbers(ctx, s, repo, days, seeUsage, mayUndo, facts, oldest)
 		b.RepWindow = periodWords(c.Report.From, c.Report.To)
 	}
 	b.Window = periodWords(statsPeriod(days, s.Now()))
 	if b.Stats != nil && b.Stats.Counted {
-		b.Updated = s.Now()
+		b.Updated = made
+	}
+	if old := s.Now().Sub(made); b.Stats != nil && old > reportKeptNow {
+		b.Older = "Numbers from " + agoText(old) + " · updating"
+		if b.Again == "" {
+			b.Again = "load" // the new ones, being made
+		}
 	}
 	b.Activity = s.activityList(ctx, s.auditReader(), repo, days, show, limit, before, changeBack)
 	b.Calls = s.reportCallsFor(ctx, repo)
@@ -489,7 +501,7 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.rememberRepo(w, r, repo)
 	look := r.WithContext(withKeptHost(r.Context()))
-	b := reportBodyOf(s, look, repo, s.days(r, repo), false)
+	b := reportBodyOf(s, look, repo, s.days(r, repo), false, reportKeptOldest)
 	if b.Again == "" && !b.Poll && s.Auth != nil && !s.keptAccessKnown(r, repo) {
 		b.Again = "load"
 	}
@@ -505,15 +517,16 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 type reportBodyKey struct{}
 
 // reportBodyOf is the Report's body as r asks for it: the filter, the page of
-// events and the suggestions passed over are in its address.
-func reportBodyOf(s *Server, r *http.Request, repo string, days int, start bool) *reportBody {
+// events and the suggestions passed over are in its address. oldest is how old
+// kept numbers may be (reportNumbers).
+func reportBodyOf(s *Server, r *http.Request, repo string, days int, start bool, oldest time.Duration) *reportBody {
 	if b, _ := r.Context().Value(reportBodyKey{}).(*reportBody); b != nil && b.Repo == repo {
 		here := *b
 		return &here
 	}
 	facts, saved := s.reportFactsFor(r, repo)
 	see := s.usageShown(r, repo)
-	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, see, s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
+	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, see, s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts, oldest)
 	b.Saved, b.Skip = saved, skipOf(r)
 	b.WouldHave = s.wouldHaveFor(r, repo, days)
 	b.Learned = reportLearned(s, r, repo, days)
@@ -572,7 +585,7 @@ func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.R
 // reportPanel fills the panel of a Report row: its chart, then its parts. days
 // comes from the panel's address.
 func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Feature, p *ui.Panel) {
-	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false)
+	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false, reportKeptNow)
 	b.Panel = f.ID
 	at := reportPanelAt(v.sp, f, b.Days)
 	p.Self, p.Close.Href = at.Self, at.Close
@@ -654,7 +667,7 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	if start && r.URL.Query().Get("retry") == "1" {
 		s.retryRead(repo, days)
 	}
-	b := reportBodyOf(s, r, repo, days, start)
+	b := reportBodyOf(s, r, repo, days, start, reportKeptNow)
 	b.Part = true
 	if id := r.URL.Query().Get("panel"); slices.Contains(weekrows.IDs, id) {
 		b.Panel = id
@@ -735,6 +748,8 @@ type reportStatsView struct {
 	// Made are the tasks made with "Make one task" in the last 7 days
 	// that weren't undone, each with Undo (report_maketask.go, #34).
 	Made []reportMade
+	// window are the changes Applied is made of for each viewer.
+	window []store.SuggestionApplied
 	// inWindow are the suggestions Applied stands for (suggestShown).
 	inWindow map[int]bool
 	// Headline is Numbers: the six headline numbers of the period against
@@ -1092,7 +1107,11 @@ func weekOf(a statsAnswer, rows statsRows, from, to, since time.Time) stats.Week
 // row "Tokens per merged pull request": only for people who may see the
 // repository's usage, or for a digest sent to its chosen destination.
 func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, link func(string) string) (*digest.Week, bool) {
-	w, _, ok := s.weeklyReviewWeeks(ctx, repo, withUsage, link)
+	x := s.statsStore()
+	if x == nil {
+		return nil, false
+	}
+	w, _, ok := s.weeklyReviewWeeks(ctx, &reportRead{x: x, repo: repo, now: s.Now()}, withUsage, link)
 	return w, ok
 }
 
@@ -1101,21 +1120,20 @@ type weekPair struct{ This, Last stats.Week }
 
 // weeklyReviewWeeks is weeklyReview with the two weeks it was said from,
 // for the Report's answer and its merged-per-day line (#196): read once.
-func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage bool, link func(string) string) (*digest.Week, weekPair, bool) {
-	x := s.statsStore()
-	if x == nil {
-		return nil, weekPair{}, false
-	}
-	now, repos := s.Now(), []string{repo}
+// On the Report rd holds the visit's rows and the saved facts, so nothing here
+// asks the code host.
+func (s *Server) weeklyReviewWeeks(ctx context.Context, rd *reportRead, withUsage bool, link func(string) string) (*digest.Week, weekPair, bool) {
+	repo, now := rd.repo, rd.now
+	repos := []string{repo}
 	from, to := statsPeriod(weekDays, now)
-	rows, err := readStatsRows(ctx, x, repos, from, to, now)
+	rows, err := rd.within(ctx, from, to)
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
 		return nil, weekPair{}, false
 	}
 	before := now.AddDate(0, 0, -weekDays)
 	pFrom, pTo := statsPeriod(weekDays, before)
-	prev, err := readStatsRows(ctx, x, repos, pFrom, pTo, now)
+	prev, err := rd.within(ctx, pFrom, pTo)
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
 		return nil, weekPair{}, false
@@ -1123,12 +1141,17 @@ func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage b
 	// Runs are read from the start of a period to now: last week keeps only
 	// its own, or this week's idle runs would count in both.
 	prev.runs = slices.DeleteFunc(prev.runs, func(r store.StatsRun) bool { return !r.Started.Before(pTo.AddDate(0, 0, 1)) })
-	a := sumStats(repos, weekDays, now, rows, s.statsFacts(ctx, repos))
+	facts := rd.facts
+	if facts == nil {
+		f := s.statsFacts(ctx, repos)
+		facts = &f
+	}
+	a := sumStats(repos, weekDays, now, rows, *facts)
 	b := sumStats(repos, weekDays, before, prev, statsFacts{})
 	// Where counting began: the first stored day, looking back a while
 	// before last week so a quiet week isn't taken for one not counted.
 	since := time.Time{}
-	early, err := x.StatsDays(ctx, repos, pFrom.AddDate(0, 0, -weekLookBack), pFrom.AddDate(0, 0, -1))
+	early, err := rd.x.StatsDays(ctx, repos, pFrom.AddDate(0, 0, -weekLookBack), pFrom.AddDate(0, 0, -1))
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
 		return nil, weekPair{}, false
@@ -1142,7 +1165,7 @@ func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage b
 	}
 	this, last := weekOf(a, rows, from, to, since), weekOf(b, prev, pFrom, pTo, since)
 	if s.Events != nil {
-		eps := mainEpisodes(ctx, s, repo, pFrom)
+		eps := rd.episodes(ctx, s, pFrom)
 		fillRed(&this, eps, from, to, now)
 		fillRed(&last, eps, pFrom, pTo, now)
 	}
@@ -1150,9 +1173,9 @@ func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage b
 	// Tokens per merged pull request: the Usage section's number (only
 	// pull requests whose runs all reported), with how many it is from.
 	var tokens *stats.WeekRow
-	if rd := s.reportUsageReader(); withUsage && rd != nil {
-		thisPer, errThis := readPerMerged(ctx, rd, repo, mergedIn(rows.pulls, from, to))
-		lastPer, errLast := readPerMerged(ctx, rd, repo, mergedIn(prev.pulls, pFrom, pTo))
+	if usage := s.reportUsageReader(); withUsage && usage != nil {
+		thisPer, errThis := readPerMerged(ctx, usage, repo, mergedIn(rows.pulls, from, to))
+		lastPer, errLast := readPerMerged(ctx, usage, repo, mergedIn(prev.pulls, pFrom, pTo))
 		if errThis != nil || errLast != nil {
 			// No row rather than a wrong one.
 			s.Log.Warn("weekly review usage", "repo", repo, "err", errors.Join(errThis, errLast))

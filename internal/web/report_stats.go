@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -22,9 +23,10 @@ import (
 // reportStatsViewFor reads repo's stats for the period and builds the
 // sections. It reads the stored rows only.
 //
-// mayUndo says whether the viewer may undo a change Mergepace made; it is
-// asked only while one is shown. facts are the saved git-host facts (reportFactsFor).
-func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, seeUsage bool, mayUndo func() bool, facts *reportFacts) *reportStatsView {
+// It says nothing about who looks but seeUsage, as it is kept and shown to
+// others (reportNumbers), which adds the changes the viewer may undo. facts are
+// the saved git-host facts (reportFactsFor).
+func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, seeUsage bool, facts *reportFacts) *reportStatsView {
 	v := &reportStatsView{host: hostInfo(s.Router, repo)}
 	if s.Events != nil {
 		kept := s.Events.KeptLonger(repo)
@@ -46,13 +48,19 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	from, to := statsPeriod(days, now)
 	v.Quarantine = s.quarantineFor(ctx, repo, from, to, days)
 	repos := []string{repo}
-	rows, err := readStatsRows(ctx, x, repos, from, to, now)
+	rd, err := readReport(ctx, x, repo, days, now)
+	var rows statsRows
+	if err == nil {
+		rows, err = rd.within(ctx, from, to)
+	}
 	if err != nil {
 		s.Log.Warn("report stats", "repo", repo, "err", err)
 		v.Failed = msgStatsFailed
 		return v
 	}
-	a := sumStats(repos, days, now, rows, s.statsFactsOf(ctx, repos, facts))
+	sf := s.statsFactsOf(ctx, repos, facts)
+	rd.facts = &sf
+	a := sumStats(repos, days, now, rows, sf)
 	v.NoData = a.State == statsNoDataYet
 	if a.State == statsNoCheck {
 		v.NoCheck, v.SetupAt = msgStatsNoCheck, setupAt(repo)
@@ -61,8 +69,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.Dropped = reportDroppedLine(s.Events.DroppedTotal())
 	v.Few = reportFewDays(a, rows, from, to)
 	shown := s.shownAt(ctx, repo, &a, now)
-	v.Applied = reportAppliedOf(repo, days, shown.window, mayUndo)
-	v.inWindow = shown.inWindow
+	v.window, v.inWindow = shown.window, shown.inWindow
 	v.suggestions(s, repo, a)
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to), flowNowFor(ctx, s.Router, repo, now, s.usageNow))
 	v.Flow = flowStripFrom(flow)
@@ -75,7 +82,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	if mostlyUnknown(a) {
 		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
 	}
-	w, weeks, ok := s.weeklyReviewWeeks(ctx, repo, seeUsage, func(href string) string { return href })
+	w, weeks, ok := s.weeklyReviewWeeks(ctx, rd, seeUsage, func(href string) string { return href })
 	v.mergedBars = mergedPerDay(rows.pulls, from, to, weeks.Last.Merged, ok)
 	if ok {
 		v.weekThis, v.weekLast, v.hasWeek = weeks.This.Merged, weeks.Last.Merged, true
@@ -98,7 +105,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 			v.MainRed = stats.Duration(red) + " failing"
 		}
 	}
-	if h, ok := s.headlineOver(ctx, repo, days, now); ok {
+	if h, ok := s.headlineOver(ctx, rd, days); ok {
 		v.usual = h.This.ReadyMedian
 		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
 		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return weekrows.At(repoPath(repo), days, headlineAnchor(key)) })
@@ -109,7 +116,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 			}
 		}
 	}
-	if err := v.agents(ctx, x, repos, from, to, mergedIn(rows.pulls, from, to)); err != nil {
+	if err := v.agents(ctx, x, repos, from, to, rows.agents, mergedIn(rows.pulls, from, to)); err != nil {
 		s.Log.Warn("report agents", "repo", repo, "err", err)
 		v.NoAgents = true
 	}
@@ -117,9 +124,12 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		s.Log.Warn("report usage", "repo", repo, "err", err)
 	}
 	if !v.NoData {
-		v.moreOf(ctx, s, repo, rows, from, to)
+		v.moreOf(ctx, s, rd, rows, from, to)
 	}
-	v.preventedOf(ctx, s, repo, from, to, days)
+	prevented, counted := preventedIn(ctx, s, repo, from, to)
+	if counted {
+		v.preventedOf(prevented, days)
+	}
 	v.firstCheckOf(ctx, s, repo, from, to, days)
 	v.Trains = s.reportTrainsFor(ctx, repo, from, to)
 	if v.NoData {
@@ -129,10 +139,102 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	idle, runs := idleRunsIn(rows.agents)
 	v.runs, v.runsIdle = runs, idle
 	v.Wasted = reportWastedLines(a.Wasted, idle, runs)
-	if line := s.emptyStartsLine(ctx, repo, from, to); line != "" {
-		v.Wasted = append(v.Wasted, line)
+	if counted {
+		v.Wasted = append(v.Wasted, emptyStartsLine(prevented))
 	}
 	return v
+}
+
+// reportRead is the stored rows one visit to the Report needs: every period
+// its parts sum (its own, this week, last week, the days before) cut from one
+// read of the widest, so no row is read twice. Made without wide, each period
+// is read by itself.
+type reportRead struct {
+	x    StatsStore
+	repo string
+	now  time.Time
+	from time.Time  // wide's first day; its last is now's
+	wide *statsRows // nil: not read, or too many rows for one read
+	// facts are the settings and launchers the suggestions need, read once;
+	// nil reads them as ever (statsFacts).
+	facts *statsFacts
+	// red are the episodes of main's failing tests, by the time read from.
+	red map[time.Time][]stats.RedEpisode
+}
+
+// readReport reads what the Report of repo over the last days days needs.
+func readReport(ctx context.Context, x StatsStore, repo string, days int, now time.Time) (*reportRead, error) {
+	rd := &reportRead{x: x, repo: repo, now: now}
+	from, to := statsPeriod(2*max(days, weekDays), now)
+	rows, err := readStatsRows(ctx, x, []string{repo}, from, to, now)
+	switch {
+	case err == nil:
+		rd.from, rd.wide = from, &rows
+	case !errors.Is(err, store.ErrTooManyStats):
+		return nil, err
+	}
+	return rd, nil
+}
+
+// within is the rows of [from, to] (UTC dates), as readStatsRows reads them.
+func (rd *reportRead) within(ctx context.Context, from, to time.Time) (statsRows, error) {
+	if rd.wide == nil || from.Before(rd.from) {
+		return readStatsRows(ctx, rd.x, []string{rd.repo}, from, to, rd.now)
+	}
+	return rowsWithin(*rd.wide, from, to, rd.now), nil
+}
+
+// episodes is mainEpisodes since from, read once.
+func (rd *reportRead) episodes(ctx context.Context, s *Server, from time.Time) []stats.RedEpisode {
+	eps, ok := rd.red[from]
+	if !ok {
+		eps = mainEpisodes(ctx, s, rd.repo, from)
+		if rd.red == nil {
+			rd.red = map[time.Time][]stats.RedEpisode{}
+		}
+		rd.red[from] = eps
+	}
+	return eps
+}
+
+// rowsWithin is the part of rows, read over a longer period ending now, that
+// readStatsRows reads for [from, to] (UTC dates): the same conditions as the
+// store's reads (internal/store/stats.go). The lists are new ones.
+func rowsWithin(rows statsRows, from, to, now time.Time) statsRows {
+	end := to.AddDate(0, 0, 1)
+	in := func(t time.Time) bool { return !t.Before(from) && t.Before(end) }
+	openOrIn := func(ended time.Time) bool { return ended.IsZero() || in(ended) }
+	since := from
+	if dayAgo := now.Add(-24 * time.Hour); dayAgo.Before(since) {
+		since = dayAgo
+	}
+	day := func(d store.StatsDay) bool { return in(d.Day) }
+	return statsRows{
+		days:     rowsWhere(rows.days, day),
+		agents:   rowsWhere(rows.agents, day),
+		pulls:    rowsWhere(rows.pulls, func(p store.StatsPull) bool { return openOrIn(p.Ended) }),
+		tasks:    rowsWhere(rows.tasks, func(t store.StatsTask) bool { return openOrIn(t.Ended) }),
+		files:    rowsWhere(rows.files, func(f store.StatsFile) bool { return in(f.Day) }),
+		blockers: rowsWhere(rows.blockers, func(b store.StatsBlocker) bool { return in(b.Day) }),
+		breaks: rowsWhere(rows.breaks, func(b store.StatsBreak) bool {
+			return b.FailingFrom.Before(end) && (b.FailingTo.IsZero() || !b.FailingTo.Before(from))
+		}),
+		runs: rowsWhere(rows.runs, func(r store.StatsRun) bool {
+			return !r.Started.Before(since) || r.Ended.IsZero() || !r.Ended.Before(since)
+		}),
+		flow: rowsWhere(rows.flow, func(d stats.FlowDay) bool { return in(d.Date) }),
+	}
+}
+
+// rowsWhere is the rows that keep says, in a list of their own.
+func rowsWhere[T any](rows []T, keep func(T) bool) []T {
+	var out []T
+	for _, r := range rows {
+		if keep(r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // periodWords names the days [from, to] (UTC dates): "7–13 Nov",
@@ -487,14 +589,11 @@ type reportAgentTotals struct {
 
 // agents fills "Agents" from the stored per agent rows: one row per stable
 // agent name (the rows are kept by it, so two start IDs of one agent are
-// one), accounts apart, and the reviews made on the code host. merged are
+// one), accounts apart, and the reviews made on the code host. days are the
+// agents' and accounts' rows of the period (statsRows.agents). merged are
 // the pull requests the Merged number counts: each agent's are counted from
 // them, so they add up to it.
-func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time, merged []store.StatsPull) error {
-	days, err := x.StatsAgentDays(ctx, repos, from, to)
-	if err != nil {
-		return err
-	}
+func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time, days []store.StatsDay, merged []store.StatsPull) error {
 	host, err := x.StatsHostReviews(ctx, repos, from, to)
 	if err != nil {
 		return err
@@ -611,20 +710,27 @@ func sortedMapKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// preventedOf fills the Usage section's "What Mergepace prevented" for the
-// period [from, to] (UTC dates). A read that fails leaves it out, with a
-// line in the log and no error on the page.
-func (v *reportStatsView) preventedOf(ctx context.Context, s *Server, repo string, from, to time.Time, days int) {
+// preventedIn is what Mergepace prevented in [from, to] (UTC dates), counted
+// once for the parts of the Report that say it. ok is false when it can't be
+// read: those parts are left out, with a line in the log and no error on the
+// page.
+func preventedIn(ctx context.Context, s *Server, repo string, from, to time.Time) (groups []stats.PreventedGroup, ok bool) {
 	c, _ := s.Usage.(PreventedCounter)
 	if c == nil {
-		return
+		return nil, false
 	}
 	// One grouped count over the period only: never a read of every event.
 	groups, err := c.PreventedCounts(ctx, repo, from, to.AddDate(0, 0, 1))
 	if err != nil {
 		s.Log.Warn("report prevented", "repo", repo, "err", err)
-		return
+		return nil, false
 	}
+	return groups, true
+}
+
+// preventedOf fills the Usage section's "What Mergepace prevented" over the
+// last days days from the counts (preventedIn).
+func (v *reportStatsView) preventedOf(groups []stats.PreventedGroup, days int) {
 	p := stats.PreventedOf(groups)
 	// What the watchdog fixed is no usage figure: every viewer sees it.
 	v.SelfHealed = selfHealedOf(p.SelfHealed, days)

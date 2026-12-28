@@ -2,14 +2,18 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/lastbuilt"
 )
 
 // The Report on the shared page snapshot (#6054, #6045). Everything the
@@ -29,6 +33,102 @@ const (
 	// longest the Report offers, so every shorter one finds its blockers.
 	reportFactsDays = 30
 )
+
+// reportState is what the server holds for the Report.
+type reportState struct {
+	// reportFacts is the Report's saved git-host facts per repository.
+	reportFacts snapCache[reportFacts]
+	// readReportFactsFn replaces the router read of those facts (tests).
+	readReportFactsFn func(ctx context.Context, repo string) (reportFacts, bool)
+	// reportKept is the last finished numbers (reportNumbers).
+	reportKept struct {
+		once sync.Once
+		*lastbuilt.Kept[numbersKey, *reportStatsView]
+	}
+}
+
+// The Report's numbers are worked out from many saved rows on every visit. The
+// last finished ones are kept in this copy's memory, so a visit shows them,
+// with their age, when the new ones take longer than frameWait; the page then
+// asks for the new ones, which are made behind it.
+const (
+	reportKeptMax   = 256 // answers kept, and at most this share of one owner:
+	reportKeptShare = 64
+	// reportKeptOldest is how old the numbers may be that a page draws at
+	// first, and reportKeptNow how old they may be anywhere else, where nothing
+	// asks again.
+	reportKeptOldest = 24 * time.Hour
+	reportKeptNow    = time.Minute
+	// reportBuildFor bounds the work on one answer, as a page's build is.
+	reportBuildFor = soonBuildFor
+)
+
+// numbersKey is everything an answer depends on but the counted rows
+// themselves. A repository that is another one by the same name, a setting
+// saved or someone who may not see the usage finds nothing kept.
+type numbersKey struct {
+	repo, id string
+	days     int
+	usage    bool
+	since    time.Time // what counts begins here (HistorySince)
+	settings [sha256.Size]byte
+}
+
+// numbersKeyOf is the key of repo's numbers, from what is kept only: it never
+// asks the code host. ok is false when the repository's identity or its settings
+// aren't known, and nothing is kept.
+func numbersKeyOf(ctx context.Context, s *Server, repo string, days int, usage bool) (k numbersKey, ok bool) {
+	ctx = keptIDsOnly(ctx)
+	id := s.readRepoID(ctx, repo)
+	st, known := s.settingsShown(ctx, repo)
+	if id.id == "" || !known {
+		return k, false
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if err != nil {
+		return k, false
+	}
+	both, err := json.Marshal([]any{st, cfg})
+	if err != nil {
+		return k, false
+	}
+	since, _ := HistorySince(s, repo)
+	return numbersKey{repo: strings.ToLower(repo), id: id.key(), days: days, usage: usage, since: since.UTC(), settings: sha256.Sum256(both)}, true
+}
+
+// reportNumbers is the Report's numbers (reportStatsViewFor) and when they
+// were read: new ones, or the last finished ones no older than oldest when the
+// new ones aren't there within frameWait. The view is the caller's own.
+func reportNumbers(ctx context.Context, s *Server, repo string, days int, seeUsage bool, mayUndo func() bool, facts *reportFacts, oldest time.Duration) (*reportStatsView, time.Time) {
+	at := s.Now()
+	v := &reportStatsView{}
+	if key, ok := numbersKeyOf(ctx, s, repo, days, seeUsage); ok && s.statsStore() != nil {
+		s.reportKept.once.Do(func() {
+			s.reportKept.Kept = lastbuilt.New[numbersKey, *reportStatsView](reportKeptMax, reportKeptShare, func(k numbersKey) string { return ownerOf(k.repo) })
+		})
+		b, ok := s.reportKept.Get(ctx, key, lastbuilt.Ask[*reportStatsView]{
+			Build: func(ctx context.Context) (*reportStatsView, bool) {
+				v := s.reportStatsViewFor(ctx, repo, days, seeUsage, facts)
+				read := v.Failed == "" && ctx.Err() == nil && (v.Usage == nil || !v.Usage.Failed)
+				return v, read
+			},
+			Go:    func(f func()) { s.goBackground("report numbers", f) },
+			Limit: reportBuildFor, Now: s.Now, Oldest: oldest,
+			Late: func() <-chan time.Time { return s.frameAfter(pageWait(frameWait)) },
+		})
+		if ok {
+			*v, at = *b.V, b.At
+		} else {
+			v.host, v.Failed = hostInfo(s.Router, repo), msgStatsFailed
+		}
+	} else {
+		v = s.reportStatsViewFor(ctx, repo, days, seeUsage, facts)
+	}
+	// What the page adds for its viewer (withMakeTask) goes in lists of its own.
+	v.Suggestions, v.More = slices.Clone(v.Suggestions), slices.Clone(v.More)
+	v.Applied = reportAppliedOf(repo, days, v.window, mayUndo)
+	return v, at
+}
 
 // reportFacts are the git-host facts of one repository's Report.
 type reportFacts struct {
