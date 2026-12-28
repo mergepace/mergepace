@@ -504,13 +504,16 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 				w.WriteHeader(http.StatusOK)
 				return
 			}
-			res.Saved = f.Name
+			res.Saved, res.Did = f.Name, pauseDid[strings.TrimPrefix(r.URL.Path, base)]
 		default:
 			res.Problem = rec.refusal("Reload the page to see how it is now.")
 		}
 		show(res)
 	})
 }
+
+// pauseDid is what the panel Pause says after each of its presses.
+var pauseDid = map[string]string{"/pause": "Paused", "/resume": "Resumed"}
 
 // panelPressKey marks the run of a handler whose answer shows in the panel
 // (panelAnswers): what it refuses is a line of text, not a page of its own.

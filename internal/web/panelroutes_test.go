@@ -474,6 +474,13 @@ func TestPanelPostsToTodaysAddress(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("a key: %d, want 403", resp.StatusCode)
 	}
+	// An admin's press says so, and the page behind is as it is now at once.
+	p.setPerm("admin")
+	_, head, body := p.hx(http.MethodPost, "/r/acme/app/resume", url.Values{"panel": {"/r/acme/app/panel/pause"}})
+	wantIn(t, "resumed", body, "<span>Resumed</span>", `id="pause-block" hx-swap-oob="true"`)
+	if strings.Contains(body, "Saved: Pause") || head.Get("HX-Trigger") != "mp:paused" {
+		t.Errorf("resumed: trigger %q\n%s", head.Get("HX-Trigger"), body)
+	}
 }
 
 // Every feature's panel opens, in plain words, with no gap left in its text

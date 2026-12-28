@@ -302,6 +302,9 @@ type SaveBar struct {
 // Undo (template "saved").
 type Saved struct {
 	What string
+	// Did replaces "Saved: " and What for a press that saves no value
+	// ("Resumed").
+	Did  string
 	Undo *Action
 }
 

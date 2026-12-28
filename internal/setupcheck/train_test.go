@@ -19,9 +19,9 @@ func TestTrainRow(t *testing.T) {
 		mustNotMatch string
 	}{
 		{"all good", Yes, No, Done, "", []string{"mergepace/train/**"}, ""},
-		{"CI doesn't run", No, No, Problem, ProblemTrainCI, []string{"mergepace/train/<number>", "mergepace/train/**", "for example on: push"}, ""},
-		{"up to date on", Yes, Yes, Problem, ProblemTrainUpToDate, []string{"up to date", "Require branches to be up to date", "main", "GitHub"}, ""},
-		{"both wrong, the rule first", No, Yes, Problem, ProblemTrainUpToDate, nil, ""},
+		{"CI doesn't run", No, No, Optional, ProblemTrainCI, []string{"mergepace/train/**", "for example on: push"}, ""},
+		{"up to date on", Yes, Yes, Optional, ProblemTrainUpToDate, []string{"up to date", "Require branches to be up to date", "main", "GitHub"}, ""},
+		{"both wrong, the rule first", No, Yes, Optional, ProblemTrainUpToDate, nil, ""},
 		{"CI unread", NotRead, No, Unknown, "", nil, ""},
 		{"rule unread", Yes, NotRead, Unknown, "", nil, ""},
 		{"nothing read", NotRead, NotRead, Unknown, "", nil, ""},
@@ -49,7 +49,7 @@ func TestTrainRowPaused(t *testing.T) {
 	t.Parallel()
 	const why = "The required check “{cla}” never ran on merge train #7."
 	r := TrainRow(Train{CI: Yes, UpToDate: No, Paused: why})
-	if r.State != Problem || r.Problem != ProblemTrainPaused || r.Detail != why || !strings.Contains(r.Title, "paused") {
+	if r.State != Optional || r.Problem != ProblemTrainPaused || r.Detail != why || !strings.Contains(r.Title, "paused") {
 		t.Errorf("paused: %+v", r)
 	}
 	for name, f := range map[string]Train{

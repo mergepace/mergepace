@@ -33,7 +33,7 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 		row(setupcheck.KeyAlerts, setupcheck.Optional, "Tell me on GitHub"),
 	}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, "Setup", `Three needed steps, and <a href="#setup-other">one other check to look at</a>`, "checks this again when something here changes",
+	inOrder(t, body, "Setup", `Still checking: three needed steps, and <a href="#setup-other">one other check to look at</a>`, "checks this again when something here changes",
 		"Who may merge", "Require Mergepace&#39;s check", "Allow it first", "Review on GitHub ↗",
 		"Other checks", "Waiting for you", "Run your tests on pull requests", "GitHub reaches Mergepace", "Try again in a minute.",
 		"already done", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace in Settings. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
@@ -69,7 +69,7 @@ func TestSetupOtherChecksWithAStepLeft(t *testing.T) {
 		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"),
 		row(setupcheck.KeyRequired, setupcheck.Problem, "Require Mergepace's check")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, "Three needed steps left", "Other checks", "Nothing else is waiting for you: only the steps above.")
+	inOrder(t, body, "Still checking: three needed steps left", "Other checks", "Nothing else is waiting for you: only the steps above.")
 	if strings.Contains(body, "Nothing is waiting for you") {
 		t.Fatalf("says nothing waits with a step left:\n%s", body)
 	}
@@ -208,7 +208,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 	f := &refreshingSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: rows}}
 	srv, app, _, c := setupSite(t, f)
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	for _, want := range []string{"Two needed steps left", `aria-valuetext="2 of 6 needed steps done · 2 still being read · 1 blocked by your plan"`, `<span class="hint">2 of 6 needed steps done · 2 still being read · 1 blocked by your plan</span>`, `/organizations/acme/settings/billing" rel="noopener noreferrer">GitHub Team for this organization ↗</a>`} {
+	for _, want := range []string{"Still checking: two needed steps left", `aria-valuetext="2 of 6 needed steps done · 2 still being read · 1 blocked by your plan"`, `<span class="hint">2 of 6 needed steps done · 2 still being read · 1 blocked by your plan</span>`, `/organizations/acme/settings/billing" rel="noopener noreferrer">GitHub Team for this organization ↗</a>`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
@@ -620,6 +620,7 @@ func TestSetupHeading(t *testing.T) {
 		"only a check":             {[]setupStep{done}, []setupRow{broken}, "", "One other check to look at"},
 		"a check still being read": {[]setupStep{open}, []setupRow{unread}, "One optional step left", ""},
 		"a step still being read":  {[]setupStep{reading}, nil, stillChecking, ""},
+		"some still being read":    {[]setupStep{needed, reading}, nil, "Still checking: one needed step left", ""},
 		"the server's own check":   {[]setupStep{done}, []setupRow{server}, "as counted", ""},
 	} {
 		d := &setupData{Flow: append([]setupStep{{Done: true}}, tc.flow...), Todo: tc.todo, Headline: "as counted"}

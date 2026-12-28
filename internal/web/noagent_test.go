@@ -2,10 +2,13 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
 func mainPart(t *testing.T, body string) string {
@@ -72,4 +75,36 @@ func TestNoAgentWhilePaused(t *testing.T) {
 		_, body := get(t, j.c, j.srv.URL+path)
 		lacks(t, body, "is paused", "No agent is connected", "no code change can merge")
 	}
+}
+
+// While tasks wait, nothing can start an agent and none has asked for work for
+// a day, Today, Work and Setup say since when, each with Connect an agent.
+func TestNoAgentAskedForADay(t *testing.T) {
+	t.Parallel()
+	j := newJobSite(t)
+	settleBackground(t, j.app)
+	last := time.Now().Add(-30 * time.Hour)
+	cards := liveData{Repo: "acme/app", Top: &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes}, Ready: 2, LastAgent: "builder-1", LastAt: last}
+	seedCards(j.app, cards)
+	said := "No agent has asked for work since " + last.UTC().Format("Monday")
+	for _, path := range []string{"/r/acme/app/live", "/r/acme/app/tasks"} {
+		_, body := get(t, j.c, j.srv.URL+path)
+		has(t, body, said, ">Connect an agent</a>")
+	}
+	asked := []setupcheck.Row{{Key: setupcheck.KeyAgent, State: setupcheck.Done, Title: "An agent is connected"}}
+	row := j.app.withQuietAgents(t.Context(), "acme/app", slices.Clone(asked))[0]
+	if row.State != setupcheck.Problem || row.Title != said {
+		t.Errorf("Setup's step: %+v", row)
+	}
+	if l := cardActions("https://github.com", "acme/app", "", row, setupCan{}); len(l) != 1 || l[0].Text != "Connect an agent" {
+		t.Errorf("Setup's button: %+v", l)
+	}
+
+	cards.Ready = 0 // nothing waits
+	seedCards(j.app, cards)
+	if row := j.app.withQuietAgents(t.Context(), "acme/app", slices.Clone(asked))[0]; row.State != setupcheck.Done {
+		t.Errorf("no task waits, but Setup says %+v", row)
+	}
+	_, body := get(t, j.c, j.srv.URL+"/r/acme/app/live")
+	lacks(t, body, "No agent has asked for work")
 }

@@ -91,6 +91,8 @@ type Wrong struct{ Key, Text string }
 // Result is what a press on a panel left.
 type Result struct {
 	Saved string
+	// Did says what the press did, in place of "Saved: " and Saved.
+	Did string
 	// Undo is what UndoField sends to put it back; "" when it can't be.
 	Undo string
 	// UndoBy undoes it in its place: a form of the handler that saved it.
@@ -200,7 +202,7 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 		p.Looser = b.ask()
 	}
 	if l.Result.Saved != "" {
-		p.Saved = &ui.Saved{What: l.Result.Saved}
+		p.Saved = &ui.Saved{What: l.Result.Saved, Did: l.Result.Did}
 		if by := l.Result.UndoBy; by != nil {
 			undo := *by
 			undo.Label, undo.Aria, undo.Target = "Undo", "Undo: "+l.Result.Saved, "#panel"

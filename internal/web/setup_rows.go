@@ -339,7 +339,11 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case setupcheck.KeyReferences:
 		add(referencesLinks(r, can.Edit)...)
 	case setupcheck.KeyAgent:
-		add(link("Add an agent", "/r/"+repo+"/agents?open=addagent"))
+		text := "Add an agent"
+		if r.Problem == problemQuietAgents {
+			text = connectAgent
+		}
+		add(link(text, "/r/"+repo+"/agents?open=addagent"))
 	case keyAgentPlan:
 		if gapPaused(r) {
 			add(link("Open Connections", agentsAt(repo, "connections")))

@@ -29,11 +29,15 @@ title and who works on it. A mark on the row says where it is (**Building**,
 itself, amber waits for something, such as a review or a fix, and red with a
 square needs you. At most six rows show, and **See all work** opens the
 rest. At the end of the line, **Main** says whether its tests pass, how many
-changes merged today and the newest three. Under the rows, a small square
+changes merged today, and the newest three with their titles. Under the rows, a small square
 stands for each task that hasn't started, grouped by what it waits for, such
 as another task or a busy folder. The line changes by itself as things
 happen, and a screen reader hears a short summary at most once a minute. The
 lists behind it (working now, up next, pull requests) are folded under it.
+
+When tasks wait, nothing can start an agent by itself and none has asked for
+work for a day, Today, **Work** and **Setup** say since which day, with
+**Connect an agent**.
 
 Pull requests with merge conflicts are among the things that need you, and
 so are open security alerts, for people with write access. The **need you**

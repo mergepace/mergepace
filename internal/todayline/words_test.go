@@ -27,7 +27,8 @@ func TestHeading(t *testing.T) {
 		"tasks wait, no reason": {HeadIn{Waiting: 3}, "Nothing is moving right now", "Tasks wait to start.", false},
 		"no agent":              {HeadIn{NoAgent: true, Waiting: 2, Next: "x"}, "Nothing is moving right now", "Tasks wait for an agent.", false},
 		"no agent, no task":     {HeadIn{NoAgent: true}, "Nothing is moving right now", "It starts here when an agent takes its first task.", false},
-		"paused":                {HeadIn{Paused: true, Changes: Changes{More: 2, Moving: 2}}, "Everything is paused", "Nothing merges and no agent starts until someone resumes it.", false},
+		"paused":                {HeadIn{Paused: true, Changes: Changes{More: 2, Moving: 2}}, "Paused", "Nothing merges or starts until someone resumes it.", false},
+		"paused, one at work":   {HeadIn{Paused: true, Changes: Changes{Active: 1}}, "Paused", "Nothing new starts or merges. Agents at work stop at their next step.", false},
 		"not read":              {HeadIn{Unread: true}, "Changes on the way to main", "Mergepace couldn't read them just now. It tries again by itself.", false},
 	} {
 		title, text, add := Heading(c.in)
