@@ -474,6 +474,9 @@ func (s *Server) noteBranchPush(ctx context.Context, repo string, p *webhookPayl
 	if err != nil {
 		s.Log.Warn("webhook: couldn't save a branch push", "repo", repo, "err", err)
 	}
+	if !p.Deleted {
+		s.noteSavedStop(ctx, repo, branch, p)
+	}
 }
 
 // pushTime is when a push was made: the payload's pushed_at when it says

@@ -144,6 +144,22 @@ func TestCreditStops(t *testing.T) {
 	}
 }
 
+// The reset the report itself names counts, not the plan windows' (#1472).
+func TestCreditStopsTakeTheReportsOwnReset(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	at := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	r := usage.Report{Repo: "acme/app", ReportID: "a", StartID: "s-1", Kind: "final", End: usage.EndPlanLimit, ResetsAt: "2026-12-27T08:00:00Z",
+		Plan: []usage.PlanWindow{{Window: "7d", ResetsAt: "2026-12-29T00:00:00Z"}}, Tokens: usage.Tokens{Read: num(1)}}
+	if _, _, err := db.AddUsageReport(context.Background(), r, UsageMeta{ReceivedAt: at, Login: "octo"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.CreditStops(context.Background(), "acme/app", at)
+	if err != nil || len(got) != 1 || !got[0].ResetsAt.Equal(at.Add(2*time.Hour)) {
+		t.Errorf("stops %+v, %v; want one that resets at 08:00", got, err)
+	}
+}
+
 // One hold per account, kept the same by every copy: a second stop keeps
 // the tries and takes the later reset, a try is taken once, freeing is
 // once, the platform's answers are cleaned and bounded, a stop after the
