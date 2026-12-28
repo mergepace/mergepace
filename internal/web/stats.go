@@ -167,8 +167,11 @@ type statsWasted struct {
 	TestsStopped        int   `json:"tests_stopped"`
 	TestsStoppedMinutes int64 `json:"tests_stopped_minutes"`
 	PRsRedone           int   `json:"prs_redone"`
-	TimeThrownSeconds   int64 `json:"time_thrown_seconds"`
-	MainBreaks          int   `json:"main_breaks"`
+	// PRsClosed are the pull requests that closed without merging, and
+	// TimeThrownSeconds the time on them. They aren't runs that did nothing.
+	PRsClosed         int   `json:"prs_closed_unmerged"`
+	TimeThrownSeconds int64 `json:"time_thrown_seconds"`
+	MainBreaks        int   `json:"main_breaks"`
 	// MainRedAfterMergeSeconds is how long main failed after the merges
 	// that broke it.
 	MainRedAfterMergeSeconds int64 `json:"main_red_after_merge_seconds"`
@@ -753,6 +756,7 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 		}
 		switch p.Outcome {
 		case stats.OutcomeClosed:
+			a.Wasted.PRsClosed++
 			for _, part := range p.Parts {
 				a.Wasted.TimeThrownSeconds += part.Seconds
 			}

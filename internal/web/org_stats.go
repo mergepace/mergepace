@@ -256,6 +256,7 @@ func (s *Server) orgStatsOf(answers []statsAnswer) orgStats {
 		w.TestsStopped += a.Wasted.TestsStopped
 		w.TestsStoppedMinutes += a.Wasted.TestsStoppedMinutes
 		w.PRsRedone += a.Wasted.PRsRedone
+		w.PRsClosed += a.Wasted.PRsClosed
 		w.TimeThrownSeconds += a.Wasted.TimeThrownSeconds
 		w.MainBreaks += a.Wasted.MainBreaks
 		for _, sg := range a.Suggestions {
@@ -421,8 +422,8 @@ func orgWastedLines(w statsWasted) []string {
 		"Runs that did nothing: " + strconv.Itoa(w.RunsIdle) + " of " + strconv.Itoa(w.Runs) + ".",
 		tasks + ".",
 		tests + ".",
-		"Pull requests redone: " + strconv.Itoa(w.PRsRedone) + ". Time on pull requests closed without merging: " +
-			stats.Duration(secondsOf(w.TimeThrownSeconds)) + ".",
+		"Pull requests redone: " + strconv.Itoa(w.PRsRedone) + ".",
+		closedLine(w),
 		w.mainTotals().Sentence(),
 	}
 }

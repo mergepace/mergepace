@@ -623,7 +623,7 @@ func weekFactsOf(b *reportBody, now time.Time) weekrows.Facts {
 	}
 	f.Counted = true
 	f.Merged, f.LastWeek, f.HasLastWeek = v.Merged, v.weekLast, v.hasWeek
-	f.Total = v.timeTotal
+	f.Total, f.Ended, f.Usual = v.timeTotal, v.ended, v.usual
 	if v.timeStack != nil {
 		f.Steps, f.Unit = v.timeStack.Items, v.timeStack.Unit
 	}
@@ -835,6 +835,8 @@ type reportStatsView struct {
 	weekThis, weekLast int
 	hasWeek            bool
 	timeTotal          time.Duration
+	ended              int           // the agents' pull requests that ended in the period
+	usual              time.Duration // the headline's usual time to merge
 	runs, runsIdle     int
 }
 
