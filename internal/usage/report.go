@@ -44,6 +44,9 @@ const (
 	// MaxWindow is the longest any plan window may run from now.
 	MaxWindow = 7 * 24 * time.Hour
 
+	// EndPlanLimit is the end of a run its agent's own plan stopped: it is
+	// out of credits.
+	EndPlanLimit = "plan_limit"
 	// EndCodeHostLimit is the end of a run the code host's API limit
 	// stopped (the agent's own calls to it, with its own token); not
 	// plan_limit, which is the agent's own plan (launch design, "From 1
@@ -65,7 +68,7 @@ const (
 var (
 	Roles = []string{"builder", "reviewer", "planner", "other"}
 	Kinds = []string{"final", "snapshot"}
-	Ends  = []string{"done", "no_work", "run_limit", "plan_limit", EndCodeHostLimit, EndEndedFast, "budget", "error", "other"}
+	Ends  = []string{"done", "no_work", "run_limit", EndPlanLimit, EndCodeHostLimit, EndEndedFast, "budget", "error", "other"}
 )
 
 // Report is one usage report, in the design's JSON shape. Every field but
@@ -83,8 +86,10 @@ type Report struct {
 	StartedAt string `json:"started_at,omitempty"` // RFC 3339
 	EndedAt   string `json:"ended_at,omitempty"`   // RFC 3339
 	End       string `json:"end,omitempty"`
-	// ResetsAt, only with end code_host_limit, is when the code host's
-	// limit resets (RFC 3339), clamped to MaxCodeHostWait from now.
+	// ResetsAt is when the limit that ended the run resets (RFC 3339): with
+	// end code_host_limit the code host's, clamped to MaxCodeHostWait from
+	// now; with end plan_limit the agent's own plan's, clamped to MaxWindow.
+	// No other end has one.
 	ResetsAt string        `json:"resets_at,omitempty"`
 	Tokens   Tokens        `json:"tokens"`
 	Models   []ModelTokens `json:"models,omitempty"`
@@ -358,8 +363,8 @@ func (r *Report) Validate(now time.Time) []string {
 		// kind would set or lift a code host hold the run never ended with.
 		add(`"end" goes only on the final report: send it with "kind": "final".`)
 	}
-	if r.ResetsAt != "" && r.End != EndCodeHostLimit {
-		add(`"resets_at" goes only with "end": %q, for when the code host's limit resets; for a plan window, put it in "plan".`, EndCodeHostLimit)
+	if r.ResetsAt != "" && r.End != EndCodeHostLimit && r.End != EndPlanLimit {
+		add(`"resets_at" goes only with "end": %q or %q, for when that limit resets; for a plan window, put it in "plan".`, EndCodeHostLimit, EndPlanLimit)
 	} else {
 		checkTime(&p, "resets_at", r.ResetsAt)
 	}
@@ -445,11 +450,15 @@ func WindowLength(window string) time.Duration {
 
 // clampResets moves each resets_at that is later than now plus its
 // window's length back to that time, and the report's own resets_at to at
-// most MaxCodeHostWait from now. Times that don't parse are left for
-// Validate to report.
+// most MaxCodeHostWait from now (MaxWindow with end plan_limit). Times that
+// don't parse are left for Validate to report.
 func (r *Report) clampResets(now time.Time) {
 	if t, err := time.Parse(time.RFC3339, r.ResetsAt); err == nil {
-		if latest := now.Add(MaxCodeHostWait); t.After(latest) {
+		most := MaxCodeHostWait
+		if r.End == EndPlanLimit {
+			most = MaxWindow
+		}
+		if latest := now.Add(most); t.After(latest) {
 			r.ResetsAt = latest.UTC().Format(time.RFC3339)
 		}
 	}

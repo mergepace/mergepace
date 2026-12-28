@@ -1304,7 +1304,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				"started_at": map[string]any{"type": "string", "description": "RFC 3339, not in the future."},
 				"ended_at":   map[string]any{"type": "string", "description": "RFC 3339, not in the future."},
 				"end":        map[string]any{"type": "string", "enum": usage.Ends, "description": "Only on the final report (kind final): how the run ended. code_host_limit when the code host's API limit (your own calls to it) stopped the run; plan_limit is your own plan's."},
-				"resets_at":  map[string]any{"type": "string", "description": "Only with end code_host_limit: when that limit resets (RFC 3339). Mergepace starts no more runs with this run's launcher (for a waiting worker, its access key) until then, or for an hour without it."},
+				"resets_at":  map[string]any{"type": "string", "description": "Only with end code_host_limit or plan_limit: when that limit resets (RFC 3339), if you know it. After code_host_limit Mergepace starts no more runs with this run's launcher (for a waiting worker, its access key) until then, or for an hour without it; after plan_limit it tries your account again at that time (each day when it is further away), or after 30 minutes and then every hour without it."},
 				"tokens":     map[string]any{"type": "object", "description": "Token counts: read, written, cache_read, cache_write, reasoning (leave out what you don't know)."},
 				"models":     map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Per model: model and the same token counts."},
 				"cost":       map[string]any{"type": "object", "description": "Your tool's own cost figure: micros (millionths) and currency."},

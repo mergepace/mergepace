@@ -57,3 +57,10 @@ func (s *Store) WentOn(repo, task, agent string) (int, error) {
 	}
 	return len(over), s.change(repo, func([]Lease) (Changes, error) { return Changes{End: over}, nil })
 }
+
+// ReadEveryEnd is ReadEnds with the claims whose run stopped too
+// (EndInterrupted): for finding whose claim it was, never for what its run is
+// told.
+func (s *Store) ReadEveryEnd(repo string, now time.Time) ([]End, error) {
+	return s.readEnds(repo, now)
+}

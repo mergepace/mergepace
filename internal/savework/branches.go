@@ -76,6 +76,13 @@ func shortHash(s string, n int) string {
 // other, and keeps these out of everything it does with pull requests.
 func Named(b string) bool { return namedRe.MatchString(b) }
 
+// IsFor reports whether b is the saved branch Mergepace named for the claim
+// id on task (BranchFor), whatever day it was granted on. The claim's ID is
+// known only to its run, so nobody can make up another branch that passes.
+func IsFor(b, task, id string) bool {
+	return task != "" && id != "" && Named(b) && strings.HasPrefix(b, taskPrefix(task)) && strings.HasSuffix(b, "-"+shortHash(id, 12))
+}
+
 // Push is a saved branch and when it was last pushed to, or named.
 type Push struct {
 	Repo, Branch string
