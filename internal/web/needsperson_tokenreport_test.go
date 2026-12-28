@@ -279,13 +279,8 @@ func TestEmptyRunsRowAndNeed(t *testing.T) {
 		t.Fatalf("rows = %+v items %d", rows, n.Items())
 	}
 
-	now := tokenNow
 	mk := func(sent int, groups ...stats.PreventedGroup) *stats.EmptyRuns {
-		var starts []launcher.Start
-		for i := 0; i < sent; i++ {
-			starts = append(starts, launcher.Start{ID: "s-" + strconv.Itoa(i), Result: launcher.ResultSent, At: now.Add(-time.Hour)})
-		}
-		return emptyRunsOf(starts, groups)
+		return emptyRunsOf(sent, groups)
 	}
 	grp := stats.PreventedGroup{Kind: events.StartEmpty, Detail: events.StartEmptyDetailFor("-", "-", nil, "new_work", "no_free_task"), Events: 10}
 	if e := mk(50, grp); e == nil || e.Empty != 10 || e.TopWhy != "no_free_task" {

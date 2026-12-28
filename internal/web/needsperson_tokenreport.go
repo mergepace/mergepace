@@ -165,36 +165,39 @@ func (d liveData) silentRows(n tokenNeed) []uiRow {
 	return out
 }
 
+// sentCounter counts a repository's accepted starts in the database
+// (store.DB.SentStarts).
+type sentCounter interface {
+	SentStarts(ctx context.Context, repo string, since time.Time) (int, error)
+}
+
 // emptyRunsNeed is repo's runs that did nothing over the last 7 days when
 // they are over the limit (stats.EmptyRuns.Over); nil otherwise or when
-// they can't be read. Both numbers are saved ones: the starts and the
-// start_empty events. Nothing is read from the code host.
+// they can't be read. Both numbers are the database's own counts of the
+// same days: a read of the starts stops at launcher.MaxStartsRead, which
+// would make the share too high on a busy repository. Nothing is read from
+// the code host.
 func (s *Server) emptyRunsNeed(ctx context.Context, repo string) *stats.EmptyRuns {
 	c, _ := s.Usage.(PreventedCounter)
-	rd, ok := s.Usage.(teamUsageReader)
-	if c == nil || !ok || s.Launch.Store == nil || s.Now == nil {
+	starts, ok := s.Launch.Store.(sentCounter)
+	if c == nil || !ok || s.Now == nil {
 		return nil
 	}
 	now := s.Now()
-	_, starts, err := s.usageSeenCached(ctx, rd, repo, now)
-	if err != nil {
-		return nil
-	}
 	groups, err := c.PreventedCounts(ctx, repo, now.Add(-usageRunsShown), now.Add(time.Minute))
+	if err != nil || stats.EmptyRunsOf(groups, 0).Empty == 0 {
+		return nil
+	}
+	sent, err := starts.SentStarts(ctx, repo, now.Add(-usageRunsShown))
 	if err != nil {
 		return nil
 	}
-	return emptyRunsOf(starts, groups)
+	return emptyRunsOf(sent, groups)
 }
 
-// emptyRunsOf is the week's runs that did nothing, nil when not over the limit.
-func emptyRunsOf(starts []launcher.Start, groups []stats.PreventedGroup) *stats.EmptyRuns {
-	sent := 0
-	for _, st := range starts {
-		if st.Result == launcher.ResultSent {
-			sent++
-		}
-	}
+// emptyRunsOf is the week's runs that did nothing out of sent, nil when not
+// over the limit.
+func emptyRunsOf(sent int, groups []stats.PreventedGroup) *stats.EmptyRuns {
 	e := stats.EmptyRunsOf(groups, sent)
 	if !e.Over() {
 		return nil

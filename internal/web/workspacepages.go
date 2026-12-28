@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
@@ -255,13 +256,20 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 			}
 		}
 	case "plan":
-		row.Value = "No cap"
-		if s.OrgCapState != nil && v.at.c != nil {
-			if c := s.OrgCapState(ctx, v.at.c.target.Owner, s.Now()); capLine(c) != "" {
-				row.Line, row.Value = upperFirst(capLine(c))+".", "Capped"
-				if c.Near || c.Slowed || c.Unread {
-					row.Tone = ui.ToneWarn
-				}
+		if v.at.c == nil {
+			row.Line, row.Value = s.planWithoutAccount()
+			row.Line += "."
+			break
+		}
+		var c orglimits.CapState
+		if s.OrgCapState != nil {
+			c = s.OrgCapState(ctx, v.at.c.target.Owner, s.Now())
+		}
+		row.Value = capValue(c)
+		if line := capLine(c); line != "" {
+			row.Line = upperFirst(line) + "."
+			if c.Near || c.Slowed || c.Unread {
+				row.Tone = ui.ToneWarn
 			}
 		}
 	case "ws4":
@@ -537,7 +545,9 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 			}
 			p.Rows = s.howMuchCapRows(ctx, c.target.Owner, repo, v.CanEdit)
 		}
-		if len(p.Rows) == 0 {
+		if c == nil {
+			p.Now, _ = s.planWithoutAccount()
+		} else if len(p.Rows) == 0 {
 			p.Now = "No monthly cap"
 		}
 		if s.Plans.Provider != nil { // one plan for each workspace, on Settings

@@ -61,7 +61,8 @@
       <div class="who-box"><div class="who-name">{{.Head.Who}}</div><div class="hint">{{.Head.How}}</div></div>
       <ul role="menu" aria-label="Account">
         {{if and .Repo .Tab (not .Elsewhere)}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
-        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Open}} ({{.}}){{end}}</a></li>{{with .Head.Bell.Unread}}
+        <li role="none"><a role="menuitem" href="/needs#notes-more">What you were told ({{.}} new)</a></li>{{end}}{{end}}
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>

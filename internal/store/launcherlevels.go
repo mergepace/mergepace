@@ -345,6 +345,16 @@ func (db *DB) SharedStarts(ctx context.Context, launcherIDs []string, since time
 	return pgx.CollectRows(rows, scanStart)
 }
 
+// SentStarts counts repo's starts a launcher accepted, made at or after
+// since. It counts in the database, so a share worked out from it stays right
+// past the maxRecentStarts (1,000) that RecentStarts answers with.
+func (db *DB) SentStarts(ctx context.Context, repo string, since time.Time) (int, error) {
+	var n int
+	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM launcher_starts
+		WHERE lower(repo) = lower($1) AND at >= $2 AND result = $3`, repo, since, string(launcher.ResultSent)).Scan(&n)
+	return n, err
+}
+
 // launcherLockKey is the advisory lock key of a launcher's shared limit.
 const launcherLockKey = `hashtextextended('launcher:' || $1::text, 0)`
 

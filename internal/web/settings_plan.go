@@ -21,6 +21,35 @@ import (
 // checks the person is an admin when pressed (planUpgrade), as on All
 // repositories.
 
+// freePlan is the name of the plan of a workspace that pays for none.
+const freePlan = "Free"
+
+// capLeft is how many merged pull requests c has left this month.
+func capLeft(c orglimits.CapState) int { return max(c.Cap-c.Used, 0) }
+
+// capValue is c in a word, for the Plan row: what is left of the cap, and
+// "Capped" only once it is reached.
+func capValue(c orglimits.CapState) string {
+	switch {
+	case c.Unread:
+		return "Unknown"
+	case !c.Capped():
+		return "No cap"
+	case capLeft(c) == 0:
+		return "Capped"
+	}
+	return orglimits.Thousands(capLeft(c)) + " left"
+}
+
+// planWithoutAccount is the plan of a workspace with no connected account:
+// it pays for none yet, and its merges count once it has one.
+func (s *Server) planWithoutAccount() (line, value string) {
+	if n := s.orgCaps().CapOf("", plans.Plan{}, false); n > 0 {
+		return fmt.Sprintf("%s: %s merged agent pull requests a month, once an account is connected", freePlan, orglimits.Thousands(n)), freePlan
+	}
+	return "This workspace's plan isn't known until an account is connected", "Not known yet"
+}
+
 // planRowsMax is how many organizations the section lists.
 const planRowsMax = 20
 
@@ -105,11 +134,11 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 	p := st.Plan
 	name := p.Name
 	if !st.Has || name == "" {
-		name = "Free"
+		name = freePlan
 	}
 	if c.Capped() {
-		row.Text = fmt.Sprintf("%s of %s merged agent pull requests used this month on %s · resets %s.",
-			orglimits.Thousands(c.Used), orglimits.Thousands(c.Cap), name, capDay(c.MonthEnd))
+		row.Text = fmt.Sprintf("%s of %s merged agent pull requests used this month on %s, %s left · resets %s.",
+			orglimits.Thousands(c.Used), orglimits.Thousands(c.Cap), name, orglimits.Thousands(capLeft(c)), capDay(c.MonthEnd))
 	} else {
 		row.Text = "No monthly cap on " + name + "."
 	}
