@@ -1092,6 +1092,8 @@ func TestFirstRunScreens(t *testing.T) {
 		{"connected", firstFacts{repo: "acme/app", agent: "b1"}, "", stepCareful, false, false},
 		{"asked for the tour", repo, stepTour, stepTour, false, false},
 		{"asked for the repository", firstFacts{repo: "acme/app", agent: "b1"}, stepRepo, stepRepo, false, false},
+		{"asked for pull requests that are there already", repo, stepLand, stepLand, false, false},
+		{"landing by label is on", firstFacts{repo: "acme/app", land: "land"}, "", "", true, false},
 		{"asked for something else", repo, "launch", stepAgent, false, true},
 		{"task taken", firstFacts{repo: "acme/app", agent: "b1", took: "#3"}, "", "", true, false},
 		{"task taken, asked for the tour", firstFacts{repo: "acme/app", took: "#3"}, stepTour, stepTour, true, false},
@@ -1275,7 +1277,7 @@ func TestFirstRunScreensFollowTheDesign(t *testing.T) {
 	s.mu.Lock()
 	s.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/two"}, nil }
 	s.mu.Unlock()
-	for _, step := range []string{stepRepo, stepAgent, stepCareful, stepTour} {
+	for _, step := range []string{stepRepo, stepAgent, stepLand, stepCareful, stepTour} {
 		u := site.URL + "/start?repo=acme/app&step=" + step
 		body := pageOK(t, browser, u)
 		if screenOf(body) != step {
