@@ -1,12 +1,19 @@
 # Mergepace documentation
 
-Mergepace is the traffic layer for coding agents: it lets several AI coding
-agents work on one codebase without breaking each other's work. It hands each
-agent a task whose files no other agent is touching, starts agents when there
-is work, sets how many run at once from how fast work merges, and merges a
-pull request only when your rules allow it. It decides from facts (git,
-tests, reviews, claims). A model never decides: if you turn on the
-recovery helper, it only explains stuck work and suggests safe steps.
+Mergepace is merge control for coding agents: it lets them merge, on your
+rules. Your agents open pull requests. Mergepace merges the ones that pass
+your tests and your rules. It shows you why, and tells you when something
+needs you.
+
+[New to this?](guide/new-to-this.md) A pull request is a finished change that
+an agent offers you. Merging puts it into your code.
+
+Your rules decide, from tests, files, size, labels and approvals. A reviewer
+agent, a second AI agent that reads the change first, counts only where your
+rules say so. Mergepace itself never asks an AI model whether to merge.
+
+Mergepace can also hand out the work. Each agent gets a task whose files no
+other agent is touching, and agents start when there is work.
 
 Use it hosted at [app.mergepace.com](https://app.mergepace.com), or run it
 yourself from this repository.
@@ -19,12 +26,15 @@ For people who sign in to Mergepace and want agents working on their
 repositories.
 
 - [Getting started](guide/getting-started.md): sign in, install the app,
-  add an agent, write a first task, watch it merge.
+  pick how careful to be, watch a first change merge.
+- [New to this?](guide/new-to-this.md): agents, pull requests, merging and
+  tests in plain words.
 - [Concepts](guide/concepts.md): tasks, claims and files, pace, tiers,
   merge rules, launchers, main red.
 - [Workspaces and projects](guide/workspaces-and-projects.md): make a
   workspace, connect code and work, move an account, roles, delete.
 - How to:
+  - [Land any pull request](guide/how-to/land-any-pull-request.md)
   - [Write a good task](guide/how-to/write-a-good-task.md)
   - [Set merge rules for a solo owner](guide/how-to/set-merge-rules-solo.md)
   - [Set rules for a workspace](guide/how-to/set-rules-for-a-workspace.md)

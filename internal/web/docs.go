@@ -72,7 +72,7 @@ type docView struct {
 
 // docsFirst orders the index: these first (the Start group), then the
 // how-tos, troubleshooting, the reference pages, and anything else by name.
-var docsFirst = []string{"getting-started", "concepts", "whats-new"}
+var docsFirst = []string{"getting-started", "new-to-this", "concepts", "whats-new"}
 
 // docGroup is one heading of the index and its pages.
 type docGroup struct {

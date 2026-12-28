@@ -1,18 +1,34 @@
 # Getting started
 
-From nothing to your first agent change, merged. Most of the time is waiting
-for tests.
+From nothing to your first agent change, merged on your rules. Most of the
+time is waiting for tests.
 
 You need a GitHub repository you're an admin of, and one coding agent
-(Claude Code is the shortest way).
+(Claude Code is the shortest way). Words like pull request or merge new to
+you? Read [New to this?](new-to-this.md) first.
 
 ## How it works
 
-1. You label an issue `agent-ready`.
-2. An agent takes it and opens a pull request. No two agents touch the
-   same files.
-3. A reviewer agent, or you, checks it.
-4. Mergepace merges it once tests pass and your rules allow it.
+1. Your agent opens a pull request: a finished change that it offers you.
+2. Your tests run on it.
+3. A reviewer agent or a person approves it, when your rules ask. A reviewer
+   agent is a second AI agent, which you connect, that reads the change first.
+4. Mergepace merges it, which puts it into your code. You can see which rule
+   let it in.
+
+Where does that pull request come from? Pick one:
+
+- **Your agents already open them.** You connect no agent. In part 2, press
+  **My agents already open pull requests** and pick how careful to be. Then
+  give your agents one line:
+  [Land any pull request](how-to/land-any-pull-request.md) has it.
+- **Mergepace hands out the work.** You label an issue `agent-ready`, and one
+  agent takes it. No other agent gets a task that touches the same files. The
+  seven parts below follow this way.
+
+Working alone? GitHub doesn't let you approve a pull request opened under your
+own account. Connect a reviewer agent, or pick **Balanced** so small changes
+merge once tests pass.
 
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
@@ -32,19 +48,16 @@ always counts every repository, whatever the list shows. Under the list are
 **Add a repository ↗** (when the GitHub App is installed) and **Groups and
 their limits**.
 
-Do your agents already open pull requests? You don't need to connect one:
-[Land any pull request](how-to/land-any-pull-request.md) shows the one line
-to give them.
-
 ## 1. Sign in and pick the repository
 
 Open Mergepace and press **Sign in with GitHub**. The first time makes your
 account. Mergepace reads which repositories you can see and changes nothing.
 
 The Sign in page shows **What happens next** beside the buttons (under them on
-a phone): the four steps below and about how long they take. If the server also
-offers sign-in with another code host whose repositories Mergepace can't open
-yet, a line under its button says so; it goes away once they can be opened.
+a phone): the four steps, and which two to skip when your agents already open
+pull requests. If the server also offers sign-in with another code host whose
+repositories Mergepace can't open yet, a line under its button says so; it
+goes away once they can be opened.
 
 **Pick the repository your agents work in.** With none yet, press
 **Install on GitHub ↗**, pick the account or organization, then the
