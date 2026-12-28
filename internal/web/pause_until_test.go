@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -51,7 +52,7 @@ func TestUntilFrom(t *testing.T) {
 		{"", "", "", ""},
 		{"1h", "", "", "2026-11-09T00:30:00Z"},
 		{"tonight", "", "-300", "2026-11-09T03:00:00Z"}, // 22:00 at UTC-5
-		{"tonight", "", "", "2026-11-09T22:00:00Z"},     // 22:00 UTC has passed: tomorrow's
+		{"tonight", "", "", "bad"},                      // 22:00 UTC has passed: never tomorrow's (#1575)
 		{"morning", "", "-300", "2026-11-09T14:00:00Z"},
 		{"morning", "", "60", "2026-11-10T08:00:00Z"}, // already 00:30 on the 9th at UTC+1
 		{"date", "2026-11-10T09:15", "120", "2026-11-10T07:15:00Z"},
@@ -60,7 +61,11 @@ func TestUntilFrom(t *testing.T) {
 		{"1h", "", "abc", "bad"},
 		{"1h", "", "5000", "bad"},
 	} {
-		got, ok := untilFrom(c.choice, c.date, c.tz, now)
+		zone, ok := pickedZone(httptest.NewRequest(http.MethodPost, "/", nil), c.tz)
+		var got time.Time
+		if ok {
+			got, ok = untilFrom(c.choice, c.date, zone, now)
+		}
 		switch {
 		case c.want == "bad":
 			if ok {

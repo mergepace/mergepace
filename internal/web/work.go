@@ -205,10 +205,14 @@ func workEmpty(d liveData, show string) *uiEmpty {
 	case workShowMine:
 		return &uiEmpty{Text: "No task or pull request here is yours.", Action: &ui.Action{Label: "Show all", Href: repoPath(repo) + "/tasks"}}
 	}
-	if d.host != nil { // tasks come from issues on the main host only
-		return &uiEmpty{Text: "Nothing is on the way. Add a task. An agent takes it in its turn."}
+	then := "An agent takes it in its turn."
+	if d.Paused {
+		then = "It waits here while the repository is paused."
 	}
-	return &uiEmpty{Text: "Nothing is on the way. Add a task, or give an issue on " + hostName + " the task label. An agent takes it in its turn."}
+	if d.host != nil { // tasks come from issues on the main host only
+		return &uiEmpty{Text: "Nothing is on the way. Add a task. " + then}
+	}
+	return &uiEmpty{Text: "Nothing is on the way. Add a task, or give an issue on " + hostName + " the task label. " + then}
 }
 
 // buildWorkBoard places every task and pull request of in on the board.
@@ -239,6 +243,9 @@ func buildWorkBoard(in workIn) workBoard {
 		note, state := workQueueNote(d, t.Queued, i)
 		if t.added {
 			note, state = "Just added: an agent gets it in its turn", ui.StateNext
+			if d.Paused {
+				note, state = "Just added. "+pausedNote, ui.StateHold
+			}
 		}
 		if t.Priority > 0 {
 			note = route.PriorityWord(t.Priority) + " · " + note
@@ -474,11 +481,17 @@ func workBackTo(r *http.Request, repo string) string {
 	return repoPath(repo)
 }
 
+// pausedNote is what a ready task says while its repository is paused.
+const pausedNote = "Waits while paused"
+
 // workQueueNote is the note and state of Up next task t, the i-th in the
 // queue: why it waits, in plain words, or that it is next.
 func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	switch t.WaitsFor {
 	case "":
+		if d.Paused {
+			return pausedNote, ui.StateHold
+		}
 		if i == 0 {
 			return "Next in line", ui.StateNext
 		}
@@ -610,6 +623,7 @@ func (s *Server) workInFor(r *http.Request, repo string, v *taskListView) (in wo
 		in.show = ""
 	}
 	in.login, _ = s.userID(r)
+	in.d.Paused = s.Settings != nil && s.pauseShown(r.Context(), repo) != nil
 	if s.Router == nil {
 		// No task router on this server: nothing is handed out, so the
 		// board has only the list's own tasks.

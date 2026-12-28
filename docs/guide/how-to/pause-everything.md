@@ -21,8 +21,9 @@ top. In the panel that opens, pick when it ends under **Until** and press
 
 - **I resume it** (the default): it lasts until an admin presses
   **Resume**;
-- **In an hour**, **Tonight at 22:00** or **Tomorrow at 9:00**
-  (in your time zone);
+- **In an hour**, **Tonight at 22:00** or **Tomorrow at 9:00**, on your
+  own clock. Each says the day and time it means. After 22:00, **Tonight**
+  isn't offered;
 - **A day I pick**: the date and time you pick, at most 90 days ahead.
 
 A pause with an end resumes by itself then, and **What happened** on Today
@@ -43,7 +44,8 @@ one: pause again once Mergepace can read the ID.
 Anyone with write access to the repository can pause. While it lasts,
 Today shows a card with who paused, when it ends, and how many pull
 requests and tasks wait. The other tabs show "Paused by <person> since
-<time>. Nothing merges or starts."
+<time>, until <time>. Nothing merges or starts." On **Work**, ready tasks say
+**Waits while paused**.
 
 **Needs you** has one line for the whole pause, such as "Paused: 14 changes
 wait", with **Resume** for an admin. It counts as one on the bell, on Home, in
@@ -58,7 +60,8 @@ Only the repository's admins can resume or change when a pause ends: they
 see **Resume** and **Change when it ends** on Today's paused card. **Resume**
 first lists what comes back ("Looser:": merging and starting agents, and how
 many pull requests could merge and tasks are ready), and **Resume now**
-resumes. Keys never can.
+resumes. Keys never can. **Change when it ends** starts at the end that is set.
+The rest of the page follows at once, without loading it again.
 
 Each pause, change and resume is in **What happened** on Today and in the
 Report's **Changes and actions**, with who did it.

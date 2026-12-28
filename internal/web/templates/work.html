@@ -1,6 +1,6 @@
 {{/* The Work page (work.go; docs/design/lean): the page head with Add a task, where tasks come from on one line, the filters, the board of columns and task cards, and, from the address, the add or edit form and the ask before Remove. Built only from the shared parts. */}}
 {{define "content"}}{{with .TaskList}}
-{{template "mp-head" (.Head $.Repo)}}
+{{template "mp-head" (.Head $.Repo)}}{{template "headfolds" $}}
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
 {{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on <a href="/r/{{$.Repo}}/tasks?open=mylist">Mergepace's own list</a>.</p>
 {{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}

@@ -261,6 +261,12 @@ document.addEventListener("htmx:responseError", function (e) {
   var asked = null;
   var missed = false; // something changed while the tab was hidden
   function stopped() { return document.hidden && hiddenSince && Date.now() - hiddenSince >= hiddenStop; }
+  function ask() {
+    document.querySelectorAll("[hx-trigger*='mp:changed']").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
+  }
+  // The answer to Pause, Resume or Change when it ends: what else on the page
+  // speaks of the pause asks again at once.
+  document.addEventListener("mp:paused", function () { if (window.htmx) ask(); });
   function changed() {
     if (document.hidden) { missed = true; return; }
     if (!window.htmx || asked) return;
@@ -268,7 +274,7 @@ document.addEventListener("htmx:responseError", function (e) {
     asked = setTimeout(function () {
       asked = null;
       if (document.hidden) { missed = true; return; }
-      document.querySelectorAll("[hx-trigger*='mp:changed']").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
+      ask();
     }, 1000);
   }
   // open holds the stream the page asks for: after a page swapped in
@@ -1232,10 +1238,11 @@ document.addEventListener("change", function (e) {
   if (!known) window.addEventListener("load", function () {
     document.querySelectorAll("#junction, #work-board").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
   });
-  var part = document.querySelector("[data-zone]");
-  if (!part || part.getAttribute("data-zone") === zone) return;
-  var id = "#" + part.id;
-  htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
+  document.querySelectorAll("[data-zone]").forEach(function (part) {
+    if (part.getAttribute("data-zone") === zone) return;
+    var id = "#" + part.id;
+    htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
+  });
 })();
 
 // Right now, the line to main (#190). The part swaps itself on the

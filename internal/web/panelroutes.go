@@ -487,7 +487,7 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 		if rec.through {
 			return
 		}
-		for _, name := range []string{"Set-Cookie", "Retry-After"} {
+		for _, name := range []string{"Set-Cookie", "Retry-After", "HX-Trigger"} {
 			for _, v := range rec.header.Values(name) {
 				w.Header().Add(name, v)
 			}

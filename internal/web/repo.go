@@ -1321,6 +1321,15 @@ func (d liveData) HostTitle() string { return inWordsOf(d.host, hostName) }
 // main one: what it needs isn't the app on that one.
 func (d pageData) Elsewhere() bool { return hostWords(d.Repo, "from GitHub") != "from GitHub" }
 
+// dropPaused leaves out the row for what only the repository's pause holds,
+// once the pause is over (#1575). The rows are copied: the cached ones are
+// shared.
+func (d *liveData) dropPaused() {
+	before := d.stuckNeedsYou()
+	d.Stuck = slices.DeleteFunc(slices.Clone(d.Stuck), func(l stuckLine) bool { return l.Kind == stuck.PausedWork && l.Fix != stuck.ResumeStartsFix })
+	d.needsMore(d.stuckNeedsYou() - before)
+}
+
 // liveForViewer adds to a cached d what depends on who looks: the agents
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
@@ -1348,6 +1357,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	d.Seen = *s.seenOn(r, d.Repo)
 	d.needsMore(len(d.Seen.Waiting) + d.Seen.WaitingMore)
 	d.Paused = s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil
+	if !d.Paused {
+		// Right after "Resume": the cards may be from before it.
+		d.dropPaused()
+	}
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
 	if d.TurnOn != nil {
 		d.needsMore(1)
