@@ -202,3 +202,62 @@ func TestKeptFirstStaysInItsGroup(t *testing.T) {
 		t.Fatalf("order %v, want %v", refs, want)
 	}
 }
+
+// The claim that continues a task knows what its earlier runs left (#1473):
+// the stop, the branch pushed, and the run's own line; the run that stopped
+// is told its task was taken over from then on, not before. A first claim,
+// a renewed one and one that can't read what was saved know nothing.
+func TestClaimKnowsThePast(t *testing.T) {
+	t.Parallel()
+	at := now
+	m, g := &memStops{}, &giveBacksFake{}
+	r := stopsRouter(t, stopsFake(), m, g, &at)
+	r.Leases.Now = func() time.Time { return at }
+	ctx := WithHolder(context.Background(), "account:2")
+	first, err := r.Claim(ctx, "acme/app", "octo/b9", "#22", []string{"b/x.go"})
+	if err != nil || first.Status != Assigned || first.Past != nil {
+		t.Fatalf("a first claim: %+v %v, want no past", first.Past, err)
+	}
+	// Given back with a line, no run stopped: only the line is known.
+	r.NoteGiveBackWhy("acme/app", "#22", "read the design, built nothing")
+	if err := r.Leases.Release(first.Lease.ID); err != nil {
+		t.Fatal(err)
+	}
+	at = at.Add(10 * time.Minute)
+	r.Invalidate("acme/app")
+	second, err := r.Claim(ctx, "acme/app", "octo/b8", "#22", []string{"b/x.go"})
+	if err != nil || second.Past == nil || second.Past.Stop != nil || second.Past.Line != "read the design, built nothing" {
+		t.Fatalf("given back with a line: %+v %v", second.Past, err)
+	}
+	// Mergepace's own reason isn't the run's line.
+	r.NoteGiveBackWhy("acme/app", "#22", RunEndedWhy)
+	if err := r.Leases.Release(second.Lease.ID); err != nil {
+		t.Fatal(err)
+	}
+	if l := r.leftLine(ctx, "acme/app", "#22", Handoff{}); l != "" {
+		t.Errorf("the run's line is %q, want none", l)
+	}
+
+	stopped := stopRun(t, r, &at, "octo/builder-s-7f3c01a9b2", "#21", []string{"b/**"}, "abc")
+	if err := m.SaveHandoff(ctx, "acme/app", Handoff{Task: "#21", Branch: "feat/21-second", Agent: stopped.Agent, Why: UnfinishedWhy, SavedAt: at}, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, told, _ := r.Leases.Ended(stopped.ID, at); told {
+		t.Fatal("the run is told something before its task went on")
+	}
+	r.Invalidate("acme/app")
+	got, err := r.Next(ctx, "acme/app", "octo/b2")
+	if err != nil || got.Task == nil || got.Task.Ref != "#21" || got.Past == nil {
+		t.Fatalf("next: %+v %v, want #21 with its past", got, err)
+	}
+	p := got.Past
+	if p.Stop == nil || p.Stop.Why != interrupted.WhyRunEnded || p.Pushed != "feat/21-second" || p.PR != 0 || p.Main == "" || p.Line != "" {
+		t.Errorf("past %+v, want the stop, the pushed branch, the default branch and no line of its own", p)
+	}
+	if e, told, err := r.Leases.Ended(stopped.ID, at); err != nil || !told || e.Reason != lease.EndTakenOver {
+		t.Errorf("the run that stopped is told %+v %v %v, want taken_over", e, told, err)
+	}
+	if again, err := r.Next(ctx, "acme/app", "octo/b2"); err != nil || again.Task == nil || again.Task.Ref != "#21" || again.Past != nil {
+		t.Errorf("renewed: %+v %v, want no past: the work is its own", again.Past, err)
+	}
+}

@@ -15,7 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/oauth"
 )
 
-// The connector's renew_claim, release_claim and can_merge say stop
+// The connector's renew_claim, add_files, release_claim and can_merge say stop
 // (#2752) for a claim the session made that ended a moment ago, or whose
 // pull request was closed; another holder's ended claim still looks
 // missing.
@@ -68,6 +68,12 @@ func TestConnectorStops(t *testing.T) {
 		if out, err := callJSON("renew_claim", `{"lease_id":"`+id+`"}`); err != nil || out["renewed"] != false || out["why"] != "stop" || out["stop"] != want {
 			t.Errorf("renew %s: %v %v, want stop %s", id, out, err, want)
 		}
+	}
+	if out, err := callJSON("add_files", `{"lease_id":"`+mine.ID+`","paths":["b/x.go"]}`); err != nil || out["renewed"] != false || out["stop"] != lease.EndTaskClosed {
+		t.Errorf("add_files on an ended claim: %v %v, want stop", out, err)
+	}
+	if _, err := callJSON("add_files", `{"lease_id":"`+theirs.ID+`","paths":["b/x.go"]}`); err == nil || !strings.Contains(err.Error(), "No active claim of yours with that ID") {
+		t.Errorf("add_files on another holder's ended claim: %v, want it to look missing", err)
 	}
 	if out, err := callJSON("release_claim", `{"lease_id":"`+mine.ID+`"}`); err != nil || out["status"] != "released" || out["stop"] != lease.EndTaskClosed {
 		t.Errorf("release an ended claim: %v %v", out, err)

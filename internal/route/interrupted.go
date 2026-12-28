@@ -101,6 +101,9 @@ func (r *Router) NoteInterrupted(ctx context.Context, l lease.Lease, why string,
 		return false
 	}
 	r.noteRelease(l.Repo, l.Task, func(n *releaseNote) { n.interrupted = true })
+	if err := r.Leases.NoteInterrupted(l); err != nil {
+		r.logger().Warn("route: couldn't remember a stopped run's claim; it won't be told when its task goes on", "repo", l.Repo, "task", l.Task, "err", err)
+	}
 	r.logger().Info("route: a run stopped holding its claim: its task is interrupted", "repo", l.Repo, "task", l.Task,
 		"why", why, "in_a_row", saved.InARow)
 	return true

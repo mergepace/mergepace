@@ -248,3 +248,16 @@ func TestNextAnswerCarriesTaskFields(t *testing.T) {
 		}
 	}
 }
+
+// next_task's resume_note reaches the agent's start message (#1473).
+func TestNextAnswerCarriesTheResumeNote(t *testing.T) {
+	t.Parallel()
+	var res nextAnswer
+	in := `{"status":"assigned","task":{"ref":"#7","title":"T","body":"b"},"lease":{"id":"L1"},"resume_note":"Start from its saved branch x.\n"}`
+	if err := json.Unmarshal([]byte(in), &res); err != nil {
+		t.Fatal(err)
+	}
+	if m := prompts.StartMessage(prompts.Start{Repo: "a/b", StartID: "s-1", Given: givenTask(res)}); strings.Count(m, "Start from its saved branch x.") != 1 {
+		t.Errorf("the message lacks the note:\n%s", m)
+	}
+}
