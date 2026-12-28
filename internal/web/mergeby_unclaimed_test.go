@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -199,5 +200,37 @@ func TestUnclaimedWhyFor(t *testing.T) {
 	}
 	if got := unclaimedWhyFor(context.Background(), nil, "acme/app"); got != unclaimedWhy {
 		t.Errorf("no router: %q", got)
+	}
+}
+
+// A pull request held because it has no task says the next step too: the
+// label while landing is on, where to turn it on while it is off, and neither
+// while it can't be used (#1564).
+func TestUnclaimedHoldSaysHowToLandIt(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		set        func(app *Server)
+		want, lack string
+	}{
+		"on":  {func(app *Server) { app.Settings.Base.Merging.LandLabel = "land" }, `Or add the label "land", from an account with write access`, "turn on"},
+		"off": {func(*Server) {}, `Or have an admin turn on "Land pull requests that have no task" (Merging, under Who merges)`, "add the label"},
+		"locked": {func(app *Server) {
+			app.Settings.Base.Lock = config.Lock{Merge: config.MergeLock{Mode: config.LockLocked}}
+			app.Config.Lock = app.Settings.Base.Lock
+		}, unclaimedWhy, "Land pull requests"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app, h := unclaimedSite(t, true)
+			tc.set(app)
+			app.runCheck(context.Background(), "acme/app", 42, 0)
+			line := heldLine(t, app)
+			if len(merges(h)) != 0 || !strings.Contains(line, unclaimedWhy) || !strings.Contains(line, tc.want) || strings.Contains(line, tc.lack) {
+				t.Fatalf("held line %q, want %q and not %q", line, tc.want, tc.lack)
+			}
+			if !isUnclaimedWhy(line[strings.Index(line, unclaimedWhy):]) {
+				t.Error("isUnclaimedWhy doesn't tell it")
+			}
+		})
 	}
 }

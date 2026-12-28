@@ -278,7 +278,7 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// made a key behind a claim here (#5172). Nothing is marked tried:
 		// once the description names a claimed task, the next check merges.
 		if s.unclaimedAgentPull(ctx, ans) {
-			s.holdMerge(ans, cmpOr(unclaimedNamedWhy(ans.tasks), unclaimedWhyFor(ctx, s.Router, ans.Repo)), time.Time{})
+			s.holdMerge(ans, cmpOr(unclaimedNamedWhy(ans.tasks), unclaimedWhyFor(ctx, s.Router, ans.Repo))+s.landNext(ctx, ans.Repo, cfg), time.Time{})
 		}
 		return errOwnHeld
 	}
@@ -696,7 +696,24 @@ func unclaimedNamedWhy(tasks []string) string {
 
 // isUnclaimedWhy says whether why is any wording of unclaimedWhy.
 func isUnclaimedWhy(why string) bool {
-	return why == unclaimedWhy || why == unclaimedTrackerWhy || strings.HasPrefix(why, unclaimedNamedStart)
+	return strings.HasPrefix(why, unclaimedWhy) || strings.HasPrefix(why, unclaimedTrackerWhy) || strings.HasPrefix(why, unclaimedNamedStart)
+}
+
+// landNext is what the unclaimed hold says after any of its wordings: the
+// landing label merges it with no task (#1564), or where to turn landing on
+// while it is off. "" where neither can be done: merging is off, or the merge
+// rules are locked above the repository.
+func (s *Server) landNext(ctx context.Context, repo string, cfg config.Config) string {
+	if _, elsewhere, _ := actsElsewhere(s, repo); elsewhere || !cfg.Merging.Enabled {
+		return ""
+	}
+	if label := s.landLabelOf(ctx, repo, cfg); label != "" {
+		return ` Or add the label "` + label + `", from an account with write access: Mergepace then merges it with no task.`
+	}
+	if h := s.mergeHoldOf(ctx, repo); s.Settings == nil || h.unread || h.lock != nil || h.stricter {
+		return ""
+	}
+	return ` Or have an admin turn on "Land pull requests that have no task" (Merging, under Who merges): a label is then enough.`
 }
 
 // unclaimedWhyFor is the unclaimed hold's wording for repo: the tracker's
