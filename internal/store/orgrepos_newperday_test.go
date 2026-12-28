@@ -18,7 +18,7 @@ import (
 func TestNewOrgsPerDay(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
-	db.SetOrgLimits(orglimits.ForServer(config.OrgLimits{NewOrgsPerDay: capOf(2)}, false))
+	db.SetOrgLimits(orglimits.ForServer(config.OrgLimits{NewOrgsPerDay: capOf(2)}, false).WithSupport("mailto:help@example.com"))
 	ctx := context.Background()
 	now := time.Date(2026, 11, 13, 15, 0, 0, 0, time.UTC)
 	yesterday := now.Add(-24 * time.Hour)
@@ -36,7 +36,7 @@ func TestNewOrgsPerDay(t *testing.T) {
 	}
 	// A third new organization today is refused, words exactly.
 	err := take("c/one", now)
-	if fe := fullOf(err); fe == nil || fe.Kind != orglimits.NewOrgsPerDay || err.Error() != "The beta is full today, try tomorrow." {
+	if fe := fullOf(err); fe == nil || fe.Kind != orglimits.NewOrgsPerDay || err.Error() != "No more new workspaces today. Try again tomorrow. If it can't wait, write to help@example.com." {
 		t.Fatalf("third new organization: %v", err)
 	}
 	if _, err := db.CheckRepoAt(ctx, "c/two", now); fullOf(err) == nil || fullOf(err).Kind != orglimits.NewOrgsPerDay {

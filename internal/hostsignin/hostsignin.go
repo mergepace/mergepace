@@ -62,6 +62,7 @@ type Host struct {
 	ID    string // its config ID, as every stored key names it
 	Title string // its name on screen
 	URL   string // its address: the issuer its identities are kept under
+	Early bool   // not open to everyone yet (config.HostEntry.Early)
 	Flow  oauthclient.Config
 	// Identity reads who signed in with an access token.
 	Identity func(ctx context.Context, accessToken string) (oauthclient.Identity, error)

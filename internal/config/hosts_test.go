@@ -28,6 +28,13 @@ func TestHostsListed(t *testing.T) {
 	if len(hs) != 2 || hs[1].ID != "gitlab.com" || hs[1].URL != "https://GitLab.com" || hs[1].SecretEnv != "GL_SECRET" {
 		t.Fatalf("%+v", hs)
 	}
+	if hs[1].Early {
+		t.Error("a host is early without saying so")
+	}
+	early, err := hostsParse("hosts:\n  - kind: gitlab\n    url: https://gitlab.com\n    app_id: abc\n    secret_env: GL_SECRET\n    early: true\n")
+	if err != nil || !early.Hosts()[0].Early {
+		t.Errorf("early: true read as %+v, %v", early.Hosts(), err)
+	}
 	// Listing only gitlab leaves github.com unusable.
 	c, err = hostsParse("hosts:\n  - kind: gitlab\n    url: https://gl.example.com\n    app_id: a\n    secret_env: S\n")
 	if err != nil || len(c.Hosts()) != 1 || c.Hosts()[0].Kind != "gitlab" {
@@ -54,6 +61,8 @@ func TestHostsRefused(t *testing.T) {
 		"unknown key":           {"hosts:\n  - kind: github\n    colour: red\n", "isn't a host setting"},
 		"url with login":        {"hosts:\n  - kind: github\n    url: https://me:pw@git.example.com\n", "no login"},
 		"oauth on github":       {"hosts:\n  - kind: github\n    app_id: a\n", "don't apply"},
+		"early on github":       {"hosts:\n  - kind: github\n    early: true\n", "don't apply"},
+		"early not yes or no":   {"hosts:\n  - kind: gitlab\n    url: https://gl.example.com\n    app_id: a\n    secret_env: S\n    early: soon\n", "soon"},
 	} {
 		_, err := hostsParse(tc.body)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

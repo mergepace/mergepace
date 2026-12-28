@@ -4,7 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 )
 
 // Someone coming from the website sees what follows sign-in, beside the
@@ -39,8 +41,53 @@ func TestSignInSaysWhatHappensNext(t *testing.T) {
 	if strings.Index(page, "What happens next") < strings.Index(page, "Sign in with GitHub") {
 		t.Error("the steps come before the sign-in buttons")
 	}
-	// A host that can open repositories has no line under it.
+	// Each button says which account it uses, under it.
+	for _, title := range []string{"GitHub", "Forge", "Other"} {
+		_, under, ok := strings.Cut(page, ">Sign in with "+title+"</a>")
+		line := strings.Index(under, "Uses your "+title+" account.")
+		if !ok || line < 0 || strings.Contains(under[:line], "Sign in with") {
+			t.Errorf("no line of its own under Sign in with %s:\n%s", title, page)
+		}
+	}
+	// A host that can open repositories says nothing about them.
 	if page := render(signinData{GitHub: true, Hosts: []hostsignin.MarkedButton{{Button: hostsignin.Button{Title: "Forge", Href: "/x"}}}}); strings.Contains(page, "can't open repositories on") {
 		t.Errorf("a line under a host that can open repositories:\n%s", page)
+	}
+}
+
+// A host the server's file marks early has no button: only a link under the
+// buttons, for people who signed in with it before.
+func TestSignInHidesAHostThatIsNotOpenYet(t *testing.T) {
+	t.Parallel()
+	sealer, err := secret.NewSealer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, early := range []bool{false, true} {
+		site, _, _ := signinAppWith(t, fakeOAuth(t), func(app *Server, a *auth.Sessions) {
+			a.UseDatabase(func() auth.Backend { return sharedDB(t) }, sealer)
+			in := forgeSignIn(t, a)
+			in.Hosts[0].Early = early
+			app.MoreSignIns.Hosts = in
+		})
+		c := noFollowT(t)
+		_, page := get(t, c, site.URL+"/login?next=%2Fconnect")
+		button := strings.Contains(page, `class="button host"`)
+		link := strings.Contains(page, `Signed in with Forge before? <a href="/login/host/forge.example?next=%2Fconnect">Sign in with Forge</a>`)
+		if button == early || link != early || strings.Contains(page, "Uses your Forge account.") == early {
+			t.Errorf("early %v: button %v, link %v:\n%s", early, button, link, page)
+		}
+		if early && strings.Index(page, "Signed in with Forge before?") < strings.Index(page, "Sign in with GitHub</a>") {
+			t.Error("the link comes before the buttons")
+		}
+		// The link starts the sign-in as the button does.
+		resp, err := c.Get(site.URL + "/login/host/forge.example?next=%2Fconnect")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if !strings.HasPrefix(resp.Header.Get("Location"), "https://forge.example/authorize") {
+			t.Errorf("early %v: the sign-in goes to %q", early, resp.Header.Get("Location"))
+		}
 	}
 }

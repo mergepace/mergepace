@@ -268,7 +268,7 @@ func (db *DB) newOrgRoom(ctx context.Context, q queryRower, org string, now time
 		return err
 	}
 	if !known && today >= c {
-		return &orglimits.FullError{Org: org, Kind: orglimits.NewOrgsPerDay, Cap: c}
+		return &orglimits.FullError{Org: org, Kind: orglimits.NewOrgsPerDay, Cap: c, Support: db.limits().Support()}
 	}
 	return nil
 }
