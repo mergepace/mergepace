@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -80,9 +79,7 @@ func TestLivePageShowsOnlyItsOwnChanges(t *testing.T) {
 func TestLivePageWhileItsStartIsNotKnown(t *testing.T) {
 	t.Parallel()
 	w, publish, made := reusedNameSite(t)
-	unknown := &github.RepoIDs{FetchCreated: func(context.Context, string, string) (string, time.Time, error) {
-		return "", time.Time{}, errors.New("unreachable")
-	}}
+	unknown := unknownCreated(t)
 	unknown.Set("acme/app", "42") // as a webhook says, without its creation time
 	w.App.RepoIDs = unknown
 	at := w.App.Now()
