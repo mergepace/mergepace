@@ -161,17 +161,26 @@ func (s *Server) run(j *job) {
 	s.loadReplayList(ctx, j.Repo, cache)
 	// One adapter for both reads: it remembers the repository's ID, which
 	// the changed-files reads ask by.
-	host := githubhost.NewAdapter(s.GitHub, "github", s.webBase(), "")
+	var host replay.Host = githubhost.NewAdapter(s.GitHub, "github", s.webBase(), "")
+	title := s.wordsOf(j.Repo).Title
+	if sourceElsewhere(s.Router, j.Repo) != nil {
+		own, ok := s.hostFor(j.Repo).(replay.Host)
+		if !ok {
+			set(func() { j.Err, j.Done, j.Ended = readfail.Unknown, true, s.Now() })
+			return
+		}
+		host = own
+	}
 	data, err := cache.Basics(ctx, host, owner, name, from, to, func(msg string) { s.mu.Lock(); j.Progress = msg; s.mu.Unlock(); s.share(j, false) })
 	if err != nil {
 		s.Log.Error("replay", "repo", j.Repo, "err", err)
-		msg := readfail.Text(ctx, err, host.Info().Title)
+		msg := readfail.Text(ctx, err, title)
 		if errors.Is(err, codehost.ErrNotFound) {
 			msg = "Repository not found, or Mergepace has no access to it."
 		}
 		var refused *codehost.RefusedError
 		if errors.As(err, &refused) {
-			msg = "GitHub refused to read this repository: " + strings.TrimRight(refused.Message, ". ") + ". Ask an organization owner to allow Mergepace."
+			msg = title + " refused to read this repository: " + strings.TrimRight(refused.Message, ". ") + ". Ask an organization owner to allow Mergepace."
 		}
 		set(func() { j.Err, j.Done, j.Ended = msg, true, s.Now() })
 		return

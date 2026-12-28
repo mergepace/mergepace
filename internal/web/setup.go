@@ -685,9 +685,11 @@ const putOffRequired = setupcheck.KeyRequired
 // setupData is the Setup page.
 type setupData struct {
 	uiMsg
-	Repo     string
-	Checked  time.Time
-	Ready    bool // a check has finished
+	Repo    string
+	Checked time.Time
+	Ready   bool // a check has finished
+	// Away is the host of a repository Setup can't check, "" for the others.
+	Away     string
 	NoApp    bool // no runner: Mergepace has no GitHub App
 	CanEdit  bool
 	Headline string // the heading while nothing is left (Heading)
@@ -1008,6 +1010,9 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		for i := range list {
 			list[i].Repo = repo
 		}
+	}
+	if own := hostInfo(s.Router, repo); own != nil && !sd.Ready {
+		sd.Away, sd.Error = own.Title, ""
 	}
 	usagePrimary(&sd)
 	if sd.Ready {
@@ -1721,6 +1726,10 @@ func (d *setupData) NoAppCard() *uiStatus {
 // NotReadyCard is Setup before its first check has finished, or the
 // problem that stopped it.
 func (d *setupData) NotReadyCard() *uiStatus {
+	if d.Away != "" {
+		return &uiStatus{Title: "Setup can't check " + d.Away + " yet",
+			Text: "Nothing is wrong: tasks, reviews and merging work here without it. What to set on " + d.Away + " by hand is on the Merging page, under Enforced on " + d.Away + "."}
+	}
 	if d.Error != "" {
 		return &uiStatus{Tone: toneBad, Title: "Setup", Text: d.Error}
 	}

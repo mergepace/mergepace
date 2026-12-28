@@ -208,7 +208,11 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		word("Open")
 		if s.Setup != nil {
 			st, known := s.frameSetupState(ctx, sp.repo)
-			yoursettings.Setup(known, st.Count).Put(row)
+			say := yoursettings.Setup(known, st.Count)
+			if own := hostInfo(s.Router, sp.repo); own != nil && !known {
+				say = yoursettings.Say{Value: "Not yet", Line: "Mergepace can't check " + own.Title + " yet. Everything else works without it."}
+			}
+			say.Put(row)
 		}
 	case "data":
 		word("Download")

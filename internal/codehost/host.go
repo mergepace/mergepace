@@ -33,7 +33,11 @@ type Info struct {
 	// for the line that says CI had no runner ("on X-hosted runners check
 	// …"). Empty when the host has none.
 	BillingHint string
-	Nouns       Nouns
+	// RequireCheck is how a person has the host hold a merge until
+	// Mergepace's check passes, step by step, on a host Mergepace can't ask
+	// itself. Empty when Mergepace asks it.
+	RequireCheck string
+	Nouns        Nouns
 }
 
 // Nouns are a host's own words for what the core calls a change, an
@@ -87,6 +91,7 @@ type Repo struct {
 	DefaultBranch string
 	Visibility    Visibility
 	WebURL        string
+	Created       time.Time // zero when the host doesn't say
 }
 
 // ChangeState is where a change stands.
@@ -630,6 +635,16 @@ type HeadMove struct {
 	OnBase map[string]bool
 	// ApprovedDiff and HeadDiff are each commit's own changes.
 	ApprovedDiff, HeadDiff OwnDiff
+}
+
+// AlertReader is the optional read of a repository's security alerts. A host
+// without it, or one whose plan has no such list, can't tell: the merge rules
+// then go on as if one were open.
+type AlertReader interface {
+	// OpenAlerts is 0 when no alert of repoID is open, and more when any is:
+	// the count may stop at the first one. ErrUnsupported when the host shows
+	// no list for it.
+	OpenAlerts(ctx context.Context, repoID string) (int, error)
 }
 
 // HeadMover is the optional read of how a change's head moved from an

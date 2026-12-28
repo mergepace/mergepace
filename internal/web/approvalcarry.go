@@ -116,7 +116,7 @@ func (s *Server) carriedOver(ctx context.Context, repo string, pr int, head stri
 	if c.base == "" || !mergequeue.FullSHA(head) || !mergequeue.FullSHA(c.baseSHA) {
 		return "", false
 	}
-	if s.Approvals.Carries() == nil || sourceElsewhere(s.Router, repo) != nil { // how a head moved is read from the main host
+	if s.Approvals.Carries() == nil {
 		return "", false
 	}
 	approved, found, err := s.Approvals.NewestApproved(ctx, repo, pr, c.base, head)
@@ -126,7 +126,7 @@ func (s *Server) carriedOver(ctx context.Context, repo string, pr int, head stri
 		}
 		return "", false
 	}
-	host := s.revertHost()
+	host := s.hostFor(repo)
 	if host == nil {
 		return "", false
 	}

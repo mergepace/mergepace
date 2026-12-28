@@ -1,16 +1,23 @@
 # GitLab
 
-Mergepace can read your work on GitLab: gitlab.com or a server your
-company runs. This page says what to type and what Mergepace reads and
-checks.
+Mergepace works with repositories on GitLab: gitlab.com or a server your
+company runs. This page says what to type, what works there and what
+Mergepace reads and checks.
 
-> GitLab is being added in steps. Mergepace can read repositories,
-> merge requests, pipelines, approvals and comments, check the secret
-> on GitLab's webhooks, and merge a merge request at the exact commit it
-> checked, and list the groups you can connect and their repositories.
-> Sign-in with GitLab, the "Connect a GitLab group" screen and switching
-> merging on come in later steps, so there is nothing to switch on in
-> Mergepace yet.
+> GitLab is new here. You can sign in with it, connect a group, hand out
+> tasks, have merge requests reviewed and merged by your rules, undo a merge
+> and read the Report. On mergepace.com the GitLab sign-in button isn't shown
+> yet: sign in with GitHub, then link your GitLab account in **Settings**,
+> under **How you sign in**.
+
+## What doesn't work there yet
+
+- Setup can't check a repository on GitLab, so it lists no steps.
+- Changes merge one at a time: there are no merge trains.
+- Mergepace starts no agent from GitLab CI, and doesn't bring a merge
+  request's branch up to date with `main` by itself.
+- GitLab's own issues become tasks only with a token, as a tracker
+  ([GitLab issues](../tasks/gitlab.md)). Mergepace's own task list works.
 
 ## How to connect
 
@@ -79,10 +86,33 @@ never takes it as merged.
 ## The merge check
 
 Mergepace posts its check as the commit status `mergepace` on the head
-commit, one per commit. A project can require it (Ultimate: an external
-status check; other tiers by hand). Setup names **GitLab Ultimate** as the
-plan it needs. It doesn't link to the group's billing page yet. The
+commit, one per commit. It is part of the merge request's pipeline. The
 connection needs `api` for it.
+
+To have GitLab refuse a merge your rules don't allow, on any plan:
+
+1. Open the project's **Settings → Merge requests**.
+2. Under **Merge checks**, tick **Pipelines must succeed**.
+3. Press **Save changes**.
+
+Until Mergepace's check passes, the pipeline still runs, so GitLab holds the
+merge. Mergepace can't see or change this setting: Merging shows the same
+steps under **Enforced on GitLab**. Someone who may push to `main` directly
+still can: that is under **Settings → Repository → Protected branches**.
+
+## Security alerts
+
+Mergepace reads the project's vulnerability report. One that was detected or
+confirmed, and not dismissed or resolved since, counts as an open alert: then
+every change needs a reviewer. GitLab has the report on its Ultimate plan
+only. Where Mergepace can't read it, it can't tell whether an alert is open,
+so every change needs a reviewer there too.
+
+## History
+
+Mergepace shows what happened in a repository from the time GitLab says the
+project was created. Events from before that belong to an older project that
+had the same name.
 
 ## A starter test run
 

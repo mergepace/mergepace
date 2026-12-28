@@ -318,7 +318,7 @@ func TestConnectAGroup(t *testing.T) {
 		t.Errorf("by %+v, made %+v", s.by, s.made)
 	}
 	s.read(t, w.Header().Get("Location"))
-	if s.view.Done != "top is connected, with 2 repositories. Mergepace can't hand out work there yet." || s.view.Groups[1].Repos != 2 {
+	if s.view.Done != "top is connected, with 2 repositories. Next: open one below and add its first task." || s.view.Groups[1].Repos != 2 {
 		t.Errorf("after: %q %+v", s.view.Done, s.view.Groups)
 	}
 	if want := []Link{{"top/sub/app", "/r/forge.example:top/sub:app/today"}, {"top/web", "/r/forge.example:top/web/today"}}; !slices.Equal(s.view.Groups[1].Open, want) || s.view.Groups[0].Open != nil {

@@ -38,7 +38,7 @@ func mainEpisodes(ctx context.Context, s *Server, repo string, from time.Time) [
 	if s.Events != nil {
 		evs = append(evs, s.Events.KeptLonger(repo)...)
 	}
-	since, _ := s.RepoIDs.HistorySince(repo)
+	since, _ := HistorySince(s, repo)
 	return stats.MainRedEpisodes(events.KeepSince(evs, func(e events.Event) time.Time { return e.At }, since), now)
 }
 

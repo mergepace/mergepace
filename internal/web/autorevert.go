@@ -90,10 +90,11 @@ func (s *Server) autoRevert(ctx context.Context, repo string, red events.Event) 
 	commit := autoRevertCommit(red.Detail)
 	n := red.PR
 	if n <= 0 || commit == "" {
-		s.autoRevertSkipped(repo, red, "Mergepace couldn't tell which pull request's merge broke main, so it undid nothing.")
+		s.autoRevertSkipped(repo, red, "Mergepace couldn't tell which "+s.wordsOf(repo).Nouns.Change+"'s merge broke main, so it undid nothing.")
 		return
 	}
-	ref := "#" + strconv.Itoa(n)
+	words := s.wordsOf(repo).Nouns
+	ref := words.ChangeRef(n)
 	if why := s.autoRevertTurns(repo, red); why != "" {
 		s.autoRevertSkipped(repo, red, why)
 		return
@@ -108,10 +109,10 @@ func (s *Server) autoRevert(ctx context.Context, repo string, red events.Event) 
 		return
 	}
 	if later := s.mergedAfterMerge(repo, n, v.Merged); later > 0 {
-		s.autoRevertSkipped(repo, red, "#"+strconv.Itoa(later)+" merged after "+ref+", so Mergepace didn't undo "+ref+" by itself.")
+		s.autoRevertSkipped(repo, red, words.ChangeRef(later)+" merged after "+ref+", so Mergepace didn't undo "+ref+" by itself.")
 		return
 	}
-	host := s.revertHost()
+	host := s.hostFor(repo)
 	rv, can := host.(codehost.Reverter)
 	if !can {
 		s.autoRevertSkipped(repo, red, undoUnsupported(v.Host))
@@ -172,7 +173,7 @@ func (s *Server) autoRevert(ctx context.Context, repo string, red events.Event) 
 		s.mu.Unlock()
 	}
 	if s.labelsOn(ctx, repo) {
-		s.labelRevert(ctx, repo, revert)
+		s.labelRevert(ctx, host, repo, revert)
 	}
 	s.Events.Add(events.Event{At: s.Now(), Repo: repo, Kind: events.AutoReverted, PR: n, Detail: strconv.Itoa(revert)})
 	s.Log.Info("undo after main breaks", "repo", repo, "pr", n, "revert", revert)
@@ -201,6 +202,7 @@ func autoRevertKey(host codehost.Host, repoID string) string {
 // main_red too), main passes again (a newer turn), or red isn't among the
 // turns (fail closed).
 func (s *Server) autoRevertTurns(repo string, red events.Event) string {
+	ref := s.wordsOf(repo).Nouns.ChangeRef(red.PR)
 	turns := mainTurns(s.Events, repo) // newest first
 	for i, e := range turns {
 		if e.Kind != red.Kind || !e.At.Equal(red.At) || e.Detail != red.Detail || e.PR != red.PR {
@@ -208,13 +210,13 @@ func (s *Server) autoRevertTurns(repo string, red events.Event) string {
 		}
 		switch {
 		case i > 0:
-			return "Tests pass on main again, so Mergepace didn't undo #" + strconv.Itoa(red.PR) + "."
+			return "Tests pass on main again, so Mergepace didn't undo " + ref + "."
 		case i+1 < len(turns) && turns[i+1].Kind == events.MainRed:
-			return "Tests were already failing on main before #" + strconv.Itoa(red.PR) + " merged, so Mergepace didn't undo it."
+			return "Tests were already failing on main before " + ref + " merged, so Mergepace didn't undo it."
 		}
 		return ""
 	}
-	return "Mergepace couldn't tell whether tests passed on main before #" + strconv.Itoa(red.PR) + " merged, so it didn't undo it."
+	return "Mergepace couldn't tell whether tests passed on main before " + ref + " merged, so it didn't undo it."
 }
 
 // mergedAfterMerge is a pull request other than n merged in repo after at (n's
@@ -302,7 +304,7 @@ func (s *Server) ownRevertFixesMain(ctx context.Context, repo string, pr int) bo
 	if red.PR <= 0 || commit == "" || !s.autoRevertedAs(repo, red, pr) {
 		return false
 	}
-	host := s.revertHost()
+	host := s.hostFor(repo)
 	if host == nil {
 		return false
 	}

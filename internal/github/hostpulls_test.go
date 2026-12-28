@@ -65,6 +65,32 @@ func (a *away) AheadOf(_ context.Context, base, head string) (codehost.Ahead, er
 	return codehost.Ahead{Commits: []string{"c"}, Files: []string{"a.go"}, Complete: true}, nil
 }
 
+// withAlerts is away on a host with a list of security alerts.
+type withAlerts struct {
+	away
+	open int
+	err  error
+}
+
+func (a *withAlerts) OpenAlerts(context.Context) (int, error) { return a.open, a.err }
+
+// A host that lists security alerts says how many are open; one that has no list
+// isn't one without alerts.
+func TestAlertsOfAnotherHost(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		repo withAlerts
+		want error
+	}{
+		"none": {repo: withAlerts{}}, "one": {repo: withAlerts{open: 1}},
+		"no list": {withAlerts{err: codehost.ErrUnsupported}, ErrNoAccess}, "not found": {withAlerts{err: codehost.ErrNotFound}, ErrNoAccess},
+	} {
+		if n, err := NewHostPulls(&c.repo).OpenSecurityAlerts(context.Background(), "", ""); n != c.repo.open || !errors.Is(err, c.want) {
+			t.Errorf("%s: %d, %v", name, n, err)
+		}
+	}
+}
+
 func TestPullsOfAnotherHost(t *testing.T) {
 	t.Parallel()
 	ctx, conflicts := context.Background(), true

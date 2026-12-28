@@ -68,10 +68,11 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	}
 	none := &fixFindings{Note: noFixFindingsNote}
 	owner, name, ok := strings.Cut(st.Repo, "/")
-	if s.GitHub == nil || !ok {
+	away := sourceElsewhere(s.Router, st.Repo) != nil
+	if s.GitHub == nil && !away || !ok {
 		return none
 	}
-	host := s.GitHub
+	host := pullReads(s, st.Repo)
 	pull, err := host.GetPull(ctx, owner, name, st.PR)
 	if err != nil {
 		s.Log.Warn("start_info: reading the pull request", "repo", st.Repo, "pr", st.PR, "err", err)
@@ -111,7 +112,7 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 		if l == strings.ToLower(pull.User.Login) {
 			continue // the author's own text is not a reviewer's
 		}
-		ok, ranOut := s.findingsWriter(ctx, owner, name, r.Login, &lookups)
+		ok, ranOut := s.findingsWriter(ctx, host, owner, name, r.Login, &lookups)
 		if ranOut {
 			break
 		}
@@ -119,8 +120,11 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 			continue
 		}
 		out := &fixFindings{Note: fixFindingsNote, Reviewer: r.Login, Body: cutRunes(strings.TrimSpace(r.Body), reviewBodyMax)}
+		if away { // its review has a text only; its comments are the change's own
+			return out
+		}
 		id, _ := strconv.ParseInt(r.ID, 10, 64)
-		comments, err := host.PullReviewComments(ctx, owner, name, st.PR, id)
+		comments, err := s.GitHub.PullReviewComments(ctx, owner, name, st.PR, id)
 		if err != nil {
 			s.Log.Warn("start_info: reading the review's comments", "repo", st.Repo, "pr", st.PR, "err", err)
 			return none
@@ -135,7 +139,7 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	}
 	// Reviewer agents ask by comment ("Review on <head>: Request changes"),
 	// which the dispatch decision counts as well (changeRequest).
-	if out := s.commentFindings(ctx, owner, name, st.PR, head, named, &lookups); out != nil {
+	if out := s.commentFindings(ctx, host, owner, name, st.PR, head, named, &lookups); out != nil {
 		return out
 	}
 	return none
