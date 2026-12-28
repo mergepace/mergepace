@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/message"
 )
 
@@ -49,6 +51,8 @@ type undoView struct {
 	// PR is the merge to undo; Host the code host's name.
 	PR   int
 	Host string
+	// words are the host's for its changes ("pull request", "#12").
+	words codehost.Nouns
 	// Merged and Rule are from its saved audit entry: when Mergepace
 	// merged it and the rule that allowed it ("" when not kept).
 	Merged time.Time
@@ -63,6 +67,10 @@ type undoView struct {
 	// Why is the pull request's why page, linked as "Why it merged".
 	Why string
 }
+
+// Change is the host's word for a change; Ref is change n as the host writes it.
+func (v *undoView) Change() string   { return v.words.Change }
+func (v *undoView) Ref(n int) string { return cmp.Or(v.words.ChangePrefix, "#") + strconv.Itoa(n) }
 
 func (s *Server) undoRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/undo/{n}", s.ui(s.undoPage))
@@ -118,7 +126,7 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 		s.renderUndo(w, r, repo, v, v.Refused, http.StatusConflict)
 		return
 	}
-	host := s.revertHost()
+	host := s.hostFor(repo)
 	rv, can := host.(codehost.Reverter)
 	if !can {
 		s.renderUndo(w, r, repo, v, undoUnsupported(v.Host), http.StatusUnprocessableEntity)
@@ -128,7 +136,7 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.undoing[key] {
 		s.mu.Unlock()
-		s.renderUndo(w, r, repo, v, "Mergepace is already undoing #"+strconv.Itoa(n)+". Reload this page in a moment to see its revert.", http.StatusConflict)
+		s.renderUndo(w, r, repo, v, "Mergepace is already undoing "+v.Ref(n)+". Reload this page in a moment to see its revert.", http.StatusConflict)
 		return
 	}
 	if s.undoing == nil {
@@ -149,11 +157,11 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 	// server copy) opens the only revert.
 	repoID, taken, commit := "", "", ""
 	if s.AutoReverts != nil {
-		repoID, commit, taken = s.undoTake(ctx, host, repo, n)
+		repoID, commit, taken = s.undoTake(ctx, host, repo, n, v.Ref(n))
 		if taken != "" {
 			code := http.StatusServiceUnavailable
 			if taken == undoTakenBefore {
-				taken, code = "Mergepace already tried to undo #"+strconv.Itoa(n)+". Reload this page in a moment to see its revert. If none shows, revert #"+strconv.Itoa(n)+" on "+v.Host+".", http.StatusConflict
+				taken, code = "Mergepace already tried to undo "+v.Ref(n)+". Reload this page in a moment to see its revert. If none shows, revert "+v.Ref(n)+" on "+v.Host+".", http.StatusConflict
 			}
 			s.renderUndo(w, r, repo, v, taken, code)
 			return
@@ -161,17 +169,17 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	revert, err := s.openRevert(ctx, host, rv, repoID, repo, n, undoBody(n, v, undoAskedBy(pagePauseBy(who))))
 	if err != nil {
-		code, msg := http.StatusBadGateway, "Couldn't reach "+v.Host+" just now, so nothing was undone. Try again in a minute, or revert #"+strconv.Itoa(n)+" on "+v.Host+"."
+		code, msg := http.StatusBadGateway, "Couldn't reach "+v.Host+" just now, so nothing was undone. Try again in a minute, or revert "+v.Ref(n)+" on "+v.Host+"."
 		if s.AutoReverts != nil {
 			// The take stays (a lost answer may have opened the revert), so
 			// a second press can't try again: say so.
-			msg = "Couldn't reach " + v.Host + " just now, so Mergepace can't tell whether the revert of #" + strconv.Itoa(n) + " was opened. Look for it in the pull requests on " + v.Host + ". If there is none, revert #" + strconv.Itoa(n) + " on " + v.Host + "."
+			msg = "Couldn't reach " + v.Host + " just now, so Mergepace can't tell whether the revert of " + v.Ref(n) + " was opened. Look for it in the " + v.Change() + "s on " + v.Host + ". If there is none, revert " + v.Ref(n) + " on " + v.Host + "."
 		}
 		switch {
 		case errors.Is(err, codehost.ErrUnsupported):
 			code, msg = http.StatusUnprocessableEntity, undoUnsupported(v.Host)
 		case errors.Is(err, codehost.ErrNotFound):
-			code, msg = http.StatusForbidden, v.Host+" didn't let Mergepace open the revert: the app may lack write access to pull requests and code here. Revert #"+strconv.Itoa(n)+" on "+v.Host+"."
+			code, msg = http.StatusForbidden, v.Host+" didn't let Mergepace open the revert: the app may lack write access to "+v.Change()+"s and code here. Revert "+v.Ref(n)+" on "+v.Host+"."
 		}
 		s.Log.Warn("undo this merge: the code host didn't open the revert", "repo", repo, "pr", n, "err", err)
 		s.renderUndo(w, r, repo, v, msg, code)
@@ -183,7 +191,7 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.labelsOn(ctx, repo) {
-		s.labelRevert(ctx, repo, revert)
+		s.labelRevert(ctx, host, repo, revert)
 	}
 	s.Events.Add(events.Event{At: s.Now(), Repo: repo, Kind: events.MergeUndone, PR: n, Agent: who, Detail: strconv.Itoa(revert)})
 	s.Log.Info("undo this merge", "repo", repo, "pr", n, "revert", revert, "by", pagePauseBy(who))
@@ -202,8 +210,8 @@ const undoTakenBefore = "taken before"
 // the automatic revert or another press took it first, otherwise words
 // saying to try again (fail closed: whatever can't be read or saved
 // opens nothing).
-func (s *Server) undoTake(ctx context.Context, host codehost.Host, repo string, n int) (repoID, commit, problem string) {
-	again := "Mergepace couldn't check whether #" + strconv.Itoa(n) + " was undone before, so it undid nothing. Try again in a minute."
+func (s *Server) undoTake(ctx context.Context, host codehost.Host, repo string, n int, ref string) (repoID, commit, problem string) {
+	again := "Mergepace couldn't check whether " + ref + " was undone before, so it undid nothing. Try again in a minute."
 	info, err := host.Repo(ctx, repo)
 	if err != nil || info.ID == "" {
 		s.Log.Warn("undo this merge: couldn't read the repository on the code host", "repo", repo, "pr", n, "err", err)
@@ -228,15 +236,20 @@ func (s *Server) undoTake(ctx context.Context, host codehost.Host, repo string, 
 // undoMergeCommit is the commit pull request n's merge made (autoRevertCommit's form),
 // or "" when it can't be read.
 func (s *Server) undoMergeCommit(ctx context.Context, repo string, n int) string {
-	if s.GitHub == nil {
-		return ""
-	}
-	owner, name, _ := strings.Cut(repo, "/")
-	p, err := s.GitHub.GetPull(ctx, owner, name, n)
+	p, err := s.mergedPull(ctx, repo, n)
 	if err != nil {
 		return ""
 	}
 	return autoRevertCommit(p.MergeCommitSHA)
+}
+
+// mergedPull reads change n from repo's own host.
+func (s *Server) mergedPull(ctx context.Context, repo string, n int) (github.PullDetail, error) {
+	if s.GitHub == nil && sourceElsewhere(s.Router, repo) == nil {
+		return github.PullDetail{}, codehost.ErrUnsupported
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	return pullReads(s, repo).GetPull(ctx, owner, name, n)
 }
 
 // undoDone answers a press whose revert is open: over htmx the card naming
@@ -294,11 +307,12 @@ func (s *Server) hostBillingHint() string {
 // Mergepace merged it, Refused says so (fail closed: a merge Mergepace
 // can't show it made is never undone from here).
 func (s *Server) undoFacts(repo string, n int) *undoView {
-	v := &undoView{PR: n, Host: s.hostTitle(), Why: whyPRPath(repo, n)}
+	host := s.wordsOf(repo)
+	v := &undoView{PR: n, Host: host.Title, words: host.Nouns, Why: whyPRPath(repo, n)}
 	// Only this repository's own events count (#346): a new repository
 	// given an old name must not offer Undo from the old one's merge. While
 	// its creation time isn't known, nothing is offered (fail closed).
-	since, known := s.RepoIDs.HistorySince(repo)
+	since, known := HistorySince(s, repo)
 	if !known {
 		v.Refused = historyReading
 		return v
@@ -321,7 +335,7 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 			}
 		}
 	}
-	ref := "#" + strconv.Itoa(n)
+	ref := v.Ref(n)
 	switch {
 	case v.Revert != 0:
 	case merge == nil:
@@ -367,6 +381,30 @@ func (s *Server) revertHost() codehost.Host {
 	return q.host
 }
 
+// hostFor is repo's own code host: the main one, or for a repository elsewhere
+// its host with its group's connection, never the main one in its place. Nil
+// when it isn't connected.
+func (s *Server) hostFor(repo string) codehost.Host {
+	src := sourceElsewhere(s.Router, repo)
+	if src == nil {
+		return s.revertHost()
+	}
+	if own, ok := src.(interface{ Host() (codehost.Host, bool) }); ok {
+		if h, ok := own.Host(); ok {
+			return h
+		}
+	}
+	return nil
+}
+
+// wordsOf is what repo's own code host calls itself and its things.
+func (s *Server) wordsOf(repo string) codehost.Info {
+	if own := hostInfo(s.Router, repo); own != nil {
+		return *own
+	}
+	return codehost.Info{Title: s.hostTitle(), Nouns: codehost.Nouns{Change: "pull request", ChangeShort: "PR", ChangePrefix: "#"}}
+}
+
 // openRevert asks the code host to revert pull request n with body
 // (undoBody) and returns the revert's number. Both ways to undo a merge
 // go through it: the button and the revert Mergepace opens by itself
@@ -380,7 +418,7 @@ func (s *Server) openRevert(ctx context.Context, host codehost.Host, rv codehost
 		}
 		repoID = info.ID
 	}
-	c, err := rv.RevertChange(ctx, repoID, n, s.undoTitle(ctx, repo, n), body)
+	c, err := rv.RevertChange(ctx, repoID, n, s.undoTitle(ctx, repo, n, host.Info().Nouns), body)
 	if err != nil {
 		return 0, err
 	}
@@ -390,15 +428,11 @@ func (s *Server) openRevert(ctx context.Context, host codehost.Host, rv codehost
 	return c.Number, nil
 }
 
-// undoTitle is the revert's title: "Revert #N: <title>", or "Revert #N"
+// undoTitle is the revert's title: "Revert #N: <title>" in the host's words, or "Revert #N"
 // when the merged pull request's title can't be read.
-func (s *Server) undoTitle(ctx context.Context, repo string, n int) string {
-	title := "Revert #" + strconv.Itoa(n)
-	if s.GitHub == nil {
-		return title
-	}
-	owner, name, _ := strings.Cut(repo, "/")
-	p, err := s.GitHub.GetPull(ctx, owner, name, n)
+func (s *Server) undoTitle(ctx context.Context, repo string, n int, words codehost.Nouns) string {
+	title := "Revert " + cmp.Or(words.ChangePrefix, "#") + strconv.Itoa(n)
+	p, err := s.mergedPull(ctx, repo, n)
 	if err != nil {
 		return title
 	}
@@ -422,13 +456,14 @@ func undoBody(n int, v *undoView, by string) string {
 	if rule == "" {
 		rule = "not kept"
 	}
+	ref := v.Ref(n)
 	m := message.Message{
-		Why:    "Undoes #" + strconv.Itoa(n) + ", which broke `main`: tests passed before it merged and failed after.",
+		Why:    "Undoes " + ref + ", which broke `main`: tests passed before it merged and failed after.",
 		Next:   "merge this to get `main` working again, or close it if you fix it another way.",
 		Detail: []string{"Merged by Mergepace on " + v.Merged.UTC().Format("Mon 2 Jan, 15:04") + " UTC under \"" + rule + "\".", autoRevertLast},
 	}
 	if by != "" {
-		m.Why = "Undoes #" + strconv.Itoa(n) + ", merged by Mergepace. " + by + "."
+		m.Why = "Undoes " + ref + ", merged by Mergepace. " + by + "."
 		m.Next = "merge this to undo it, or close it to keep the change."
 		m.Detail = m.Detail[:1]
 	}
@@ -443,12 +478,16 @@ func undoAskedBy(by string) string {
 // labelRevert adds undoLabel to the revert, on a code host with labels. A
 // refusal (no "Issues: write" on GitHub) is logged: the body line still
 // marks the revert.
-func (s *Server) labelRevert(ctx context.Context, repo string, revert int) {
-	l, ok := s.revertHost().(codehost.Labeler)
+func (s *Server) labelRevert(ctx context.Context, host codehost.Host, repo string, revert int) {
+	l, ok := host.(codehost.Labeler)
 	if !ok {
 		return
 	}
-	id, err := s.checkRepoID(ctx, repo, false)
+	var id string
+	var err error
+	if sourceElsewhere(s.Router, repo) == nil { // one elsewhere knows its own
+		id, err = s.checkRepoID(ctx, repo, false)
+	}
 	if err == nil {
 		err = l.AddChangeLabel(ctx, id, revert, undoLabel)
 	}
@@ -462,7 +501,7 @@ func (s *Server) renderUndo(w http.ResponseWriter, r *http.Request, repo string,
 		http.Error(w, problem, code)
 		return
 	}
-	d := s.page(r, pageData{Title: "Undo #" + strconv.Itoa(v.PR) + " in " + repo, Repo: repo, Tab: tabToday, Undo: v, Error: problem, Help: undoHelp})
+	d := s.page(r, pageData{Title: "Undo " + v.Ref(v.PR) + " in " + repo, Repo: repo, Tab: tabToday, Undo: v, Error: problem, Help: undoHelp})
 	if s.renderHX(w, r, "undomerge", "undoblock", d) {
 		return
 	}

@@ -82,7 +82,11 @@ func (v *panelValues) Names() featurelist.Names {
 	if len(tools) > 3 {
 		few = strings.Join(tools[:2], ", ") + " and more"
 	}
-	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
+	host := hostName
+	if own := hostInfo(v.s.Router, v.sp.repo); own != nil {
+		host = own.Title
+	}
+	return featurelist.Names{Host: host, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
 }
 
 // panelRoutes adds the panels of repositories and the person;

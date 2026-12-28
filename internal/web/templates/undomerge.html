@@ -9,13 +9,13 @@
   <h2 id="undo-title">Undo this merge</h2>
   {{if $.Error}}<p class="error" role="alert">{{$.Error}}</p>{{end}}
   {{if .Revert}}
-  <p role="status">Mergepace asked {{.Host}} to undo <a href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">#{{.PR}}</a>: <a href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">#{{.Revert}}</a> reverts it. It goes through the merge rules like any change.</p>
-  <p class="actions"><a class="button primary" href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">Open #{{.Revert}} on {{.Host}} ↗</a></p>
+  <p role="status">Mergepace asked {{.Host}} to undo <a href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">{{.Ref .PR}}</a>: <a href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">{{.Ref .Revert}}</a> reverts it. It goes through the merge rules like any change.</p>
+  <p class="actions"><a class="button primary" href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">Open {{.Ref .Revert}} on {{.Host}} ↗</a></p>
   {{else if .Refused}}
   {{if not $.Error}}<p>{{.Refused}}</p>{{end}}
-  <p class="actions"><a class="button" href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">Open #{{.PR}} on {{.Host}} ↗</a></p>
+  <p class="actions"><a class="button" href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">Open {{.Ref .PR}} on {{.Host}} ↗</a></p>
   {{else}}
-  <p>Undo <a href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">#{{.PR}}</a>? Mergepace asks {{.Host}} to open a pull request that reverts it. It goes through the merge rules like any change.</p>
+  <p>Undo <a href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">{{.Ref .PR}}</a>? Mergepace asks {{.Host}} to open a {{.Change}} that reverts it. It goes through the merge rules like any change.</p>
   <p class="hint">Mergepace merged it {{when .Merged}}{{with .Rule}} under rule {{.}}{{end}}.</p>
   {{if .CanUndo}}
   <form method="post" action="/r/{{$.Repo}}/undo/{{.PR}}" hx-post="/r/{{$.Repo}}/undo/{{.PR}}" hx-target="#undo" hx-swap="outerHTML" hx-sync="this:drop">

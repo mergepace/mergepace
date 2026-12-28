@@ -111,6 +111,9 @@ func (*Adapter) Spec() integration.Spec { return Spec() }
 func (a *Adapter) Info() codehost.Info {
 	return codehost.Info{
 		ID: a.id, Kind: Name, BaseURL: a.base, Title: "GitLab",
+		RequireCheck: "1. On GitLab, open the project's Settings → Merge requests.\n" +
+			"2. Under Merge checks, tick Pipelines must succeed.\n" +
+			"3. Press Save changes. Mergepace's check is part of the merge request's pipeline, so GitLab refuses a merge until it passes.",
 		Nouns: codehost.Nouns{Change: "merge request", ChangeShort: "MR", ChangePrefix: "!", Organization: "group", CI: "pipelines", UpdateBranch: "Rebase source branch"},
 	}
 }
@@ -213,6 +216,7 @@ type project struct {
 	Visibility        string    `json:"visibility"`
 	WebURL            string    `json:"web_url"`
 	Namespace         namespace `json:"namespace"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // Repo reads a repository (a GitLab project) by its full path,
@@ -265,7 +269,7 @@ func (p project) repo(base, fallbackPath string, ownerID int64) codehost.Repo {
 	}
 	return codehost.Repo{
 		ID: strconv.FormatInt(p.ID, 10), OwnerID: strconv.FormatInt(ownerID, 10), Path: full,
-		DefaultBranch: p.DefaultBranch, Visibility: vis, WebURL: web,
+		DefaultBranch: p.DefaultBranch, Visibility: vis, WebURL: web, Created: p.CreatedAt,
 	}
 }
 

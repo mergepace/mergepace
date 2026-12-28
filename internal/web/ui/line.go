@@ -91,7 +91,7 @@ type MainBlock struct {
 
 // MergedPull is one of the newest merges.
 type MergedPull struct {
-	Number     int
+	Ref        string // as its code host writes it ("#12")
 	Title      string
 	Href, When string
 	// Full is the whole time, for the hover and a screen reader.

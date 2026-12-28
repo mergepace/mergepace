@@ -194,7 +194,9 @@ func answerMerging(s *Server, w http.ResponseWriter, r *http.Request, repo, id s
 func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	s, repo := v.s, v.sp.repo
 	f := merging.Facts{Enforce: merging.EnforceOf("", false, hostName)}
-	if s.checksOn() {
+	if own := hostInfo(s.Router, repo); own != nil {
+		f.Enforce = merging.EnforceAway(own.Title)
+	} else if s.checksOn() {
 		f.Enforce = merging.EnforceOf(s.requireState(ctx, repo), true, hostName)
 		if s.checkRefused(repo) {
 			f.Enforce = merging.CheckRefused(hostName)
@@ -663,6 +665,17 @@ func enforcePanel(s *Server, r *http.Request, repo string, now merging.Enforce, 
 	}
 	if now.Refused { // requiring it now would hold every merge
 		p.Second = &ui.Action{Label: "Check it again in Setup", Href: setupAt(repo) + "#setup-" + setupcheck.KeyPostCheck}
+		return
+	}
+	if own := hostInfo(s.Router, repo); own != nil { // Mergepace can't ask this host for it: a person does
+		if own.RequireCheck != "" {
+			p.Texts = []ui.PanelText{{Title: "How to turn it on", Text: own.RequireCheck}}
+		}
+		if h, ok := s.hostFor(repo).(codehost.Pages); ok {
+			if l, ok := h.PageLink(codehost.PageRepo, repo); ok {
+				p.Second = &ui.Action{Label: l.Text + " ↗", Href: l.URL}
+			}
+		}
 		return
 	}
 	link := &ui.Action{Label: "Open the rules on " + hostName + " ↗", Href: s.hostPage(codehost.PageRules, repo, s.repoURL(repo))}

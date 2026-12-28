@@ -170,6 +170,12 @@ func EnforceOf(state string, checks bool, host string) Enforce {
 	return Enforce{Value: "Needs fixing", Tone: ui.ToneWarn, Line: "The check is not tied to the Mergepace app, so another app can answer for it. Require it from Mergepace, then remove the old rule on " + host + "."}
 }
 
+// EnforceAway is the same for a repository on a host Mergepace can't ask, so
+// whether its check is required there isn't known.
+func EnforceAway(host string) Enforce {
+	return Enforce{Value: "Can't tell", Line: "Mergepace can't see whether " + host + " waits for its check. Open this for how to set it there."}
+}
+
 // BypassNarrows is what letting admins merge by hand does to a wider way
 // around the rule that they already have.
 const BypassNarrows = "If admins can already get around the rule for any change, this keeps them to merging pull requests: they can't push to the default branch directly any more."

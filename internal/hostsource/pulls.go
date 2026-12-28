@@ -101,6 +101,17 @@ func (r *Repo) Merge(ctx context.Context, number int, sha string) error {
 	return h.Merge(ctx, id, number, sha)
 }
 
+// OpenAlerts is 0 when no security alert of the repository is open.
+func (r *Repo) OpenAlerts(ctx context.Context) (int, error) {
+	return read(ctx, r, func(ctx context.Context, h Reader, id string) (int, error) {
+		a, ok := h.(codehost.AlertReader)
+		if !ok {
+			return 0, codehost.ErrUnsupported
+		}
+		return a.OpenAlerts(ctx, id)
+	})
+}
+
 // ReportCheck posts Mergepace's check on commit sha.
 func (r *Repo) ReportCheck(ctx context.Context, sha string, c codehost.Check) error {
 	ctx, h, id, err := r.open(ctx)
@@ -124,4 +135,83 @@ func (r *Repo) OpenedBy(ctx context.Context, number int, user int64) (bool, erro
 	}
 	accounts, err := store.LinkedAccounts(ctx, user, r.host)
 	return err == nil && slices.Contains(accounts, c.AuthorID), err
+}
+
+// Host is the repository's own host as its adapter, for what works on a
+// codehost.Host: it reads and changes this repository only, whatever ID or path
+// it is given, with its group's connection. The adapter's other calls have no
+// token, so they end in an error. False when the host isn't listed.
+func (r *Repo) Host() (codehost.Host, bool) {
+	h, ok := r.s.Hosts[r.host]
+	if !ok {
+		return nil, false
+	}
+	return ownHost{h, r}, true
+}
+
+type ownHost struct {
+	Reader
+	r *Repo
+}
+
+var (
+	_ codehost.Reverter  = ownHost{}
+	_ codehost.Labeler   = ownHost{}
+	_ codehost.HeadMover = ownHost{}
+)
+
+func (o ownHost) Repo(ctx context.Context, _ string) (codehost.Repo, error) { return o.r.About(ctx) }
+
+// PageLink links to page p of the repository on its host.
+func (o ownHost) PageLink(p codehost.Page, _ string) (codehost.Link, bool) {
+	if l, ok := o.Reader.(codehost.Pages); ok {
+		return l.PageLink(p, o.r.path)
+	}
+	return codehost.Link{}, false
+}
+
+func (o ownHost) ChangeFiles(ctx context.Context, _ string, number int) (codehost.Files, error) {
+	return ofChange(ctx, o.r, number, Reader.ChangeFiles)
+}
+
+func (o ownHost) ChangesBetween(ctx context.Context, _ string, from, to time.Time) ([]codehost.Change, error) {
+	return read(ctx, o.r, func(ctx context.Context, h Reader, id string) ([]codehost.Change, error) {
+		return h.ChangesBetween(ctx, id, from, to)
+	})
+}
+
+func (o ownHost) RunsBetween(ctx context.Context, _, branch string, from, to time.Time) ([]codehost.Run, error) {
+	return read(ctx, o.r, func(ctx context.Context, h Reader, id string) ([]codehost.Run, error) {
+		return h.RunsBetween(ctx, id, branch, from, to)
+	})
+}
+
+// onlySome makes a call that only some adapters have, C, on o's repository.
+func onlySome[C, T any](ctx context.Context, o ownHost, call func(ctx context.Context, h C, id string) (T, error)) (T, error) {
+	return read(ctx, o.r, func(ctx context.Context, h Reader, id string) (T, error) {
+		if can, ok := h.(C); ok {
+			return call(ctx, can, id)
+		}
+		var none T
+		return none, codehost.ErrUnsupported
+	})
+}
+
+func (o ownHost) RevertChange(ctx context.Context, _ string, number int, title, body string) (codehost.Change, error) {
+	return onlySome(ctx, o, func(ctx context.Context, h codehost.Reverter, id string) (codehost.Change, error) {
+		return h.RevertChange(ctx, id, number, title, body)
+	})
+}
+
+func (o ownHost) AddChangeLabel(ctx context.Context, _ string, number int, label string) error {
+	_, err := onlySome(ctx, o, func(ctx context.Context, h codehost.Labeler, id string) (struct{}, error) {
+		return struct{}{}, h.AddChangeLabel(ctx, id, number, label)
+	})
+	return err
+}
+
+func (o ownHost) ReadHeadMove(ctx context.Context, _, approved, head, base string) (codehost.HeadMove, error) {
+	return onlySome(ctx, o, func(ctx context.Context, h codehost.HeadMover, id string) (codehost.HeadMove, error) {
+		return h.ReadHeadMove(ctx, id, approved, head, base)
+	})
 }

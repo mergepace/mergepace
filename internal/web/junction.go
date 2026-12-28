@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -219,10 +220,14 @@ func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.
 	for i, x := range d.Merges {
 		list[i] = todayline.Merge(x)
 	}
+	words := codehost.Nouns{ChangePrefix: "#"}
+	if d.host != nil {
+		words = d.host.Nouns
+	}
 	n, last := todayline.MergedToday(list, now, zone)
 	m.Merged = n
 	for _, x := range last {
-		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
+		m.Last = append(m.Last, ui.MergedPull{Ref: words.ChangeRef(x.PR), Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
 	}
 	return m
 }
@@ -402,15 +407,39 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 	livePage(s).Publish(ctx, repo, at, f)
 }
 
-// ownHistory is RepoIDs.HistorySince for a read behind the pages: while the
+// historySource is a repository elsewhere that says when it was created
+// (hostsource.Repo).
+type historySource interface {
+	HistorySince() (since time.Time, known bool)
+	ReadHistorySince(ctx context.Context) (time.Time, error)
+}
+
+// HistorySince is the earliest time a saved event can be repo's own: when its
+// own code host says the repository was created. known is false until that is
+// read, which it starts; it never waits.
+func HistorySince(s *Server, repo string) (since time.Time, known bool) {
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		if own, ok := src.(historySource); ok {
+			return own.HistorySince()
+		}
+		return time.Time{}, false
+	}
+	return s.RepoIDs.HistorySince(repo)
+}
+
+// ownHistory is HistorySince for a read behind the pages: while the
 // repository's creation time isn't kept, it waits for the read of it that
 // HistorySince starts, at most ownHistoryWait.
 func ownHistory(ctx context.Context, s *Server, repo string) (since time.Time, known bool) {
-	if since, known = s.RepoIDs.HistorySince(repo); known {
+	if since, known = HistorySince(s, repo); known {
 		return since, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, ownHistoryWait)
 	defer cancel()
+	if own, ok := sourceElsewhere(s.Router, repo).(historySource); ok {
+		since, err := own.ReadHistorySince(ctx)
+		return since, err == nil
+	}
 	if _, err := s.RepoIDs.Current(ctx, repo); err != nil {
 		return time.Time{}, false
 	}

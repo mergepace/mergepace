@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/github"
 )
 
 // commentFindings is the verdict comment asking for changes on head of
@@ -27,8 +28,8 @@ import (
 // in the dispatch decision: when it approves, there is nothing to hand
 // over. lookups counts the write-access lookups shared with the reviews
 // already read (at most reviewWriterReads).
-func (s *Server) commentFindings(ctx context.Context, owner, name string, pr int, head, named string, lookups *int) *fixFindings {
-	comments, err := s.GitHub.ChangeNotes(ctx, owner, name, pr)
+func (s *Server) commentFindings(ctx context.Context, host github.PullReads, owner, name string, pr int, head, named string, lookups *int) *fixFindings {
+	comments, err := host.ChangeNotes(ctx, owner, name, pr)
 	if err != nil {
 		s.Log.Warn("start_info: reading the comments", "repo", owner+"/"+name, "pr", pr, "err", err)
 		return nil
@@ -50,7 +51,7 @@ func (s *Server) commentFindings(ctx context.Context, owner, name string, pr int
 		if named != "" && reviewID(c.Login, c.At) != named {
 			continue
 		}
-		ok, ranOut := s.findingsWriter(ctx, owner, name, login, lookups)
+		ok, ranOut := s.findingsWriter(ctx, host, owner, name, login, lookups)
 		switch {
 		case ranOut:
 			return nil
@@ -92,11 +93,11 @@ func withEarlierAsks(earlier []codehost.Note, body, login, head string) string {
 // findingsWriter says whether login may write to owner/name, for
 // review_findings: ranOut when lookups reached reviewWriterReads (fail
 // closed); a lookup that fails counts as no.
-func (s *Server) findingsWriter(ctx context.Context, owner, name, login string, lookups *int) (ok, ranOut bool) {
+func (s *Server) findingsWriter(ctx context.Context, host github.PullReads, owner, name, login string, lookups *int) (ok, ranOut bool) {
 	if *lookups >= reviewWriterReads {
 		return false, true
 	}
 	*lookups++
-	perm, _, err := s.GitHub.Permission(ctx, owner, name, login)
+	perm, _, err := host.Permission(ctx, owner, name, login)
 	return err == nil && (perm == "admin" || perm == "maintain" || perm == "write"), false
 }

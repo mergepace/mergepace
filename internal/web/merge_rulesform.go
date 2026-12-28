@@ -924,6 +924,9 @@ const requireTTL = 5 * time.Minute
 // a branch protection or ruleset webhook drops it (dropAccessFacts). ""
 // is never kept: it is read again next time.
 func (s *Server) requireState(ctx context.Context, repo string) string {
+	if sourceElsewhere(s.Router, repo) != nil { // Mergepace can't read it on that host
+		return ""
+	}
 	key := strings.ToLower(repo)
 	now := s.Now()
 	s.mu.Lock()

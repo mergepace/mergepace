@@ -58,7 +58,7 @@ type HostRepo interface {
 //
 // What the host doesn't tell never makes a merge easier: when not everyone who
 // made the change can be told, no person's approval there counts
-// (ErrTooManyCommits); its security alerts aren't read (ErrNoAccess); and the lines of a file it
+// (ErrTooManyCommits); security alerts it shows no list of are no answer (ErrNoAccess); and the lines of a file it
 // left out count as more than any limit. It gives no account number: this
 // client's hosts give the same numbers to other people.
 type HostPulls struct {
@@ -279,9 +279,19 @@ func ciOf(runs []codehost.Run) CI {
 	return ci
 }
 
-// OpenSecurityAlerts can't be told.
-func (h *HostPulls) OpenSecurityAlerts(context.Context, string, string) (int, error) {
-	return 0, ErrNoAccess
+// OpenSecurityAlerts asks the host, when it has a list of them.
+func (h *HostPulls) OpenSecurityAlerts(ctx context.Context, _, _ string) (int, error) {
+	r, ok := h.Repo.(interface {
+		OpenAlerts(ctx context.Context) (int, error)
+	})
+	if !ok {
+		return 0, ErrNoAccess
+	}
+	n, err := r.OpenAlerts(ctx)
+	if errors.Is(err, codehost.ErrUnsupported) || errors.Is(err, codehost.ErrNotFound) {
+		return 0, ErrNoAccess
+	}
+	return n, err
 }
 
 // noNumbers takes a read's answer and empties each one's account ID (id).

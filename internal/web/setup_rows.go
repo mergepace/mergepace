@@ -470,7 +470,7 @@ func (s *Server) installPage(ctx context.Context, repo string) codehost.Link {
 	if !ok {
 		return codehost.Link{}
 	}
-	if h := s.codeHost(); h != nil {
+	if h := s.codeHost(); h != nil && sourceElsewhere(s.Router, repo) == nil {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if acc, err := h.Access(ctx, repo); err == nil && acc.URL != "" {

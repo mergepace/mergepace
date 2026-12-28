@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -90,6 +91,9 @@ type Sources struct {
 	kept *listcache.LRU[string, keptRepo]
 	seen *listcache.LRU[string, seenBy] // see person.go
 	mine *listcache.LRU[string, theirs] // by session; see mine.go
+
+	born      *listcache.LRU[string, born] // by repository; see history.go
+	bornReads sync.Map                     // the repositories it is being read for now
 }
 
 type keptRepo struct {
@@ -102,7 +106,8 @@ func New(store func() Store, tokens Tokens) *Sources {
 	return &Sources{Store: store, Tokens: tokens, Hosts: map[string]Reader{},
 		kept: listcache.NewLRU[string, keptRepo](keptMost, keptMost, nil),
 		seen: listcache.NewLRU[string, seenBy](seenMost, seenEach, sessionOf),
-		mine: listcache.NewLRU[string, theirs](mineMost, mineMost, nil)}
+		mine: listcache.NewLRU[string, theirs](mineMost, mineMost, nil),
+		born: listcache.NewLRU[string, born](keptMost, keptMost, nil)}
 }
 
 func (s *Sources) now() time.Time {

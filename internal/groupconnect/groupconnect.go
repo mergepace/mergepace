@@ -473,7 +473,7 @@ func (v *visit) done(ctx context.Context, id string) string {
 	if err != nil || c == nil || !c.Ended.IsZero() {
 		return ""
 	}
-	return fmt.Sprintf("%s is connected, with %s. Mergepace can't hand out work there yet.", c.GroupPath, count(len(c.Repos)))
+	return fmt.Sprintf("%s is connected, with %s. Next: open one below and add its first task.", c.GroupPath, count(len(c.Repos)))
 }
 
 func count(n int) string {

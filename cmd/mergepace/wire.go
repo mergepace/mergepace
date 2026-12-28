@@ -507,7 +507,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		}
 		// Only the repository's own events count, not an older one's with
 		// the same name (#481).
-		sw.HistorySince = app.RepoIDs.HistorySince
+		sw.HistorySince = func(repo string) (time.Time, bool) { return web.HistorySince(app, repo) }
 		// Auto suggestions are applied through the Rules page's saves.
 		sw.Applier = app.SuggestApplier(suggestApplyDB(keeper.conn.Load))
 		if background == duework.Requests {

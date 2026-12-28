@@ -648,7 +648,9 @@ func attachedRow(ctx context.Context, launchers LauncherStore, log *slog.Logger,
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
 	v := &whyView{Repo: repo, Task: task, PR: pr, Back: &ui.Action{Label: taskBackLabel, Href: repoPath(repo) + "/tasks"}}
 	var evs []events.Event
-	since, sinceKnown := s.RepoIDs.HistorySince(repo)
+	host := hostInfo(s.Router, repo)
+	words := s.wordsOf(repo).Nouns
+	since, sinceKnown := HistorySince(s, repo)
 	switch {
 	case s.Why == nil:
 		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show its history yet", Text: "Mergepace keeps no history without a database. Set one up, then come back."}
@@ -715,7 +717,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				place = placeTask(d, task, 0, s.Now())
 				if place.Found {
 					closed = false
-					closedLine = "Its pull request #" + strconv.Itoa(pr) + " was closed without merging."
+					closedLine = "Its " + words.Change + " " + words.ChangeRef(pr) + " was closed without merging."
 				} else {
 					place = taskPlace{Title: place.Title}
 				}
@@ -803,7 +805,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		kicker = append(kicker, "Task")
 	}
 	if pr > 0 {
-		kicker = append(kicker, "Pull request #"+strconv.Itoa(pr))
+		kicker = append(kicker, upperFirst(words.Change)+" "+words.ChangeRef(pr))
 	}
 	v.Kicker = strings.Join(kicker, " · ")
 	line := ""
@@ -853,7 +855,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	// The one action needed.
 	v.Action = s.taskActionFor(r, d, place, v, undo, merged)
 	if !merged && !prClosed && pr > 0 && v.Action == nil {
-		v.UndoLater = taskUndoLater
+		v.UndoLater = inWordsOf(host, taskUndoLater)
 	}
 
 	if !merged && !prClosed && pr > 0 {
@@ -871,7 +873,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.Facts = append(v.Facts, taskFact{Name: "Task", Value: task})
 	}
 	if pr > 0 {
-		v.Facts = append(v.Facts, taskFact{Name: "Pull request", Value: "#" + strconv.Itoa(pr)})
+		v.Facts = append(v.Facts, taskFact{Name: upperFirst(words.Change), Value: words.ChangeRef(pr)})
 	}
 	if len(place.Files) > 0 && v.Work == nil {
 		v.Facts = append(v.Facts, taskFact{Name: "Files", Value: strings.Join(place.Files, ", ")})
@@ -895,20 +897,17 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if undo != nil && undo.Rule != "" {
 		v.Facts = append(v.Facts, taskFact{Name: "Merged under", Value: undo.Rule})
 	}
-	host := s.hostTitle()
-	if other := hostInfo(s.Router, repo); other != nil {
-		host = other.Title // "Open on GitLab", never GitHub, for a repository there
-	}
+	title := s.wordsOf(repo).Title // "Open on GitLab", never GitHub, for a repository there
 	switch {
 	case pr > 0:
-		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(func() string {
+		v.HostLink = &ui.Action{Label: "Open on " + title, Href: cmpOr(func() string {
 			if place.Pull != nil {
 				return place.Pull.Link
 			}
 			return ""
 		}(), pullURL(linksOf(s), repo, pr))}
 	case issueOf(task) > 0:
-		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(linksOf(s), repo, issueOf(task)))}
+		v.HostLink = &ui.Action{Label: "Open on " + title, Href: cmpOr(place.Link, issueURL(linksOf(s), repo, issueOf(task)))}
 	case strings.HasPrefix(place.Link, "https://"):
 		v.HostLink = &ui.Action{Label: "Open its page", Href: place.Link}
 	}
@@ -966,19 +965,19 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 	case merged && undo != nil:
 		switch {
 		case undo.Revert != 0:
-			n := strconv.Itoa(undo.Revert)
-			return &taskAction{Title: "Undone", Line: "Undone: #" + n + " reverts it. Mergepace asked " + undo.Host + " to undo #" + strconv.Itoa(v.PR) + "; the revert goes through the merge rules like any change.",
-				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(linksOf(s), repo, undo.Revert)}}}
+			n := undo.Ref(undo.Revert)
+			return &taskAction{Title: "Undone", Line: "Undone: " + n + " reverts it. Mergepace asked " + undo.Host + " to undo " + undo.Ref(v.PR) + "; the revert goes through the merge rules like any change.",
+				Buttons: []*ui.Action{{Label: "Open " + n + " on " + undo.Host, Href: pullURL(linksOf(s), repo, undo.Revert)}}}
 		case undo.Refused == "":
 			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
 				if q.Get("undo") == "1" {
 					// Asked here, where it was pressed: one page, not a second one with the same card.
-					return &taskAction{Title: "Undo #" + strconv.Itoa(v.PR) + "?", Line: taskUndoLine,
+					return &taskAction{Title: "Undo " + undo.Ref(v.PR) + "?", Line: inWordsOf(hostInfo(s.Router, repo), taskUndoLine),
 						Buttons: []*ui.Action{
 							{Label: "Undo this merge", Post: undoMergePath(repo, v.PR), Plain: true, Danger: true},
 							{Label: "Cancel", Href: v.Self}}}
 				}
-				return &taskAction{Title: "Undo this merge", Line: taskUndoLine,
+				return &taskAction{Title: "Undo this merge", Line: inWordsOf(hostInfo(s.Router, repo), taskUndoLine),
 					Buttons: []*ui.Action{{Label: "Undo this merge", Href: v.Self + "?undo=1#task-action", Danger: true}}}
 			}
 		}
