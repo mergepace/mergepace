@@ -514,6 +514,10 @@ tell which task it is. Edit the description on GitHub: write "Fixes #N" when
 the pull request finishes the task, or "Part of #N" when it does only part of
 it, with N the task's number. The next check then merges it. Or merge it
 yourself on GitHub.
+The message goes on with a second way, for a pull request that has no task.
+With [landing by label](../merge-rules.md#land-a-pull-request-without-a-task)
+on, it names the label to add. With it off, it says where an admin turns it
+on: **Merging**, **Who merges**, **Land pull requests that have no task**.
 
 <a id="merge-it-on-github"></a>
 **"PR #15 could be merged 1 h ago and still isn't. Mergepace doesn't merge it itself, so the agent or a person with write access has to."** (under **Needs you** on Today, fix: "Merge it on GitHub.")

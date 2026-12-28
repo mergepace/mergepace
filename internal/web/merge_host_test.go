@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,9 @@ import (
 type prHost struct {
 	body  string // pull request 42's description
 	total int    // every request served
+	// made are the repository's labels, and noLabels refuses to make one.
+	made     []string
+	noLabels bool
 	// writes is every request that isn't a read: "METHOD path".
 	writes []string
 
@@ -471,7 +475,21 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case "/repos/acme/app/issues": // no open issues: none with the question label
 		io.WriteString(w, `[]`)
+	case "/repos/acme/app/labels": // makes one
+		var in struct{ Name string }
+		json.NewDecoder(r.Body).Decode(&in)
+		if h.noLabels {
+			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
+			return
+		}
+		h.made = append(h.made, in.Name)
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{}`)
 	default:
+		if label, ok := strings.CutPrefix(p, "/repos/acme/app/labels/"); ok && slices.Contains(h.made, label) {
+			io.WriteString(w, `{"name":"`+label+`"}`)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }

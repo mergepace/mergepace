@@ -33,3 +33,5 @@
   {{end}}
 </section>
 {{end}}{{end}}
+{{/* land-line is the line for agents beside the switch that lands pull requests with no task (landPanel). */}}
+{{define "land-line"}}<p>Tell your agents:</p>{{template "copyline" (dict "Block" true "Rows" 2 "ID" "land-line" "Label" "The line for your agents" "Text" . "ButtonLabel" "Copy the line for your agents")}}{{end}}

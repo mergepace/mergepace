@@ -15,6 +15,20 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
+// Label is the landing label Merging's switch turns on (#1564), unless the
+// server's settings file names another, and Description what it says on the
+// code host when Mergepace makes it.
+const (
+	Label       = "land"
+	Description = "Mergepace merges this pull request once the merge rules allow it"
+)
+
+// AgentLine is the one line for agents, beside the switch: what to do when a
+// pull request is ready.
+func AgentLine(label string) string {
+	return "When your pull request is ready, add the label `" + label + "`."
+}
+
 // Pull is what is known of an open pull request, read fresh by the caller.
 type Pull struct {
 	Number      int

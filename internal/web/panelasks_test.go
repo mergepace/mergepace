@@ -126,6 +126,8 @@ var panelAsks = []struct {
 	{id: "who", key: "mode", value: "watch_only", undo: true},
 	{id: "z_merges", key: "mergepace_merges", value: "off", undo: true},
 	{id: "z_merges", key: "mergepace_merges", value: "on", from: url.Values{"mergepace_merges": {"off"}}, asks: true},
+	{id: "z_land", key: "merging.land", value: "on", asks: true},
+	{id: "z_land", key: "merging.land", value: "off", from: url.Values{"merging.land": {"on"}}, undo: true},
 	{id: "risky", key: "merge.risky", value: "reviewer:1", asks: true},
 	{id: "risky", key: "merge.risky", value: "reviewer:2", asks: true, undo: true},
 	{id: "risky", key: "risky_files", value: "only/this/**", asks: true, undo: true},
