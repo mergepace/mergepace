@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/pace"
@@ -22,6 +23,26 @@ type Ready struct {
 	// ByHand: an agent someone started has asked for work here lately, so
 	// the work goes on though nothing starts one.
 	ByHand bool
+	// Since is since when no agent has asked for work while tasks wait
+	// (AskedSince); "" while one asked lately or no task waits.
+	Since string
+}
+
+// AskedFor is how long tasks may wait with no agent asking for work before
+// the pages say that none has.
+const AskedFor = 24 * time.Hour
+
+// AskedSince is the day an agent last asked for work, at, once that is
+// AskedFor ago: "Thursday" within the last week, else "12 December". "" before
+// that, and when none is known to have asked.
+func AskedSince(at, now time.Time) string {
+	switch ago := now.Sub(at); {
+	case at.IsZero() || ago < AskedFor:
+		return ""
+	case ago < 7*24*time.Hour:
+		return at.UTC().Format("Monday")
+	}
+	return at.UTC().Format("2 January")
 }
 
 // ReadyOf is Ready for the connections ls; read is whether they could be read.
@@ -78,6 +99,8 @@ func (r Ready) words() (title, line string) {
 		return "The connection that starts agents is paused", "No agent starts until it is resumed."
 	case r.Held():
 		return "Every connection that starts agents is paused", "No agent starts until one is resumed."
+	case r.Since != "":
+		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + connect
 	case r.ByHand:
 		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + connect
 	}

@@ -54,7 +54,7 @@ func TestTokenReportNeedsYouAndApply(t *testing.T) {
 	mem, kept := keepTokens(t, app, settingSuggestion(2.0),
 		helperuse.Change{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run <b>only</b> the tests you touched.", Numbers: []helperuse.Number{{Label: "runs that did nothing", Value: 3}}})
 	body := live()
-	for _, want := range []string{"Token report: Change merges an hour to 2 an hour", "merges an hour at the busiest: 30", "1 more suggestion after this one",
+	for _, want := range []string{"Apply or skip: change merges an hour to 2 an hour", "merges an hour at the busiest: 30", "1 more suggestion after this one",
 		`action="` + tokenApplyPath(kept[0].ID) + `"`, `action="` + tokenSkipPath(kept[0].ID) + `"`, ">Apply</button>", ">Skip</button>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Needs you lacks %q:\n%s", want, body)
@@ -77,7 +77,7 @@ func TestTokenReportNeedsYouAndApply(t *testing.T) {
 		t.Fatalf("What happened: %+v", evs)
 	}
 	next := live()
-	if !strings.Contains(next, "Token report: Change what builders are told") || strings.Contains(next, "more suggestion after") ||
+	if !strings.Contains(next, "Apply or skip: change what builders are told") || strings.Contains(next, "more suggestion after") ||
 		!strings.Contains(next, `<pre class="outside">Run `) {
 		t.Fatalf("the next suggestion:\n%s", next)
 	}
@@ -146,7 +146,7 @@ func TestTokenReportSkip(t *testing.T) {
 	if st, by := mem.state(kept[0].ID); st != helperuse.StateSkipped || by != "octo" || len(fl.savesMade()) != 0 {
 		t.Fatalf("suggestion %s by %q, %d saves", st, by, len(fl.savesMade()))
 	}
-	if strings.Contains(live(), "Token report:") {
+	if strings.Contains(live(), "Apply or skip:") {
 		t.Fatal("a skipped suggestion still shows")
 	}
 }
@@ -159,7 +159,7 @@ func TestTokenReportRefusals(t *testing.T) {
 	app, _, plain, live, _, fl := proposalsSitePlain(t, "write")
 	mem, kept := keepTokens(t, app, settingSuggestion(2.0))
 	body := live()
-	if !strings.Contains(body, "Token report:") || !strings.Contains(body, "An admin can apply this.") || strings.Contains(body, tokenApplyPath(kept[0].ID)) {
+	if !strings.Contains(body, "Apply or skip:") || !strings.Contains(body, "An admin can apply this.") || strings.Contains(body, tokenApplyPath(kept[0].ID)) {
 		t.Fatalf("not an admin: the item without buttons expected:\n%s", body)
 	}
 	for _, path := range []string{tokenApplyPath(kept[0].ID), tokenSkipPath(kept[0].ID)} {
@@ -251,7 +251,7 @@ func TestTokenReportsStoppedRows(t *testing.T) {
 	d := liveData{Repo: "acme/app"}
 	n := tokenNeed{Silent: []usage.Silent{{Connection: "claude", Since: old, Runs: 11}}}
 	rows := d.silentRows(n)
-	if len(rows) != 1 || rows[0].Title != "Token reports stopped" || !strings.Contains(rows[0].Line, "last 11 runs") ||
+	if len(rows) != 1 || rows[0].Title != "Get the token reports back" || !strings.Contains(rows[0].Line, "last 11 runs") ||
 		rows[0].Action == nil || rows[0].Action.Href != "/settings?repo=acme/app&open=setup#setup-usage_report" {
 		t.Fatalf("rows = %+v", rows)
 	}
@@ -272,7 +272,7 @@ func TestEmptyRunsRowAndNeed(t *testing.T) {
 	d := liveData{Repo: "acme/app"}
 	n := tokenNeed{Empty: &stats.EmptyRuns{Starts: 767, Empty: 120, TopWhy: "pace_reached", TopCount: 80}}
 	rows := d.silentRows(n)
-	if len(rows) != 1 || rows[0].Title != "Many runs did nothing" || n.Items() != 1 ||
+	if len(rows) != 1 || rows[0].Title != "Cut the runs that do nothing" || n.Items() != 1 ||
 		!strings.Contains(rows[0].Line, "120 of 767 in the last 7 days") ||
 		!strings.Contains(rows[0].Line, "enough agents are working (pace reached) (80)") ||
 		!strings.Contains(rows[0].Line, "start fewer agents") || rows[0].Action == nil {

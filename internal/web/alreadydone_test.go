@@ -143,7 +143,7 @@ func TestAlreadyDoneCloseButton(t *testing.T) {
 	hang.Store(true)
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
-	for _, want := range []string{"#7 is already done", "A reviewer agent agreed. Close it?", `action="/r/acme/app/already-done/close"`, `name="task" value="#7"`, "a_test covers it"} {
+	for _, want := range []string{"Close #7: it is already done", "A reviewer agent agreed. Close it?", `action="/r/acme/app/already-done/close"`, `name="task" value="#7"`, "a_test covers it"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("Needs you lacks %q:\n%s", want, body)
 		}

@@ -168,7 +168,8 @@ the repositories the file lists for its groups join them, as soon as GitHub
 confirms. Nothing else to do; the step goes away by itself.
 
 If your code host has no merge queue, Setup also shows **Ready pull requests
-are tested together in a train**. It tells you what keeps Mergepace's merge
+are tested together in a train**, among the optional steps: each pull request
+merges on its own meanwhile. It tells you what keeps Mergepace's merge
 train off: your CI doesn't run on pushes to `mergepace/train/**` (the row
 says what to add), or your code host wants branches up to date before
 merging (the row says what to turn off). See

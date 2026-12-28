@@ -236,7 +236,7 @@ func TestSecurityFindingIsNeedsYou(t *testing.T) {
 		_, needs := get(t, c, srv.URL+"/needs")
 		noFindingText(t, "Today", today)
 		noFindingText(t, "Needs you", needs)
-		const title = "A security reviewer found something"
+		const title = "Read what a security reviewer found"
 		if perm == "write" {
 			wantNotIn(t, "a writer's Today", today, title, "/r/acme/app/security")
 			wantNotIn(t, "a writer's Needs you", needs, title, "/r/acme/app/security")
@@ -371,7 +371,7 @@ func TestSecurityFindingsAskNoHost(t *testing.T) {
 		app.App.HTTP.Transport, app.GitHub.HTTP.Transport = countingTransport{base, &calls}, countingTransport{base, &calls}
 		found := 0
 		for _, it := range needsList(r.Context(), app, r, repos, nil).Items {
-			if strings.HasPrefix(it.Title, "A security reviewer found") {
+			if strings.HasPrefix(it.Title, "Read ") && strings.HasSuffix(it.Title, "a security reviewer found") {
 				found++
 			}
 		}

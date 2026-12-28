@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Right now on Today (docs/design/app, "Today: needs you, then the line"):
@@ -203,6 +204,9 @@ func (d liveData) line(now time.Time, zone *time.Location) ui.Line {
 	return l
 }
 
+// mergedTitleMax is how much of a merge's title the line shows.
+const mergedTitleMax = 48
+
 // mainBlock is main at the end of the line.
 func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.MainBlock {
 	m := ui.MainBlock{Red: d.Status.MainRed, State: "Tests pass", Known: d.MergesKnown}
@@ -227,7 +231,7 @@ func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.
 	n, last := todayline.MergedToday(list, now, zone)
 	m.Merged = n
 	for _, x := range last {
-		m.Last = append(m.Last, ui.MergedPull{Ref: words.ChangeRef(x.PR), Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
+		m.Last = append(m.Last, ui.MergedPull{Ref: words.ChangeRef(x.PR), Title: wording.AtWord(x.Title, mergedTitleMax), Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
 	}
 	return m
 }
@@ -269,8 +273,7 @@ type junctionView struct {
 // lineView is the part for the person on r, from the cards as saved.
 func (s *Server) lineView(r *http.Request, d *liveData) *junctionView {
 	d.Paused = d.Paused || s.Settings != nil && s.pauseShown(r.Context(), d.Repo) != nil
-	d.Starters = s.readyFor(r.Context(), d.Repo)
-	d.Starters.ByHand = !d.Connect
+	d.Starters = s.startersOf(r.Context(), d)
 	if d.noAgent() {
 		d.Land = s.landingNow(r.Context(), d.Repo)
 	}

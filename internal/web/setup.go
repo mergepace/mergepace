@@ -759,6 +759,16 @@ func (d *setupData) AllDone() bool { return d.Count.Done() }
 // Heading is the line over the steps: what is left, by its kind, from the
 // page's one count; Headline when nothing is. HeadingOther follows it.
 func (d *setupData) Heading() string {
+	if d.Count.Reading == 0 || d.Strict {
+		return d.leftLine()
+	}
+	if d.Count.Left() == 0 {
+		return stillChecking
+	}
+	return strings.TrimSpace("Still checking: " + lowerFirst(d.leftLine())) // the count can still grow
+}
+
+func (d *setupData) leftLine() string {
 	var kinds []string
 	if n := d.Count.Steps(); n > 0 {
 		kinds = append(kinds, plainCount(n)+" needed "+wording.Plural(n, "step", "steps"))
@@ -767,8 +777,6 @@ func (d *setupData) Heading() string {
 		kinds = append(kinds, plainCount(n)+" optional "+wording.Plural(n, "step", "steps"))
 	}
 	switch {
-	case d.Count.Left() == 0 && d.Count.Reading > 0 && !d.Strict:
-		return stillChecking
 	case d.Count.Left() == 0:
 		return d.Headline
 	case len(kinds) == 0:
@@ -1211,6 +1219,7 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 			if row, ok := s.saveWorkRow(r.Context(), repo, true); ok {
 				rows = append(slices.Clone(rows), row)
 			}
+			rows = s.withQuietAgents(r.Context(), repo, slices.Clone(rows))
 			sd = setupRows(s.webBase(), repo, s.ciDocsURL(), rows, can, putOff)
 			sd.bind(s)
 			sd.Repo, sd.Checked, sd.Ready, sd.CanEdit = repo, checked, true, can.Edit

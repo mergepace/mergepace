@@ -66,11 +66,10 @@ var text = map[string]string{
 	"merge_queue.refused.name":   "\"{name}\" isn't a merge queue Mergepace knows. Pick {names}, or off.",
 	"merge_queue.refused.unread": "Mergepace couldn't check yet whether your CI and its check run on the merge queue's {event} events. Try again in a few minutes.",
 
-	"merge_train.title":    "Ready pull requests are tested together in a train",
-	"merge_train.detail":   "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so a train can test several pull requests in one run.",
-	"merge_train_ci.title": "The merge train is off until your CI runs on its branches",
-	"merge_train_ci.detail": "A train tests ready pull requests together on a branch named {prefix}<number>. Your CI doesn't run on pushes to those branches yet (or Mergepace couldn't read it), so each pull request still merges on its own. " +
-		"Add {glob} to the push branches of the CI workflow that runs your tests{example}. Or set merge.train to off.",
+	"merge_train.title":            "Ready pull requests are tested together in a train",
+	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so a train can test several pull requests in one run.",
+	"merge_train_ci.title":         "The merge train is off until your CI runs on its branches",
+	"merge_train_ci.detail":        "Until then each pull request merges on its own. To test several together, add {glob} to the push branches of your CI workflow{example}.",
 	"merge_train_paused.title":     "The merge train is paused: a required check never ran on its last one",
 	"merge_train_paused.detail":    "A check {branch} requires never ran on the last train, so pull requests merge one by one for now.",
 	"merge_train_up_to_date.title": "The merge train is off while {host} wants branches up to date",

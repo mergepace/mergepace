@@ -174,6 +174,16 @@ func TestLineAndBoardAgree(t *testing.T) {
 	}
 }
 
+// The newest merges say what they are, not only their numbers.
+func TestNewestMergesShowTitles(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", MergesKnown: true, Merges: []mergeSeen{{PR: 7, At: lineNow.Add(-time.Hour), Title: "Add search"}}}
+	if last := d.line(lineNow, time.UTC).Main.Last; len(last) != 1 || last[0].Ref != "#7" || last[0].Title != "Add search" {
+		t.Fatalf("newest merges %+v", last)
+	}
+	inOrder(t, renderPart(t, "mp-main", d.line(lineNow, time.UTC).Main), "#7 Add search</a>")
+}
+
 // A quiet day says why and offers the next step; a broken one names what
 // waits; a paused one never says things are on their way.
 func TestLineDays(t *testing.T) {
@@ -196,7 +206,7 @@ func TestLineDays(t *testing.T) {
 	}
 	paused := lineCards()
 	paused.Paused = true
-	if l := paused.line(lineNow, time.UTC); l.Title != "Everything is paused" {
+	if l := paused.line(lineNow, time.UTC); l.Title != "Paused" {
 		t.Errorf("paused: %q", l.Title)
 	}
 	failed := liveData{Repo: "acme/app", Err: "x"}

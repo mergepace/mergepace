@@ -235,7 +235,7 @@ func skillRemoveLooser(where, name string) []string {
 func skillReviewRow(r store.SkillReview, where string, keep, remove *uiAction) uiRow {
 	id := "skill-review-" + strconv.FormatInt(r.ID, 10)
 	ask := uiLooserAsk(id+"-ask", remove, nil, skillRemoveLooser(where, r.Name)...).In(looser.Of(looser.RemoveSkill))
-	return uiRow{ID: id, Title: skillReviewTitle(r), Line: "Agents act on a skill's text. Keep it, or remove it from " + where + ".",
+	return uiRow{ID: id, Title: "Keep or remove: " + lowerFirst(skillReviewTitle(r)), Line: "Agents act on a skill's text. Keep it, or remove it from " + where + ".",
 		Pill:   &uiPill{Text: "Skill", Tone: toneWarn},
 		Fold:   &uiFold{Summary: "Remove", Looser: ask},
 		Action: keep}

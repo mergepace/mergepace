@@ -111,7 +111,7 @@ func TestSetupAgentsTakeTasksCard(t *testing.T) {
 		t.Fatalf("looser lines %q", looser)
 	}
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "Three needed steps left", `<div class="card" id="agents-take-tasks"`, "<h4>Agents take tasks</h4>",
+	inOrder(t, body, "Still checking: three needed steps left", `<div class="card" id="agents-take-tasks"`, "<h4>Agents take tasks</h4>",
 		"Mergepace is only watching: your tasks wait", html.EscapeString(looser[0]),
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm" value="`+html.EscapeString(looserKey(looser))+`"`, `class="primary">Let agents take tasks now</button>`,
 		`action="/r/acme/app/setup/watch-first"`, `class="secondary">Just watch first</button>`)
@@ -183,7 +183,7 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 		t.Fatalf("events %+v", evs)
 	}
 	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "Two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
+	inOrder(t, body, "Still checking: two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
 	if strings.Contains(body, "Let agents take tasks now") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step still offers its buttons or counts\n%s", body)
 	}
@@ -207,7 +207,7 @@ func TestSetupAgentsTakeTasksWatchFirst(t *testing.T) {
 		t.Fatalf("watch first saved %s %q by %q", st.ModeNow(), st.PutOff, st.UpdatedBy)
 	}
 	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "Two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "You chose to watch first",
+	inOrder(t, body, "Still checking: two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "You chose to watch first",
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm"`, "Let agents take tasks now")
 	if strings.Contains(body, "Just watch first") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step is still to do\n%s", body)

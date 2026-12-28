@@ -204,9 +204,18 @@ func (f Facts) merged() (line, value, tone string) {
 	return line, stats.PerDayWords(stats.PerDay(f.Merged, float64(f.Days))), ui.ToneOK
 }
 
+// tooFew says how many of the merged pull requests the numbers come from,
+// while they are too few to count: a bare number read as all of them.
+func (f Facts) tooFew() string {
+	if !f.HasListed || f.Listed <= f.Ended {
+		return stats.TooFewYet(f.Ended)
+	}
+	return fmt.Sprintf("Too few yet (%d of %d pull requests)", f.Ended, f.Listed)
+}
+
 func (f Facts) time() (line, value, tone string) {
 	if !stats.EnoughData(f.Ended) {
-		return "", stats.TooFewYet(f.Ended), ""
+		return "", f.tooFew(), ""
 	}
 	if len(f.Steps) == 0 || f.Total <= 0 { // or no step was timed
 		if f.Usual <= 0 {
@@ -283,7 +292,7 @@ func (f Facts) tokens() (line, value, tone string) {
 	}
 	said = append(said, fmt.Sprintf("%d of %s did nothing.", f.Idle, wording.Count(f.Runs, "run", "runs")))
 	if !stats.EnoughData(f.Ended) {
-		return strings.Join(said, " "), stats.TooFewYet(f.Ended), ""
+		return strings.Join(said, " "), f.tooFew(), ""
 	}
 	return strings.Join(said, " "), stats.WastedShare(f.Idle, f.Runs) + " wasted", ""
 }

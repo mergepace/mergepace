@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestRefusedConnectionIsOneNeedsYouItem(t *testing.T) {
 	d := liveData{Repo: "acme/app", Refused: got}
 	var rows []uiRow
 	for _, row := range d.NeedRows() {
-		if row.Title == "Confluence refused Mergepace's sign-in" {
+		if row.Title == "Sign in again: Confluence refused Mergepace's sign-in" {
 			rows = append(rows, row)
 		}
 	}
@@ -72,7 +73,7 @@ func TestFirstNeedNamesRefusedConnection(t *testing.T) {
 		t.Fatalf("first %+v", n)
 	}
 	rows := d.NeedRows()
-	if len(rows) == 0 || rows[0].Title != n.Text {
+	if len(rows) == 0 || !strings.HasSuffix(rows[0].Title, n.Text) {
 		t.Fatalf("banner %q, list %+v", n.Text, rows)
 	}
 }
@@ -100,7 +101,7 @@ func TestLeftConnectionIsOneNeedsYouItem(t *testing.T) {
 	}
 	d := liveData{Repo: "acme/app", Refused: got}
 	rows := d.NeedRows()
-	if len(rows) == 0 || rows[0].Title != "Google Docs stopped: ana left the workspace" || rows[0].Action == nil ||
+	if len(rows) == 0 || rows[0].Title != "Connect again: Google Docs stopped: ana left the workspace" || rows[0].Action == nil ||
 		rows[0].Action.Label != "Connect again" || rows[0].Details[0] != "Stopped Sat Dec 26, 09:00 UTC." {
 		t.Fatalf("rows: %+v", rows)
 	}

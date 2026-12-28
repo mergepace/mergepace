@@ -118,7 +118,7 @@ func (s *Server) flakyCloseNeedFor(ctx context.Context, r *http.Request, repo st
 // flakyCloseRow is the Needs-you row of one item.
 func (d liveData) flakyCloseRow(it flakyCloseItem) uiRow {
 	return uiRow{
-		Title:   "Flaky test: " + route.SafeFlakyName(it.Test),
+		Title:   "Close a flaky test's issue: " + route.SafeFlakyName(it.Test),
 		Line:    "Looks fixed: close?",
 		Pill:    &uiPill{Text: "Needs you", Tone: toneWarn},
 		Details: []string{it.Facts, fmt.Sprintf("Closing writes a comment on issue #%d saying why. If the test is flaky again, Mergepace opens the issue again.", it.Issue)},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 func TestBannerCountsViewerNeeds(t *testing.T) {
@@ -118,7 +120,7 @@ func TestChecklistNeedLines(t *testing.T) {
 	d := liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{p}, ForYou: []overviewPull{p}}}
 	n := 0
 	for _, r := range d.NeedRows() {
-		if r.Title == "Fix it" && strings.HasPrefix(r.Line, "#7 · ") {
+		if r.Title == "Approve #7 “Fix it”" {
 			n++
 			if got := strings.Join(r.Details, "\n"); strings.Count(got, "Add a test.") != 1 {
 				t.Fatalf("details %q", got)
@@ -131,7 +133,7 @@ func TestChecklistNeedLines(t *testing.T) {
 }
 
 // A strong task no connection of its size can take waits under Needs you
-// as "1 strong task waits" with one button, "Add a strong connection"
+// as "Connect a strong agent" with one button, "Add a strong connection"
 // (#21); a hold for the code host's limit, or for standard work, keeps
 // its own row.
 func TestNeedRowsStrongTaskWaits(t *testing.T) {
@@ -147,7 +149,7 @@ func TestNeedRowsStrongTaskWaits(t *testing.T) {
 		t.Fatalf("rows %+v", rows)
 	}
 	r := rows[0]
-	if r.Title != "1 strong task waits" || r.Action == nil || r.Action.Label != "Add a strong connection" ||
+	if r.Title != "Connect a strong agent: 1 task waits" || r.Action == nil || r.Action.Label != "Add a strong connection" ||
 		!strings.Contains(r.Action.Href, "tier=strong") || len(r.Also) != 0 {
 		t.Fatalf("row %+v action %+v", r, r.Action)
 	}
@@ -155,7 +157,28 @@ func TestNeedRowsStrongTaskWaits(t *testing.T) {
 		t.Errorf("the code host limit's hold read as a missing strong connection: %+v", rows[1])
 	}
 	d.Stuck = []stuckLine{strong, strong}
-	if rows := d.NeedRows(); len(rows) != 1 || rows[0].Title != "2 strong tasks wait" {
+	if rows := d.NeedRows(); len(rows) != 1 || rows[0].Title != "Connect a strong agent: 2 tasks wait" {
 		t.Errorf("two: %+v", rows)
+	}
+}
+
+// Today lists what holds up the most first, one row for a pull request that is
+// stuck and waits for a person, and what holds nothing up under its heading.
+func TestNeedsYouListsWhatBlocksMostFirst(t *testing.T) {
+	t.Parallel()
+	pr := func(n int) overviewPull {
+		return overviewPull{Number: n, Title: "Change " + strconv.Itoa(n), Needs: "needs 1 person"}
+	}
+	d := liveData{Repo: "acme/app", PullBlocks: map[int]int{8: 2}, Over: overview{ForYou: []overviewPull{pr(7), pr(8)}},
+		TestFiles: &testFilesNeed{Patterns: []string{"spec/**"}},
+		Stuck:     []stuckLine{{Item: stuck.Item{Kind: stuck.ReviewWaiting, Ref: "PR #8", Why: "It waits for a review."}}}}
+	var b strings.Builder
+	if err := newWebTest(t).App.pageTemplates("repo").ExecuteTemplate(&b, "livebody", d); err != nil {
+		t.Fatal(err)
+	}
+	body := b.String()
+	inOrder(t, body, "Approve #8 “Change 8”", "It waits for a review.", "Approve #7 “Change 7”", needslist.LaterTitle, "Accept or ignore new test files")
+	if n := strings.Count(body, `<li class="today-need"`); n != 3 {
+		t.Errorf("%d rows, want 3:\n%s", n, body)
 	}
 }

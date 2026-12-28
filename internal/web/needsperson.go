@@ -21,11 +21,10 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
-	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/needslist"
-	"github.com/mergepace/mergepace/internal/web/wspages"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -97,8 +96,7 @@ type needLine struct {
 	Text, Action, Href string
 }
 
-// FirstNeed is the first item of Needs you, in the order the list shows
-// them, so the banner can name it ("Set up the usage report · Fix it");
+// FirstNeed is the first item of Needs you by its kind, so the banner can name it ("Set up the usage report · Fix it");
 // nil when none can be named. More is how many others the banner counts.
 func (d liveData) FirstNeed() *needLine {
 	repo := repoPath(d.Repo)
@@ -217,40 +215,122 @@ func heldTaskLines(rows []heldRow) []string {
 // agent names, logins, the long sentences) is folded under Details, so no
 // path, glob or login shows outside it.
 
-// needKindTitles are the stuck kinds' row titles, in plain words.
+// needKindTitles say what to do about each stuck kind; the pull request or
+// task it is about comes after (needTitle).
 var needKindTitles = map[string]string{
-	stuck.ReviewWaiting:      "Review is overdue",
-	stuck.ReviewNotStarted:   "No review has started",
-	stuck.ChangesNotFixed:    "Requested changes not fixed",
-	stuck.ChangesUnchecked:   "Changes were requested",
-	stuck.FailingNotFixed:    "Failing tests not fixed",
-	stuck.ApprovedNotMerged:  "Approved but not merged",
-	stuck.MergeFailed:        "Merge refused",
-	stuck.StartBlocked:       "No agent can start",
-	stuck.MergeConflict:      "Merge conflict",
-	stuck.ClaimQuiet:         "An agent has gone quiet",
-	stuck.NoAgent:            "No agent is working",
-	stuck.WaitingDone:        "Blocking work is done",
-	stuck.MainRed:            "Tests on main fail",
-	stuck.NoMerges:           "Nothing has merged lately",
-	stuck.Held:               "Task held",
-	stuck.CINotStarted:       "CI doesn't start",
-	stuck.CIBlocked:          "Tests wait for a machine",
-	stuck.CIStopped:          "CI stopped",
-	stuck.FlakyTest:          "A test fails at random",
-	stuck.ReviewNotCounted:   "A review didn't count",
-	stuck.NoChanges:          "An agent made no changes",
-	stuck.NeedsAnswer:        "A question waits for you",
-	stuck.QuestionSettled:    "A question is answered",
-	stuck.PathsUnread:        "Task files can't be read",
-	stuck.WaitingNotTask:     "Depends on a non-task",
-	stuck.SendBackRounds:     "Sent back too many times",
-	stuck.TaskDoneElsewhere:  "A task is done elsewhere",
-	stuck.IssueDoneElsewhere: "An issue is done elsewhere",
-	stuck.AbandonedDraft:     "Draft pull request abandoned",
-	stuck.PullBlocksTasks:    "A pull request blocks tasks",
-	stuck.ChecksMissing:      "Checks are missing",
-	stuck.PausedWork:         "Paused", // pausedRow says how many changes wait
+	stuck.ReviewWaiting:      "Review",
+	stuck.ReviewNotStarted:   "Get a reviewer for",
+	stuck.ChangesNotFixed:    "Fix the changes asked on",
+	stuck.ChangesUnchecked:   "Check the changes asked on",
+	stuck.FailingNotFixed:    "Fix the failing tests on",
+	stuck.ApprovedNotMerged:  "Merge",
+	stuck.MergeFailed:        "Fix the refused merge of",
+	stuck.StartBlocked:       "Let an agent start",
+	stuck.MergeConflict:      "Fix the merge conflict on",
+	stuck.ClaimQuiet:         "Check the quiet agent on",
+	stuck.NoAgent:            "Get an agent working",
+	stuck.WaitingDone:        "Add the task label to",
+	stuck.MainRed:            "Fix the tests on main",
+	stuck.NoMerges:           "See why nothing merges",
+	stuck.Held:               "See what holds",
+	stuck.CINotStarted:       "Get CI to start",
+	stuck.CIBlocked:          "Give the tests a machine",
+	stuck.CIStopped:          "Get CI going on",
+	stuck.FlakyTest:          "Fix a random test failure",
+	stuck.ReviewNotCounted:   "Review again",
+	stuck.NoChanges:          "Close or update",
+	stuck.NeedsAnswer:        "Answer the question on",
+	stuck.QuestionSettled:    "Hand back",
+	stuck.PathsUnread:        "Correct the files of",
+	stuck.WaitingNotTask:     "Fix what blocks",
+	stuck.SendBackRounds:     "Fix or close",
+	stuck.TaskDoneElsewhere:  "Close or update",
+	stuck.IssueDoneElsewhere: "Close",
+	stuck.AbandonedDraft:     "Finish or close",
+	stuck.PullBlocksTasks:    "Review or close",
+	stuck.ChecksMissing:      "Run the checks on",
+	stuck.PausedWork:         "Resume", // pausedRow says how many changes wait
+}
+
+// needTitle is a title: what to do, and to what ("Merge #12 “Add search”").
+func (d liveData) needTitle(do, ref string) string { return do + " " + d.named(ref) }
+
+// named is a pull request ("PR #12") or a task ("#12") with its title, from
+// what the page already has.
+func (d liveData) named(ref string) string {
+	ref = strings.TrimSpace(ref)
+	pr, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #"))
+	title := ""
+	if err == nil {
+		ref = "#" + strconv.Itoa(pr)
+		if d.host != nil {
+			ref = d.host.Nouns.ChangeRef(pr)
+		}
+		for _, p := range slices.Concat(d.Over.ForYou, d.Over.Pulls) {
+			if p.Number == pr {
+				title = cmp.Or(title, p.Title)
+			}
+		}
+	} else {
+		for _, t := range d.Queue {
+			if t.Ref == ref {
+				title = cmp.Or(title, t.Title)
+			}
+		}
+		for _, h := range d.Held {
+			if h.Ref == ref {
+				title = cmp.Or(title, h.Title)
+			}
+		}
+	}
+	return withTitle(ref, title)
+}
+
+// withTitle is ref with its title, cut to what a line holds.
+func withTitle(ref, title string) string {
+	if title = squashSpace(title); title == "" {
+		return ref
+	}
+	return ref + " “" + wording.AtWord(title, needNameMax) + "”"
+}
+
+// needNameMax is how much of a task's own title a Needs you title shows.
+const needNameMax = 70
+
+// needBoard is what waits here, to count what each item holds up.
+func (d liveData) needBoard() needslist.Board {
+	w := d.Waits
+	return needslist.Board{Behind: d.PullBlocks, Tasks: d.Queue, Pulls: len(d.Over.Pulls),
+		Waiting: max(w.Ready+w.AfterTask+w.Folder+w.Files+w.Person+w.Other, len(d.Queue))}
+}
+
+// stuckHolds is how many tasks and pull requests l holds up. One that is
+// about the whole repository holds up everything it stops; every stuck thing
+// but a finished one holds up at least itself.
+func (d liveData) stuckHolds(l stuckLine) int {
+	b := d.needBoard()
+	refs := append(slices.Clone(l.Refs), l.Ref)
+	switch l.Kind {
+	case stuck.FlakyTest:
+		return 0
+	case stuck.IssueDoneElsewhere:
+		return b.After(l.Ref)
+	case stuck.MainRed, stuck.CINotStarted, stuck.CIBlocked, stuck.NoMerges:
+		return max(b.Pulls, 1)
+	case stuck.StartBlocked, stuck.Held, stuck.NoAgent, stuck.PausedWork:
+		switch _, pr, ok := kindWaits(l); {
+		case ok:
+			return b.Up("PR #" + strconv.Itoa(pr))
+		case len(l.Refs) > 0:
+			return b.Up(l.Refs...)
+		case l.SetAside == "" && !strings.Contains(l.Ref, "#"):
+			return max(b.Waiting, 1)
+		}
+	}
+	if l.SetAside != "" {
+		refs = []string{l.SetAside}
+	}
+	return max(b.Up(refs...), 1)
 }
 
 // squashSpace is s on one line: every run of white space becomes one space.
@@ -302,6 +382,7 @@ func needSince(t time.Time) template.HTML {
 // it is about a pull request or a task.
 func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	r := d.stuckRowBase(i, l)
+	r.Holds, r.Since = d.stuckHolds(l), l.Since
 	repo := d.Repo
 	if strongWaits(l) {
 		// A strong task no connection of its size can take (#21): it
@@ -312,7 +393,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 				n++
 			}
 		}
-		r.Title = plural(n, "strong task waits", "strong tasks wait")
+		r.Title, r.Holds = "Connect a strong agent: "+plural(n, "task waits", "tasks wait"), n
 		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
 		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?open=addagent&role=builder&tier=strong")
 		r.Also = nil
@@ -320,7 +401,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	if kind, pr, ok := kindWaits(l); ok {
 		// A needed kind's review that no agent can do (#1234): connect
 		// one, or a person approves (that counts for the kind).
-		r.Title = kind + " review of #" + strconv.Itoa(pr) + " waits"
+		r.Title, r.Change = d.needTitle("Get the "+kind+" review of", "PR #"+strconv.Itoa(pr)), pr
 		r.Details = []string{l.Why, "Or approve it yourself on the code host: a person's approval counts for the " + kind + " review."}
 		r.Action = needLink("Add a strong reviewer", repoPath(repo)+"/agents?open=addagent&role=reviewer&tier=strong")
 		r.Also = []*uiAction{needLink("Open it", whyPRPath(repo, pr))}
@@ -334,7 +415,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Href = whyTaskPath(repo, ref)
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
-			r.Href = whyPRPath(repo, n)
+			r.Href, r.Change = whyPRPath(repo, n), n
 			r.Also = append(r.Also, needWhy(r.Href))
 		}
 	}
@@ -346,15 +427,8 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		if q := askedWords(l); q != "" {
 			// What it asks, above the answers; the details needn't quote it.
 			line := template.HTML(template.HTMLEscapeString(q))
-			if r.Title == squashSpace(q) {
-				line = "" // the title already is the whole question
-			} else {
-				r.Whole = q
-			}
-			if line != "" && r.LineHTML != "" {
+			if r.Line = squashSpace(q); r.LineHTML != "" {
 				line += "<br>" + r.LineHTML
-			} else if line == "" {
-				line = r.LineHTML
 			}
 			r.LineHTML, r.Details = line, r.Details[1:]
 		}
@@ -416,48 +490,39 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	}
 	switch {
 	case l.GivenBack:
-		r.Title = l.SetAside
-		if l.Title != "" {
-			r.Title += " “" + l.Title + "”"
-		}
+		r.Title = "Hand out again or close " + withTitle(l.SetAside, l.Title)
 		r.LineHTML = "Given back twice with no pull request"
 		r.Details = []string{l.Reason, "Read its last comments: if it is already done, close it; if not, correct it if needed and hand it out again."}
 		for _, t := range l.Todo {
 			r.Details = append(r.Details, "Still to do: "+t)
 		}
 	case l.ErrorAgain:
-		r.Title = l.SetAside
-		if l.Title != "" {
-			r.Title += " “" + l.Title + "”"
-		}
+		r.Title = "Hand out again or close " + withTitle(l.SetAside, l.Title)
 		r.LineHTML = "Its error came back after a second fix"
 		r.Details = []string{l.Reason, errorAgainNext}
 	case l.SetAside != "":
-		r.Title = l.SetAside
+		r.Title = d.needTitle("Hand out again or split", l.SetAside)
 		r.LineHTML = "Needs a person or a split: " + template.HTML(plural(l.Rounds, "review round", "review rounds"))
 		r.Details = []string{l.PageFix()}
 	default:
 		r.Title = needKindTitles[l.Kind]
 		switch {
 		case r.Title == "":
-			r.Title = "Needs a look"
+			r.Title = "Look at"
 		case l.Kind == stuck.StartBlocked && len(l.Refs) > 0:
-			r.Title = "No reviewer can start" // it stands for pull requests that wait for one
+			r.Title = "Let a reviewer start" // it stands for pull requests that wait for one
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
-			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
+			r.Title = d.needTitle(r.Title, l.Ref)
 		} else if l.Kind == stuck.Held {
-			r.Title = "New work is held" // no task named: the repository's new work
+			r.Title = "See what holds new work" // no task named: the repository's new work
 		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
 			// Named by its first test: several groups can be in one job.
-			r.Title = strings.TrimSuffix(cutRunes(l.Refs[0], 80), ".") + " and " + plural(len(l.Refs)-1, "more test", "more tests") + " failed together"
+			r.Title = r.Title + ": " + strings.TrimSuffix(cutRunes(l.Refs[0], 80), ".") + " and " + plural(len(l.Refs)-1, "more test", "more tests") + " failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
 			r.Title = r.Title + ": " + cutRunes(ref, 80)
-		}
-		if q := questionTitle(askedWords(l)); l.Kind == stuck.NeedsAnswer && q != "" {
-			r.Title = q // the question itself, as text
 		}
 		fix := l.Fix
 		if l.URL != "" || l.RulesPage() != "" || l.AgentsPage() != "" || l.Copy != "" {
@@ -533,18 +598,19 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 // it says who can.
 func (d liveData) pausedRow(r *uiRow, l stuckLine) {
 	// The panel that resumes asks first, with what comes back.
-	title, open, label, who := wspages.Paused, uiAction{Href: todayPath(d.Repo) + "?open=pause", Get: repoPath(d.Repo) + "/panel/pause"}, "Resume", "resume it"
+	open, label, who := uiAction{Href: todayPath(d.Repo) + "?open=pause", Get: repoPath(d.Repo) + "/panel/pause"}, "Resume", "resume it"
 	if l.Fix == stuck.ResumeStartsFix {
-		title, open, label, who = wspages.StartsPaused, uiAction{Href: agentsAt(d.Repo, "z_nostart"), Get: repoPath(d.Repo) + "/panel/z_nostart"}, "Resume starts", "resume starts"
+		open, label, who = uiAction{Href: agentsAt(d.Repo, "z_nostart"), Get: repoPath(d.Repo) + "/panel/z_nostart"}, "Resume starts", "resume starts"
 	}
-	r.Title = title + ": new work waits"
+	r.Title = label + ": new work waits"
 	if n := len(l.Refs); n > 0 {
-		r.Title = title + ": " + plural(n, "change waits", "changes wait")
+		r.Title = label + ": " + plural(n, "change waits", "changes wait")
 		r.Fold = groupedRefsFold(l)
 	}
 	r.Pill, r.Href = &uiPill{Text: "Paused", Tone: toneWarn}, open.Href
 	r.Details = []string{l.Why}
 	if !d.CanResume {
+		r.Title = "Ask an admin to " + lowerFirst(r.Title)
 		r.Line, r.LineHTML = "Only an admin of this repository can "+who+". Ask one of them.", ""
 		return
 	}
@@ -556,11 +622,13 @@ func (d liveData) pausedRow(r *uiRow, l stuckLine) {
 // of the repository's own code host.
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	r := d.pullRow(p)
+	ref := "PR #" + strconv.Itoa(p.Number)
+	r.Title = d.needTitle(r.Title, ref)
+	r.Change, r.Holds, r.Since = p.Number, d.needBoard().Up(ref), p.Opened
 	if d.host == nil {
-		r.Line = "#" + strconv.Itoa(p.Number) + " · " + r.Line
 		return r
 	}
-	r.Line = d.host.Nouns.ChangeRef(p.Number) + " · " + inWordsOf(d.host, r.Line)
+	r.Line = inWordsOf(d.host, r.Line)
 	for i, text := range r.Details {
 		r.Details[i] = inWordsOf(d.host, text)
 	}
@@ -572,15 +640,17 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	return r
 }
 
-// pullRow is pullNeedRow in the main host's words.
+// pullRow is pullNeedRow in the main host's words, its Title only what to do.
 func (d liveData) pullRow(p overviewPull) uiRow {
-	r := uiRow{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
+	r := uiRow{Title: "Approve", Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
 	case p.YouMerge:
+		r.Title = "Merge"
 		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
 		r.Action = &uiAction{Label: "Merge on GitHub ↗", Href: p.Link}
 	case p.AllowTask != "":
+		r.Title = "Allow or close"
 		r.Line = "It changes agent rules or CI: allow it or close it."
 		r.Details = append(r.Details, "Allow "+p.AllowTask+" for the files it changes, and the merge rules decide it as usual. If it shouldn't change them, close it on GitHub.")
 		if p.PlannerUnread {
@@ -595,9 +665,11 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 			r.Details = append(r.Details, d.AllowNote)
 		}
 	case p.NoTask && !p.Short:
+		r.Title = "Approve or close"
 		r.Line = "Approve it on GitHub, or close it there."
 		r.Action = &uiAction{Label: "Approve on GitHub ↗", Href: p.Link}
 	case p.Short:
+		r.Title = "Find an approver for"
 		r.Line = "No one else can approve it."
 		can := fmt.Sprintf("only %d other people can", p.Can)
 		switch p.Can {
@@ -644,28 +716,30 @@ func onItRow(r uiRow, onIt bool) uiRow {
 	return r
 }
 
-// NeedRows is Needs you as shared rows, in the order the list has always
-// had: agents to accept, what is stuck, pull requests for people, held
-// tasks, then the repository's own questions and setup. The first button is
-// the filled one: one per list.
+// NeedRows is Needs you as shared rows: one for each pull request, what
+// holds up the most tasks and pull requests first, then the oldest
+// (needslist.Order). The first button is the filled one: one per list.
 func (d liveData) NeedRows() []uiRow {
 	repo := repoPath(d.Repo)
 	var out []uiRow
-	// quiet are the rows whose button stays outlined (a split that goes
-	// ahead on its own after 24 hours).
-	var quiet []bool
+	// quiet are the buttons that stay outlined (a split that goes ahead on
+	// its own after 24 hours).
+	quiet := map[*uiAction]bool{}
 	add := func(r uiRow, q ...bool) {
 		r.Include = seenInclude
 		out = append(out, r)
-		quiet = append(quiet, len(q) > 0 && q[0])
+		quiet[r.Action] = len(q) > 0 && q[0]
 	}
+	board := d.needBoard()
+	// everything is what one thing that stops the whole repository holds up.
+	everything := max(board.Waiting, 1)
 	if d.PullsUnread {
-		add(uiRow{Title: "Couldn't read pull requests", Line: "Some may wait for you. Try again in a moment.",
+		add(uiRow{Title: "Read the pull requests again: it didn't work", Holds: board.Pulls + everything, Line: "Some may wait for you. Try again in a moment.",
 			Pill:   &uiPill{Text: "Check", Tone: toneWarn},
 			Action: &uiAction{Label: "Try again", Href: repo, Get: repo + "/live", Target: "#live", Swap: "innerHTML"}})
 	}
 	for _, a := range d.Seen.Waiting {
-		r := uiRow{Title: "Agent not accepted yet", LineHTML: "It gets no work until an admin accepts it", Pill: &uiPill{Text: "New agent", Tone: toneWarn},
+		r := uiRow{Title: "Accept a new agent", Holds: everything, LineHTML: "It gets no work until an admin accepts it", Pill: &uiPill{Text: "New agent", Tone: toneWarn},
 			Details: []string{a.Line}, Action: needLink("Open Agents", repo+"/agents?open="+agentspage.Known)}
 		if d.Seen.Admin {
 			r.Action = d.needPost("Accept", "/agents/accept", "agent", a.Name)
@@ -673,16 +747,8 @@ func (d liveData) NeedRows() []uiRow {
 		add(r)
 	}
 	if n := d.Seen.WaitingMore; n > 0 {
-		add(uiRow{Title: plural(n, "more agent", "more agents") + " not accepted yet", Line: "They get no work until an admin accepts them.",
+		add(uiRow{Title: "Accept " + plural(n, "more agent", "more agents"), Holds: everything, Line: "They get no work until an admin accepts them.",
 			Pill: &uiPill{Text: "New agent", Tone: toneWarn}, Action: needLink("See agents", d.Seen.OpenLink())})
-	}
-	if n := d.Recovery; n != nil {
-		if !n.NoCheck {
-			add(onItRow(d.recoveryRow(*n), n.onIt(d.Stuck)))
-		}
-		for _, f := range n.Apart {
-			add(d.teamFixRow(f, n.TeamAdmin))
-		}
 	}
 	if n := d.TokenReport; n != nil {
 		if len(n.List) > 0 {
@@ -691,6 +757,13 @@ func (d liveData) NeedRows() []uiRow {
 		for _, r := range d.silentRows(*n) {
 			add(r)
 		}
+	}
+	// Before what is stuck, so one of them that is stuck too keeps its buttons.
+	for _, p := range d.Over.ForYou {
+		row := d.pullNeedRow(p)
+		row.Details = append(row.Details, checklistNeedLines(p)...)
+		row.Also = append(row.Also, needWhy(whyPRPath(d.Repo, p.Number)))
+		add(row)
 	}
 	strongRow := false // one row stands for every strong task that waits
 	for i, l := range d.Stuck {
@@ -707,26 +780,30 @@ func (d liveData) NeedRows() []uiRow {
 		}
 		add(r)
 	}
+	// After them: a check about one pull request joins that one's row.
+	if n := d.Recovery; n != nil {
+		if !n.NoCheck {
+			add(onItRow(d.recoveryRow(*n), n.onIt(d.Stuck)))
+		}
+		for _, f := range n.Apart {
+			add(d.teamFixRow(f, n.TeamAdmin))
+		}
+	}
 	for _, it := range d.FlakyClose {
 		add(d.flakyCloseRow(it))
 	}
 	for _, it := range d.DoneClose {
 		add(d.doneCloseRow(it))
 	}
-	for _, p := range d.Over.ForYou {
-		row := d.pullNeedRow(p)
-		row.Details = append(row.Details, checklistNeedLines(p)...)
-		row.Also = append(row.Also, needWhy(whyPRPath(d.Repo, p.Number)))
-		add(row)
-	}
 	if len(d.Held) > 0 {
-		r := uiRow{Title: d.HeldTitle(), Line: "An agent can take each one once it is allowed.", Pill: &uiPill{Text: "Held", Tone: toneWarn}}
+		r := uiRow{Title: d.heldDo(), Line: "An agent can take each one once it is allowed.", Pill: &uiPill{Text: "Held", Tone: toneWarn}}
 		for _, h := range d.Held {
 			line := h.Ref
 			if h.Title != "" {
 				line += " “" + h.Title + "”"
 			}
 			r.Details = append(r.Details, line+": "+h.Why)
+			r.Holds += board.Up(h.Ref)
 		}
 		if !d.CanAllow && d.AllowNote != "" {
 			r.Details = append(r.Details, d.AllowNote)
@@ -768,14 +845,15 @@ func (d liveData) NeedRows() []uiRow {
 		add(r)
 	}
 	if n := d.TurnOn; n != nil {
-		r := uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
+		r := uiRow{Title: "Turn Mergepace on", Holds: everything, Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
 		if n.Mode == "" {
+			r.Title = "Ask an admin to turn Mergepace on"
 			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Merging", repo+"/merging?open=who")
 		}
 		add(r)
 	}
 	if n := d.RunsAs; n != nil {
-		add(uiRow{Title: "Reviewer approvals now count", Line: "A reviewer now runs as an account.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},
+		add(uiRow{Title: "See a change: reviewer approvals now count", Line: "A reviewer now runs as an account.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},
 			Details: []string{n.Text}, Action: &uiAction{Label: "See the change", Post: n.Action}})
 	}
 	if n := d.APILimit; n != nil {
@@ -786,7 +864,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if t := d.TestFiles; t != nil {
 		for _, pat := range t.Patterns {
-			r := uiRow{Title: "New test files found", Line: "Accept them to count them as tests.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},
+			r := uiRow{Title: "Accept or ignore new test files", Line: "Accept them to count them as tests.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},
 				Details: []string{pat, "Until then, these files don't count as tests on pull requests (“Code without tests”)."}}
 			if t.Admin {
 				r.Action = d.needPost("Accept", "/test-files/accept", "test", pat)
@@ -817,7 +895,7 @@ func (d liveData) NeedRows() []uiRow {
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
 		use := d.needPost("Let it merge", "/principles/let-merge", "pr", strconv.Itoa(w.PR), "head", w.Head, "principle", w.Principle, "looser", "yes")
-		add(uiRow{ID: id, Title: w.Text, Href: w.Link, Line: "Open it, then fix it or close it.", Pill: &uiPill{Text: "Blocked", Tone: toneWarn},
+		add(uiRow{ID: id, Title: d.needTitle("Fix or close", "PR #"+strconv.Itoa(w.PR)), Href: w.Link, Line: w.Text, Change: w.PR, Holds: board.Up("PR #" + strconv.Itoa(w.PR)), Pill: &uiPill{Text: "Blocked", Tone: toneWarn},
 			Details: []string{"A newer commit that passes can merge."},
 			Fold:    &uiFold{Summary: "Let it merge", Looser: uiLooserAsk(id+"-ask", use, nil, w.Looser()).In(looser.Of(looser.OneMerge))},
 			Also:    []*uiAction{needWhy(whyPRPath(d.Repo, w.PR))},
@@ -830,7 +908,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if len(d.Looser) > 0 {
 		for _, u := range noteUIRows(d.Looser) {
-			u.Pill = &uiPill{Text: "Looser", Tone: toneWarn}
+			u.Title, u.Pill = looserDo+u.Title, &uiPill{Text: "Looser", Tone: toneWarn}
 			if len(u.Also) > 0 {
 				u.Also[0].Plain, u.Also[0].Target = true, ""
 				u.Also[0].Fields = append(u.Also[0].Fields, uiField{Name: "back", Value: repo})
@@ -839,11 +917,11 @@ func (d liveData) NeedRows() []uiRow {
 		}
 	}
 	for _, rc := range d.Reached {
-		add(uiRow{Title: "A usage budget is full", Line: "Agents wait until it starts over.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
+		add(uiRow{Title: "Raise a usage budget that is full", Holds: everything, Line: "Agents wait until it starts over.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
 			Details: []string{rc.Text}, Action: needLink("Open Agents", rc.Link)})
 	}
 	if a := d.RepoAsk; a != nil && len(a.Rows) > 0 {
-		add(uiRow{ID: "repo-ask-row", Title: "Required files need your answer", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},
+		add(uiRow{ID: "repo-ask-row", Title: "Answer what the required files ask", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},
 			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Setup", a.Rows[0].Link)}})
 	}
 	if d.FilesOffer != nil {
@@ -855,20 +933,38 @@ func (d liveData) NeedRows() []uiRow {
 		if n.Agents && d.startFix != nil {
 			act = d.startFix
 		}
-		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: act})
+		add(uiRow{Title: n.Action + ": " + n.Text, Holds: everything, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: act})
 	case d.SetupReq() > 0:
-		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
+		add(uiRow{Title: "Finish setup", Holds: everything, Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}
+	out = needslist.OnePerChange(out)
+	needslist.Order(out)
 	for i := range out {
 		if len(out[i].Answers) > 0 {
 			break // its recommended answer is filled, or none is
 		}
-		if a := out[i].Action; a != nil && !quiet[i] {
+		if a := out[i].Action; a != nil && !quiet[a] {
 			a.Primary = true
 			break
 		}
 	}
 	return out
+}
+
+// looserDo starts the title of a change that made something looser.
+const looserDo = "Keep or undo: "
+
+// heldDo is the title of the held tasks' row: what to do, and the task when
+// there is one.
+func (d liveData) heldDo() string {
+	do, tasks := "Allow", d.HeldAllowable()
+	if len(tasks) == 0 {
+		do, tasks = "Correct the files of", d.Held
+	}
+	if len(tasks) == 1 {
+		return do + " " + withTitle(tasks[0].Ref, tasks[0].Title)
+	}
+	return do + " " + plural(len(tasks), "task", "tasks")
 }
 
 // proposalNeedRow is an improvement proposal, or a split of a task set
@@ -984,7 +1080,7 @@ type refusedNeed struct {
 
 // row is the item as a Needs you row.
 func (n refusedNeed) row() uiRow {
-	return uiRow{Title: n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
+	return uiRow{Title: n.Action() + ": " + n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
 		Details: []string{n.Detail(whenText)},
 		Action:  needLink(n.Action(), n.Link)}
 }
@@ -1068,7 +1164,7 @@ func ownUnread(ctx context.Context, s *Server, repo string) (out []unreadRef) {
 // unreadRow is one document that can't be read, as a Needs you row that opens
 // it on Knowledge.
 func unreadRow(u unreadRef, repo string) uiRow {
-	row := uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn}}
+	row := uiRow{Title: "Fix “" + u.Title + "”: it can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn}}
 	const free = "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."
 	if u.Own {
 		row.Line, row.Details, row.Action = u.Why, []string{"Agents keep the version Mergepace read last."}, needLink("Open it", u.Open)
@@ -1140,9 +1236,9 @@ func doneCloseNeedFor(ctx context.Context, s *Server, r *http.Request, repo stri
 // doneCloseRow is the Needs-you row of one item.
 func (d liveData) doneCloseRow(it doneCloseItem) uiRow {
 	return uiRow{
-		Title: it.Task + " is already done",
-		Line:  "A reviewer agent agreed. Close it?",
-		Pill:  &uiPill{Text: "Needs you", Tone: toneWarn},
+		Title: "Close " + d.named(it.Task) + ": it is already done", Holds: d.needBoard().After(it.Task),
+		Line: "A reviewer agent agreed. Close it?",
+		Pill: &uiPill{Text: "Needs you", Tone: toneWarn},
 		Details: []string{"The builder's words: “" + it.Why + "”", "The reviewer's words: “" + it.Verdict + "”",
 			"Closing ends the task where it lives; for an issue it writes a comment saying why.",
 			"If nobody closes it, it goes back to the queue on " + it.BackAt.UTC().Format("2 January 2006") + "."},

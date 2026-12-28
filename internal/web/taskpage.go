@@ -47,6 +47,7 @@ import (
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Words of the page (the mockup's).
@@ -249,6 +250,9 @@ type taskPlace struct {
 	// Ask is the task's question waiting for an answer; SetAside its
 	// "too many review rounds" or "given back twice" line.
 	Ask, SetAside *stuckLine
+	// Approvers says who may approve the pull request ("" when it waits for
+	// no approval, or nobody is known).
+	Approvers string
 	// HeldWhy is why a task held for an allow whose pull request is open
 	// already waits (heldRow.Why, #1084); "" otherwise.
 	HeldWhy string
@@ -559,6 +563,51 @@ func pullLine(p taskPlace) string {
 	return workColumns[p.Step].Help + " " + sentenceOf(p.Note)
 }
 
+// approversNamed is how many people a pull request's page names.
+const approversNamed = 5
+
+// mayApprove says who may approve p, which waits for an approval: the
+// repository's trusted reviewer accounts, a reviewer agent when one is asked
+// for, and the people with write access, but not who opened it. Only from
+// what is kept, so the page never waits for the code host; "" when p doesn't
+// wait for one, or nobody else can.
+func (s *Server) mayApprove(ctx context.Context, repo string, p overviewPull) string {
+	agent := p.Phase == stats.PhaseReviewAgent
+	if p.YouMerge || p.AllowTask != "" || !agent && p.Phase != stats.PhaseReviewPeople {
+		return ""
+	}
+	policy, err := s.policyChecked(ctx, repo)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	add := func(logins []string) {
+		for _, l := range logins {
+			if !strings.EqualFold(l, p.Opener) && !containsFold(names, l) {
+				names = append(names, l)
+			}
+		}
+	}
+	people, known := s.approverLogins(withKeptHost(ctx), repo, policy.Reviewers)
+	if agent {
+		add(policy.Reviewers)
+	}
+	add(people)
+	if more := len(names) - approversNamed; more > 0 {
+		names = append(names[:approversNamed:approversNamed], plural(more, "other person", "other people"))
+	}
+	if agent {
+		names = append([]string{"a reviewer agent"}, names...)
+	}
+	if !known {
+		names = append(names, "anyone else with write access")
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return upperFirst(wording.OrList(names)) + " can approve it."
+}
+
 // sentenceOf is s with a capital first letter and a full stop.
 func sentenceOf(s string) string {
 	s = strings.TrimSpace(s)
@@ -819,6 +868,10 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	case place.Found:
 		line = sentenceOf(place.Note)
 		if place.Pull != nil {
+			if who := s.mayApprove(ctx, repo, *place.Pull); who != "" {
+				place.Note, place.Approvers = "it needs an approval", who
+				place.Pull.State = "Needs an approval" // placeTask's own copy
+			}
 			line = pullLine(place)
 		}
 	case v.Loading:
@@ -1038,10 +1091,16 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 			a.Line += " " + d.AllowNote
 		}
 		return a
+	case p.Pull != nil && p.Approvers != "":
+		a := &taskAction{Ask: p.State == ui.StateStop, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: strings.TrimSpace(p.Approvers + " " + sentenceOf(p.Pull.Facts)), Fold: approverFold(p.Pull.Summary)}
+		if p.Pull.Link != "" {
+			a.Buttons = []*ui.Action{{Label: "Approve on " + s.wordsOf(repo).Title, Href: p.Pull.Link}}
+		}
+		return a
 	case p.Pull != nil && p.State == ui.StateStop:
 		a := &taskAction{Ask: true, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: sentenceOf(p.Pull.Facts), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {
-			a.Buttons = []*ui.Action{{Label: "Review it on " + s.hostTitle(), Href: p.Pull.Link}}
+			a.Buttons = []*ui.Action{{Label: "Review it on " + s.wordsOf(repo).Title, Href: p.Pull.Link}}
 		}
 		return a
 	}

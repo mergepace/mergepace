@@ -167,7 +167,7 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 func TestNeedRowNoReviewer(t *testing.T) {
 	t.Parallel()
 	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
-	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?open=addagent" ||
+	if len(rows) != 1 || rows[0].Title != "Let a reviewer start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?open=addagent" ||
 		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open Merging" || rows[0].Also[0].Href != "/r/acme/app/merging" {
 		t.Fatalf("rows %+v", rows)
 	}
@@ -177,7 +177,7 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	// One held back by a launcher that is broken or paused is fixed on Agents.
 	d := needRowsFixture()["stuck no reviewer"]
 	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Agents page."
-	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Agents" {
+	if r := d.NeedRows()[0]; r.Title != "Let a reviewer start" || r.Action.Label != "Open Agents" {
 		t.Fatalf("a broken connection: %+v", r)
 	}
 }
@@ -186,7 +186,7 @@ func TestNeedRowNoReviewer(t *testing.T) {
 func TestNeedRowsTurnOn(t *testing.T) {
 	t.Parallel()
 	admin := needRowsFixture()["turn on"].NeedRows()
-	inOrder(t, renderPart(t, "rows", admin), "Watching only", "Agents get no tasks until you turn it on.",
+	inOrder(t, renderPart(t, "rows", admin), "Turn Mergepace on", "Agents get no tasks until you turn it on.",
 		`hx-post="/r/acme/app/mode" hx-target="#live" hx-swap="innerHTML"`, `<input type="hidden" name="mode" value="full">`, ">Turn on</button>")
 	writer := renderPart(t, "rows", needRowsFixture()["turn on writer"].NeedRows())
 	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/merging?open=who">Open Merging</a>`)

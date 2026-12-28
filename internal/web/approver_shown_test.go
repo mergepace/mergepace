@@ -124,5 +124,25 @@ func TestApproverSummaryOnTheTaskPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("code %d", code)
 	}
-	inOrder(t, body, "Needs 1 person.", `<details class="ui-fold"><summary>What to look at · Suggested by the test model</summary><ul><li>It changes CI.</li></ul></details>`, "Review it on GitHub")
+	inOrder(t, body, "Needs 1 person.", `<details class="ui-fold"><summary>What to look at · Suggested by the test model</summary><ul><li>It changes CI.</li></ul></details>`, "Approve on GitHub")
+}
+
+// A pull request's page names who may approve it, but not who opened it, with
+// a button to the pull request on its code host.
+func TestPullPageNamesWhoMayApprove(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	app.Why = fakeWhy{}
+	app.approversFn = func(context.Context, string, string) ([]string, error) {
+		return []string{"ana", "octo-opener", "bo"}, nil
+	}
+	app.approverLogins(context.Background(), "acme/app", nil)
+	p := overviewPull{Number: 7, Title: "A change", Link: "https://github.com/acme/app/pull/7", Phase: "review_agent", State: "Waiting for the reviewer", Opener: "octo-opener"}
+	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{p}}})
+	_, body := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
+	inOrder(t, body, "It needs an approval.", "A reviewer agent, ana or bo can approve it.", `href="https://github.com/acme/app/pull/7"`, "Approve on GitHub")
+	if strings.Contains(strings.ToLower(body), "waiting for the reviewer") {
+		i := strings.Index(strings.ToLower(body), "waiting for the reviewer")
+		t.Errorf("it still says it waits for the reviewer: %s", body[max(i-200, 0):i+60])
+	}
 }

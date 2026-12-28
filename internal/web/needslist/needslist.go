@@ -34,7 +34,9 @@ type Item struct {
 	Looser []string
 	// Pill is its kind in a word; Details and Fold are the rest of what it
 	// says, folded.
-	Pill    *ui.Pill
+	Pill *ui.Pill
+	// Holds is how many tasks and pull requests it holds up (ui.Row.Holds).
+	Holds   int
 	Details []string
 	Fold    *ui.Fold
 	// Answers are the answers to a question it asks, before every other
@@ -147,8 +149,8 @@ type Group struct {
 	Items      []Item
 }
 
-// Groups are the items by repository, the one with the most first (then as
-// repos lists them), and the Shared ones last. Their items add up to Count.
+// Groups are the items by repository, the one that holds up the most first
+// (then the one with the most items, then as repos lists them), and the Shared ones last. Their items add up to Count.
 func (l List) Groups(repos []string) []Group {
 	var out []Group
 	var shared []Item
@@ -169,6 +171,9 @@ func (l List) Groups(repos []string) []Group {
 		}
 		out[i].Items = append(out[i].Items, it)
 	}
+	for i := range out {
+		byHolds(out[i].Items)
+	}
 	place := func(repo string) int {
 		if i := slices.IndexFunc(repos, func(r string) bool { return strings.EqualFold(r, repo) }); i >= 0 {
 			return i
@@ -176,7 +181,7 @@ func (l List) Groups(repos []string) []Group {
 		return len(repos)
 	}
 	slices.SortStableFunc(out, func(a, b Group) int {
-		return cmp.Or(len(b.Items)-len(a.Items), place(a.Repo)-place(b.Repo))
+		return cmp.Or(b.holds()-a.holds(), len(b.Items)-len(a.Items), place(a.Repo)-place(b.Repo))
 	})
 	if len(owners) == 1 {
 		for i := range out {
@@ -184,6 +189,7 @@ func (l List) Groups(repos []string) []Group {
 		}
 	}
 	if len(shared) > 0 {
+		byHolds(shared)
 		out = append(out, Group{Name: "All your repositories", Items: shared})
 	}
 	return out

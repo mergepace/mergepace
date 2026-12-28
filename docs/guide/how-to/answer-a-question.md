@@ -4,7 +4,7 @@ When an agent can't go on without a person (a choice only you can make),
 the planner asks on the task's issue and adds the question label
 (`needs-answer` unless you changed it). Mergepace hands the task out to no
 one until the question is answered, and shows it on the repository's
-**Today** page under **Needs you** as **A question waits for you**.
+**Today** page under **Needs you** as **Answer the question on** and the task.
 
 ## Answer with one press
 
@@ -12,12 +12,11 @@ When the planner wrote the question with options, for example
 
 > Needs a person: which way? Options: (1) keep it (2) drop it Recommended: (2)
 
-the item shows one button per option, with its number from the question
-and its full text, for example "(2) drop it". The one the planner
-recommends comes first, filled and marked **Recommended**; the others follow
-in their order. When the planner recommends none, none is filled. On **Needs
-you** a long question is cut at a whole word, and **The whole question** opens
-all of it on the same card. A note that only repeats the
+the item shows the whole question and one button per option, for example
+**Drop it**. When an option is too long for a button, the buttons say **Choose
+1**, **Choose 2** and so on, each with the whole option beside it. The one the
+planner recommends comes first, filled and marked **(recommended)**; the others
+follow in their order. When the planner recommends none, none is filled. A note that only repeats the
 recommendation at the end of an option, such as "(my recommendation)", isn't
 shown and isn't posted; other text in brackets stays.
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -32,6 +33,8 @@ type todayNeeds struct {
 // needItem is one of the items Today shows, as its template draws it.
 type needItem struct {
 	Row uiRow
+	// Heading stands before it: it is the first that holds nothing up.
+	Heading string
 	// Open: it is open when drawn, the one the person is at.
 	Open bool
 }
@@ -46,8 +49,33 @@ func (n todayNeeds) Items() []needItem {
 	out := make([]needItem, len(n.Shown))
 	for i, r := range n.Shown {
 		out[i] = needItem{Row: r, Open: i == open}
+		if i == firstLater(n.Shown) {
+			out[i].Heading = needslist.LaterTitle
+		}
 	}
 	return out
+}
+
+// firstLater is where the rows that hold nothing up begin (needslist.Order
+// has them last).
+func firstLater(rows []uiRow) int {
+	if i := slices.IndexFunc(rows, func(r uiRow) bool { return r.Holds == 0 }); i >= 0 {
+		return i
+	}
+	return len(rows)
+}
+
+// MoreNow and MoreLater are the folded items: the ones that hold something
+// up, and the ones that don't, under MoreHeading unless it stands above.
+func (n todayNeeds) MoreNow() []uiRow   { return n.More[:firstLater(n.More)] }
+func (n todayNeeds) MoreLater() []uiRow { return n.More[firstLater(n.More):] }
+
+// MoreHeading is the heading over MoreLater, "" when it stands above already.
+func (n todayNeeds) MoreHeading() string {
+	if firstLater(n.Shown) < len(n.Shown) {
+		return ""
+	}
+	return needslist.LaterTitle
 }
 
 // proposalRowPrefix starts the ID of a proposal's row (proposalNeedRow).

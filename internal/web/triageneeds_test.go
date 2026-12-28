@@ -155,7 +155,7 @@ func TestTriageNotesInNeedsYou(t *testing.T) {
 	t.Parallel()
 	srv, _, c, _, _ := triageSite(t, "write")
 	raw, text := liveText(t, c, srv)
-	for _, want := range []string{triageNotDecision, "Outside issue #12: a bug", "Outside issue #15: maybe a duplicate of #3",
+	for _, want := range []string{triageNotDecision, "Look at outside issue #12: a bug", "Look at outside issue #15: maybe a duplicate of #3",
 		triageAbout, "Files it may touch: web/<login>.go", "Add the task label", "Dismiss"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the live part doesn't say %q", want)
@@ -190,7 +190,7 @@ func TestTriageAddTheTaskLabel(t *testing.T) {
 	if !mem.issue(12).Labelled {
 		t.Error("the label isn't saved on the note")
 	}
-	if strings.Contains(html.UnescapeString(body), "Outside issue #12") {
+	if strings.Contains(html.UnescapeString(body), "outside issue #12") {
 		t.Error("the answer still shows #12")
 	}
 	for _, issue := range []string{"12", "13", "14", "99", "x", ""} {
@@ -348,7 +348,7 @@ func TestTriageDismiss(t *testing.T) {
 	t.Parallel()
 	srv, _, c, mem, lh := triageSite(t, "write")
 	dismiss := "/r/acme/app" + triageDismissPath
-	if code, _, body := postHX(t, c, srv.URL, dismiss, url.Values{"issue": {"15"}}); code != http.StatusOK || strings.Contains(body, "Outside issue #15") {
+	if code, _, body := postHX(t, c, srv.URL, dismiss, url.Values{"issue": {"15"}}); code != http.StatusOK || strings.Contains(body, "outside issue #15") {
 		t.Fatalf("dismiss: %d %s", code, body)
 	}
 	for _, n := range mem.all() {
@@ -365,7 +365,7 @@ func TestTriageDismiss(t *testing.T) {
 		t.Errorf("dismiss wrote to the code host: %q", lh.calls())
 	}
 	// Everyone: another viewer's page doesn't show it either.
-	if _, text := liveText(t, c, srv); strings.Contains(text, "Outside issue #15") || !strings.Contains(text, "Outside issue #12") {
+	if _, text := liveText(t, c, srv); strings.Contains(text, "outside issue #15") || !strings.Contains(text, "outside issue #12") {
 		t.Errorf("after dismiss:\n%s", text)
 	}
 

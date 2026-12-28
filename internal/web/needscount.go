@@ -128,7 +128,7 @@ func withItems(s *Server, r *http.Request, repo string, b orgBuilt) orgBuilt {
 		} else if rest, ok := strings.CutPrefix(title, repo+" "); ok {
 			title = rest
 		}
-		row := uiRow{Title: title, Href: n.Link}
+		row := uiRow{Title: title, Href: n.Link, Holds: 1} // how much isn't known here
 		if n.Link != "" {
 			row.Action = needLink("Open it", n.Link)
 		}

@@ -80,6 +80,9 @@ func (s *Server) setupStateFor(ctx context.Context, repo string) setupState {
 			}
 		}
 		st.Need = setupNeedOf(repo, broken, d.Count.Checks)
+	} else if row := d.quietAgents(); row != nil && st.Req == 1 {
+		// All that is left: the same words and button as Today and Work.
+		st.Need = &setupNeed{Text: row.Title, Action: connectAgent, Href: agentsAt(repo, agentspage.Add), Agents: true}
 	}
 	return st
 }
@@ -88,7 +91,52 @@ func (s *Server) setupStateFor(ctx context.Context, repo string) setupState {
 // Anything not known counts as not done.
 func (s *Server) setupStepsDone(ctx context.Context, repo string) bool {
 	d, _ := s.setupCounted(ctx, repo)
+	if d.quietAgents() != nil { // connected once: it isn't being set up any more
+		d.Count.NeedDone++
+	}
 	return d.Count.Done()
+}
+
+// problemQuietAgents is the agents step's problem while tasks wait, nothing
+// starts an agent and none has asked for work for a day (askedSince).
+const problemQuietAgents = "quiet_agents"
+
+// connectAgent is the button that opens Add an agent.
+const connectAgent = "Connect an agent"
+
+// withQuietAgents is rows with the agents step to do again while the pages say
+// that no agent has asked for work, from Today's cards as kept. The caller
+// owns rows.
+func (s *Server) withQuietAgents(ctx context.Context, repo string, rows []setupcheck.Row) []setupcheck.Row {
+	i := slices.IndexFunc(rows, func(r setupcheck.Row) bool { return r.Key == setupcheck.KeyAgent && r.State == setupcheck.Done })
+	if i < 0 {
+		return rows
+	}
+	// The cards this copy holds, never read here: Today's read counts Setup.
+	s.live.Mu.Lock()
+	var d liveData
+	if kept := s.live.M[strings.ToLower(repo)]; kept != nil && kept.Has && !kept.Unreadable {
+		d = kept.D
+	}
+	s.live.Mu.Unlock()
+	if s.askedSince(&d) == "" {
+		return rows
+	}
+	if r := s.startersOf(ctx, &d); r.Since != "" {
+		rows[i] = setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Problem, Problem: problemQuietAgents, Title: r.Title(), Detail: r.Line()}
+	}
+	return rows
+}
+
+// quietAgents is the agents step's row while no agent asks for work
+// (withQuietAgents), else nil.
+func (d *setupData) quietAgents() *setupRow {
+	for _, st := range d.Flow {
+		if st.Row != nil && st.Row.Problem == problemQuietAgents {
+			return st.Row
+		}
+	}
+	return nil
 }
 
 // setupCounted is repo's Setup worked out as its page does (setupRead,
@@ -109,7 +157,7 @@ func (s *Server) setupCounted(ctx context.Context, repo string) (d setupData, pu
 		// memory, never read from the code host.
 		rows = withoutLabelRow(rows)
 	}
-	rows = slices.Clone(s.withUsageRow(ctx, repo, rows))
+	rows = s.withQuietAgents(ctx, repo, slices.Clone(s.withUsageRow(ctx, repo, rows)))
 	add := func(r setupcheck.Row, ok bool) {
 		if ok {
 			rows = append(rows, r)
@@ -173,7 +221,7 @@ func setupNeedOf(repo string, problems []setupcheck.Row, todo int) *setupNeed {
 			if gapPaused(r) {
 				return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Resume", Href: agentsAt(repo, agentspage.Connections), Agents: true}
 			}
-			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Connect an agent", Href: agentsAt(repo, agentspage.Add), Agents: true}
+			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: connectAgent, Href: agentsAt(repo, agentspage.Add), Agents: true}
 		}
 		anchor := "setup-" + r.Key
 		if r.Key == keyAgentsTakeTasks {

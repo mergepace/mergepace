@@ -1,7 +1,7 @@
 # How to fix a test that fails at random
 
 When a test fails and then passes on the same commit, Mergepace lists
-**A test fails at random:** and the test's name on the repository's **Today**
+**Fix a random test failure:** and the test's name on the repository's **Today**
 tab, under **suggestions, no rush**, with when it last failed. It only
 reports: nothing is held, no agent starts for it, and it doesn't count as
 something that needs you.

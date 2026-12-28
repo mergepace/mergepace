@@ -25,7 +25,7 @@ func TestNeedsYouKindWaits(t *testing.T) {
 	t.Parallel()
 	why := dispatch.KindNoStrongWhy("API compatibility", 42)
 	r := liveData{Repo: "acme/app"}.stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.StartBlocked, Ref: "acme/app", Why: why}})
-	if r.Title != "API compatibility review of #42 waits" {
+	if r.Title != "Get the API compatibility review of #42" {
 		t.Fatalf("title %q", r.Title)
 	}
 	if r.Action == nil || r.Action.Label != "Add a strong reviewer" || !strings.Contains(r.Action.Href, "role=reviewer&tier=strong") {
