@@ -800,69 +800,108 @@ func putBudget(key, text string, bs settings.Budgets) (any, string) {
 	return bs, ""
 }
 
-// The ready-made hours: agents don't start on Saturday and Sunday, or by day.
+// The ready-made hours agents may start in, and the ones the form starts from
+// while none are set.
 var (
-	workDays = quiethours.Pick{Start: 0, End: 0, Days: []string{"sat", "sun"}}
-	atNight  = quiethours.Pick{Start: 8, End: 18, Days: settings.Weekdays}
+	workDays  = quiethours.Pick{Start: 0, End: 0, Days: settings.Weekdays[:5]}
+	atNight   = quiethours.Pick{Start: 18, End: 8, Days: settings.Weekdays}
+	workHours = quiethours.Pick{Start: 8, End: 18, Days: settings.Weekdays[:5]}
+)
+
+// The parts of the hours, beside the question which hours they are.
+const (
+	hoursStart = "quiet_hours.start"
+	hoursEnd   = "quiet_hours.end"
+	hoursDays  = "quiet_hours.days"
+	hoursZone  = "quiet_hours.zone"
+	// hoursKept goes before hours in words that no one pick gives (they differ
+	// from day to day): they are shown as a choice of their own, and stay as
+	// they are while another isn't picked.
+	hoursKept = "kept:"
 )
 
 func (c Codec) hoursText(key string, q settings.QuietHours) string {
-	p, picked := c.Clock.Picked(q)
-	hour := func(h int) string {
-		if !picked {
-			return ""
-		}
-		return fmt.Sprintf("%02d:00", h)
+	p, picked := c.Clock.PickedOnly(q)
+	if !picked {
+		p = workHours
 	}
 	switch key {
-	case "quiet_hours.start":
-		return hour(p.Start)
-	case "quiet_hours.end":
-		return hour(p.End)
-	case "quiet_hours.days":
+	case hoursStart:
+		return hourText(p.Start)
+	case hoursEnd:
+		return hourText(p.End)
+	case hoursDays:
 		return strings.Join(p.Days, " ")
+	case hoursZone:
+		return c.Clock.Zone.String()
 	}
 	if quiethours.Same(q, nil) {
 		return "any"
 	}
 	for name, ready := range map[string]quiethours.Pick{"workdays": workDays, "night": atNight} {
-		if h, problem := c.Clock.UTC(ready); problem == "" && quiethours.Same(q, h) {
+		if h, problem := c.Clock.Only(ready); problem == "" && quiethours.Same(q, h) {
 			return name
 		}
+	}
+	if !picked {
+		return hoursKept + c.Clock.Words(q)
 	}
 	return Own
 }
 
+func hourText(h int) string { return fmt.Sprintf("%02d:00", h) }
+
 // putHours is the hours a form says, all its parts together: one question
-// names a ready-made answer or the hours typed beside it.
-func (c Codec) putHours(get func(string) string) (any, string) {
+// names a ready-made answer or the hours set beside it. was gives the same
+// parts as they are in force. ok is false when the form changes none of them.
+func (c Codec) putHours(get, was func(string) string) (v any, wrongs []Wrong, ok bool) {
+	which, moved := get(string(levels.QuietHours)), false
+	for _, part := range []string{hoursStart, hoursEnd, hoursDays} {
+		moved = moved || !sameText(get(part), was(part))
+	}
+	if which == was(string(levels.QuietHours)) && which != Own {
+		switch {
+		case moved: // hours were set beside a ready-made answer nobody changed
+			which = Own
+		case which == "any" || strings.HasPrefix(which, hoursKept):
+			return nil, nil, false // only the zone: these don't depend on it
+		}
+	}
+	if zone, known := quiethours.ZoneNamed(get(hoursZone)); known {
+		c.Clock.Zone = zone
+	} else {
+		wrongs = append(wrongs, Wrong{hoursZone, "Pick a time zone from the list."})
+	}
 	var pick quiethours.Pick
-	switch get(string(levels.QuietHours)) {
+	switch which {
 	case "any":
-		return settings.QuietHours{}, ""
+		return settings.QuietHours{}, nil, true
 	case "workdays":
 		pick = workDays
 	case "night":
 		pick = atNight
 	case Own:
-		start, ok1 := hourOf(get("quiet_hours.start"))
-		end, ok2 := hourOf(get("quiet_hours.end"))
-		if !ok1 || !ok2 {
-			return nil, "Type both hours as whole hours, like 18:00."
+		var ok bool
+		if pick.Start, ok = hourOf(get(hoursStart)); !ok {
+			wrongs = append(wrongs, Wrong{hoursStart, "Pick a whole hour, like 08:00."})
 		}
-		days, ok := daysOf(get("quiet_hours.days"))
-		if !ok {
-			return nil, "Type the days as mon, tue, wed, thu, fri, sat or sun."
+		if pick.End, ok = hourOf(get(hoursEnd)); !ok {
+			wrongs = append(wrongs, Wrong{hoursEnd, "Pick a whole hour, like 18:00."})
 		}
-		pick = quiethours.Pick{Start: start, End: end, Days: days}
+		if pick.Days, ok = daysOf(get(hoursDays)); !ok {
+			wrongs = append(wrongs, Wrong{hoursDays, "Pick at least one day."})
+		}
 	default:
-		return nil, pickOne
+		wrongs = append(wrongs, Wrong{string(levels.QuietHours), pickOne})
 	}
-	q, problem := c.Clock.UTC(pick)
+	if len(wrongs) > 0 {
+		return nil, wrongs, true
+	}
+	q, problem := c.Clock.Only(pick)
 	if problem != "" {
-		return nil, strings.ToUpper(problem[:1]) + problem[1:]
+		return nil, []Wrong{{hoursDays, strings.ToUpper(problem[:1]) + problem[1:]}}, true
 	}
-	return q, ""
+	return q, nil, true
 }
 
 func hourOf(text string) (int, bool) {

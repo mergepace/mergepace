@@ -88,7 +88,7 @@ func TestHeldAllowed(t *testing.T) {
 		"locked":           {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by the workspace"},
 		"follow the lock":  {store.Change{Setting: levels.Label, Op: store.UseParent}, ""},
 		"open":             {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: 90}, ""},
-		"invalid":          {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: -1}, "must be a whole number of minutes from 10 to 1440"},
+		"invalid":          {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: -1}, "A claim lasts 10 to 1440 minutes."},
 	} {
 		err := heldAllowed(chain, server, []store.Change{tc.c})
 		switch {

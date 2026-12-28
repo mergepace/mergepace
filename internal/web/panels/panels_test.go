@@ -3,6 +3,7 @@ package panels
 import (
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,16 +102,16 @@ func TestValueOutsideTheChoices(t *testing.T) {
 	if last := items[len(items)-1]; len(items) != 4 || last.Value != "6" || last.Title != "6 agents" || !last.On {
 		t.Fatalf("cards %+v, want 6 agents picked beside the three", items)
 	}
-	list, problem, _ := Changes(feature(t, "atonce"), v, url.Values{"agents": {"6"}, "was.agents": {"6"}, "v.agents": {"3"}})
-	if problem != "" || len(list) != 0 {
-		t.Errorf("6 as it was is a change: %+v %s", list, problem)
+	list, wrongs := Changes(feature(t, "atonce"), v, url.Values{"agents": {"6"}, "was.agents": {"6"}, "v.agents": {"3"}})
+	if len(wrongs) != 0 || len(list) != 0 {
+		t.Errorf("6 as it was is a change: %+v %+v", list, wrongs)
 	}
 	limits := fakeValues{"claim_minutes": {V: 90, Changed: true, Version: "1"}, "run_minutes": {Version: "0"}, "review_rounds": {V: 4, Changed: true, Version: "2"}}
 	form := url.Values{"claim_minutes": {"90"}, "was.claim_minutes": {"90"}, "v.claim_minutes": {"1"}, "run_minutes": {"60"}, "was.run_minutes": {"180"}, "v.run_minutes": {"0"},
 		"review_rounds": {"4"}, "was.review_rounds": {"4"}, "v.review_rounds": {"2"}}
-	list, problem, _ = Changes(feature(t, "limits"), limits, form)
-	if problem != "" || len(list) != 1 || list[0].Setting != levels.RunMinutes || list[0].Value != 60 || list[0].Stale {
-		t.Errorf("changes %+v (%s), want only the longest run", list, problem)
+	list, wrongs = Changes(feature(t, "limits"), limits, form)
+	if len(wrongs) != 0 || len(list) != 1 || list[0].Setting != levels.RunMinutes || list[0].Value != 60 || list[0].Stale {
+		t.Errorf("changes %+v (%+v), want only the longest run", list, wrongs)
 	}
 }
 
@@ -120,12 +121,12 @@ func TestOnlyWhatWasTouchedIsStale(t *testing.T) {
 	t.Parallel()
 	now := fakeValues{"claim_minutes": {V: 120, Version: "1"}, "run_minutes": {V: 180, Version: "1"}, "review_rounds": {V: 5, Version: "9"}}
 	form := url.Values{"claim_minutes": {"60"}, "was.claim_minutes": {"120"}, "v.claim_minutes": {"1"}, "review_rounds": {"3"}, "was.review_rounds": {"3"}, "v.review_rounds": {"2"}}
-	list, problem, _ := Changes(feature(t, "limits"), now, form)
-	if problem != "" || len(list) != 1 || list[0].Key != "claim_minutes" || list[0].Stale {
-		t.Errorf("%+v (%s), want claim_minutes alone, not stale", list, problem)
+	list, wrongs := Changes(feature(t, "limits"), now, form)
+	if len(wrongs) != 0 || len(list) != 1 || list[0].Key != "claim_minutes" || list[0].Stale {
+		t.Errorf("%+v (%+v), want claim_minutes alone, not stale", list, wrongs)
 	}
 	form.Set("review_rounds", "2")
-	list, _, _ = Changes(feature(t, "limits"), now, form)
+	list, _ = Changes(feature(t, "limits"), now, form)
 	if len(list) != 2 || !list[1].Stale {
 		t.Errorf("%+v, want the rounds stale", list)
 	}
@@ -183,9 +184,9 @@ func TestTurnOnAndOff(t *testing.T) {
 		for _, x := range p.Second.Fields {
 			form.Set(x.Name, x.Value)
 		}
-		list, problem, _ := Changes(f, on, form)
-		if problem != "" || len(list) != 1 || list[0].Text != off || list[0].Stale {
-			t.Errorf("%s: Turn off changes %+v (%s)", f.ID, list, problem)
+		list, wrongs := Changes(f, on, form)
+		if len(wrongs) != 0 || len(list) != 1 || list[0].Text != off || list[0].Stale {
+			t.Errorf("%s: Turn off changes %+v (%+v)", f.ID, list, wrongs)
 		}
 	}
 	if n < 7 {
@@ -209,40 +210,181 @@ func TestWrongAnswers(t *testing.T) {
 		"half an hour":    {"hours", fakeValues{}, url.Values{"quiet_hours": {"own"}, "quiet_hours.start": {"18:30"}, "quiet_hours.end": {"8"}, "quiet_hours.days": {"mon"}}},
 		"a budget's when": {"budget", fakeValues{}, url.Values{"usage_budgets.each": {"day"}, "was.usage_budgets.each": {"week"}}},
 	} {
-		if list, problem, wrong := Changes(feature(t, c.id), c.v, c.form); problem == "" || wrong == "" || len(list) != 0 {
-			t.Errorf("%s: %+v, %q, %q", name, list, problem, wrong)
+		if list, wrongs := Changes(feature(t, c.id), c.v, c.form); len(wrongs) != 1 || wrongs[0].Key == "" || wrongs[0].Text == "" || len(list) != 0 {
+			t.Errorf("%s: %+v, %+v", name, list, wrongs)
 		}
 	}
 }
 
 func TestBudgetAndHours(t *testing.T) {
 	t.Parallel()
-	list, problem, _ := Changes(feature(t, "budget"), fakeValues{}, url.Values{"usage_budgets": {"500M"}, "usage_budgets.each": {"day"}, "usage_budgets.reached": {"notify"}})
-	if problem != "" || len(list) != 1 {
-		t.Fatalf("%+v %s", list, problem)
+	list, wrongs := Changes(feature(t, "budget"), fakeValues{}, url.Values{"usage_budgets": {"500M"}, "usage_budgets.each": {"day"}, "usage_budgets.reached": {"notify"}})
+	if len(wrongs) != 0 || len(list) != 1 {
+		t.Fatalf("%+v %+v", list, wrongs)
 	}
 	b := list[0].Value.(settings.Budgets)
 	if len(b) != 1 || b[0].Amount != 500_000_000 || b[0].Every != settings.EveryDay || b[0].Day != "" || !b[0].Notifies() || b.Validate() != nil {
 		t.Errorf("budget %+v", b)
 	}
-	list, _, _ = Changes(feature(t, "budget"), fakeValues{"usage_budgets": {V: b}}, url.Values{"usage_budgets": {""}})
+	list, _ = Changes(feature(t, "budget"), fakeValues{"usage_budgets": {V: b}}, url.Values{"usage_budgets": {""}})
 	if _, gone := list[0].Value.(Unset); !gone {
 		t.Errorf("an empty budget is %+v, want none", list[0].Value)
 	}
-	for text, want := range map[string]string{"any": "any", "workdays": "workdays", "night": "night"} {
-		q, problem := testCodec.putHours(func(string) string { return text })
-		if got := testCodec.Text("quiet_hours", q); problem != "" || got != want {
-			t.Errorf("hours %s read back as %q (%s)", text, got, problem)
+}
+
+// hoursForm is the panel's form of hours q as a browser sends it, with set
+// over it.
+func hoursForm(t *testing.T, c Codec, q settings.QuietHours, set url.Values) url.Values {
+	t.Helper()
+	form := url.Values{}
+	for _, a := range feature(t, "hours").Asks {
+		text := c.Text(a.Key, q)
+		form[a.Key], form[WasField+a.Key] = []string{text}, []string{text}
+		if a.Field != nil && a.Field.Kind == featurelist.Days {
+			form[a.Key] = append([]string{""}, strings.Fields(text)...)
 		}
 	}
-	form := url.Values{"quiet_hours": {"own"}, "quiet_hours.start": {"22:00"}, "quiet_hours.end": {"06:00"}, "quiet_hours.days": {"Friday sat"}}
-	list, problem, _ = Changes(feature(t, "hours"), fakeValues{}, form)
-	if problem != "" || len(list) != 1 {
-		t.Fatalf("hours %+v %s", list, problem)
+	for k, v := range set {
+		form[k] = v
 	}
-	q := list[0].Value.(settings.QuietHours)
-	if !q.Quiet("fri", 23) || !q.Quiet("sun", 5) || q.Quiet("mon", 23) || testCodec.Text("quiet_hours", q) != "own" || testCodec.Text("quiet_hours.days", q) != "fri sat" {
-		t.Errorf("hours %+v", q)
+	return form
+}
+
+// hoursValues are fakeValues with the hours q in force, on clock c.
+type hoursValues struct {
+	fakeValues
+	c Codec
+}
+
+func (v hoursValues) Codec() Codec { return v.c }
+
+func hoursIn(c Codec, q settings.QuietHours) hoursValues {
+	v := fakeValues{}
+	for _, key := range []string{"quiet_hours", hoursStart, hoursEnd, hoursDays, hoursZone} {
+		v[key] = Value{V: q}
+	}
+	return hoursValues{v, c}
+}
+
+// Every answer about the hours means what it says, on the clock it names.
+func TestHoursAreWhenAgentsMayStart(t *testing.T) {
+	t.Parallel()
+	f, at := feature(t, "hours"), testCodec.Clock.At
+	paris, _ := quiethours.ZoneNamed("Europe/Paris")
+	own := func(from, to, zone string, days ...string) url.Values {
+		return url.Values{"quiet_hours": {Own}, hoursStart: {from}, hoursEnd: {to}, hoursDays: append([]string{""}, days...), hoursZone: {zone}}
+	}
+	for name, c := range map[string]struct {
+		set          url.Values
+		works, quiet []string // "tue 9" in UTC
+		reads        string
+	}{
+		"work days":           {url.Values{"quiet_hours": {"workdays"}}, []string{"mon 0", "fri 23"}, []string{"sat 0", "sun 23"}, "workdays"},
+		"nights":              {url.Values{"quiet_hours": {"night"}}, []string{"tue 18", "wed 7"}, []string{"tue 8", "sun 17"}, "night"},
+		"a day":               {own("09:00", "17:00", "UTC", "tue"), []string{"tue 9", "tue 16"}, []string{"tue 8", "tue 17", "wed 9"}, Own},
+		"a night":             {own("22:00", "06:00", "UTC", "fri", "sat"), []string{"fri 22", "sun 5"}, []string{"fri 21", "sun 6", "sun 22"}, Own},
+		"on the zone's clock": {own("09:00", "17:00", "Europe/Paris", "tue"), []string{"tue 8", "tue 15"}, []string{"tue 7", "tue 16"}, Own},
+		"days alone":          {url.Values{hoursDays: {"", "tue"}}, []string{"tue 8", "tue 17"}, []string{"mon 8", "tue 18"}, Own},
+	} {
+		v := hoursIn(testCodec, nil)
+		list, wrongs := Changes(f, v, hoursForm(t, testCodec, nil, c.set))
+		if len(wrongs) != 0 || len(list) != 1 {
+			t.Errorf("%s: %+v %+v", name, list, wrongs)
+			continue
+		}
+		q := list[0].Value.(settings.QuietHours)
+		for i, hours := range [][]string{c.works, c.quiet} {
+			for _, h := range hours {
+				day, hour, _ := strings.Cut(h, " ")
+				if n, _ := strconv.Atoi(hour); q.Quiet(day, n) != (i == 1) {
+					t.Errorf("%s: %s is quiet: %v", name, h, i == 0)
+				}
+			}
+		}
+		if got := testCodec.Text("quiet_hours", q); got != c.reads {
+			t.Errorf("%s reads back as %q, want %q", name, got, c.reads)
+		}
+	}
+	// Read on the clock they were set on, they are as they were set.
+	inParis := testCodec
+	inParis.Clock = quiethours.Clock{Zone: paris, At: at}
+	list, _ := Changes(f, hoursIn(testCodec, nil), hoursForm(t, testCodec, nil, own("09:00", "17:00", "Europe/Paris", "tue", "thu")))
+	q := list[0].Value
+	if got := []string{inParis.Text(hoursStart, q), inParis.Text(hoursEnd, q), inParis.Text(hoursDays, q), inParis.Text(hoursZone, q)}; !slices.Equal(got, []string{"09:00", "17:00", "tue thu", "Europe/Paris"}) {
+		t.Errorf("read in Paris: %q", got)
+	}
+}
+
+// Hours saved before the form asked when agents may start stay as they are:
+// they show in words where no answer says them, and a form nobody changed, or
+// whose zone alone changed, changes nothing.
+func TestHoursSavedBeforeStay(t *testing.T) {
+	t.Parallel()
+	f := feature(t, "hours")
+	week := settings.Weekdays[:5]
+	for name, c := range map[string]struct {
+		pick quiethours.Pick
+		text string
+	}{
+		"quiet nights":        {quiethours.Pick{Start: 22, End: 6, Days: settings.Weekdays}, Own},
+		"quiet weekends":      {quiethours.Pick{Days: []string{"sat", "sun"}}, "workdays"},
+		"quiet days":          {quiethours.Pick{Start: 8, End: 18, Days: settings.Weekdays}, "night"},
+		"quiet by day, weeks": {quiethours.Pick{Start: 8, End: 18, Days: week}, "kept:08:00 to 18:00, Mon–Fri"},
+	} {
+		q, _ := testCodec.Clock.UTC(c.pick)
+		v := hoursIn(testCodec, q)
+		if got := testCodec.Text("quiet_hours", q); got != c.text {
+			t.Errorf("%s reads %q, want %q", name, got, c.text)
+		}
+		if list, wrongs := Changes(f, v, hoursForm(t, testCodec, q, nil)); len(list) != 0 || len(wrongs) != 0 {
+			t.Errorf("%s: an untouched form changes %+v %+v", name, list, wrongs)
+		}
+		if !strings.HasPrefix(c.text, hoursKept) {
+			continue
+		}
+		if list, wrongs := Changes(f, v, hoursForm(t, testCodec, q, url.Values{hoursZone: {"Asia/Tokyo"}})); len(list) != 0 || len(wrongs) != 0 {
+			t.Errorf("%s: another zone alone changes %+v %+v", name, list, wrongs)
+		}
+		p := Build(f, Look{Values: v, Page: testPage})
+		if last := p.Groups[0].Items[len(p.Groups[0].Items)-1]; !last.On || last.Title != "No new work 08:00 to 18:00, Mon–Fri" {
+			t.Errorf("%s: card %+v", name, last)
+		}
+	}
+}
+
+// The days are seven buttons, the hours are lists, and the time zone says its
+// name; every mistake is said beside its own field, with what was sent kept.
+func TestHoursForm(t *testing.T) {
+	t.Parallel()
+	f, v := feature(t, "hours"), hoursIn(testCodec, nil)
+	p := Build(f, Look{Values: v, Page: testPage})
+	if len(p.Fields) != 4 {
+		t.Fatalf("fields %+v", p.Fields)
+	}
+	days, zone := p.Fields[2], p.Fields[3]
+	if !days.Buttons || len(days.Options) != 7 || days.Options[0].Text != "Mon" || !days.Options[4].On || days.Options[5].On || len(p.Fields[0].Options) != 24 {
+		t.Errorf("days %+v", days)
+	}
+	if on := zone.Options[slices.IndexFunc(zone.Options, func(o ui.PanelOption) bool { return o.On })]; zone.Label != "Time zone" || on.Text != "Universal time (UTC)" {
+		t.Errorf("zone %+v", on)
+	}
+	sent := hoursForm(t, testCodec, nil, url.Values{"quiet_hours": {Own}, hoursStart: {"8:30"}, hoursEnd: {"25:00"}, hoursDays: {""}, hoursZone: {"Mars/Base"}})
+	list, wrongs := Changes(f, v, sent)
+	var keys []string
+	for _, w := range wrongs {
+		keys = append(keys, w.Key)
+	}
+	if slices.Sort(keys); len(list) != 0 || !slices.Equal(keys, []string{hoursDays, hoursEnd, hoursStart, hoursZone}) {
+		t.Fatalf("refused %q, saved %+v", keys, list)
+	}
+	p = Build(f, Look{Values: v, Page: testPage, Result: Result{Wrongs: wrongs, Posted: sent}})
+	for _, x := range p.Fields {
+		if !x.Wrong || x.Why == "" {
+			t.Errorf("%s doesn't say what is wrong: %+v", x.Name, x)
+		}
+	}
+	if slices.ContainsFunc(p.Fields[2].Options, func(o ui.PanelOption) bool { return o.On }) {
+		t.Error("a day is ticked that wasn't sent")
 	}
 }
 

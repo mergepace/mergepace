@@ -410,7 +410,7 @@ func TestLevelsAPIRequests(t *testing.T) {
 		code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/claim_minutes?repo=acme/app", body)
 		if want == "" {
 			// Out of range: the level's own check, in its words.
-			if code != http.StatusUnprocessableEntity || !strings.HasPrefix(str(out["detail"]), "The value of claim_minutes at repo acme/app") {
+			if code != http.StatusUnprocessableEntity || !strings.HasPrefix(str(out["detail"]), "A claim lasts 10 to 1440 minutes.") {
 				t.Errorf("%s: %d %v", body, code, out)
 			}
 			continue

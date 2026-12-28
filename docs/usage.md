@@ -221,10 +221,13 @@ reached" below.
 
 **Hours**, also under **How much**, sets when agents may start new tasks. **Agents
 may start** offers **Any time**, **Only on work days** (Monday to Friday),
-**Only at night** (from 18:00 to 08:00) and **Not in the hours below**, with
-**No starts from**, **No starts until** and **On these days**. A night such as
-22:00 to 06:00 runs into the next morning, and the same hour twice is the whole
-day. More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
+**Only at night** (from 18:00 to 08:00) and **Only in these hours**, with
+**From**, **Until**, a button for each day and the **Time zone** the hours are
+in. It starts at your browser's zone and you can pick another. The hours are
+kept as moments of the week, so someone elsewhere sees the same hours on their
+own clock. A night such as 22:00 to 06:00 runs into the next morning, and the
+same hour twice is the whole day. Hours you set before that no one answer says,
+such as no new work by day on work days, show in words and stay as they are. More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
 Hours locked above can't be changed here, and where a level above allows only
 stricter ones, yours add to them.
 

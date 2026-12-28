@@ -17,7 +17,7 @@ func TestValidate(t *testing.T) {
 	}{
 		{Level{Ref: orgRef, Settings: one("agent", set(1))}, `Unknown setting "agent" at org fabrikam. Known settings: label, agents,`},
 		{Level{Ref: orgRef, Settings: one(Label, setLock("x", "frozen"))}, "must be open, locked or stricter"},
-		{Level{Ref: repoRef, Settings: one(ClaimMinutes, set("60"))}, "The value of claim_minutes at repo fabrikam/app must be a whole number of minutes from 10 to 1440"},
+		{Level{Ref: repoRef, Settings: one(ClaimMinutes, set("60"))}, "A claim lasts 10 to 1440 minutes."},
 		{Level{Ref: repoRef, Settings: one(Agents, set(AgentRange{3, 2}))}, "must be the fewest and the most agents at the same time"},
 		{Level{Ref: serverRef, Settings: one(Label, setLock("x", Stricter))}, "label at the server can be open or locked"},
 	}
@@ -98,7 +98,7 @@ func TestValidateRanges(t *testing.T) {
 		{AimHours, -1.0}, {AimHours, 0.0}, {AimHours, math.Inf(1)}, {AimHours, math.NaN()},
 	} {
 		err := Level{Ref: orgRef, Settings: one(tc.s, set(tc.v))}.Validate()
-		if err == nil || !(strings.Contains(err.Error(), "isn't a valid") || strings.Contains(err.Error(), "must be a")) {
+		if err == nil || !(strings.Contains(err.Error(), "A claim lasts") || strings.Contains(err.Error(), "must be a")) {
 			t.Errorf("%s = %v: %v", tc.s, tc.v, err)
 		}
 	}

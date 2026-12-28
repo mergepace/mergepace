@@ -752,7 +752,11 @@ func (v *panelValues) locked(ctx context.Context, r *http.Request) string {
 }
 
 func (v *panelValues) Codec() panels.Codec {
-	return panels.Codec{Clock: clockOf(v.r, v.s.now()),
+	clock := clockOf(v.r, v.s.now())
+	if zone, ok := v.r.Context().Value(hoursZoneKey{}).(*time.Location); ok {
+		clock.Zone = zone
+	}
+	return panels.Codec{Clock: clock,
 		Answer: func(p mergerule.Policy) string { name, _ := answerOf(p); return name },
 		Careful: func(name string, p mergerule.Policy) mergerule.Policy {
 			if !slices.Contains(answerNames, name) {
