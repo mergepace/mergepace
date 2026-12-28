@@ -92,6 +92,7 @@ nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page
 .find-button svg { flex: none; }
 .find-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .find-key { flex: none; margin-left: 4px; padding: 0 6px; border: 1px solid var(--on-pine-muted); border-radius: 4px; font: inherit; font-size: 12px; line-height: 20px; color: var(--on-pine-muted); }
+.find-key::before { content: attr(data-key); } /* drawn, so the button's name still holds all of its text */
 @media (max-width: 1519px) { .find-what { display: none; } }
 @media (max-width: 1179px) { .find-words, .find-key { display: none; } .find-button { width: 44px; justify-content: center; padding: 0; } }
 .who-box { padding: 4px 10px 10px; border-bottom: 1px solid var(--line); }
@@ -1291,8 +1292,8 @@ fieldset.mp-panel-field { border: 0; padding: 0; min-width: 0; }
 .mp-panel :is(.mp-panel-field, .mp-panel-ask) > .error { display: block; }
 .mp-days { display: flex; flex-wrap: wrap; }
 .mp-days > :is(legend, .error) { flex: 1 0 100%; }
-.mp-day { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 var(--sp-2); border: 1px solid var(--ctl); border-radius: var(--r-md); background: var(--card); cursor: pointer; }
-.mp-day input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.mp-panel-field.mp-days > .mp-day { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 var(--sp-2); border: 1px solid var(--ctl); border-radius: var(--r-md); background: var(--card); cursor: pointer; }
+.mp-panel-field.mp-days > .mp-day > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .mp-day:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
 .mp-day:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mp-panel-field label.inline { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; overflow-wrap: anywhere; }

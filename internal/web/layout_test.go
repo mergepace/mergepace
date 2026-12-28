@@ -745,7 +745,7 @@ func TestFindIsABoxInTheBar(t *testing.T) {
 		_, page := get(t, srv.Client(), srv.URL+path)
 		box := between(page, `find-button"`, `id="find-failed"`)
 		has(t, box, `aria-controls="find-menu"`, `aria-keyshortcuts="Control+K"`, `aria-label="Find a setting, task or person"`,
-			`Find <span class="find-what">a setting, task or person</span>`, `<kbd class="find-key" aria-hidden="true">Ctrl K</kbd>`,
+			`Find <span class="find-what">a setting, task or person</span>`, `<kbd class="find-key" aria-hidden="true" data-key="Ctrl K"></kbd>`,
 			`id="find-box" role="combobox"`, `aria-controls="find-results"`, `aria-activedescendant=""`, `hx-get="/find"`,
 			`<form action="/find" method="get"`, `id="find-said" class="sr-only" role="status"`)
 		if n := strings.Count(page, `id="find-box"`); n != 1 {

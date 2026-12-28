@@ -149,7 +149,7 @@ document.addEventListener("click", function (e) {
   function macKeys() {
     document.querySelectorAll(".find-button").forEach(function (b) {
       b.setAttribute("aria-keyshortcuts", "Meta+K");
-      b.querySelector(".find-key").textContent = "⌘ K";
+      b.querySelector(".find-key").setAttribute("data-key", "⌘ K");
     });
   }
   if (mac) macKeys();
