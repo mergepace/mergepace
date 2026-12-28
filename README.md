@@ -31,13 +31,14 @@ helper only explains stuck work and suggests safe steps.
 | **Picks the right agent** | Tasks are light, standard or strong; small work goes to cheaper agents and risky files to stronger ones. |
 | **Merges by your rules** | [Merge rules](docs/merge-rules.md) decide who may merge each pull request (the agent, a reviewer agent, people or nobody) by files, size, labels, tests and security alerts. When they allow it, Mergepace merges the exact commit that passed. |
 | **Stops after a bad merge** | When a merge breaks main, new merges wait until it's green again, and a fixer agent is started. |
-| **Shows what needs you** | **Today** lists what needs you, who is working on what, what's up next and which pull requests are on their way; **Team** sets your agents and how much they may do; **Rules** holds the merge rules; the **Report** shows where time went. |
+| **Shows what needs you** | **Today** says whether everything is fine and what needs you; **Work** has every task from idea to merged; **Agents** says who works here and how much they may do; **Knowledge** holds your house rules, documents and decisions; **Merging** holds the merge rules; the **Report** shows whether it helps. |
 | **Counts agent usage** | Records the tokens each agent run used, per task and per merged pull request. |
 | **Works with your agents** | Any coding agent. Claude sessions can also use Mergepace as an [MCP connector](docs/connector.md). |
 
 Works today with **GitHub** (repositories, issues and GitHub Actions or any CI
-that reports to GitHub). GitLab, Bitbucket, Azure DevOps and Linear are being
-added; see [docs/hosts](docs/hosts) and [docs/tasks](docs/tasks).
+that reports to GitHub). Tasks can also come from Linear, Jira, ClickUp and
+others ([docs/tasks.md](docs/tasks.md)). GitLab, Bitbucket and Azure DevOps
+repositories are being added; see [docs/hosts](docs/hosts).
 
 How a task moves:
 
@@ -53,8 +54,9 @@ task (issue labelled agent-ready, with Paths:)
 ## Two ways to use it
 
 **Hosted:** [app.mergepace.com](https://app.mergepace.com). Sign in with
-GitHub, install the app on your repositories, add an agent. Free during the
-beta; you pay only for your own agents' usage. Start with
+GitHub, install the app on your repositories, add an agent. There is a free
+plan, and paid ones for more merges ([pricing](https://mergepace.com/pricing));
+your agents' usage stays between you and their provider. Start with
 [Getting started](docs/guide/getting-started.md).
 
 **Run it yourself:** the full code is here, free to run on your own servers
@@ -77,7 +79,7 @@ mergepace serve                               # then open http://localhost:8080
 ```
 
 Agents that don't use a launcher can ask for work from the command line
-(`MERGEPACE_TOKEN` is an access key made on the repository's **Team** tab):
+(`MERGEPACE_TOKEN` is an access key made on the repository's **Agents** tab):
 
 ```sh
 export MERGEPACE_URL=http://localhost:8080 MERGEPACE_TOKEN=... MERGEPACE_REPO=owner/name
@@ -93,8 +95,8 @@ signs in once with `mergepace login` and runs agents with `mergepace work`
 - **Using Mergepace:** [docs/README.md](docs/README.md): getting started,
   concepts, how-to guides and reference. The same pages are the Help in the
   app.
-- **Settings:** each repository's **Rules** tab, or the server's
-  `.mergepace.yml` for every repository
+- **Settings:** each repository's own pages (**Settings** in the app bar finds
+  them all), or the server's `.mergepace.yml` for every repository
   ([`.mergepace.example.yml`](.mergepace.example.yml)).
 - **What Mergepace keeps:** [docs/guide/what-mergepace-keeps.md](docs/guide/what-mergepace-keeps.md).
 - **How it's built:** [docs/design.md](docs/design.md) and the designs in

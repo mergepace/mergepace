@@ -15,8 +15,9 @@ anything looser, the page lists the "Looser:" lines first and saves only on
 
 ## Since you were last here
 
-**Today** lists, under **Needs you**, the changes made since your last
-visit, each with **Undo** for admins.
+**Today** has a list of its own, **Since you were last here**, below what is
+happening now: the changes made since your last visit, each with **Undo** for
+admins.
 
 ## See why Mergepace did something to a pull request or a task
 

@@ -1,6 +1,7 @@
 # How to read the Report
 
-Open **Full report** from **Today › This week**. Every detail is in
+Open **Report**, the last tab. **Full report** on **Today › This week** leads
+there too. Every detail is in
 [The Report in detail](../reference/report-in-detail.md).
 
 It answers one question: how did the week go, and what could be better?

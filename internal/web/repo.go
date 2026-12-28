@@ -450,8 +450,23 @@ const (
 	tabRules  = "rules"
 	tabAgents = "agents"
 	tabSetup  = "setup"
-	tabReport = "report" // not a tab: none is shown as current
+	tabReport = "report"
 )
+
+// repoTab is one of a repository's tabs: its name, its address under the
+// repository, and what the first run's tour says it is for.
+type repoTab struct{ Key, Name, Path, Tour string }
+
+// repoTabs are a repository's tabs, in order: the app bar, the first run's
+// tour and the test of the docs' words read them here.
+var repoTabs = []repoTab{
+	{tabToday, "Today", "/today", "One answer: is everything fine, or what needs you."},
+	{"tasks", "Work", "/tasks", "Every task from idea to merged, as a board."},
+	{tabAgents, "Agents", "/agents", "Who works here, and how much they may do."},
+	{"knowledge", "Knowledge", "/knowledge", "What agents should know: house rules, documents and decisions."},
+	{tabRules, "Merging", "/merging", "How careful to be before merging."},
+	{tabReport, "Report", "/report", "Whether it helps: what merged, how fast, and what got in the way."},
+}
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	repo, saved, ok := s.pathRepoSaved(w, r)

@@ -71,12 +71,12 @@ func TestRepositoryTabs(t *testing.T) {
 
 	site, _ := settingsSite(t)
 	c := noFollow()
-	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Agents", "/r/acme/app/agents"}, {"Merging", "/r/acme/app/merging"}}
+	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Agents", "/r/acme/app/agents"}, {"Knowledge", "/r/acme/app/knowledge"}, {"Merging", "/r/acme/app/merging"}, {"Report", "/r/acme/app/report"}}
 	for _, tc := range []struct{ path, current, h1 string }{
 		{"/r/acme/app/today", "Today", ""},
 		{"/r/acme/app/merging", "Merging", "Merging"},
 		{"/r/acme/app/agents", "Agents", "Agents"},
-		{"/r/acme/app/report", "", "Report"},
+		{"/r/acme/app/report", "Report", "Report"},
 	} {
 		code, body := get(t, c, site.URL+tc.path)
 		if code != http.StatusOK {
@@ -106,9 +106,6 @@ func TestRepositoryTabs(t *testing.T) {
 			} else if !strings.Contains(nav, plain) {
 				t.Errorf("%s: no plain %s tab:\n%s", tc.path, tab.name, nav)
 			}
-		}
-		if tc.current == "" && strings.Contains(nav, "aria-current") {
-			t.Errorf("%s: a tab is current:\n%s", tc.path, nav)
 		}
 	}
 	// Each page links to the new addresses only (the shared header, in
