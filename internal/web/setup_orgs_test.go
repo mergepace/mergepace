@@ -89,7 +89,7 @@ func TestSetupButtonsForAnAdmin(t *testing.T) {
 		t.Fatalf("put off: %+v by %q", st.PutOff, st.UpdatedBy)
 	}
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "One thing left") || !strings.Contains(body, ">1 left<") {
+	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "Three needed steps left") || !strings.Contains(body, ">3 left<") {
 		t.Fatalf("after Not now:\n%s", body)
 	}
 	pressOK(t, c, srv.URL, "show-again")
@@ -160,7 +160,7 @@ func TestSetupAdminBypass(t *testing.T) {
 	inOrder(t, body, `action="/r/acme/app/setup/require"`, "Require it", `name="admin_bypass" value="1">`, "Let admins merge by hand if Mergepace is down",
 		"Optional", "If Mergepace is down, nobody can merge here", "Looser: repository admins can merge without Mergepace&#39;s check.",
 		`action="/r/acme/app/setup/admin-bypass"`, `name="confirm" value="Looser: repository admins can merge without Mergepace&#39;s check."`, "Add an admin bypass")
-	if !strings.Contains(body, "2 of 7 needed · 2 optional") { // the optional steps are named, not counted as needed
+	if !strings.Contains(body, "2 of 7 needed steps done · 2 still being read") { // no optional check is counted as needed
 		t.Fatalf("the optional row counts in the progress:\n%s", body)
 	}
 
