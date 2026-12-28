@@ -282,6 +282,10 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 	if res, ok := h.held(); ok {
 		return res, 0, nil
 	}
+	tasks, wait, none := h.withoutHeld(tasks)
+	if none {
+		return wait, 0, nil
+	}
 	tasks, deferred := h.order(preferTier(tasks, maxTier))
 	// The task held for this start goes first; those held for other
 	// starts, and their files, are taken (starthold.go).

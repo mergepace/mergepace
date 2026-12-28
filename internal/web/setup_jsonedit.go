@@ -231,15 +231,15 @@ func objectAt(m map[string]any, key string) (map[string]any, bool) {
 	return nil, false
 }
 
-// runsUsageHook reports whether one of an event's hook groups already runs
-// mergepace-usage.sh.
-func runsUsageHook(groups []any) bool {
+// runsHook reports whether one of an event's hook groups already runs the
+// script named file.
+func runsHook(groups []any, file string) bool {
 	for _, g := range groups {
 		group, _ := g.(map[string]any)
 		list, _ := group["hooks"].([]any)
 		for _, h := range list {
 			hook, _ := h.(map[string]any)
-			if cmd, _ := hook["command"].(string); strings.Contains(cmd, "mergepace-usage.sh") {
+			if cmd, _ := hook["command"].(string); strings.Contains(cmd, file) {
 				return true
 			}
 		}
@@ -414,12 +414,11 @@ func insertInto(b []byte, n *jsonSpan, indent string, keys []string, vals []any)
 	return textEdit{lastEnd, lastEnd, out.String()}, true
 }
 
-// spliceUsageSettings is old with only Mergepace's entries inserted: the
-// hook for each event that doesn't run it yet, and env's MERGEPACE_URL or
-// MERGEPACE_USAGE_MODE. Everything else stays byte for byte. orig is old
+// spliceHookSettings is old with only Mergepace's entries inserted: h's
+// script for each event that doesn't run it yet, and h's env. Everything else stays byte for byte. orig is old
 // decoded; ok is false when it can't (a null or empty-looking part, an env
 // entry to take away), and the caller writes the file out in full.
-func spliceUsageSettings(old []byte, orig, ourHooks map[string]any, agent bool, server string) ([]byte, bool) {
+func spliceHookSettings(old []byte, orig, ourHooks map[string]any, h hookSettings) ([]byte, bool) {
 	root, err := spansOf(old)
 	if err != nil || !root.obj || bytes.IndexByte(old[root.start:root.end], '\n') < 0 {
 		return nil, false // not an object, or the object is all on one line: written out in full
@@ -430,15 +429,13 @@ func spliceUsageSettings(old []byte, orig, ourHooks map[string]any, agent bool, 
 	var rootVals []any
 
 	// env
-	want := [][2]string{{"MERGEPACE_USAGE_MODE", "agent"}}
-	if !agent {
-		want = [][2]string{{"MERGEPACE_URL", server}}
-	}
+	want := [][2]string{h.env}
 	oldEnv, _ := orig["env"].(map[string]any)
-	if !agent && oldEnv["MERGEPACE_USAGE_MODE"] == "agent" {
+	if h.env[0] == "MERGEPACE_URL" && oldEnv["MERGEPACE_USAGE_MODE"] == "agent" {
 		return nil, false
 	}
 	switch node := root.member("env"); {
+	case h.env[0] == "":
 	case node == nil:
 		rootKeys, rootVals = append(rootKeys, "env"), append(rootVals, map[string]any{want[0][0]: want[0][1]})
 	case !node.obj:
@@ -477,7 +474,7 @@ func spliceUsageSettings(old []byte, orig, ourHooks map[string]any, agent bool, 
 	switch {
 	case node == nil:
 		added := map[string]any{}
-		for _, event := range usageEvents {
+		for _, event := range h.events {
 			added[event] = ourHooks[event]
 		}
 		rootKeys, rootVals = append(rootKeys, "hooks"), append(rootVals, added)
@@ -486,7 +483,7 @@ func spliceUsageSettings(old []byte, orig, ourHooks map[string]any, agent bool, 
 	default:
 		var keys []string
 		var vals []any
-		for _, event := range usageEvents {
+		for _, event := range h.events {
 			cur, has := oldHooks[event]
 			if !has {
 				keys, vals = append(keys, event), append(vals, ourHooks[event])
@@ -496,7 +493,7 @@ func spliceUsageSettings(old []byte, orig, ourHooks map[string]any, agent bool, 
 			if !isList {
 				return nil, false
 			}
-			if runsUsageHook(groups) {
+			if runsHook(groups, h.name()) {
 				continue
 			}
 			list := node.member(event)

@@ -27,7 +27,8 @@ func (d *decider) newWorkPaceReached() bool {
 // tier (FreeTaskTier) when a connection of that tier or stronger can start
 // it; otherwise the first tier with a free task, not held for another
 // start, that one can (a strong task first in the queue must not keep a
-// standard connection from starting for the standard task behind it). When
+// standard connection from starting for the standard task behind it, and
+// neither must one that waits for a plan window, bigHeld). When
 // none fits, or the per-tier counts aren't known, it is the first task's
 // tier, so start says why no connection fits (HoldNoLauncher).
 func (d *decider) newWorkTier() Tier {
@@ -41,7 +42,7 @@ func (d *decider) newWorkTier() Tier {
 		counts = map[Tier]int{TierStandard: f.Launchers[RoleBuilder]}
 	}
 	fits := func(t Tier) bool {
-		if f.FreeTiers[t]-f.StartHeld[t] <= 0 {
+		if f.FreeTiers[t]-f.StartHeld[t] <= 0 || t == TierStrong && d.bigHeld() {
 			return false
 		}
 		_, ok := launcherTier(counts, t)

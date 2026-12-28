@@ -31,7 +31,11 @@ counted once, in one line such as "7 of 7 needed steps done · 1 optional
 left", and Settings, Today and Agents show the same numbers. A step your
 GitHub plan doesn't allow says **Blocked by your plan**: it isn't one for you
 to do, and no other number has it. "Every needed step is done" shows only when
-it is true on every page. A repository that runs no tests has one more needed
+it is true on every page. On a server that can save agents' work, an optional
+step **Saved work** comes after usage reports: **Save work as it goes** turns
+saving on and opens one pull request with the script, and the step says first
+who can read what is saved, and afterwards which part is still missing (see
+[Saved work](../../saved-work.md)). A repository that runs no tests has one more needed
 step, **Run your tests on pull requests**, because nothing merges until tests
 run. It shows when Mergepace saw no test results on recent pull requests and
 no test run on the default branch in the last 30 days. Press **Open a pull

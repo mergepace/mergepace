@@ -16,9 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -536,6 +539,8 @@ type usageCard struct {
 	// HandOpen shows the Tabs open: the button just couldn't open the
 	// change, and the row's Error says why.
 	HandOpen bool
+	// NoTest: the card has no Test (the saved work card).
+	NoTest bool
 }
 
 // usageAdd is the usage card's one button.
@@ -549,6 +554,24 @@ type usageAdd struct {
 	Opened *changeOpened
 	// Primary: it is the page's one filled button (no other card's is).
 	Primary bool
+	// Saves: it is "Save work as it goes", not "Add the usage report".
+	Saves bool
+}
+
+// Button is the button's text.
+func (a *usageAdd) Button() string {
+	if a.Saves {
+		return "Save work as it goes"
+	}
+	return "Add the usage report"
+}
+
+// OpenedNotice says what the press did.
+func (a *usageAdd) OpenedNotice() *uiNotice {
+	if a.Saves {
+		return a.Opened.Notice("Saving is on, and the script is already on the default branch: agents' work is saved from their next task on.", "Merge it on GitHub: saving is on, and starts with the first run after that.")
+	}
+	return a.Opened.Notice("The usage hook is already on the default branch. Run an agent: its report shows here.", "Merge it on GitHub: this row turns done when the next run reports.")
 }
 
 type usageTab struct {
@@ -821,13 +844,13 @@ func (s *Server) usageCards(r *http.Request, repo string, sd *setupData) {
 	}
 }
 
-// usagePressed puts what "Add the usage report" just did on the usage
-// card: the pull request it opened, or (the row's Error says why) the copy
+// usagePressed puts what "Add the usage report" (or "Save work as it goes")
+// just did on its card: the pull request it opened, or (the row's Error says why) the copy
 // steps open. Cards are copied, as the page's rows share them.
 func usagePressed(sd *setupData, p setupProblem) {
 	for _, list := range [][]setupRow{sd.Todo, sd.Done, sd.Optional} {
 		for i := range list {
-			if list[i].Key != setupcheck.KeyUsageReport || list[i].Usage == nil {
+			if list[i].Key != p.Key || list[i].Usage == nil {
 				continue
 			}
 			c := *list[i].Usage
@@ -993,32 +1016,39 @@ func (s *Server) usageHookOnMain(ctx context.Context, repo string) bool {
 // readUsageHook reads usageHookOnMain's answer from the code host and keeps
 // it; a read that fails keeps nothing.
 func readUsageHook(ctx context.Context, s *Server, repo string) bool {
-	now := s.Now()
+	on, read := readHookOnMain(ctx, s, repo, usageHookPath)
+	if read {
+		s.usageMerged.putHook(repo, on, s.Now())
+	}
+	return on
+}
+
+// readHookOnMain says whether repo's default branch has the script at path
+// and runs it from .claude/settings.json, and whether that could be read.
+func readHookOnMain(ctx context.Context, s *Server, repo, path string) (on, read bool) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if s.RepoFiles == nil || !ok {
-		return false
+		return false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, head, err := s.RepoFiles.DefaultHead(ctx, owner, name)
 	if err != nil {
-		s.Log.Warn("setup: reading the default branch for the usage hook", "repo", repo, "err", err)
-		return false
+		s.Log.Warn("setup: reading the default branch for its hooks", "repo", repo, "err", err)
+		return false, false
 	}
-	on := false
-	if _, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, usageHookPath); err != nil {
-		s.Log.Warn("setup: reading the usage hook", "repo", repo, "err", err)
-		return false
+	if _, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, path); err != nil {
+		s.Log.Warn("setup: reading a hook", "repo", repo, "err", err)
+		return false, false
 	} else if found {
 		body, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, usageSettingsPath)
 		if err != nil {
-			s.Log.Warn("setup: reading the Claude Code settings for the usage hook", "repo", repo, "err", err)
-			return false
+			s.Log.Warn("setup: reading the Claude Code settings for its hooks", "repo", repo, "err", err)
+			return false, false
 		}
-		on = found && strings.Contains(string(body), "mergepace-usage.sh")
+		on = found && strings.Contains(string(body), path[strings.LastIndexByte(path, '/')+1:])
 	}
-	s.usageMerged.putHook(repo, on, now)
-	return on
+	return on, true
 }
 
 type usageMergedRead struct{ merged, read time.Time }
@@ -1213,8 +1243,31 @@ var usageEvents = []string{"Stop", "SessionEnd", "PreToolUse"}
 // needs adding it gives old back unchanged. What it adds goes after what
 // is there, in the file's own key order and indent (#3588).
 func mergeUsageSettings(old []byte, found bool, server string, agent bool) ([]byte, error) {
+	add := hookSettings{file: usageHookPath, snippet: usageSettingsFor(server, agent), events: usageEvents, env: [2]string{"MERGEPACE_USAGE_MODE", "agent"}}
+	if !agent {
+		add.env = [2]string{"MERGEPACE_URL", server}
+	}
+	return add.mergeInto(old, found)
+}
+
+// hookSettings is a hook script Mergepace adds to .claude/settings.json.
+type hookSettings struct {
+	// file is the script's path in the repository, and snippet the settings
+	// that run it: the whole file where there was none.
+	file, snippet string
+	// events are the events in snippet, in order.
+	events []string
+	// env is the one variable it needs; an empty name: none.
+	env [2]string
+}
+
+// name is the script's file name: a hook that runs it is ours.
+func (h hookSettings) name() string { return h.file[strings.LastIndexByte(h.file, '/')+1:] }
+
+// mergeInto is old with h added, as mergeUsageSettings says.
+func (h hookSettings) mergeInto(old []byte, found bool) ([]byte, error) {
 	if !found || len(bytes.TrimSpace(old)) == 0 {
-		return []byte(usageSettingsFor(server, agent)), nil
+		return []byte(h.snippet), nil
 	}
 	invalid := &changeStop{usageSettingsPath + " on the default branch isn't valid JSON, so Mergepace can't add to it. Fix it, or merge the settings snippet into it by hand below."}
 	shape := func(what string) error {
@@ -1229,15 +1282,13 @@ func mergeUsageSettings(old []byte, found bool, server string, agent bool) ([]by
 	if err != nil {
 		return nil, invalid
 	}
-	env, ok := objectAt(set, "env")
-	if !ok {
-		return nil, shape(`"env"`)
-	}
-	if agent {
-		env["MERGEPACE_USAGE_MODE"] = "agent"
-	} else {
-		env["MERGEPACE_URL"] = server
-		if env["MERGEPACE_USAGE_MODE"] == "agent" {
+	if h.env[0] != "" {
+		env, ok := objectAt(set, "env")
+		if !ok {
+			return nil, shape(`"env"`)
+		}
+		env[h.env[0]] = h.env[1]
+		if h.env[0] == "MERGEPACE_URL" && env["MERGEPACE_USAGE_MODE"] == "agent" {
 			delete(env, "MERGEPACE_USAGE_MODE")
 		}
 	}
@@ -1245,17 +1296,17 @@ func mergeUsageSettings(old []byte, found bool, server string, agent bool) ([]by
 	if !ok {
 		return nil, shape(`"hooks"`)
 	}
-	ours, err := decodeObject([]byte(usageSettingsSnippet))
+	ours, err := decodeObject([]byte(h.snippet))
 	if err != nil {
 		return nil, err
 	}
 	ourHooks, _ := objectAt(ours, "hooks")
-	for _, event := range usageEvents {
+	for _, event := range h.events {
 		groups, isList := hooks[event].([]any)
 		if hooks[event] != nil && !isList {
 			return nil, shape(`"hooks"`)
 		}
-		if runsUsageHook(groups) {
+		if runsHook(groups, h.name()) {
 			continue
 		}
 		hooks[event] = append(groups, ourHooks[event].([]any)...)
@@ -1269,7 +1320,7 @@ func mergeUsageSettings(old []byte, found bool, server string, agent bool) ([]by
 	}
 	// Best: the file's own text with only ours inserted (#4554): its
 	// spacing, blank lines and one-line lists stay as they are.
-	if spliced, ok := spliceUsageSettings(old, orig, ourHooks, agent, server); ok {
+	if spliced, ok := spliceHookSettings(old, orig, ourHooks, h); ok {
 		return spliced, nil
 	}
 	// Otherwise written back in the file's own key order and indent, ours
@@ -1281,4 +1332,178 @@ func mergeUsageSettings(old []byte, found bool, server string, agent bool) ([]by
 	}
 	b.WriteByte('\n')
 	return withLineEnding(old, b.Bytes()), nil
+}
+
+// ---- "Saved work" (docs/design/resume/README.md, section 1; #1478) --------
+
+// keySaveWork is the Setup step that turns saving agents' work on: the
+// setting save_work, and the script that saves with its hooks on the default
+// branch.
+const keySaveWork = "save_work"
+
+// saveHookPath is where the script goes, and saveChangeName its change: the
+// branch is mergepace/save-work.
+const (
+	saveHookPath   = ".claude/hooks/mergepace-save.sh"
+	saveChangeName = "save-work"
+)
+
+// saveEvents are the Claude Code events the script runs on, as
+// docs/saved-work.md lists them.
+var saveEvents = []string{"PostToolUse", "Stop", "StopFailure", "SessionEnd"}
+
+// saveSettings is the script in .claude/settings.json (docs/saved-work.md,
+// "With Claude Code": a test checks they are the same text).
+func saveSettings() hookSettings {
+	var b strings.Builder
+	b.WriteString("{\n  \"hooks\": {\n")
+	for i, event := range saveEvents {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		b.WriteString(`    "` + event + `": [
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/` + saveHookPath + `\"", "timeout": 10 } ] }
+    ]`)
+	}
+	b.WriteString("\n  }\n}\n")
+	return hookSettings{file: saveHookPath, snippet: b.String(), events: saveEvents}
+}
+
+// canSaveWork says whether this server can save repo's work at all: it can
+// delete the saved branches later (savedWork) and keep the setting.
+func (s *Server) canSaveWork(ctx context.Context, repo string) bool {
+	return s.BranchPushes != nil && s.revertHost() != nil && sourceElsewhere(s.Router, repo) == nil && s.changeHostOf() != nil && s.RepoFiles != nil && s.levelsOn(ctx)
+}
+
+// saveScriptOnMain says whether repo's default branch has the script and runs
+// it, and whether that is known. It is read for a page that shows the step
+// (read) at most once every usageMergedFor; any other page goes by the last
+// answer, so no list of repositories reads the code host for it.
+func (s *Server) saveScriptOnMain(ctx context.Context, repo string, read bool) (on, known bool) {
+	key := repo + "#" + saveChangeName
+	on, known, fresh := s.usageMerged.hookOn(key, s.Now())
+	if fresh || !read {
+		return on, known
+	}
+	now, ok := readHookOnMain(ctx, s, repo, saveHookPath)
+	if !ok {
+		return on, known
+	}
+	s.usageMerged.putHook(key, now, s.Now())
+	return now, true
+}
+
+// saveWorkRow is the step's row: done when the script is on the default
+// branch and the setting is on, and otherwise it says which part is missing.
+// ok is false where work can't be saved. What can't be read is unknown, never
+// done.
+func (s *Server) saveWorkRow(ctx context.Context, repo string, read bool) (row setupcheck.Row, ok bool) {
+	if !s.canSaveWork(ctx, repo) {
+		return row, false
+	}
+	row = setupcheck.Row{Key: keySaveWork, State: setupcheck.Problem}
+	script, known := s.saveScriptOnMain(ctx, repo, read)
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if !known || err != nil || lv == nil {
+		row.State, row.Detail = setupcheck.Unknown, "Couldn't check whether agents' work is saved."
+		row.Hint = "Mergepace tries again when you open this page."
+		return row, true
+	}
+	switch on := levels.SaveWorkOn(lv.eff, s.Config); {
+	case on && script:
+		row.State, row.Title = setupcheck.Done, "Agents' work is saved as it goes"
+		row.Detail = "A run that stops early loses about 5 minutes of work at most: the next agent goes on from the last save."
+	case on:
+		row.Problem = "save_script_missing"
+		row.Detail = "Saving is on, but the script that saves isn't on the default branch yet, so Claude Code saves nothing."
+	case script:
+		row.Problem = "save_setting_off"
+		row.Detail = "The script that saves is on the default branch, but saving is off, so nothing is saved."
+	default:
+		row.Problem = "save_off"
+		row.Detail = "An agent that runs out of credits or time loses the work it didn't hand in. With saving on, its edits are kept about every 5 minutes and the next agent goes on from them."
+	}
+	return row, true
+}
+
+// saveWorkCard gives the step its one button, with what it does said before
+// the press.
+func (s *Server) saveWorkCard(ctx context.Context, repo string, sd *setupData) {
+	for i := range sd.Todo {
+		if row := &sd.Todo[i]; row.Key == keySaveWork && row.State == setupcheck.Problem {
+			row.Usage = &usageCard{Edit: sd.CanEdit, Repo: repo, NoTest: true,
+				Add: &usageAdd{Action: repoPath(repo) + "/setup/" + setupSaveWork, Line: s.saveWorkLine(ctx, repo), Saves: true}}
+		}
+	}
+}
+
+// saveWorkLine says what the press does and who can read what is saved: a
+// repository that isn't known to be private counts as public.
+func (s *Server) saveWorkLine(ctx context.Context, repo string) string {
+	who := "This repository is public, so anyone can read them there"
+	if s.RepoPublic == nil {
+		who = "On a public repository anyone can read them there"
+	} else if public, err := s.RepoPublic(ctx, repo); err != nil {
+		who = "On a public repository anyone can read them there"
+	} else if !public {
+		who = "Only people who can read this repository see them"
+	}
+	return "Mergepace turns saving on and opens a pull request with a small script for Claude Code. Merge it, and agents push their unfinished edits to side branches of this repository. " + who + ". Mergepace deletes them when the task is done, or after 7 days."
+}
+
+// saveWorkChange is the step's pull request: the script, and its hooks merged
+// into what .claude/settings.json already holds.
+func saveWorkChange(who string) repoChange {
+	return repoChange{
+		Name:  saveChangeName,
+		Title: "Save agents' work as they go",
+		Body: openedPullBody("This adds the script that saves an agent's unfinished work, so a run that stops early (out of credits, out of time, a crash) loses a few minutes at most.", who, "Save work as it goes", "Setup",
+			"Merge it to start saving. The setting is on already.",
+			"`"+saveHookPath+"`: the script. It pushes the edits to a side branch of their own under `mergepace/saved/`, never to the agent's branch, and leaves out files that may hold a secret.",
+			"`"+usageSettingsPath+"`: runs the script. Everything already in the file stays; the script is added once.",
+			"On a public repository the side branches are public too."),
+		Files: []changeFile{
+			{Path: saveHookPath, Edit: fileContent(savework.Script)},
+			{Path: usageSettingsPath, Edit: saveSettings().mergeInto},
+		},
+	}
+}
+
+// saveWorkPress is "Save work as it goes": it checks that save_work may be
+// turned on for repo, opens (or updates) the pull request, then turns it on.
+// code is 0 when both are done; text says what stopped it.
+func (s *Server) saveWorkPress(r *http.Request, repo, who string) (opened changeOpened, code int, text string) {
+	ctx := r.Context()
+	if !s.canSaveWork(ctx, repo) {
+		return opened, http.StatusConflict, "This server can't save agents' work for this repository. It needs a database and the GitHub App."
+	}
+	d, _ := levels.Lookup(levels.SaveWork)
+	c := &levelCall{db: s.levelsStore()}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return opened, http.StatusServiceUnavailable, "Nothing was changed: " + levelReadFailedText
+	}
+	var ck *checkedChange
+	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err != nil || lv == nil || !levels.SaveWorkOn(lv.eff, s.Config) {
+		var p *levelProblem
+		if ck, p = s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: config.SaveWorkOn, Version: c.own.Version(d.Setting)}); p != nil {
+			return opened, p.code, "Nothing was changed: " + p.detail
+		}
+	}
+	opened, err := s.openRepoChange(ctx, repo, saveWorkChange(who), who)
+	if err != nil {
+		var stop *changeStop
+		if !errors.As(err, &stop) {
+			s.Log.Warn("setup: adding the script that saves work", "repo", repo, "err", err)
+			stop = &changeStop{changeFailed}
+		}
+		return opened, http.StatusUnprocessableEntity, stop.Error()
+	}
+	if ck != nil {
+		if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+			return opened, p.code, "The pull request is open, but saving couldn't be turned on: " + p.detail + " Press the button again."
+		}
+		s.afterSettings(repo)
+		s.Log.Info("settings saved", "repo", repo, "by", who, "setting", string(d.Setting))
+	}
+	return opened, 0, ""
 }

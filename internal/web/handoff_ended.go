@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // A run that ends still holding a claim may have pushed its work without
@@ -62,9 +64,31 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 // the run stopped (interrupted's Why words, "" when not known).
 func (s *Server) endedRun(ctx context.Context, l lease.Lease, why string) {
 	w := s.saveEndedBranch(ctx, l)
-	if s.Router != nil {
-		s.Router.NoteInterrupted(ctx, l, why, w)
+	if s.Router != nil && s.Router.NoteInterrupted(ctx, l, why, w) {
+		s.Events.AddOnce(events.Event{Repo: l.Repo, Kind: events.RunInterrupted, Task: l.Task, Agent: l.Agent,
+			Detail: strconv.Itoa(int(s.workLost(ctx, l, w) / time.Minute))}, "run_interrupted|"+l.ID, time.Time{})
 	}
+}
+
+// workLost is how much of l's work is gone with its run (#1475): from its last
+// save, a commit it pushed (w) or a push to its saved branch, to its last call.
+// With nothing saved it is all of it, from the claim on.
+func (s *Server) workLost(ctx context.Context, l lease.Lease, w route.RunWork) time.Duration {
+	saved := l.Granted
+	if w.SavedAt.After(saved) {
+		saved = w.SavedAt
+	}
+	if s.BranchPushes != nil {
+		b := savework.BranchFor(l.Task, l.ID, l.Granted)
+		pushes, err := s.BranchPushes.PushesUnder(ctx, l.Repo, b, s.Now().Add(time.Second), 1)
+		if err != nil {
+			s.Log.Warn("run ended: couldn't read when its saved branch was pushed", "repo", l.Repo, "task", l.Task, "err", err)
+		}
+		if b != "" && len(pushes) == 1 && pushes[0].At.After(saved) {
+			saved = pushes[0].At
+		}
+	}
+	return max(0, l.LastNews().Sub(saved))
 }
 
 // saveEndedBranch saves the branch l's run pushed, if any, as its task's

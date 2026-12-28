@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
+	"github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -1053,6 +1054,9 @@ type UsageFacts struct {
 	// PlanHeldUntil is until when a reported plan window at its limit holds
 	// every start; zero when none does.
 	PlanHeldUntil time.Time
+	// PlanSlow is until when new work waits for a plan window that is nearly
+	// used (PlanSlowOf).
+	PlanSlow usage.PlanSlow
 	// Budgets are every budget in the repository's chain.
 	Budgets []BudgetState
 	// Estimate is, per rule, what the next start of that rule reserves: the
