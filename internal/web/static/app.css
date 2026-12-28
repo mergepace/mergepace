@@ -1079,8 +1079,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .task-story > h2 { margin: 0 0 var(--sp-3); }
 .task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
 .task-done { margin: var(--sp-2) 0 var(--sp-3); overflow-wrap: anywhere; }
-#task-work .task-facts { overflow-wrap: anywhere; }
-.task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
+.task-facts { overflow-wrap: anywhere; list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
 .task-facts span { color: var(--muted); }
 
 /* First run (docs/design/app, "Screens › First run"; mockup FirstRun.dc.html;
