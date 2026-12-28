@@ -105,7 +105,9 @@ type Result struct {
 	AskTitle string
 	// UseLabel is the yes button's words; "" is "Use it".
 	UseLabel string
-	Problem  string
+	// Fix is the way out the question offers first; nil for none.
+	Fix     *ui.Action
+	Problem string
 	// Note is said when the press changed nothing.
 	Note string
 	// Wrongs are the answers that were refused, each said beside its field.
@@ -487,8 +489,8 @@ func (b *builder) ask() *ui.Looser {
 	}
 	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
 	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
-	return &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask,
-		Use:  &ui.Action{Label: cmp.Or(b.l.Result.UseLabel, "Use it"), Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
+	return &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask, Fix: b.l.Result.Fix,
+		Use:  &ui.Action{Label: cmp.Or(b.l.Result.UseLabel, "Use it"), Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: b.l.Result.Fix == nil, Target: "#panel", Fields: fields},
 		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
 }
 

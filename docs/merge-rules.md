@@ -44,6 +44,15 @@ can't tell whether something gets looser, it asks too. The `preset:` name in
 the table is what `.mergepace.yml` uses for the same answer. Only the
 repository's admins can change it: others are told that only the admins can.
 
+**Only people approve** where nobody else can approve would stop every merge,
+since the code host lets nobody approve their own pull request. So before it
+saves, Mergepace says "Nobody else here can approve, so nothing will merge."
+and offers **Add someone**, which opens who has access on the code host, and
+**Save anyway**. A new repository's first screens ask the same. A workspace's
+default names its repositories that would stop. The API saves as you ask and
+says it in `message`. When Mergepace can't read who has access, it says so and
+saves.
+
 Every answer starts with the same lines: while tests are failing, still
 running or none have run, nobody merges (this comes first, so it holds for
 risky files too); changes to risky files, and pull requests with a security

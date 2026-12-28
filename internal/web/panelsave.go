@@ -108,6 +108,11 @@ type panelSave struct {
 	// also are the lines about what goes with a value given up and the panel
 	// doesn't show (panels.AlsoGoes).
 	also []string
+	// alone is what a save says first where nobody else can approve, and
+	// first that this is the first run's press, which asks it whatever the
+	// rules are now.
+	alone aloneSave
+	first bool
 }
 
 func refusedPanel(code int, problem string) (panels.Result, int) {
@@ -206,6 +211,9 @@ func (p *panelSave) run() (panels.Result, int) {
 	if res.Saved != "" && form.Get(panels.TurnField) == "off" {
 		res.Note = p.jobStays()
 	}
+	if res.Saved != "" && p.alone.Note != "" {
+		res.Note = strings.TrimSpace(res.Note + " " + p.alone.Note)
+	}
 	return res, code
 }
 
@@ -276,7 +284,29 @@ func (p *panelSave) save(changes []panels.Change, said string) (panels.Result, i
 		}
 		cks, lines = append(cks, more...), addLines(lines, l)
 	}
+	if p.alone = p.aloneAfter(cks, kept); p.alone.Line != "" {
+		p.also, lines = append(p.also, p.alone.Line), append(lines, p.alone.Line)
+	}
 	return p.commit(cks, kept, lines, asked, said)
+}
+
+// aloneAfter is what to say about the merge rules cks and kept leave in force
+// where nobody else can approve; nothing when they don't touch the rules,
+// except on the first run.
+func (p *panelSave) aloneAfter(cks []*checkedChange, kept []panels.Change) aloneSave {
+	for _, ck := range cks {
+		if ck.change.Setting == levels.Merge {
+			return aloneLevel(p.ctx, p.s, p.r, p.c, ck.change, p.first)
+		}
+	}
+	if p.sp.repo == "" || !p.first && !slices.ContainsFunc(kept, func(ch panels.Change) bool { return ch.Setting == levels.Merge }) {
+		return aloneSave{}
+	}
+	rules, _ := p.Value(string(levels.Merge)).V.(mergerule.Policy)
+	if next, problem := p.edited(p.st, kept); problem == "" && slices.ContainsFunc(kept, func(ch panels.Change) bool { return ch.Setting == levels.Merge }) {
+		rules = next.Apply(p.base).Merge
+	}
+	return aloneIn(p.ctx, p.s, p.sp.repo, rules, p.first)
 }
 
 // commit asks about lines first, for exactly what asked says, then saves cks
@@ -300,6 +330,9 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			res := panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}
 			if !slices.ContainsFunc(lines, func(l string) bool { return !slices.Contains(p.also, l) }) {
 				res.AskTitle = "Nothing is saved yet:"
+			}
+			if p.alone.Line != "" {
+				res.UseLabel, res.Fix = saveAnyway, p.alone.Fix
 			}
 			return res, http.StatusOK
 		}

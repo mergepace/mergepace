@@ -193,3 +193,33 @@ func TestOldParts(t *testing.T) {
 		}
 	}
 }
+
+func TestNobodyElse(t *testing.T) {
+	t.Parallel()
+	people, _ := mergerule.Preset("people_approve")
+	risky := people
+	risky.Rules = slices.Clone(people.Rules)
+	for i := range risky.Rules {
+		if n := risky.Rules[i].Name; n == mergerule.LineRisky || n == mergerule.LineAlerts {
+			risky.Rules[i].Then = mergerule.Outcome{Kind: mergerule.ReviewerAgent}
+		}
+	}
+	for want, got := range map[string]string{
+		"Nobody else here can approve, so nothing will merge.":                                               NobodyElse(people),
+		"Nobody else can approve in a/b, so nothing will merge there.":                                       NobodyElse(people, "a/b"),
+		"Nobody else can approve in 4 repositories (a/1, a/2, a/3 and 1 more), so nothing will merge there.": NobodyElse(people, "a/1", "a/2", "a/3", "a/4"),
+		"Nobody else here can approve, so only risky files that a reviewer agent approves will merge.":       NobodyElse(risky),
+	} {
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+	if !NeedsPeople(people) || !NeedsPeople(risky) {
+		t.Error("Only people approve doesn't need people")
+	}
+	for _, name := range []string{"only_docs", "small_changes", "tests_pass"} {
+		if p, _ := mergerule.Preset(name); NeedsPeople(p) {
+			t.Errorf("%s needs people for everything", name)
+		}
+	}
+}

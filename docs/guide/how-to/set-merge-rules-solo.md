@@ -30,6 +30,9 @@ instead of a person; the choices you pick later keep that.
 
 Right when you have a second approver: **Only people approve**, where a
 person approves each pull request. It is the fourth choice in **How careful**.
+Pick it while nobody else can approve and it warns you first that nothing will
+merge: press **Add someone** to give a person access on GitHub, or **Save
+anyway**.
 
 ## Set for you
 

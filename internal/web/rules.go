@@ -161,12 +161,9 @@ type answerConfirm struct {
 	// Alone: risky files get a reviewer agent because nobody else can
 	// approve here (riskyReader).
 	Alone bool
-}
-
-// answerWarn is the one-person warning of a pick that needs a person when
-// nobody else can approve pull requests here.
-type answerWarn struct {
-	Name, Title, Version string
+	// Fix is the way out where nobody else can approve and the pick needs a
+	// person for everything (aloneIn); its line is the last of Lines.
+	Fix *uiAction
 }
 
 // answersView is the "When can agents' pull requests merge?" card.
@@ -217,10 +214,6 @@ type answersView struct {
 	// Problem: a pick made with script failed; shown inside the card
 	// (answerProblem).
 	Problem string
-	// Warn is the one-person warning of the pick just made (shown on
-	// Change who may merge, whose changeMergeView carries a pick that asks
-	// first).
-	Warn *answerWarn
 	// Marker is where the rules in force come from, on each line of What's
 	// on now (mergeHold.marker); nil when that can't be read.
 	Marker *levelMarker
@@ -520,9 +513,6 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 	riskyReviewer := carried || r.PostFormValue("risky") == riskyReviewerChoice
 	by, at := s.user(r), s.Now().UTC()
 
-	// The one-person warning (answerWarnAlone) is read before the lock (it
-	// may ask GitHub); the version check below still decides whether
-	// anything is saved.
 	// The rules a repository without its own follows: the server's, or
 	// once levels are read, those in force from the levels above.
 	base, err := s.rulesBase(r.Context(), repo)
@@ -535,6 +525,11 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		// One question, not a warning first: it says who reads risky files.
 		riskyReviewer, alone = riskyReader(s, r.Context(), repo, name, base)
 	}
+
+	// Who can approve is read before the lock (it may ask the code host); the
+	// version check below still decides whether anything is saved.
+	pickRules, _ := answerPolicy(name, base.Merge, nil, riskyReviewer)
+	nobody := aloneIn(r.Context(), s, repo, pickRules, false)
 
 	var wasName string
 	before := s.heldVersionsOf(r.Context(), repo)
@@ -582,7 +577,10 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 			out, problem = answerRefused, "Nothing was saved: "+invalid.Error()
 			return
 		}
-		if ask && !confirmed {
+		if nobody.Line != "" {
+			lines = append(lines, nobody.Line)
+		}
+		if (ask || nobody.Line != "") && !confirmed {
 			out = answerConfirmFirst
 			return
 		}
@@ -622,7 +620,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 	case out == answerConfirmFirst:
 		// The page it was picked on lists the lines, and what the open
 		// pull requests would do under the pick.
-		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Alone: alone}
+		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Alone: alone, Fix: nobody.Fix}
 		if riskyReviewer {
 			pick.Risky = riskyReviewerChoice
 		}

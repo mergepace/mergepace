@@ -84,6 +84,50 @@ type Line struct {
 	CantMeet, Unreadable bool
 }
 
+// NeedsPeople reports whether rules p let nothing merge without a person's
+// approval, whoever reads the risky files.
+func NeedsPeople(p mergerule.Policy) bool {
+	return p.Default.PeopleNeeded() > 0 && !slices.ContainsFunc(p.Rules, func(r mergerule.Rule) bool {
+		return r.Then.Kind != mergerule.People && r.Then.Kind != mergerule.Never && r.Name != mergerule.LineRisky && r.Name != mergerule.LineAlerts
+	})
+}
+
+// NobodyElse says what rules p (NeedsPeople) come to where nobody but whoever
+// opens a pull request can approve one: here, or in a workspace's
+// repositories repos.
+func NobodyElse(p mergerule.Policy, repos ...string) string {
+	who, there := "Nobody else here can approve", ""
+	switch len(repos) {
+	case 0:
+	case 1:
+		who, there = "Nobody else can approve in "+repos[0], " there"
+	default:
+		who, there = "Nobody else can approve in "+strconv.Itoa(len(repos))+" repositories ("+firstFew(repos)+")", " there"
+	}
+	if slices.ContainsFunc(p.Rules, func(r mergerule.Rule) bool { return r.Then.Kind == mergerule.ReviewerAgent }) {
+		return who + ", so only risky files that a reviewer agent approves will merge" + there + "."
+	}
+	return who + ", so nothing will merge" + there + "."
+}
+
+// WhoUnread says that who can approve can't be read just now, here or in a
+// workspace's repositories repos.
+func WhoUnread(host string, repos ...string) string {
+	where := "here"
+	if len(repos) > 0 {
+		where = "in " + firstFew(repos)
+	}
+	return "Mergepace can't read on " + host + " who can approve " + where + " just now. If nobody else can, nothing will merge."
+}
+
+// firstFew names the first three of repos and counts the rest.
+func firstFew(repos []string) string {
+	if more := len(repos) - 3; more > 0 {
+		return strings.Join(repos[:3], ", ") + " and " + strconv.Itoa(more) + " more"
+	}
+	return wording.AndList(repos)
+}
+
 // ShortOf says on which row each rule that can't be met or read shows: risky
 // files on their own, a ready-made answer's (ready) on How careful, and the
 // repository's own on Folders with their own rule.
