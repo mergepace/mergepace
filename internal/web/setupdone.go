@@ -2,11 +2,14 @@ package web
 
 import (
 	"context"
+	"html/template"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
+	"github.com/mergepace/mergepace/internal/web/yoursettings"
 )
 
 // Set up leaves the tabs when done (#3357; docs/design/ui, "Layout
@@ -20,18 +23,20 @@ import (
 
 // setupState is what the repository's pages show of Setup.
 type setupState struct {
-	// Todo and PutOff are the tab's badge (setupTab).
-	Todo   int
+	// Count is the one count of what is left (setupData.Count), the same on
+	// every page. Todo is all of it, Req what counts as "needs you" on
+	// Today: an optional step shows as a quiet suggestion instead.
+	Count     yoursettings.SetupLeft
+	Todo, Req int
+	// PutOff: a step the plan blocks was put off ("Not now").
 	PutOff bool
-	// Req is Todo without the optional steps (optionalStep): what counts
-	// as "needs you" on Today. An optional step shows as a quiet
-	// suggestion instead.
-	Req int
-	// Done: every required step is done, so the tab is left out.
+	// Done: every needed step is done.
 	Done bool
-	// Need is the Needs-you item for what is to do while Done; nil when
-	// nothing is (or the steps aren't all done: "Finish setup" then).
+	// Need is the Needs-you item for the checks to look at while Done; nil
+	// when there are none (or a step isn't done: "Finish setup" then).
 	Need *setupNeed
+	// Optional are the optional steps left, by name, for Today's suggestion.
+	Optional *setupNames
 }
 
 // setupNeed is one Needs-you item: what is to do and its one action.
@@ -39,113 +44,112 @@ type setupNeed struct {
 	Text, Action, Href string
 }
 
+// setupNames are the optional steps left, each a link to its step on Setup.
+type setupNames struct{ Steps []setupNeed }
+
+// Line is the suggestion on Today and Agents: it names each step.
+func (n *setupNames) Line() template.HTML {
+	links := make([]string, len(n.Steps))
+	for i, st := range n.Steps {
+		links[i] = `<a href="` + template.HTMLEscapeString(st.Href) + `">` + template.HTMLEscapeString(st.Text) + `</a>`
+	}
+	return template.HTML("Optional, when you like: " + strings.Join(links, ", ") + ".")
+}
+
 // setupStateFor works out repo's setupState from what Setup already holds:
 // no read of the code host of its own.
 func (s *Server) setupStateFor(ctx context.Context, repo string) setupState {
-	var st setupState
-	st.Todo, st.PutOff = s.setupTab(ctx, repo)
-	st.Done = s.setupStepsDone(ctx, repo)
-	st.Req = st.Todo
-	if st.Todo > 0 && s.Setup != nil {
-		var req []setupcheck.Row
-		for _, r := range s.setupProblemRows(ctx, repo) {
-			if optionalStep(r) {
-				st.Req--
-				continue
+	d, putOff := s.setupCounted(ctx, repo)
+	st := setupState{Count: d.Count, Todo: d.Count.Left(), Req: d.Count.Req(), Done: d.Count.Done(), PutOff: putOff}
+	for _, step := range d.Flow {
+		if step.Optional && !step.Done && !step.Unread {
+			if st.Optional == nil {
+				st.Optional = &setupNames{}
 			}
-			if st.Done && r.Key == setupcheck.KeyTaskLabel && !labelMissing(r) {
-				// A first task was taken: an empty list is no step left.
-				st.Todo--
-				st.Req--
-				continue
-			}
-			req = append(req, r)
+			st.Optional.Steps = append(st.Optional.Steps, setupNeed{Text: step.Title, Href: setupAt(repo) + "#setup-step-" + strconv.Itoa(step.N)})
 		}
-		if st.Done {
-			if row, gap := s.agentPlanRow(repo); gap {
-				req = append(req, row)
+	}
+	if st.Done {
+		var broken []setupcheck.Row
+		for _, r := range d.Todo {
+			if r.State == setupcheck.Problem {
+				broken = append(broken, r.Row)
 			}
-			st.Need = setupNeedOf(repo, req, st.Req)
 		}
+		st.Need = setupNeedOf(repo, broken, d.Count.Checks)
 	}
 	return st
 }
 
-// setupStepsDone says whether every required step of repo's Set up is
-// done, as the Setup page's 9 steps show them (setFlow). Anything not known
-// counts as not done (the tab stays): no check yet, the first run off or
-// not seen done, what Mergepace may do here unread.
+// setupStepsDone says whether every needed step of repo's Setup is done.
+// Anything not known counts as not done.
 func (s *Server) setupStepsDone(ctx context.Context, repo string) bool {
-	if s.Setup == nil || !s.firstRunOn() {
-		return false
-	}
-	// Turn tasks on, Who works here and Write a first task come from the
-	// first run (firstRun.TasksOn, AgentDone, Took), done for good once seen done.
-	if !s.firstLabels.wasDone(repo) && s.noted(repo).FirstRunDone.IsZero() {
-		return false
+	d, _ := s.setupCounted(ctx, repo)
+	return d.Count.Done()
+}
+
+// setupCounted is repo's Setup worked out as its page does (setupRead,
+// setFlow), from what this copy and the database hold: the same rows and
+// facts, so every page counts the same. Empty before the first check.
+// putOff: a step the plan blocks was put off.
+func (s *Server) setupCounted(ctx context.Context, repo string) (d setupData, putOff bool) {
+	if s.Setup == nil {
+		return d, false
 	}
 	rows, _, ok := s.Setup.Latest(repo)
 	if !ok {
-		return false
+		return d, false
 	}
+	if s.setupIDStop(ctx, repo) != nil {
+		// The checker looked for a label that may not be the repository's.
+		// Under keptIDsOnly (Your repositories) the ID is the one kept in
+		// memory, never read from the code host.
+		rows = withoutLabelRow(rows)
+	}
+	rows = slices.Clone(s.withUsageRow(ctx, repo, rows))
+	add := func(r setupcheck.Row, ok bool) {
+		if ok {
+			rows = append(rows, r)
+		}
+	}
+	add(s.agentPlanRow(repo))
+	held, _, reviewersHeld := s.reviewersHeldRow(ctx, repo)
+	add(held, reviewersHeld)
+	if !reviewersHeld {
+		add(setupcheck.ReviewersRow(s.setupReviewers(ctx, repo)))
+	}
+	add(plannerAgentRow, s.plannerAgentNeeded(ctx, repo))
+	// What was read of the issue templates (#1753): nothing is read here.
+	rows = append(rows, s.issueTemplateRows(ctx, repo, false)...)
+	// "Add the connection" and the status issue, as last seen here.
+	add(setupcheck.Row{Key: keyCILauncher, State: setupcheck.Problem, Title: "Add the connection"}, s.ciOfferFailed(repo))
+	add(setupcheck.Row{Key: setupcheck.KeyStatusIssue, State: setupcheck.Problem}, s.statusIssueProblem(repo))
+	add(s.mergeQueueRow(ctx, repo))
+	add(s.trainRow(ctx, repo))
+	add(s.rerunRow(ctx, repo))
+	add(s.droppedStatusRow(ctx, repo))
 	off := s.putOff(ctx, repo)
-	if row, ok := s.agentsTakeTasksRow(ctx, repo, off); ok {
-		rows = append(slices.Clone(rows), row)
+	add(s.agentsTakeTasksRow(ctx, repo, off))
+	putOff = slices.ContainsFunc(rows, func(r setupcheck.Row) bool { return hiddenPutOff(r, off) })
+
+	d = setupRows(s.webBase(), repo, "", rows, setupCan{}, off)
+	d.Repo, d.NoModes = repo, s.Settings == nil
+	d.MergeSaved = s.mergeSaved(ctx, repo)
+	fr := firstRunSeenDone
+	if !s.firstRunSeenDone(repo) {
+		fr = nil
+		if s.firstRunOn() {
+			fr = s.firstRunSteps(s.firstRunFacts(ctx, repo), "")
+		}
+		d.Worked, d.Team = s.setupActivity(ctx, repo)
 	}
-	return flowStepsDoneSaved(repo, s.webBase(), rows, off, firstRunSeenDone, s.mergeSaved(ctx, repo))
+	d.setFlow(fr, false)
+	return d, putOff
 }
 
 // firstRunSeenDone is the first run once it was seen done: an agent took a
 // first task, so it connected and tasks are on (firstRunSteps).
 var firstRunSeenDone = &firstRun{Done: true, AgentDone: true, TasksOn: true, Took: true}
-
-// flowStepsDone says whether every step of the 9 that isn't optional is
-// done, from Setup's rows and the first run: the same steps, worked out
-// the same way, as the Setup page shows.
-func flowStepsDone(repo, web string, rows []setupcheck.Row, putOff []string, fr *firstRun) bool {
-	return flowStepsDoneSaved(repo, web, rows, putOff, fr, false)
-}
-
-// flowStepsDoneSaved is flowStepsDone with mergeSaved: the repository saved
-// who may merge, which makes step 3 done without the required check (#3660).
-func flowStepsDoneSaved(repo, web string, rows []setupcheck.Row, putOff []string, fr *firstRun, mergeSaved bool) bool {
-	d := setupRows(web, repo, "", rows, setupCan{}, putOff)
-	d.Repo = repo
-	d.MergeSaved = mergeSaved
-	d.setFlow(fr, false)
-	return d.AllDone()
-}
-
-// setupProblemRows are repo's Setup checks that are to do, from the same
-// rows the tab counts (setupTab): the checker's, usage, reviewers, issue
-// templates and agents take tasks.
-func (s *Server) setupProblemRows(ctx context.Context, repo string) []setupcheck.Row {
-	rows, _, ok := s.Setup.Latest(repo)
-	if !ok {
-		return nil
-	}
-	off := s.putOff(ctx, repo)
-	if s.setupIDStop(ctx, repo) != nil {
-		rows = withoutLabelRow(rows)
-	}
-	rows = s.withUsageRow(ctx, repo, rows)
-	if row, ok := setupcheck.ReviewersRow(s.setupReviewers(ctx, repo)); ok {
-		rows = append(slices.Clone(rows), row)
-	}
-	if more := s.issueTemplateRows(ctx, repo, false); len(more) > 0 {
-		rows = append(slices.Clone(rows), more...)
-	}
-	if row, ok := s.agentsTakeTasksRow(ctx, repo, off); ok {
-		rows = append(slices.Clone(rows), row)
-	}
-	var out []setupcheck.Row
-	for _, r := range rows {
-		if r.State == setupcheck.Problem && !hiddenPutOff(r, off) && !planBlocked(r) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
 
 // setupNeedOf is the one Needs-you item for todo checks to do after the
 // steps are done: one check names itself and opens its card on Setup;

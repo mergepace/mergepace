@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/yoursettings"
 )
 
 // requiredDone are the checks of the required steps, all done (the other
@@ -21,6 +22,15 @@ func requiredDone() []setupcheck.Row {
 		row(setupcheck.KeyRequired, setupcheck.Done, "GitHub requires Mergepace's check"),
 		row(setupcheck.KeyAgent, setupcheck.Done, "An agent is connected"),
 	}
+}
+
+// flowDone says whether every needed step is done, from the checks, the
+// first run and whether who may merge was saved.
+func flowDone(rows []setupcheck.Row, fr *firstRun, mergeSaved bool) bool {
+	d := setupRows("https://github.com", "acme/app", "", rows, setupCan{}, nil)
+	d.Repo, d.MergeSaved = "acme/app", mergeSaved
+	d.setFlow(fr, false)
+	return d.AllDone()
 }
 
 // doneApp is a signed-in site for acme/app with rows as Setup's checks, the
@@ -98,8 +108,8 @@ func TestSetupRowSaysWhatIsKnown(t *testing.T) {
 	reading := make(chan struct{}) // a read that never ends
 	for want, kept := range map[string]*frameSetup{
 		">Checking<": {reading: reading},
-		">Done<":     {reading: reading, known: true, st: setupState{Done: true}},
-		">3 left<":   {reading: reading, known: true, st: setupState{Todo: 3, Req: 3}},
+		">Done<":     {reading: reading, known: true, st: setupState{Count: yoursettings.SetupLeft{Need: 6, NeedDone: 6}}},
+		">3 left<":   {reading: reading, known: true, st: setupState{Count: yoursettings.SetupLeft{Need: 6, NeedDone: 3}}},
 	} {
 		browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
 		get(t, browser, site+"/r/acme/app/agents") // from here on their access is known
@@ -262,10 +272,10 @@ func TestFlowStepsDoneAgreesWithPage(t *testing.T) {
 	t.Parallel()
 
 	all := append(requiredDone(), setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done, Title: "Agents take tasks"})
-	if !flowStepsDone("acme/app", "https://github.com", all, nil, firstRunSeenDone) {
+	if !flowDone(all, firstRunSeenDone, false) {
 		t.Error("every step done isn't done")
 	}
-	if flowStepsDone("acme/app", "https://github.com", all, nil, nil) {
+	if flowDone(all, nil, false) {
 		t.Error("done without the first run")
 	}
 	for i := range all {
@@ -274,7 +284,7 @@ func TestFlowStepsDoneAgreesWithPage(t *testing.T) {
 		}
 		less := append(append([]setupcheck.Row{}, all[:i]...), all[i+1:]...)
 		d := flowOf(less, false)
-		if flowStepsDone("acme/app", "https://github.com", less, nil, firstRunSeenDone) {
+		if flowDone(less, firstRunSeenDone, false) {
 			t.Errorf("done without %s (page: %s)", all[i].Key, d.Progress)
 		}
 	}
@@ -298,7 +308,7 @@ func TestOptionalSetupStepDoesNotNeedYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, "1 suggestion, no rush", "Optional:", "What needs you next shows up here.")
+	has(t, needs, "1 suggestion, no rush", ">Usage reports</a>", "What needs you next shows up here.")
 	if strings.Contains(body, "1 thing needs you") || strings.Contains(body, "things need you") {
 		t.Errorf("the banner says something needs you:\n%s", body)
 	}

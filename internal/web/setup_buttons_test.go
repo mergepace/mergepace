@@ -265,10 +265,10 @@ func TestFlowMergeStepDoneWhenSaved(t *testing.T) {
 		}
 	}
 	rows = append(rows, setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done, Title: "Agents take tasks"})
-	if flowStepsDoneSaved("acme/app", "https://github.com", rows, nil, firstRunSeenDone, false) {
+	if flowDone(rows, firstRunSeenDone, false) {
 		t.Error("done with the check not required and no saved merge rules")
 	}
-	if !flowStepsDoneSaved("acme/app", "https://github.com", rows, nil, firstRunSeenDone, true) {
+	if !flowDone(rows, firstRunSeenDone, true) {
 		t.Error("not done with saved merge rules and the check not required")
 	}
 }
