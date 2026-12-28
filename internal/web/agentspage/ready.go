@@ -1,0 +1,120 @@
+package agentspage
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/pace"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// Ready is whether Mergepace can start an agent in a repository, from its
+// connections: the one answer Today, Work, Agents and Merging give.
+type Ready struct {
+	// Known: the connections could be read. Else nothing is said about them.
+	Known bool
+	// Can: a connection that isn't paused starts agents.
+	Can bool
+	// Paused are the connections that start agents once resumed.
+	Paused []launcher.Launcher
+	// ByHand: an agent someone started has asked for work here lately, so
+	// the work goes on though nothing starts one.
+	ByHand bool
+}
+
+// ReadyOf is Ready for the connections ls; read is whether they could be read.
+func ReadyOf(ls []launcher.Launcher, read bool) Ready {
+	r := Ready{Known: read}
+	for _, l := range ls {
+		if l.Paused {
+			r.Paused = append(r.Paused, l)
+		} else {
+			r.Can = true
+		}
+	}
+	return r
+}
+
+// Stuck reports whether work waits for that: no agent comes by itself either,
+// or someone paused what starts them.
+func (r Ready) Stuck() bool { return r.Nobody() && (r.Held() || !r.ByHand) }
+
+// Nobody reports whether nothing here can start an agent now.
+func (r Ready) Nobody() bool { return r.Known && !r.Can }
+
+// Held reports whether that is only because the connections are paused.
+func (r Ready) Held() bool { return r.Nobody() && len(r.Paused) > 0 }
+
+// Fewer is why now agents may work at once and not the most that is set, ""
+// when no less than that may: the same words on Today and Agents. why is the
+// pace's own reason, most 0 while it isn't known.
+func Fewer(now, most int, why string) string {
+	why = strings.TrimSuffix(why, ".")
+	switch {
+	case now <= 0 || why == "":
+		return ""
+	case !pace.Raises(why):
+		return why
+	case now >= most:
+		return ""
+	}
+	return "Mergepace adds one at a time while changes merge on time, up to the " + strconv.Itoa(most) + " you set"
+}
+
+// Title says so, "" while an agent can start or it isn't known.
+func (r Ready) Title() string { title, _ := r.words(); return title }
+
+// Line is the sentence after Title.
+func (r Ready) Line() string { _, line := r.words(); return line }
+
+func (r Ready) words() (title, line string) {
+	const connect = "Connect one, and Mergepace starts it when there is work."
+	switch {
+	case !r.Nobody():
+		return "", ""
+	case len(r.Paused) == 1:
+		return "The connection that starts agents is paused", "No agent starts until it is resumed."
+	case r.Held():
+		return "Every connection that starts agents is paused", "No agent starts until one is resumed."
+	case r.ByHand:
+		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + connect
+	}
+	return "No agent is connected", connect
+}
+
+// Action is the one press that helps on the page of the repository at base
+// ("/r/acme/app"), nil while an agent can start: Connect an agent, or Resume.
+// admin may resume the repository's own connection right away; any other
+// press opens Connections, where each one says who paused it and who can
+// resume it.
+func (r Ready) Action(base string, admin bool) *ui.Action {
+	open := func(label, id string) *ui.Action {
+		return &ui.Action{Label: label, Href: base + "/agents?open=" + id, Primary: true}
+	}
+	switch {
+	case !r.Nobody():
+		return nil
+	case !r.Held():
+		return open("Connect an agent", Add)
+	case admin && len(r.Paused) == 1 && !r.Paused[0].Shared():
+		return &ui.Action{Label: "Resume", Post: base + "/agents/launcher-resume", Fields: []ui.Field{{Name: "launcher", Value: r.Paused[0].ID}},
+			Plain: true, Primary: true, Aria: "Resume the connection that starts agents"}
+	}
+	return open("Resume", Connections)
+}
+
+// Reviews is why no code change can merge, "" when a reviewer can start or
+// none is asked for (asked: the merge rules want an agent's review): the
+// same words on Agents and Merging. ls are the connections, and here whether
+// a reviewer comes by itself.
+func (r Ready) Reviews(asked bool, ls []launcher.Launcher, here bool) string {
+	if !asked || !r.Known || here || slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return Starts(l, launcher.RoleReviewer) }) {
+		return ""
+	}
+	if slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleReviewer) }) {
+		return "The reviewer's connection is paused: no code change can merge until it is resumed."
+	}
+	return "No code change can merge until there is a reviewer."
+}

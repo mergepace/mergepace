@@ -295,15 +295,17 @@ func TestAgentsLineNamesTheLimit(t *testing.T) {
 		d    liveData
 		want string
 	}{
-		"two of three": {liveData{Status: route.Status{Agents: 2, Target: 3}}, "2 agents working, up to 3 at once on new tasks."},
-		"none":         {liveData{Status: route.Status{Target: 1}}, "No agent working, up to 1 at once on new tasks."},
-		"unknown":      {liveData{Status: route.Status{Agents: 1, TargetUnknown: true}}, "1 agent working, how many may take new tasks is unknown for now."},
-		"slower":       {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging slower than usual"}}, "1 agent working, up to 3 at once on new tasks for now: pull requests are merging slower than usual."},
-		"more":         {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging on time, so one more agent can work"}}, "1 agent working, up to 3 at once on new tasks."},
-		"no task":      {liveData{LastAgo: "9 hours ago", Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working (last asked for work 9 hours ago): no task is ready to start."},
-		"a task waits": {liveData{Ready: 1, Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working, up to 1 at once on new tasks for now: pull requests are merging slower than usual."},
-		"main broken":  {liveData{Status: route.Status{Target: 1, MainRed: true, PaceReason: "the main branch is broken"}}, "No agent working, up to 1 at once on new tasks for now: the main branch is broken."},
-		"held back":    {liveData{Status: route.Status{PaceReason: "the main branch is broken"}}, "No agent working. The main branch is broken."},
+		"two of three":  {liveData{Status: route.Status{Agents: 2, Target: 3}}, "2 agents working, up to 3 at once on new tasks."},
+		"none":          {liveData{Status: route.Status{Target: 1}}, "No agent working, up to 1 at once on new tasks."},
+		"unknown":       {liveData{Status: route.Status{Agents: 1, TargetUnknown: true}}, "1 agent working, how many may take new tasks is unknown for now."},
+		"slower":        {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging slower than usual"}}, "1 agent working, up to 3 at once on new tasks for now: pull requests are merging slower than usual."},
+		"more":          {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging on time, so one more agent can work"}}, "1 agent working, up to 3 at once on new tasks."},
+		"below the set": {liveData{Most: 8, Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging on time, so one more agent can work"}}, "1 agent working, up to 3 at once on new tasks for now: Mergepace adds one at a time while changes merge on time, up to the 8 you set."},
+		"at the set":    {liveData{Most: 3, Status: route.Status{Agents: 2, Target: 3, PaceReason: "pull requests are merging on time, so one more agent can work"}}, "2 agents working, up to 3 at once on new tasks."},
+		"no task":       {liveData{LastAgo: "9 hours ago", Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working (last asked for work 9 hours ago): no task is ready to start."},
+		"a task waits":  {liveData{Ready: 1, Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working, up to 1 at once on new tasks for now: pull requests are merging slower than usual."},
+		"main broken":   {liveData{Status: route.Status{Target: 1, MainRed: true, PaceReason: "the main branch is broken"}}, "No agent working, up to 1 at once on new tasks for now: the main branch is broken."},
+		"held back":     {liveData{Status: route.Status{PaceReason: "the main branch is broken"}}, "No agent working. The main branch is broken."},
 	} {
 		if got := c.d.AgentsLine(); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
@@ -417,7 +419,7 @@ func TestTodayStates(t *testing.T) {
 		{name: "watch only, nothing yet", in: todayIn{Repo: "acme/app", Watch: true},
 			title: "Watching only: agents get no tasks", text: "Mergepace's check holds nothing."},
 		{name: "no agent", in: todayIn{Repo: "acme/app", NoAgent: true, Tasks: 1},
-			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents?open=addagent"},
+			title: "No agent is connected", text: "Connect one, and Mergepace starts it when there is work. 1 task waits.", action: "Connect an agent", href: "/r/acme/app/agents?open=addagent"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
 			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
 			action: "Change the budget", href: "/r/acme/app/agents?open=budget"},
@@ -478,7 +480,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 
 	// No agent: its one button is filled when the answer is hidden.
 	d.State = todayState(todayIn{Repo: "acme/app", NoAgent: true})
-	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents?open=addagent">Add an agent</a>`) {
+	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents?open=addagent">Connect an agent</a>`) {
 		t.Errorf("no agent lacks its button:\n%s", body)
 	}
 

@@ -329,7 +329,7 @@ func sayHostHeld(p *agentplan.Plan, held map[string]hostHeldRole, now time.Time)
 // answer) is Held, so the plan doesn't count it.
 func (s *Server) workingLaunchers(ctx context.Context, repo string) []agentplan.Agent {
 	out, _ := s.launchersAndTiers(ctx, repo)
-	return out
+	return slices.DeleteFunc(out, func(a agentplan.Agent) bool { return a.Paused })
 }
 
 // runFrom is what a run's launcher tells the plan: its tier, and whether
@@ -342,7 +342,8 @@ type runFrom struct {
 
 // launchersAndTiers is workingLaunchers, and from, each of repo's launchers
 // by ID, paused and broken ones too (their runs may still work), for
-// planRunning: one read of the launchers for both.
+// planRunning: one read of the launchers for both. A paused one of any kind
+// is in out as Paused, so the plan can say what a Resume would start.
 func (s *Server) launchersAndTiers(ctx context.Context, repo string) (out []agentplan.Agent, from map[string]runFrom) {
 	if s.Launch.Store == nil {
 		return nil, nil
@@ -362,7 +363,13 @@ func (s *Server) launchersAndTiers(ctx context.Context, repo string) (out []agen
 	for _, l := range ls {
 		working := !l.Paused && l.Broken == ""
 		from[l.ID] = runFrom{tier: launcher.TierOf(l), starts: l.Kind == launcher.KindWorker && working}
-		if l.Kind == launcher.KindWorker || l.Paused || l.Broken != "" {
+		if l.Broken != "" || l.Kind == launcher.KindWorker && !l.Paused {
+			continue
+		}
+		if l.Paused {
+			for _, r := range l.Serves() {
+				out = append(out, agentplan.Agent{Role: string(r), Tiers: []string{launcher.TierOf(l)}, Paused: true})
+			}
 			continue
 		}
 		for _, r := range l.Serves() {

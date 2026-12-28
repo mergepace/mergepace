@@ -429,14 +429,14 @@ func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	has(t, pageOK(t, browser, site.URL+"/r/acme/app/today"), `Get started, step 2 of 4: <a href="/start?repo=acme%2Fapp&amp;step=agent">First agent</a>`)
 	// Agents has that step as its one button; Setup has the screen with its
 	// button (TestFirstRunSetupShowsTheScreen).
-	has(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "Connect your first agent")
+	has(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "No agent is connected")
 	// Once an agent is here that button is gone, and Agents names the step left
 	// as Today does.
 	agentSeen(t, s, "octo/b1")
 	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents"} {
 		has(t, pageOK(t, browser, site.URL+p), `Get started, step `)
 	}
-	lacks(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "Connect your first agent")
+	lacks(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "No agent is connected")
 	setup.set(labelThereRow)
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
 	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup"} {

@@ -349,7 +349,7 @@ func TestFirstDayShowsOneThing(t *testing.T) {
 	j := newJobSite(t)
 	_, page := get(t, j.c, j.srv.URL+"/r/acme/app/agents")
 	main := page[strings.Index(page, `<main`):strings.Index(page, `</main>`)]
-	has(t, main, "Connect your first agent", "/panel/addagent")
+	has(t, main, "Connect an agent", "/panel/addagent")
 	lacks(t, main, `class="mp-feature"`, "How much", "Access keys")
 	if n := len(regexp.MustCompile(`<(a|button) `).FindAllString(main[strings.Index(main, `id="agents"`):], -1)); n != 1 {
 		t.Fatalf("%d things to press, want 1:\n%s", n, main)
@@ -359,7 +359,7 @@ func TestFirstDayShowsOneThing(t *testing.T) {
 	agentSeen(t, j.app, "octo/builder")
 	_, page = get(t, j.c, j.srv.URL+"/r/acme/app/agents")
 	has(t, page, "Who does what", "How much", "Set up", `id="feature-builders"`, `id="feature-perfolder"`, `id="feature-connections"`, `id="feature-keys"`)
-	lacks(t, page, "Connect your first agent")
+	lacks(t, page, "No agent is connected")
 }
 
 // The page's old address, and what its links said, lead to the page with the

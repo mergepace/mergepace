@@ -71,7 +71,7 @@
 <section class="card status {{.Tone}}" aria-labelledby="state-title" role="status">
   {{if $.TopShown}}<h2 id="state-title">{{.Title}}</h2>{{else}}<h1 id="state-title">{{.Title}}</h1>{{end}}
   <p>{{.Text}}</p>
-  {{with .Action}}<p class="actions"><a class="button{{if not $.TopShown}} primary{{end}}" href="{{$.State.ActionHref}}">{{.}}</a></p>{{end}}
+  {{with .Press}}<p class="actions">{{template "ui-action" (.Filled (not $.TopShown))}}</p>{{end}}{{with .Action}}<p class="actions"><a class="button{{if not $.TopShown}} primary{{end}}" href="{{$.State.ActionHref}}">{{.}}</a></p>{{end}}
 </section>
 {{else}}{{if not .TopShown}}<h1>Today</h1>{{end}}{{end}}{{end}}
 
@@ -131,13 +131,13 @@
   {{template "rows" .WorkingRows}}
   {{else if .Status.MainRed}}
   <p class="muted"><strong>No agent is working right now.</strong> Agents are on hold until tests pass on main.</p>
-  {{else if not .Connect}}
+  {{else if not .Unconnected}}
   <p><strong>No agent is working right now.</strong> {{if and .LastAgent .LastAgo}}Last one: {{.LastAgent}}, {{localTimes .LastAgo}}.{{end}}</p>
   {{else}}
   <div class="empty">
     <p><strong>No agent is working here.</strong> Connect one and it asks Mergepace for its next task, so no two agents touch the same files.</p>
     {{with howStrip .Repo}}{{template "howitworks" .}}{{end}}
-    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Add an agent</a>
+    {{if not .ToldToConnect}}<a class="button{{if not .Needs.All}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Connect an agent</a>{{end}}
   </div>
   {{end}}
   {{with .Next}}<p id="next-line" role="status"><strong>{{.Lead}}</strong> {{localTimes .Text}}{{with .Link}} <a href="{{.}}">{{$.Next.LinkText}}</a>{{end}}{{.After}}</p>{{end}}

@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // What the Overview and All repositories show about a repository's open
@@ -272,6 +273,9 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
 			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
+			if reviewerPaused(&s.plans, repo, now) {
+				item.Next, item.NextHref, item.NextLinkText = reviewerPausedNext, agentsAt(repo, agentspage.Connections), "Open Connections"
+			}
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)
@@ -347,11 +351,20 @@ const soloRiskyNext = "Risky files need a reviewer agent here, because nobody el
 // can start.
 const noReviewerNext = "No reviewer is connected, so nobody reviews it yet."
 
+// reviewerPausedNext is it while the reviewer's connection is only paused.
+const reviewerPausedNext = "The reviewer's connection is paused, so nobody reviews it yet."
+
 // reviewerMissing says a review waits and no connected agent can take it, as
 // the agent plan last saw it.
 func reviewerMissing(plans *agentplan.Tracker, repo string, now time.Time) bool {
 	p, _, ok := plans.Lasting(repo, now)
 	return ok && p.Reviewers.Missing > 0
+}
+
+// reviewerPaused says that a Resume brings the reviewer that is missing.
+func reviewerPaused(plans *agentplan.Tracker, repo string, now time.Time) bool {
+	p, _, ok := plans.Lasting(repo, now)
+	return ok && p.OnlyPaused(agentplan.RoleReviewer)
 }
 
 // mergedIn says who merges p in mode. Where people do (Hand out work), a
@@ -635,6 +648,9 @@ type overviewCard struct {
 	// Action is the card's one button (ActionHref its address), as the
 	// Today mockups draw each state; empty when the card has none.
 	Action, ActionHref string
+	// Press is the button of a card whose press does it there ("Resume"),
+	// in place of Action.
+	Press *ui.Action
 	// Instead: a state card that stands in for "N things need you".
 	Instead bool
 	// Facts says the card's text is the facts line the page builds from the

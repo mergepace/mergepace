@@ -457,3 +457,37 @@ func TestBuildersCountPullWork(t *testing.T) {
 		t.Fatalf("builders %+v, want the free task and the pull request", p.Builders)
 	}
 }
+
+// #1577: paused launchers cover nothing, and the gap says that they are
+// paused, never that none is connected; one that wouldn't start what is
+// missing changes nothing.
+func TestPlanPausedIsSaid(t *testing.T) {
+	t.Parallel()
+	paused := func(tier string) Agent {
+		return Agent{Role: RoleBuilder, Tiers: []string{tier}, Paused: true}
+	}
+	for name, c := range map[string]struct {
+		agents         []Agent
+		sentence, text string
+		only           bool
+	}{
+		"one": {[]Agent{paused(TierStrong)}, "Agents: the repository needs a strong builder, and the one connected is paused",
+			"No strong builder launcher is running: the one connected is paused. Press Resume on the Agents tab", true},
+		"two": {[]Agent{paused(TierStrong), paused(TierStrong)}, "Agents: the repository needs a strong builder, and the 2 connected are paused",
+			"the 2 connected are paused", true},
+		"too weak": {[]Agent{paused(TierLight)}, "Agents: the repository needs a strong builder and none is connected",
+			"add one on the Agents tab", false},
+		"none": {nil, "Agents: the repository needs a strong builder and none is connected", "add one on the Agents tab", false},
+	} {
+		p := Make(Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{TierStrong}, Agents: c.agents})
+		if got := p.Sentence(RoleBuilder); got != c.sentence {
+			t.Errorf("%s: %q, want %q", name, got, c.sentence)
+		}
+		if !strings.Contains(p.Builders.Text, c.text) || p.Builders.Launchers != 0 || !p.Gap {
+			t.Errorf("%s: %+v", name, p.Builders)
+		}
+		if p.OnlyPaused(RoleBuilder) != c.only {
+			t.Errorf("%s: only paused %v", name, !c.only)
+		}
+	}
+}

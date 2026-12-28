@@ -19,6 +19,7 @@
 {{if .Filters}}<div class="work-filters" role="group" aria-label="Show">{{range .Filters}}<a href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}
+{{template "notice" .NoAgent}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>
 {{else}}{{with .MergeLine}}<section class="mp-section work-mergeline" aria-labelledby="work-mergeline-title"><h2 id="work-mergeline-title">Who merges next</h2>{{template "rows" .}}</section>{{end}}
 {{if .Empty}}{{template "empty" .Empty}}{{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}{{end}}

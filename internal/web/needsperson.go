@@ -843,7 +843,11 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
-		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
+		act := needLink(n.Action, n.Href)
+		if n.Agents && d.startFix != nil {
+			act = d.startFix
+		}
+		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: act})
 	case d.SetupReq() > 0:
 		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}

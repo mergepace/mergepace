@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +198,10 @@ type Agent struct {
 	// covers no tier, but the gap says it is failing, not that none is
 	// connected.
 	Failing bool
+	// Paused is true for a launcher someone paused: like Held it starts
+	// nothing and covers no tier, but the gap says that it is paused and to
+	// press Resume, never that none is connected.
+	Paused bool
 }
 
 // top is the strongest tier a serves.
@@ -255,6 +260,10 @@ type Line struct {
 	// failCover is true when a launcher held for failing would start what
 	// is missing.
 	failCover bool
+	// pausedCover is how many paused launchers would start what is missing,
+	// pausedMissing how much of it: with nothing else missing, a Resume is
+	// all it takes.
+	pausedCover, pausedMissing int
 	// advice is what Text ends with while the line misses something
 	// (addText, after ". "); Add puts more before it.
 	advice string
@@ -487,8 +496,13 @@ func line(role string, need []string, agents []Agent, running []Running) Line {
 	l := Line{Role: role, Need: len(need), NeedTiers: counts(need)}
 	top, heldTop, failTop := -1, -1, -1
 	var launchers []string
+	var pausedTops []int
 	for _, a := range agents {
 		if a.Role != role {
+			continue
+		}
+		if a.Paused {
+			pausedTops = append(pausedTops, a.top())
 			continue
 		}
 		if a.Failing {
@@ -515,14 +529,24 @@ func line(role string, need []string, agents []Agent, running []Running) Line {
 	}
 	l.Have, l.HaveTiers = len(have), counts(have)
 	var missing []string
+	weakest := rank(TierStrong)
 	for _, t := range need {
 		if rank(t) > top {
 			missing = append(missing, norm(t))
 			l.heldCover = l.heldCover || heldTop >= rank(t)
 			l.failCover = l.failCover || failTop >= rank(t)
+			weakest = min(weakest, rank(t))
+			if slices.ContainsFunc(pausedTops, func(p int) bool { return p >= rank(t) }) {
+				l.pausedMissing++
+			}
 		}
 	}
 	l.Missing, l.MissingTiers = len(missing), counts(missing)
+	for _, p := range pausedTops {
+		if p >= weakest {
+			l.pausedCover++
+		}
+	}
 	return l
 }
 
@@ -607,10 +631,41 @@ func (l Line) addText() string {
 	if l.failCover && !l.heldCover {
 		return "No " + what + " is working: Mergepace tries the failing one again soon, or press Test on it on the Agents tab"
 	}
+	if l.onlyPaused() {
+		return "No " + what + " is running: " + l.pausedText() + ". Press Resume on the Agents tab"
+	}
 	if l.heldCover {
 		what += " whose approvals count"
 	}
 	return "No " + what + ": add one on the Agents tab"
+}
+
+// onlyPaused reports whether a Resume is all l's gap takes.
+func (l Line) onlyPaused() bool {
+	return l.Missing > 0 && l.pausedMissing == l.Missing && !l.heldCover && !l.failCover
+}
+
+func (l Line) pausedText() string {
+	if l.pausedCover == 1 {
+		return "the one connected is paused"
+	}
+	return "the " + strconv.Itoa(l.pausedCover) + " connected are paused"
+}
+
+// OnlyPaused reports whether everything the gaps of roles miss is there, but
+// paused.
+func (p Plan) OnlyPaused(roles ...string) bool {
+	gap := false
+	for _, l := range p.Lines() {
+		if l.Missing == 0 || !slices.Contains(roles, l.Role) {
+			continue
+		}
+		if !l.onlyPaused() {
+			return false
+		}
+		gap = true
+	}
+	return gap
 }
 
 // Sentence says what the roles' gaps miss, for the Setup row: "Agents: the
@@ -635,6 +690,9 @@ func (p Plan) Sentence(roles ...string) string {
 // connected".
 func (l Line) missingText() string {
 	what := "a " + l.missingLauncher()
+	if l.onlyPaused() {
+		return strings.TrimSuffix(what, " launcher") + ", and " + l.pausedText()
+	}
 	if l.heldCover {
 		what += " whose approvals count"
 	}

@@ -48,6 +48,7 @@ import (
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
+	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
 )
 
@@ -743,6 +744,11 @@ type liveData struct {
 	Ready       int
 	Label       string
 	Connect     bool // show how to add an agent
+	Most        int  // Agents at once as set; 0 while it isn't known
+	// Starters is whether a connection can start an agent now (readyFor), read
+	// for each viewer: a pause shows at once.
+	Starters agentspage.Ready
+	startFix *ui.Action // resumes the paused connection
 	// LastAgent is the agent that last asked for work here, and LastAgo how
 	// long ago in words ("5 minutes ago"); both empty when none is known.
 	LastAgent string
@@ -1236,6 +1242,9 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	}
 	d.Status = st
 	d.RunningLine = runningLine(st.Running)
+	if cfg, err := s.Router.ConfigOf(repo); err == nil {
+		d.Most = cfg.Pace.MaxAgents
+	}
 	if err == nil && !d.Limited {
 		d.Stuck = stuckLines(linksOf(s), repo, s.stuckNow(ctx, repo, st, &q))
 		s.questionOptions(ctx, repo, d.Stuck)
@@ -1321,6 +1330,23 @@ func (d liveData) HostTitle() string { return inWordsOf(d.host, hostName) }
 // main one: what it needs isn't the app on that one.
 func (d pageData) Elsewhere() bool { return hostWords(d.Repo, "from GitHub") != "from GitHub" }
 
+// noAgent reports whether work waits for an agent to be connected: none has
+// asked for work lately, and no connection can start one.
+func (d liveData) noAgent() bool {
+	if !d.Starters.Known {
+		return d.Connect
+	}
+	return d.Starters.Stuck()
+}
+
+// Unconnected reports whether the way on is to connect an agent.
+func (d liveData) Unconnected() bool { return d.noAgent() && !d.Starters.Held() }
+
+// ToldToConnect reports whether the page already says so above its lists.
+func (d liveData) ToldToConnect() bool {
+	return d.State != nil || d.Over.SetupNeed != nil && d.Over.SetupNeed.Agents
+}
+
 // dropPaused leaves out the row for what only the repository's pause holds,
 // once the pause is over (#1575). The rows are copied: the cached ones are
 // shared.
@@ -1361,6 +1387,8 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		// Right after "Resume": the cards may be from before it.
 		d.dropPaused()
 	}
+	d.Starters = s.readyFor(ctx, d.Repo)
+	d.Starters.ByHand = !d.Connect
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
 	if d.TurnOn != nil {
 		d.needsMore(1)
@@ -1920,6 +1948,10 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 	if p, roles, ok := s.plans.Lasting(repo, now); ok && len(roles) > 0 {
 		if why := strings.TrimPrefix(p.Sentence(roles...), "Agents: "); why != "" {
 			n := &nextLine{Lead: "Next:", Text: "nothing starts until you add an agent: " + why + "."}
+			if p.OnlyPaused(roles...) {
+				n.Text, n.Link, n.LinkText = "nothing starts until you resume a connection: "+why+".", agentsAt(repo, agentspage.Connections), "Open Connections"
+				return n
+			}
 			if !connect {
 				n.Link, n.LinkText = agentsAt(repo, agentspage.Add), "Add an agent"
 			}
@@ -2024,9 +2056,9 @@ func (d liveData) AgentsLine() string {
 		return line + ": no task is ready to start."
 	case d.Status.Target > 0:
 		line += ", up to " + strconv.Itoa(d.Status.Target) + " at once on new tasks"
-		if r := d.Status.PaceReason; r != "" && !pace.Raises(r) {
+		if why := agentspage.Fewer(d.Status.Target, d.Most, d.Status.PaceReason); why != "" {
 			// Why the limit in use may be below Most agents at once (#5856).
-			line += " for now: " + strings.TrimSuffix(r, ".")
+			line += " for now: " + why
 		}
 	case d.Status.PaceReason != "":
 		// Why no new task is handed out.
@@ -3163,10 +3195,13 @@ type todayIn struct {
 	// requests it would have merged in the last 24 hours.
 	Watch      bool
 	WouldMerge int
-	// NoAgent: no agent has asked for work here yet. Land is the label
+	// NoAgent: no agent has asked for work here lately, and none can start.
+	// Ready says why, and Fix is the press that helps while they are paused. Land is the label
 	// Mergepace merges pull requests with no task by, "" while it merges none
 	// so (landingNow); Landing: an open one has it.
 	NoAgent bool
+	Ready   agentspage.Ready
+	Fix     *ui.Action
 	Land    string
 	Landing bool
 	// Reached: a usage budget is used up, so nothing new starts.
@@ -3196,6 +3231,8 @@ func todayState(in todayIn) *overviewCard {
 			text = "In the last 24 hours it would have merged " + plural(in.WouldMerge, "pull request.", "pull requests.") + " " + text
 		}
 		return &overviewCard{Tone: "warn", Title: "Watching only: agents get no tasks", Text: text}
+	case in.Ready.Held():
+		return &overviewCard{Tone: "warn", Title: in.Ready.Title(), Text: in.Ready.Line() + wait, Press: in.Fix}
 	case in.NoAgent && in.Land != "" && in.Landing:
 		return nil // the line under it shows how far it is
 	case in.NoAgent && in.Land != "":
@@ -3203,8 +3240,8 @@ func todayState(in todayIn) *overviewCard {
 			Text:   "Add it to one that is ready, or tell your agents to. Mergepace merges it once your rules allow it.",
 			Action: "Get the line for your agents", ActionHref: repoPath(in.Repo) + "/merging?open=z_land"}
 	case in.NoAgent:
-		return &overviewCard{Tone: "warn", Title: "No agent has connected yet", Text: "Tasks wait for an agent." + wait,
-			Action: "Add an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
+		return &overviewCard{Tone: "warn", Title: "No agent is connected", Text: "Connect one, and Mergepace starts it when there is work." + wait,
+			Action: "Connect an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
 		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
 			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,
@@ -3230,7 +3267,7 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	if d.Paused {
 		return nil, nil
 	}
-	in := todayIn{Repo: d.Repo, NoAgent: d.Connect, Reached: len(d.Reached) > 0, Quiet: d.Quiet,
+	in := todayIn{Repo: d.Repo, NoAgent: d.noAgent(), Ready: d.Starters, Reached: len(d.Reached) > 0, Quiet: d.Quiet,
 		Tasks: len(d.Queue), Waiting: d.Waiting}
 	if mode, known := s.modeShown(ctx, d.Repo); known && mode == settings.ModeWatch {
 		in.Watch = true
@@ -3247,6 +3284,13 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	}
 	if may, _, _ := s.pageAccess(ctx, r, d.Repo, false); !may {
 		in.ReadOnly = true
+	}
+	if in.Ready.Held() {
+		d.startFix = in.Ready.Action(repoPath(d.Repo), s.canEdit(ctx, r, d.Repo))
+		in.Fix = d.startFix
+	}
+	if n := d.Over.SetupNeed; n != nil && n.Agents && in.Ready.Stuck() {
+		in.NoAgent, in.Ready = false, agentspage.Ready{} // its Needs you item says it
 	}
 	var turnOn *turnOnNeed
 	if in.Watch && !in.ReadOnly {

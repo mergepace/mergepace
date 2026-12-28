@@ -30,12 +30,12 @@ func TestRepoLiveLastAgent(t *testing.T) {
 	}{
 		"recent agent, no claim": {ago: 25 * time.Minute, kind: events.ClaimReleased,
 			want:     []string{"No agent is working right now.", "Last one: octo/builder-a, 25 minutes ago.", "last asked for work 25 minutes ago"},
-			dontWant: []string{connect, "Add an agent", "No agent is working here."}},
+			dontWant: []string{connect, "Connect an agent", "No agent is working here."}},
 		"recent can_merge question": {ago: 3 * time.Hour, kind: events.CanMerge,
 			want:     []string{"Last one: octo/builder-a, 3 hours ago."},
 			dontWant: []string{connect}},
 		"no agent in 7 days": {ago: 8 * 24 * time.Hour, kind: events.ClaimGranted,
-			want:     []string{"No agent is working here.", connect, "Add an agent", "last asked for work 8 days ago"},
+			want:     []string{"No agent is working here.", connect, "Connect an agent", "last asked for work 8 days ago"},
 			dontWant: []string{"No agent is working right now."}},
 		"never": {
 			want:     []string{"No agent is working here.", connect},
@@ -93,7 +93,7 @@ func TestRepoLiveClaimsHeld(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "builder-1") || !strings.Contains(body, "/r/acme/app/task/%23") {
 		t.Fatalf("with a claim: %d\n%s", code, body)
 	}
-	for _, not := range []string{"No agent is working", "Add an agent", "Last asked for work"} {
+	for _, not := range []string{"No agent is working", "Connect an agent", "Last asked for work"} {
 		if strings.Contains(body, not) {
 			t.Errorf("with a claim, page says %q", not)
 		}

@@ -4,6 +4,13 @@ Mergepace hands each task to one agent at a time, so adding a second
 agent doubles the work only when there is enough free work. Add one
 agent, watch it for a day, then add another.
 
+While nothing can start an agent, **Today**, **Work** and **Agents** say so
+with one button: **Connect an agent**, or **Resume** when the connection you
+have is paused. A role with nobody to do it reads **Waits for an agent**.
+When your rules ask for an agent's review and no reviewer is there,
+**Agents** and **Merging** say that no code change can merge until there is
+one.
+
 1. Open **Agents** on the repository. If **Needs you** there says a role
    has no agent (such as "No strong builder launcher: add one on the Agents tab"), press the button next to it: it opens the steps for a scheduled
    routine, the recommended way.
@@ -24,6 +31,9 @@ Check **Today** after a day. **Working now** should show two tasks (open
 **Details** on each to see which agent has it). If both wait while tasks are
 in **Up next**, the pace is holding them: see
 [Concepts](../concepts.md#pace-why-an-agent-waits).
+
+**Agents at once** is the most you allow. When fewer may work for now,
+**Today** and **Agents** show the same lower number and say why.
 
 On **Agents**, each role's line counts runs, not accounts: one agent running three
 tasks is "3 working", and it says whether "1 more would help" or it is

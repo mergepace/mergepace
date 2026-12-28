@@ -76,6 +76,12 @@ type Action struct {
 	Copy string
 }
 
+// Filled is a as the page's one filled button, or not.
+func (a Action) Filled(on bool) *Action {
+	a.Primary = on
+	return &a
+}
+
 // In is the action with Include set to include when it has none of its own
 // and it posts: how a row's Include reaches the actions it draws.
 func (a *Action) In(include string) *Action {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/tierread"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/panels"
@@ -37,6 +38,9 @@ type agentsPageView struct {
 	Differs *repoDiffers
 	// First is the one thing there is to do while no agent is connected.
 	First *ui.Action
+	// Nobody is said over the rows while no connection can start an agent,
+	// with the one press that helps.
+	Nobody *ui.Notice
 	// Of is the feature whose agents and connections are listed.
 	Of string
 	// Launchers are the connections in force, with their roles.
@@ -128,9 +132,15 @@ func drawAgents(s *Server, w http.ResponseWriter, r *http.Request, d pageData, o
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	if v.Facts.Nobody() && look.AgentsErr == "" && look.AgentsStarting == 0 {
-		v.First = &ui.Action{Label: "Connect your first agent", Href: agentsAt(d.Repo, agentspage.Add), Get: repoPath(d.Repo) + "/panel/" + agentspage.Add, Target: "#panel", Primary: true}
+		v.First = &ui.Action{Label: "Connect an agent", Href: agentsAt(d.Repo, agentspage.Add), Get: repoPath(d.Repo) + "/panel/" + agentspage.Add, Target: "#panel", Primary: true}
 	} else {
+		v.Facts.NoReview = noReviewer(ctx, s, d.Repo, v)
 		s.agentsRows(ctx, r, d.Repo, v)
+		v.Nobody = nobodyStarts(v.Facts.Ready, repoPath(d.Repo), s.canEdit(ctx, r, d.Repo))
+		if v.Nobody != nil && v.Nobody.Action.Href != "" {
+			a := v.Nobody.Action
+			a.Get, a.Target = repoPath(d.Repo)+"/panel/"+strings.TrimPrefix(a.Href, agentsAt(d.Repo, "")), "#panel"
+		}
 	}
 	if d.Error == "" {
 		d.Error = look.AgentsErr
@@ -154,6 +164,11 @@ func (s *Server) agentsRows(ctx context.Context, r *http.Request, repo string, v
 	vals := readPanelValues(ctx, s, r, sp)
 	v.Facts.Keys = len(s.withTokenList(r, pageData{Repo: repo, Tab: tabAgents, TokensOn: s.Tokens != nil && s.Router != nil, Repos: []string{repo}}).TokenList)
 	v.Facts.Used = agentsUsed(ctx, s, r, repo)
+	if s.Router != nil {
+		if e, has := s.liveEntryFor(r, repo); has && !e.unreadable && !e.d.Status.TargetUnknown && e.d.Status.Target < e.d.Most {
+			v.Facts.Now, v.Facts.Fewer = e.d.Status.Target, agentspage.Fewer(e.d.Status.Target, e.d.Most, e.d.Status.PaceReason)
+		}
+	}
 	v.Differs = s.repoDiffersOf(ctx, repo, teamSettings())
 	for _, sec := range featurelist.Sections(featurelist.Agents) {
 		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool { return !panelOffered(ctx, s, sp, f) })
@@ -189,15 +204,18 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 	// Has is what a start finds: a job Mergepace starts agents for needs a
 	// connection that starts it, and an agent seen before does nothing for it.
 	// Builders and reviewers also come by themselves.
+	v.Facts.Ready = agentspage.ReadyOf(v.Launchers, v.Facts.Read && s.Launch.Store != nil)
 	v.Facts.Working, v.Facts.Has = map[launcher.Role]int{}, map[launcher.Role]bool{}
+	v.Facts.Starts, v.Facts.Waits = map[launcher.Role]bool{}, map[launcher.Role]bool{}
 	for _, l := range v.Launchers {
 		if l.Kind != launcher.KindWorker {
 			v.Facts.Connected++
 		}
 		for _, role := range l.Serves() {
 			if agentspage.Starts(l, role) {
-				v.Facts.Has[role] = true
+				v.Facts.Has[role], v.Facts.Starts[role] = true, true
 			}
+			v.Facts.Waits[role] = v.Facts.Waits[role] || l.Paused
 		}
 	}
 	for _, a := range d.AgentRows {
@@ -215,8 +233,40 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 			}
 		}
 	}
+	v.Facts.Ready.ByHand = v.Facts.Seen
 	d.AgentsPage = v
 	return d
+}
+
+// nobodyStarts is said on a page of the repository at base while no connection
+// can start an agent, nil while one can. admin: the viewer may resume one.
+func nobodyStarts(r agentspage.Ready, base string, admin bool) *ui.Notice {
+	if !r.Nobody() {
+		return nil
+	}
+	return &ui.Notice{Tone: ui.ToneWarn, Text: r.Title() + ". " + r.Line(), Action: r.Action(base, admin)}
+}
+
+// readyFor is whether Mergepace can start an agent in repo, from its
+// connections and those of its workspace, never waiting for the code host.
+func (s *Server) readyFor(ctx context.Context, repo string) agentspage.Ready {
+	ctx, cancel := context.WithTimeout(withKeptHost(keptIDsOnly(ctx)), pageWait(heldSaveWait))
+	defer cancel()
+	ls, ok := s.teamLaunchers(ctx, repo)
+	for _, in := range s.inheritedLaunchers(ctx, repo) {
+		ls = append(ls, in.l)
+	}
+	return agentspage.ReadyOf(ls, ok && s.Launch.Store != nil)
+}
+
+// noReviewer is why no code change can merge in repo while its rules ask for
+// an agent's review and v's agents and connections give none, "" otherwise.
+func noReviewer(ctx context.Context, s *Server, repo string, v *agentsPageView) string {
+	policy, err := s.policyChecked(ctx, repo)
+	if mode, known := s.modeShown(ctx, repo); err != nil || known && mode == settings.ModeWatch {
+		return "" // Watch only holds nothing
+	}
+	return v.Facts.Ready.Reviews(asksReviewer(policy), v.Launchers, v.Facts.Has[launcher.RoleReviewer])
 }
 
 // ListAgents are the agents the open panel lists: those that do its job, the

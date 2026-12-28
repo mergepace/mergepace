@@ -18,11 +18,13 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/github"
 	landlabel "github.com/mergepace/mergepace/internal/landing"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -143,6 +145,17 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 		m.Notes = append(m.Notes, &uiNotice{Tone: toneWarn, Text: v.problem})
 	case may && s.levelsGivenUp(ctx, repo):
 		m.Notes = append(m.Notes, &uiNotice{Tone: toneWarn, Text: givenUpNote})
+	}
+	if facts.Known {
+		saved, _ := withSavedTeam(s, look, repo)
+		agents := agentsLook(s, saved, repo, "").AgentsPage
+		if why := noReviewer(ctx, s, repo, agents); why != "" {
+			act := &uiAction{Label: "Connect a reviewer", Href: addFor(repo, launcher.RoleReviewer)}
+			if agents.Facts.Waits[launcher.RoleReviewer] {
+				act = &uiAction{Label: "Open Connections", Href: agentsAt(repo, agentspage.Connections)}
+			}
+			m.Notes = append(m.Notes, &uiNotice{Tone: toneWarn, Text: why, Action: act})
+		}
 	}
 	if res, ok := r.Context().Value(panelResultKey{}).(panels.Result); ok && r.URL.Query().Get("open") == "" && res.Problem != "" {
 		m.Notes = append(m.Notes, &uiNotice{Tone: toneBad, Text: res.Problem})

@@ -124,7 +124,7 @@ func TestFirstRunLandsWithoutAnAgent(t *testing.T) {
 	body = page("/r/acme/app/today")
 	inOrder(t, body, "No pull request has the label land yet", "Add it to one that is ready", `href="/r/acme/app/merging?open=z_land">Get the line for your agents</a>`,
 		"It starts here when a pull request gets the label land.")
-	if strings.Contains(body, "No agent has connected yet") {
+	if strings.Contains(body, "No agent is connected") {
 		t.Error("Today still waits for an agent")
 	}
 	// Back on the screen there is only the line to copy.
@@ -219,7 +219,7 @@ func TestTodayWhileALabelledPullRequestMoves(t *testing.T) {
 		t.Errorf("card %+v", card)
 	}
 	app.Settings.Base.Merging.LandLabel = ""
-	if card, _ = app.todayStateFor(context.Background(), r, d); card == nil || card.Title != "No agent has connected yet" {
+	if card, _ = app.todayStateFor(context.Background(), r, d); card == nil || card.Title != "No agent is connected" {
 		t.Errorf("landing off: card %+v", card)
 	}
 	if !slices.ContainsFunc(app.Events.Recent("acme/app", 50), func(e events.Event) bool { return e.Kind == events.PRLandLabel }) {

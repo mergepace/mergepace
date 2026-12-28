@@ -13,11 +13,12 @@
 {{/* While no agent is connected that step is the page's one button; the steps after it show as on Today. */}}{{if not .AgentsPage.First}}{{template "firstnext" .}}{{end}}
 {{with .AgentsPage}}<div id="agents" data-parts="{{.Parts}}">
 {{with .First}}<section class="mp-section agents-first" aria-labelledby="agents-first-title">
-  <h2 id="agents-first-title">No agent is connected yet</h2>
+  <h2 id="agents-first-title">No agent is connected</h2>
   <p>An agent takes a task, writes the code and opens a pull request. Mergepace starts it when there is work.</p>
   <p class="actions">{{template "ui-action" .}}</p>
 </section>
 {{with howStrip $.Repo}}{{template "howitworks-plain" .}}{{end}}{{end}}
+{{with .Nobody}}{{template "notice" .}}{{end}}
 {{with .Differs}}<p id="team-differs">{{.Line}}</p>{{end}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}{{if .Posted}}{{template "usage" $}}{{end}}</div>{{end}}
