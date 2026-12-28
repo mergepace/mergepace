@@ -70,7 +70,7 @@ presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a
 press that failed, a session that ended and a save are said in the panel with
 the focus on them; Today's Pause and Go away open their panels and change the
 page behind; the shade behind a panel is darker than the page; and a phone's
-five tabs fit.
+six tabs fit.
 
 `find.mjs` (`TestFindBrowser`, `internal/web/findbox_test.go`) uses Find, the
 box in the app bar, at 390 and 1280 px, in light and dark: what it lists

@@ -6,7 +6,7 @@ import (
 )
 
 // A page with a subject of its own under a tab shows that subject as its H1,
-// with the tab still current; the five tabs keep the tab's name (#5747).
+// with the tab still current; the six tabs keep the tab's name (#5747).
 // Setup and Stop using are panels of Settings, with their subject as the
 // panel's title (TestSettingsEveryActionReachable).
 func TestRepoHeadH1(t *testing.T) {

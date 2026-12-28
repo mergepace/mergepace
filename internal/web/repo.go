@@ -450,8 +450,23 @@ const (
 	tabRules  = "rules"
 	tabAgents = "agents"
 	tabSetup  = "setup"
-	tabReport = "report" // not a tab: none is shown as current
+	tabReport = "report"
 )
+
+// repoTab is one of a repository's tabs: its name, its address under the
+// repository, and what the first run's tour says it is for.
+type repoTab struct{ Key, Name, Path, Tour string }
+
+// repoTabs are a repository's tabs, in order: the app bar, the first run's
+// tour and the test of the docs' words read them here.
+var repoTabs = []repoTab{
+	{tabToday, "Today", "/today", "One answer: is everything fine, or what needs you."},
+	{"tasks", "Work", "/tasks", "Every task from idea to merged, as a board."},
+	{tabAgents, "Agents", "/agents", "Who works here, and how much they may do."},
+	{"knowledge", "Knowledge", "/knowledge", "What agents should know: house rules, documents and decisions."},
+	{tabRules, "Merging", "/merging", "How careful to be before merging."},
+	{tabReport, "Report", "/report", "Whether it helps: what merged, how fast, and what got in the way."},
+}
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 	repo, saved, ok := s.pathRepoSaved(w, r)
@@ -1306,6 +1321,15 @@ func (d liveData) HostTitle() string { return inWordsOf(d.host, hostName) }
 // main one: what it needs isn't the app on that one.
 func (d pageData) Elsewhere() bool { return hostWords(d.Repo, "from GitHub") != "from GitHub" }
 
+// dropPaused leaves out the row for what only the repository's pause holds,
+// once the pause is over (#1575). The rows are copied: the cached ones are
+// shared.
+func (d *liveData) dropPaused() {
+	before := d.stuckNeedsYou()
+	d.Stuck = slices.DeleteFunc(slices.Clone(d.Stuck), func(l stuckLine) bool { return l.Kind == stuck.PausedWork && l.Fix != stuck.ResumeStartsFix })
+	d.needsMore(d.stuckNeedsYou() - before)
+}
+
 // liveForViewer adds to a cached d what depends on who looks: the agents
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
@@ -1333,6 +1357,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	d.Seen = *s.seenOn(r, d.Repo)
 	d.needsMore(len(d.Seen.Waiting) + d.Seen.WaitingMore)
 	d.Paused = s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil
+	if !d.Paused {
+		// Right after "Resume": the cards may be from before it.
+		d.dropPaused()
+	}
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
 	if d.TurnOn != nil {
 		d.needsMore(1)
@@ -2944,7 +2972,12 @@ func (d liveData) TaskSourceName(i int) string {
 	if i < 0 || i >= len(d.Queue) {
 		return ""
 	}
-	switch n := d.Queue[i].SourceName; n {
+	return sourceShown(d.Queue[i].SourceName)
+}
+
+// sourceShown is what a task source's name shows as.
+func sourceShown(n string) string {
+	switch n {
 	case config.SourceGitHub:
 		return "GitHub"
 	case config.SourceBuiltin:

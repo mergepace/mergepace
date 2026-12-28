@@ -36,7 +36,7 @@ for (const colorScheme of ["light", "dark"]) for (const width of [360, 390, 1280
     const nav = document.querySelector(".appbar > nav"), of = [...nav.querySelectorAll("a")].map((a) => a.getBoundingClientRect());
     return { over: nav.scrollWidth - nav.clientWidth, small: of.filter((r) => r.width < 44 || r.height < 44).length, out: of.filter((r) => r.left < 0 || r.right > innerWidth).length, tabs: of.length };
   });
-  check(bar.tabs === 5 && bar.over <= 0 && !bar.small && !bar.out, `the tabs don't all fit: ${JSON.stringify(bar)}`);
+  check(bar.tabs === 6 && bar.over <= 0 && !bar.small && !bar.out, `the tabs don't all fit: ${JSON.stringify(bar)}`);
 
   // Behind an open panel the page is darker than it was, in both themes.
   await page.locator("#feature-speed").click();

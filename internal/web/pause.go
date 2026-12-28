@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -443,7 +444,7 @@ func pauseUntilText(detail string) string {
 const (
 	untilNone     = ""        // until a person resumes
 	untilHour     = "1h"      // an hour from now
-	untilTonight  = "tonight" // the next 22:00
+	untilTonight  = "tonight" // 22:00 today, not offered once it has passed
 	untilMorning  = "morning" // 09:00 tomorrow
 	untilDate     = "date"    // the date and time picked
 	maxTZOffset   = 14 * 60   // minutes east of UTC, the most any zone is
@@ -452,20 +453,28 @@ const (
 	datetimeLocal = "2006-01-02T15:04"
 )
 
-// untilFrom works out the "until" picked on the Overview: choice, with
-// date (a datetime-local value) for untilDate, in the viewer's time zone
-// tz (minutes east of UTC, filled in by the page's script; UTC without
-// it). ok false: the choice can't be read.
-func untilFrom(choice, date, tz string, now time.Time) (until time.Time, ok bool) {
-	off := 0
-	if tz != "" {
-		n, err := strconv.Atoi(tz)
-		if err != nil || n < -maxTZOffset || n > maxTZOffset {
-			return time.Time{}, false
-		}
-		off = n
+// pickedZone is the time zone the "until" on r was picked in: the one the
+// browser named (clockOf), which the choices were written in, or else tz
+// (minutes east of UTC, filled in by the page's script; UTC without it).
+// ok false: tz can't be read.
+func pickedZone(r *http.Request, tz string) (zone *time.Location, ok bool) {
+	if zone := clockOf(r, time.Time{}).Zone; zone != time.UTC {
+		return zone, true
 	}
-	zone := time.FixedZone("", off*60)
+	if tz == "" {
+		return time.UTC, true
+	}
+	n, err := strconv.Atoi(tz)
+	if err != nil || n < -maxTZOffset || n > maxTZOffset {
+		return nil, false
+	}
+	return time.FixedZone("", n*60), true
+}
+
+// untilFrom works out the "until" picked on the Overview: choice, with
+// date (a datetime-local value) for untilDate, in the viewer's time zone.
+// ok false: the choice can't be read, or is tonight and tonight has passed.
+func untilFrom(choice, date string, zone *time.Location, now time.Time) (until time.Time, ok bool) {
 	local := now.In(zone)
 	at := func(day time.Time, hour int) time.Time {
 		return time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, zone)
@@ -477,10 +486,7 @@ func untilFrom(choice, date, tz string, now time.Time) (until time.Time, ok bool
 		return now.Add(time.Hour), true
 	case untilTonight:
 		t := at(local, tonightHour)
-		if !t.After(now) {
-			t = t.AddDate(0, 0, 1)
-		}
-		return t, true
+		return t, t.After(now) // never tomorrow's without saying so (#1575)
 	case untilMorning:
 		return at(local.AddDate(0, 0, 1), morningHour), true
 	case untilDate:
@@ -519,13 +525,63 @@ type pauseBanner struct {
 	Ready, Tasks   int
 	// Swap sends the block beside a panel, for the page behind it.
 	Swap bool
+	// Clock is the viewer's, which the choices of Ends are written in.
+	Clock quiethours.Clock
 }
 
-// pauseUntils are the ends of a pause the panel Pause offers.
-func pauseUntils() ui.Choices {
-	return ui.Choices{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}, {Value: untilHour, Title: "In an hour"},
-		{Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}, {Value: untilDate, Title: "A day I pick"}}}
+// Ends are the ends "Change when it ends" offers, starting at the one set.
+func (b pauseBanner) Ends() ui.Choices {
+	c := pauseUntils(b.Clock)
+	for i := range c.Items {
+		c.Items[i].On = c.Items[i].Value == untilNone && b.Until.IsZero() || c.Items[i].Value == untilDate && !b.Until.IsZero()
+	}
+	return c
 }
+
+// EndAt is the end that is set as the form's date field holds it, "" for none.
+func (b pauseBanner) EndAt() string {
+	if b.Until.IsZero() {
+		return ""
+	}
+	return b.Until.In(zoneOf(b.Clock)).Format(datetimeLocal)
+}
+
+func zoneOf(c quiethours.Clock) *time.Location { return cmp.Or(c.Zone, time.UTC) }
+
+// pauseUntils are the ends of a pause to pick on the clock c, each with the
+// day and time it means. Tonight is one until it has passed.
+func pauseUntils(c quiethours.Clock) ui.Choices {
+	out := ui.Choices{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}}}
+	for _, o := range []ui.Choice{{Value: untilHour, Title: "In an hour"}, {Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}} {
+		if t, ok := untilFrom(o.Value, "", zoneOf(c), c.At); ok {
+			o.Line = onClock(c, t)
+			out.Items = append(out.Items, o)
+		}
+	}
+	out.Items = append(out.Items, ui.Choice{Value: untilDate, Title: "A day I pick"})
+	return out
+}
+
+// onClock is t on the clock c: "Tue Dec 29, 09:00", with " UTC" while no
+// browser has named a zone.
+func onClock(c quiethours.Clock, t time.Time) string {
+	if zoneOf(c).String() == "UTC" {
+		return whenText(t)
+	}
+	return t.In(c.Zone).Format("Mon Jan 2, 15:04")
+}
+
+// pauseEnd is when p ends, on the clock c.
+func pauseEnd(c quiethours.Clock, p *settings.Pause) string {
+	if p.Until.IsZero() {
+		return "until someone resumes"
+	}
+	return "until " + onClock(c, p.Until)
+}
+
+// pauseChanged says in the answer to a press that the pause is not what it
+// was, so the parts of the page that speak of it ask again at once (app.js).
+func pauseChanged(w http.ResponseWriter) { w.Header().Set("HX-Trigger", "mp:paused") }
 
 // pausePanel is Pause's panel: until when, or Resume while it is on. Both
 // post to the addresses below, which ask again who may.
@@ -535,7 +591,7 @@ func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 	case err != nil:
 		p.Problem = "Mergepace can't tell just now if it is paused. Try again in a minute."
 	case at.On(s.Now()):
-		p.Row.Value, p.Now = "Paused", "Paused"
+		p.Row.Value, p.Now = "Paused", "Paused "+pauseEnd(clockOf(r, s.Now()), at)
 		if !s.canEdit(ctx, r, sp.repo) {
 			p.Locked = "Only the repository's admins can resume it. Ask one of them."
 			return
@@ -552,7 +608,7 @@ func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 			return
 		}
 		p.About = "" // the form says what stops
-		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils()})
+		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils(clockOf(r, s.Now()))})
 	}
 }
 
@@ -567,7 +623,7 @@ func (s *Server) pauseBannerFor(r *http.Request, repo string, form bool) *pauseB
 	}
 	if p := s.pauseShown(r.Context(), repo); p != nil {
 		b := &pauseBanner{Repo: repo, On: true, By: p.By, Since: p.Since, Until: p.Until,
-			CanResume: s.canEdit(r.Context(), r, repo), Today: form}
+			CanResume: s.canEdit(r.Context(), r, repo), Today: form, Clock: clockOf(r, s.Now())}
 		if form && s.Router != nil {
 			if res, has, _, _ := s.livePeek(repo); has && !res.unreadable {
 				b.Counted, b.Tasks = true, res.d.Ready
@@ -679,7 +735,15 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 		s.pauseFail(w, r, repo, "Only people with write access to "+repo+" can pause it. Ask someone who has it.", http.StatusForbidden)
 		return
 	}
-	until, ok := untilFrom(r.PostFormValue("until"), r.PostFormValue("date"), r.PostFormValue("tz"), s.Now())
+	var until time.Time
+	zone, ok := pickedZone(r, r.PostFormValue("tz"))
+	if ok {
+		until, ok = untilFrom(r.PostFormValue("until"), r.PostFormValue("date"), zone, s.Now())
+	}
+	if !ok && r.PostFormValue("until") == untilTonight && zone != nil {
+		s.pauseFail(w, r, repo, "It is past 22:00, so tonight has passed. Pick another time.", http.StatusUnprocessableEntity)
+		return
+	}
 	if !ok {
 		msg := "Pick when the pause ends from the list, or a date and time. Go back and try again."
 		if isHX(r) {
@@ -699,6 +763,7 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 		s.pauseFailErr(w, r, repo, err)
 		return
 	}
+	pauseChanged(w)
 	if s.pauseHX(w, r, repo, "") {
 		return
 	}
@@ -729,6 +794,7 @@ func (s *Server) resumePage(w http.ResponseWriter, r *http.Request) {
 		s.pauseFailErr(w, r, repo, err)
 		return
 	}
+	pauseChanged(w)
 	if s.pauseHX(w, r, repo, "") {
 		return
 	}

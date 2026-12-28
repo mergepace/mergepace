@@ -86,15 +86,15 @@ nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page
 .menu form > .menu-find { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-size: 14px; font-weight: 600; }
 .menu form > .menu-find > input { width: 100%; margin: 0; font-weight: 400; min-height: 44px; }
 .menu-group li a { padding-top: 4px; padding-bottom: 4px; }
-/* Find in the bar: a box that says what it finds and its key; "Find" and the key where the tabs leave less room; a magnifying glass below 1100px. */
+/* Find in the bar: a box that says what it finds and its key; "Find" and the key where the tabs leave less room; a magnifying glass below 1180px. */
 .top > .find-wrap { flex: 0 1 auto; min-width: 44px; }
 .find-button { width: 100%; }
 .find-button svg { flex: none; }
 .find-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .find-key { flex: none; margin-left: 4px; padding: 0 6px; border: 1px solid var(--on-pine-muted); border-radius: 4px; font: inherit; font-size: 12px; line-height: 20px; color: var(--on-pine-muted); }
 .find-key::before { content: attr(data-key); } /* drawn, so the button's name still holds all of its text */
-@media (max-width: 1439px) { .find-what { display: none; } }
-@media (max-width: 1099px) { .find-words, .find-key { display: none; } .find-button { width: 44px; justify-content: center; padding: 0; } }
+@media (max-width: 1519px) { .find-what { display: none; } }
+@media (max-width: 1179px) { .find-words, .find-key { display: none; } .find-button { width: 44px; justify-content: center; padding: 0; } }
 .who-box { padding: 4px 10px 10px; border-bottom: 1px solid var(--line); }
 .who-name { font-size: 15px; font-weight: 600; }
 main { max-width: 1120px; margin: 0 auto; padding: 1.5rem; flex: 1 0 auto; width: 100%; box-sizing: border-box; }
@@ -762,6 +762,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-step .mp-mark.now { box-shadow: inset 0 0 0 5px var(--card), inset 0 0 0 14px var(--state-go); }
 .mp-step-label { font-family: var(--display); font-weight: 600; font-size: var(--fs-md); }
 .mp-step.stop .mp-step-label { color: var(--bad); }
+.mp-step.here .mp-step-label { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .mp-step-when { font-size: var(--fs-sm); color: var(--muted); }
 /* Phones: all six steps fit, each label under its own mark, wrapping rather than running into the next. */
 @media (max-width: 599px) {
@@ -900,7 +901,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .needs-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-round); background: var(--hold); color: var(--pine); font-weight: 700; text-decoration: none; }
 .needs-pill:hover { filter: brightness(1.06); }
 @media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); gap: 0; padding: var(--sp-1); }
-  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--fg); flex: 1 1 auto; justify-content: center; min-width: 44px; padding: 0 var(--sp-1); font-size: var(--fs-sm); } /* five tabs fit at 360 px */
+  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--fg); flex: 1 1 auto; justify-content: center; min-width: 44px; padding: 0 var(--sp-1); font-size: var(--fs-sm); } /* six tabs fit at 360 px */
   .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
   .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) { padding-bottom: calc(var(--sp-6) * 2); } }
@@ -1077,12 +1078,13 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .task-panel .task-head-side form, .task-page .task-head-side form { margin: 0; }
 .task-story > h2 { margin: 0 0 var(--sp-3); }
 .task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
-.task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
+.task-done { margin: var(--sp-2) 0 var(--sp-3); overflow-wrap: anywhere; }
+.task-facts { overflow-wrap: anywhere; list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
 .task-facts span { color: var(--muted); }
 
 /* First run (docs/design/app, "Screens › First run"; mockup FirstRun.dc.html;
    issue 193): the progress bar, the screen's text beside the still junction, and
-   the tour's four cards. The junction (still) is a part (parts.html); its
+   the tour's cards. The junction (still) is a part (parts.html); its
    look is here until the live one on Today joins it. Colours only from tokens. */
 .first-run { margin-bottom: var(--sp-5); }
 .first-run-count { margin: 0 0 var(--sp-2); color: var(--muted); font-weight: 600; }

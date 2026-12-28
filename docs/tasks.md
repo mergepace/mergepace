@@ -60,7 +60,10 @@ and **Merged today**. Each card shows the task's title and one plain note:
 why it waits ("After #12 merges", "Waits for you to allow it"), which agent
 works on it and for how long, or where its pull request is. The colour on a
 card's top edge is its state: green moving, amber waiting, red needs you,
-grey not started. A card opens the task's page. **Needs you** shows only the
+grey not started. A card opens the task's page: the step it is at, **Done
+when**, its files, its ID, where it comes from and who added it, then what
+happened. A task on Mergepace's list has **Edit** and **Remove** there; any
+other links to its source. **Needs you** shows only the
 red cards; **Mine** only the tasks you last changed and the pull requests you
 opened. Up next shows its first five cards, then **N more**; a wide board
 scrolls sideways inside its box. The board updates by itself when something

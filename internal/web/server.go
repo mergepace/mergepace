@@ -964,6 +964,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"groupedText":    groupedText,
 		"hostName":       func() string { return hostName },
 		"settingsHref":   settingsHref,
+		"repoTabs":       func() []repoTab { return repoTabs },
 		"static":         func(name string) string { return embeddedStatic().URL(name) },
 		"legalOn":        func(name string) bool { return s.legal[name] != nil },
 		"howStrip":       func(repo string) *howData { return s.howStrip(repo) },

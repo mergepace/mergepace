@@ -11,14 +11,14 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 )
 
-// The app bar (docs/design/app, "Getting around"): Today · Work · Team ·
-// Rules, in that order; Work is the board (#191).
+// The app bar (docs/design/app, "Getting around"): a repository's tabs in
+// the order of repoTabs, with the Report last; Work is the board (#191).
 func TestAppBarTabsInOrder(t *testing.T) {
 	t.Parallel()
 	site, _ := settingsSite(t)
 	_, body := get(t, noFollow(), site.URL+"/r/acme/app/tasks")
 	nav := between(body, `<nav aria-label="Repository">`, `</nav>`)
-	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/agents"`, `href="/r/acme/app/merging"`}
+	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/agents"`, `href="/r/acme/app/knowledge"`, `href="/r/acme/app/merging"`, `href="/r/acme/app/report"`}
 	at := 0
 	for _, w := range order {
 		i := strings.Index(nav[at:], w)

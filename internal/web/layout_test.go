@@ -760,7 +760,7 @@ func TestFindIsABoxInTheBar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, string(css), `@media (max-width: 1099px) { .find-words, .find-key { display: none; }`) // a magnifying glass on a phone
+	has(t, string(css), `@media (max-width: 1179px) { .find-words, .find-key { display: none; }`) // a magnifying glass on a phone
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)

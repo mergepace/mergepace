@@ -1,13 +1,9 @@
 {{/* tabname is a repository page's H1: the tab it belongs to (ui design, "Layout (amendment, 2026-11-20)"); the repository's name is in the top bar's picker. The pages under Rules and Today that have a subject of their own (Security, Customize, Why, Undo, Change who may merge) show it as the H1, with their tab still marked current (#5747). */}}
 {{define "tabname"}}{{if .Security}}Security{{else if .Customize}}Folders with their own rule{{else if .ChangeMerge}}Change who may merge{{else if .Why}}{{.Why.Title}}{{else if .Undo}}Undo #{{.Undo.PR}}{{else if eq .Tab "today"}}Today{{else if eq .Tab "agents"}}Agents{{else if eq .Tab "knowledge"}}Knowledge{{else if eq .Tab "rules"}}Merging{{else if eq .Tab "report"}}Report{{else if eq .Tab "tasks"}}Work{{else}}{{.Repo}}{{end}}{{end}}
-{{/* repotabs is the repository's tabs, Today · Work · Agents · Knowledge · Rules (docs/design/lean, "Pages"), in the app bar (layout.html); on phones they sit in a bar at the bottom (app.css). Work is the board (work.go). Setup is in Settings. */}}
+{{/* repotabs is the repository's tabs, from repoTabs (repo.go; docs/design/lean, "Pages"), in the app bar (layout.html); on phones they sit in a bar at the bottom (app.css). Work is the board (work.go). Setup is in Settings. */}}
 {{define "repotabs"}}<nav aria-label="Repository">
-  <a href="/r/{{.Repo}}/today" {{if eq .Tab "today"}}aria-current="page"{{end}}>Today</a>
-  <a href="/r/{{.Repo}}/tasks" {{if eq .Tab "tasks"}}aria-current="page"{{end}}>Work</a>
-  <a href="/r/{{.Repo}}/agents" {{if eq .Tab "agents"}}aria-current="page"{{end}}>Agents</a>
-  <a href="/r/{{.Repo}}/knowledge" {{if eq .Tab "knowledge"}}aria-current="page"{{end}}>Knowledge</a>
-  <a href="/r/{{.Repo}}/merging" {{if eq .Tab "rules"}}aria-current="page"{{end}}>Merging</a>
-</nav>{{end}}
+{{range repoTabs}}  <a href="/r/{{$.Repo}}{{.Path}}" {{if eq $.Tab .Key}}aria-current="page"{{end}}>{{.Name}}</a>
+{{end}}</nav>{{end}}
 {{define "repohead"}}
 {{/* Today's h1 is its answer card (repo.html), once the live part can load. */}}
 {{if not (and (eq .Tab "today") .RepoPage .RepoPage.Live)}}<div class="page-head">
@@ -26,14 +22,10 @@
 {{define "hostlimit"}}{{with .}}<p class="card warn" role="status" id="host-limit">{{localTimes .}} <a href="/docs/troubleshooting#limit-holds-work">What to do</a></p>{{end}}{{end}}
 {{/* headfolds is what a page says about pausing and being away, as one group: the notice of each while it is on and, on Today, the two controls that open their panels, Pause then Go away (#5802). */}}
 {{define "headfolds"}}<div class="head-folds">{{template "pauseblock" .Pause}}{{template "awayblock" .Away}}</div>{{end}}
-{{define "pause-until"}}<label>Until <select name="until">
-  <option value="">I resume it</option>
-  <option value="1h">1 hour from now</option>
-  <option value="tonight">Tonight, 22:00</option>
-  <option value="morning">Tomorrow morning, 09:00</option>
-  <option value="date">The date below</option>
+{{define "pause-until"}}<label>Until <select name="until">{{range .Ends.Items}}
+  <option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Title}}{{with .Line}} ({{.}}){{end}}</option>{{end}}
 </select></label>
-<label data-pause-date>Date <input type="datetime-local" name="date"></label>
+<label data-pause-date>Day and time <input type="datetime-local" name="date"{{with .EndAt}} value="{{.}}"{{end}}></label>
 <input type="hidden" name="tz" value="" data-tz>{{end}}
 
 {{/* admin-bypass-choice is the Require screen's one choice (trust design, section 5), off by default, inside the Require form; its dot is the "Looser:" line, hidden only while the box is unticked (app.css) and always sent back as confirm. */}}
@@ -44,7 +36,7 @@
 
 
 {{/* pauseblock is the header's pause banner, or on Today the control that opens the panel Pause (a nil .Pause gives an empty block). Resume and Change post with htmx and swap only this block; a problem is said inside it (pause.go pauseHX). Without script the forms post and redirect as before. */}}
-{{define "pauseblock"}}<div id="pause-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
+{{define "pauseblock"}}<div id="pause-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{if and .On .Clock.Zone}} data-zone="{{.Clock.Zone}}"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
 <section class="card warn pause-banner" role="status" aria-labelledby="pause-title">
   {{if .Today}}<h2 id="pause-title">⏸ Paused {{if .Until.IsZero}}until someone resumes{{else}}until {{when .Until}}{{end}}</h2>
   <p>{{.By}} paused everything {{when .Since}}: no merging, no new starts, no work handed out. Running agents stop at their next step.</p>
@@ -57,7 +49,7 @@
       <button type="submit" class="primary">Resume now</button></form>
   </details>
   <details><summary>Change when it ends</summary>
-    <form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until"}}<button type="submit" class="secondary">Change</button></form>
+    <form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until" .}}<button type="submit" class="secondary">Change</button></form>
   </details>
   {{else}}<p class="hint">Only an admin of this repository can resume.</p>{{end}}
 </section>

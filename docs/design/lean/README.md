@@ -27,6 +27,8 @@ One question per page · projects become groups on the workspace Home, no tab ·
 11. **Plain words:** tests, not CI; change, not commit. Light and dark, computer and phone.
 
 ## Pages
+A repository has six pages, and all six are tabs, the Report last (owner, 28 Dec).
+
 | Page | Question | Holds |
 |---|---|---|
 | Today | What needs you, and is everything moving? | Needs you, On the way to main, Pause everything, Go away, This week |

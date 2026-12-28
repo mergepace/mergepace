@@ -335,8 +335,8 @@ your task moves through:
    you**.
 
 Once it merges, the task closes and **This week** counts it. The **Work**
-tab shows the same trail as a board: **Up next**, **Working**, **Pull
-request**, **Review**, **Merging**, **Merged today**.
+tab shows the same trail as a board: **Up next**, **Working**, **Tests
+and review**, **Merging**, **Merged today**.
 
 If agents may decide which ideas get built (**Agents decide** under
 **Agents › Planner**, under **Changed less often**, **Who accepts ideas**), a task whose **Paths:** line is missing, or could change agent

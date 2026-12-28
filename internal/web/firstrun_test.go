@@ -1051,7 +1051,7 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 		t.Fatal("picking the rules in force saved rules")
 	}
 	body = pageOK(t, browser, site.URL+loc)
-	if screenOf(body) != stepTour || !strings.Contains(body, "Step 4 of 4") || strings.Count(body, `class="mp-card `) != 4 ||
+	if screenOf(body) != stepTour || !strings.Contains(body, "Step 4 of 4") || strings.Count(body, `class="mp-card `) != len(repoTabs) ||
 		!strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, `<a class="button primary" href="/r/acme/app/today">Go to Today</a>`) ||
 		!strings.Contains(body, "Create the label") {
 		t.Fatalf("screen 4\n%s", body)

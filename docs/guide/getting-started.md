@@ -1,7 +1,7 @@
 # Getting started
 
-From nothing to your first agent change, merged. About 30 minutes, most of
-it waiting for tests.
+From nothing to your first agent change, merged. Most of the time is waiting
+for tests.
 
 You need a GitHub repository you're an admin of, and one coding agent
 (Claude Code is the shortest way).
@@ -64,6 +64,12 @@ can rename it on its **Workspace** page, under **Name and address**.
 
 ## 2. Connect your first agent
 
+The line on the screen needs the `mergepace` program on the computer your
+agent runs on: [get it](../releases.md#get-one), then run `mergepace login`
+once.
+With a chat app or a scheduled routine there is nothing to install: press
+**Other ways to connect**.
+
 Copy the one line, `mergepace next --repo owner/name`, and paste it where
 your agent starts (Claude Code, Codex or a script): it asks Mergepace for
 the next task each time. The screen says **Waiting for your agent to
@@ -92,10 +98,11 @@ person read them, press **Add a reviewer account**.
 
 ## 4. The tour
 
-Four cards, one per tab: **Today** (is everything fine, or what needs you),
-**Work** (every task from idea to merged), **Agents** (who works here, and how much they may do) and **Merging** (how
-careful to be before merging). Press **Go to
-Today**.
+One card for each tab: **Today** (is everything fine, or what needs you),
+**Work** (every task from idea to merged), **Agents** (who works here, and
+how much they may do), **Knowledge** (what agents should know), **Merging**
+(how careful to be before merging) and **Report** (whether it helps). Press
+**Go to Today**.
 
 ## 5. Check setup
 
@@ -158,8 +165,8 @@ Then open **Today**. What needs you comes first. Under it, each change on its wa
    it.
 
 Once it merges, the task is closed and **This week** counts it. The **Work**
-tab shows the whole trail as a board: **Up next**, **Working**, **Pull
-request**, **Review**, **Merging** and **Merged today**.
+tab shows the whole trail as a board: **Up next**, **Working**, **Tests
+and review**, **Merging** and **Merged today**.
 
 Nothing moving? Read the **Next:** or **Waiting:** line under **Working
 now**: it says why and what to do. Still stuck: [Troubleshooting](troubleshooting.md).

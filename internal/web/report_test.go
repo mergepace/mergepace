@@ -443,8 +443,8 @@ func TestReportPeriodSwitch(t *testing.T) {
 		if strings.Contains(body, "hx-swap-oob") {
 			t.Errorf("days=%d: the page itself swaps out of band", days)
 		}
-		if strings.Contains(body, `aria-current="page"`) {
-			t.Errorf("days=%d: a tab is current", days)
+		if !strings.Contains(body, `aria-current="page">Report</a>`) {
+			t.Errorf("days=%d: Report isn't the current tab", days)
 		}
 	}
 }

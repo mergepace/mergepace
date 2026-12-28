@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/quiethours"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Settings saved by the pages never drop or add a pause; clearing keeps it.
@@ -222,7 +225,7 @@ func TestPausePagesAnswerTheBlockOnly(t *testing.T) {
 		if code != http.StatusOK || hdr.Get("Cache-Control") != "no-store" {
 			t.Fatalf("answer %d, cache %q: %s", code, hdr.Get("Cache-Control"), body)
 		}
-		if !strings.HasPrefix(body, `<div id="pause-block">`) || strings.Contains(body, "<html") || strings.Contains(body, `class="tabs"`) {
+		if !strings.HasPrefix(body, `<div id="pause-block"`) || strings.Contains(body, "<html") || strings.Contains(body, `class="tabs"`) {
 			t.Fatalf("not the pause block alone: %s", body)
 		}
 	}
@@ -315,10 +318,130 @@ func TestPausedCardAndResumeLooser(t *testing.T) {
 		t.Errorf("Today's control:\n%s", body)
 	}
 	rec = httptest.NewRecorder()
-	app.render(rec, "repo", "pausefields", map[string]any{"Repo": "acme/app", "Until": pauseUntils()})
+	app.render(rec, "repo", "pausefields", map[string]any{"Repo": "acme/app", "Until": pauseUntils(quiethours.Clock{At: time.Now()})})
 	body := rec.Body.String()
 	if !strings.Contains(body, `class="primary">Pause</button>`) || !strings.Contains(body, "The fix for main is held too, unless a person merges it.") ||
 		strings.Index(body, `>I resume it</span>`) < 0 || strings.Index(body, `>I resume it</span>`) > strings.Index(body, `value="1h"`) {
 		t.Errorf("pause form:\n%s", body)
+	}
+}
+
+// Every end to pick says the day and time it means, on the person's own
+// clock, tonight goes once it has passed, and "Change when it ends" starts at
+// the end that is set (#1575).
+func TestPauseEndsSayWhen(t *testing.T) {
+	t.Parallel()
+
+	app, _ := boardServer(t)
+	zone, ok := quiethours.ZoneNamed("America/Toronto")
+	if !ok {
+		t.Fatal("no such zone")
+	}
+	lines := func(at time.Time) string {
+		var b strings.Builder
+		for _, c := range pauseUntils(quiethours.Clock{Zone: zone, At: at}).Items {
+			b.WriteString(c.Title + ": " + c.Line + "\n")
+		}
+		return b.String()
+	}
+	evening := time.Date(2026, 12, 29, 0, 30, 0, 0, time.UTC) // Monday, 19:30 there
+	if got, want := lines(evening), "I resume it: \nIn an hour: Mon Dec 28, 20:30\nTonight at 22:00: Mon Dec 28, 22:00\nTomorrow at 9:00: Tue Dec 29, 09:00\nA day I pick: \n"; got != want {
+		t.Errorf("at 19:30:\n%s", got)
+	}
+	if got := lines(evening.Add(3*time.Hour + 28*time.Minute)); strings.Contains(got, "Tonight") || !strings.Contains(got, "In an hour: Mon Dec 28, 23:58") {
+		t.Errorf("at 22:58:\n%s", got)
+	}
+	if got := pauseUntils(quiethours.Clock{At: evening}).Items[1].Line; got != "Tue Dec 29, 01:30 UTC" {
+		t.Errorf("no zone named: %q", got)
+	}
+
+	b := pauseBanner{Repo: "acme/app", On: true, By: "octo", CanResume: true, Until: evening.Add(48 * time.Hour), Clock: quiethours.Clock{Zone: zone, At: evening}}
+	form := func() string {
+		rec := httptest.NewRecorder()
+		app.render(rec, "repo", "pauseblock", &b)
+		return rec.Body.String()
+	}
+	if got := form(); !strings.Contains(got, `<option value="date" selected>`) || !strings.Contains(got, `name="date" value="2026-12-30T19:30"`) || strings.Contains(got, `<option value="" selected>`) {
+		t.Errorf("Change doesn't start at the end that is set:\n%s", got)
+	}
+	b.Until = time.Time{}
+	if got := form(); !strings.Contains(got, `<option value="" selected>`) || strings.Contains(got, ` value="2`) {
+		t.Errorf("Change of a pause with no end:\n%s", got)
+	}
+}
+
+// Work says the repository is paused, with Resume for an admin, and promises
+// no agent meanwhile; the panel says until when; and a press tells the rest
+// of the page (#1575).
+func TestWorkSaysPaused(t *testing.T) {
+	t.Parallel()
+
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "admin"
+	h.mu.Unlock()
+	at, _ := url.Parse(srv.URL)
+	c.Jar.SetCookies(at, []*http.Cookie{{Name: zoneCookie, Value: "America/Toronto", Path: "/"}})
+	page := func(path string) string {
+		t.Helper()
+		resp, err := c.Get(srv.URL + "/r/acme/app" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if got := page("/tasks"); strings.Contains(got, `id="pause-title"`) {
+		t.Fatal("Work says paused before it is")
+	}
+	post := func(path string, v url.Values, panel bool) http.Header {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/"+path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", srv.URL)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Current-URL", srv.URL+"/r/acme/app/tasks")
+		if panel {
+			req.Header.Set("HX-Target", "panel")
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.Header
+	}
+	if got := post("pause", url.Values{"until": {"1h"}, "panel": {"/r/acme/app/panel/pause"}}, true).Get("HX-Trigger"); got != "mp:paused" {
+		t.Fatalf("Pause in its panel tells the page %q", got)
+	}
+	zone, _ := quiethours.ZoneNamed("America/Toronto")
+	until := app.Settings.For("acme/app").Paused.Until
+	if got := page("/tasks"); !strings.Contains(got, "Paused by octo since") || !strings.Contains(got, "until "+string(when(until))) || !strings.Contains(got, "Resume now") || strings.Contains(got, "in its turn") {
+		t.Fatalf("Work while paused:\n%s", got)
+	}
+	if got := page("/today?open=pause"); !strings.Contains(got, "Paused until "+until.In(zone).Format("Mon Jan 2, 15:04")+"<") {
+		t.Fatalf("the panel while paused:\n%s", got)
+	}
+	if got := post("resume", nil, false).Get("HX-Trigger"); got != "mp:paused" {
+		t.Fatalf("Resume tells the page %q", got)
+	}
+	if got := post("pause", url.Values{"until": {"nonsense"}}, false).Get("HX-Trigger"); got != "" {
+		t.Fatalf("a refused pause tells the page %q", got)
+	}
+
+	// The cards: nothing is next in line while paused, and the row of the
+	// pause goes with it.
+	d := liveData{Repo: "acme/app", Paused: true}
+	if note, _ := workQueueNote(d, route.Queued{}, 0); note != pausedNote {
+		t.Errorf("a ready task says %q", note)
+	}
+	if got := workEmpty(d, "").Text; !strings.Contains(got, "while the repository is paused") {
+		t.Errorf("empty board says %q", got)
+	}
+	cached := []stuckLine{{Kind: stuck.PausedWork, Refs: []string{"#1"}}, {Kind: stuck.PausedWork, Fix: stuck.ResumeStartsFix}}
+	d.Stuck, d.Waiting = cached, 2
+	if d.dropPaused(); len(d.Stuck) != 1 || d.Waiting != 1 || len(cached) != 2 || cached[0].Refs == nil {
+		t.Errorf("after Resume: %+v, %d waiting, cached %+v", d.Stuck, d.Waiting, cached)
 	}
 }

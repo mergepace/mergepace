@@ -13,7 +13,7 @@ package web
 //     the same pick as Rules (levelChoices). A pick posts the one pick
 //     every answer takes (saveAnswer, page=first): one that makes nothing
 //     looser saves at once, one that does asks on the step first.
-//  4. Tour: four cards, one per tab, then "Go to Today".
+//  4. Tour: a card for each tab (repoTabs), then "Go to Today".
 //
 // Someone whose agents already open pull requests needs no agent here (#1565):
 // step 2's second choice opens one screen in place of 2 and 3 (stepLand). It
@@ -176,7 +176,7 @@ type firstRun struct {
 	Land     *firstLand
 	// Step 3.
 	Careful *firstCareful
-	// Step 4: the four cards, and what to do first.
+	// Step 4: a card for each tab, and what to do first.
 	Tour     []ui.TaskCard
 	TourNext string
 	TourLink *setupLink
@@ -255,14 +255,6 @@ type firstCareful struct {
 	// Answer is a pick just made that saved nothing: its question, or why
 	// (rulespick.go).
 	Answer *mergeForm
-}
-
-// firstTour are the tour's four cards: each tab and what it is for.
-var firstTour = []struct{ tab, path, text string }{
-	{"Today", "/today", "One answer: is everything fine, or what needs you."},
-	{"Work", "/tasks", "Every task from idea to merged, as a board."},
-	{"Agents", "/agents", "Who works here, and how much they may do."},
-	{"Merging", "/merging", "How careful to be before merging."},
 }
 
 // firstFacts are the facts the steps are worked out from.
@@ -575,9 +567,9 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 			fr.Title = "Mergepace merges your agents' pull requests"
 		}
 	case stepTour:
-		fr.Title = "You're set. Here's your app in four cards"
-		for _, c := range firstTour {
-			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.tab, Note: c.text, Href: repoPath(fr.Repo) + c.path})
+		fr.Title = "You're set. Here's your app, one card for each tab"
+		for _, c := range repoTabs {
+			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.Name, Note: c.Tour, Href: repoPath(fr.Repo) + c.Path})
 		}
 		switch {
 		case f.gave != "" && f.took == "" && !f.tookSaved:
