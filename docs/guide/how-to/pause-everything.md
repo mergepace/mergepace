@@ -54,6 +54,13 @@ else too, such as changes someone asked for, keeps its own line. The menu and
 Home say **Paused** for the repository, unless tests fail on main: that comes
 first.
 
+**Needs you** has one line for the whole pause, such as "Paused: 14 changes
+wait", with **Resume** for an admin. It counts as one on the bell, on Home, in
+the repository menu and in the digest. A pull request that waits for something
+else too, such as changes someone asked for, keeps its own line. The menu and
+Home say **Paused** for the repository, unless tests fail on main: that comes
+first.
+
 ## Resume, or change when it ends
 
 Only the repository's admins can resume or change when a pause ends: they
