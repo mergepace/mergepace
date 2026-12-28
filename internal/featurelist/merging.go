@@ -17,7 +17,7 @@ var mergingFeatures = []Feature{
 	rare("who", "z_merges", "Mergepace presses the button", "Off: agents merge what the rules allow themselves.", "mergepace merges by itself agents merge",
 		onOff("mergepace_merges", "Mergepace merges?")),
 	{ID: "z_land", Of: "who", Name: "Land pull requests that have no task", Line: "A label is enough: Mergepace merges them by the same rules.",
-		Words: w("landing label land without a task untracked own pull request merge mine"), Keys: []string{"merging.land"}, Switch: "merging.land",
+		Words: w("landing label land without a task untracked own pull request merge mine"), Keys: []string{"merging.land"}, Switch: "merging.land", Routes: r("start/land"),
 		Asks: []Ask{pick("merging.land", "Land them?", "on=On=Mergepace merges them once your rules allow it.")}},
 	{ID: "risky", Name: "Risky files", Line: "Sign-in, keys, database changes and more.", Page: Merging, Section: "Your choices",
 		Words:    w("protect login payments care password code important sensitive files auth migrations dangerous critical secret private money careful"),

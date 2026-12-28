@@ -1569,6 +1569,9 @@ A server can turn it on for every repository, or use another label, with
 again. While the merge rules are locked above a repository, it can't change
 this either.
 
+[Land any pull request](guide/how-to/land-any-pull-request.md) is the short
+guide, with where to put the line for each agent.
+
 The label only lets Mergepace press the button. The pull request counts as an
 agent's in the merge rules, so reviews, tests, risky files, a pause, the mode
 and the stop after a broken main hold it as any other, and a change to agent

@@ -814,6 +814,9 @@ type liveData struct {
 	// Paused: everything is, so the page's paused card is the answer and
 	// "Nothing needs you" doesn't show.
 	Paused bool
+	// Land is the label Mergepace merges pull requests with no task by, set for
+	// the page while no agent is connected (landingNow); "" for none.
+	Land string
 	// IssuesURL lists the open tasks on the code host.
 	IssuesURL string
 	// RepoAsk is the Needs you item for a required license or security
@@ -3126,8 +3129,12 @@ type todayIn struct {
 	// requests it would have merged in the last 24 hours.
 	Watch      bool
 	WouldMerge int
-	// NoAgent: no agent has asked for work here yet.
+	// NoAgent: no agent has asked for work here yet. Land is the label
+	// Mergepace merges pull requests with no task by, "" while it merges none
+	// so (landingNow); Landing: an open one has it.
 	NoAgent bool
+	Land    string
+	Landing bool
 	// Reached: a usage budget is used up, so nothing new starts.
 	Reached bool
 	// Quiet is when quiet hours end, "" outside them.
@@ -3155,6 +3162,12 @@ func todayState(in todayIn) *overviewCard {
 			text = "In the last 24 hours it would have merged " + plural(in.WouldMerge, "pull request.", "pull requests.") + " " + text
 		}
 		return &overviewCard{Tone: "warn", Title: "Watching only: agents get no tasks", Text: text}
+	case in.NoAgent && in.Land != "" && in.Landing:
+		return nil // the line under it shows how far it is
+	case in.NoAgent && in.Land != "":
+		return &overviewCard{Tone: "ok", Title: "No pull request has the label " + in.Land + " yet",
+			Text:   "Add it to one that is ready, or tell your agents to. Mergepace merges it once your rules allow it.",
+			Action: "Get the line for your agents", ActionHref: repoPath(in.Repo) + "/merging?open=z_land"}
 	case in.NoAgent:
 		return &overviewCard{Tone: "warn", Title: "No agent has connected yet", Text: "Tasks wait for an agent." + wait,
 			Action: "Add an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
@@ -3190,6 +3203,13 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 		if v := s.wouldHaveFor(r, d.Repo, 1); v != nil {
 			in.WouldMerge = v.Merges
 		}
+	}
+	if in.NoAgent && !in.Watch {
+		in.Land = s.landingNow(ctx, d.Repo)
+		in.Landing = in.Land != "" && slices.ContainsFunc(d.Over.Pulls, func(p overviewPull) bool {
+			ans, _, ok := s.keptDecision(d.Repo, p.Number)
+			return ok && ans.landLabel != ""
+		})
 	}
 	if may, _, _ := s.pageAccess(ctx, r, d.Repo, false); !may {
 		in.ReadOnly = true

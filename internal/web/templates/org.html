@@ -52,6 +52,23 @@
     {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your agent" "Text" .Copy)}}
     <p role="status">{{if .Agent}}{{.Agent}} is connected.{{else}}Waiting for your agent to connect…{{end}}</p>
     <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">{{if .Agent}}Next{{else}}My agent is running{{end}}</a> <a href="{{.Guide}}">Step-by-step guide</a> <a href="/r/{{.Repo}}/agents?open=addagent">Other ways to connect</a> <a href="{{.PickHref}}">Another repository</a></p>
+    <p><a class="button" href="{{.LandHref}}">My agents already open pull requests</a> <span class="hint">No agent or key to connect.</span></p>
+  {{else if eq .Open "land"}}{{with .Land}}
+    {{with .Problem}}<div class="ui-notice bad" role="alert" tabindex="-1" data-focus><p>{{localTimes .}}</p></div>{{end}}
+    {{if not .On}}<form method="post" action="{{.Post}}" id="first-land" hx-boost="true">
+      {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <h2>How careful should it be?</h2>
+      {{template "choices" .Levels}}
+      {{with .Now}}<p class="hint">Now: {{.}}. Pick one to change it, or leave it.</p>{{end}}
+      {{with .Review}}<p class="hint">{{.}}</p>{{end}}
+    </form>{{end}}
+    <h2>Tell your agents</h2>
+    {{template "copyline" (dict "Block" true "Rows" 2 "ID" "first-land-line" "Label" "The line for your agents" "Text" .Agents "ButtonLabel" "Copy the line for your agents")}}
+    <p><a href="/docs/how-to/land-any-pull-request">Where to put it</a></p>
+    {{with .Note}}<p class="hint">{{localTimes .}}</p>{{end}}
+    {{template "looser" .Looser}}
+    <p class="actions">{{if or .On (not .Can)}}<a class="button{{if not $.First.Quiet}} primary{{end}}" href="/r/{{$.First.Repo}}/today">Go to Today</a>{{else if not .Looser}}<button type="submit" form="first-land"{{if not $.First.Quiet}} class="primary"{{end}}>Turn it on</button>{{end}}</p>
+  {{end}}
   {{else if eq .Open "careful"}}{{with .Careful}}
     <form method="post" action="{{.Action}}" hx-boost="true">
       <input type="hidden" name="page" value="first">
