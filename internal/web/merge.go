@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
@@ -295,6 +296,9 @@ type prWho struct {
 	// listed: an agent the repository names opened it
 	// (replay.IsListedAgent).
 	listed bool
+	// landLabel: the landing label that lets Mergepace merge it without a
+	// claimed task (landedPull), "" when none counts.
+	landLabel string
 	// tasks: the tasks it does (prTasks), whose claims say whether an
 	// agent took its task through Mergepace (taskClaimed).
 	tasks []string
@@ -652,6 +656,14 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if !f.ByAgent {
 		f.ByAgent = claimedPull(ctx, s, repo, pr)
 		who.claimedAgent = f.ByAgent
+	}
+	// One whose landing label counts is an agent's for every set of rules
+	// (#1563). Set before the reads below that ask it, so a change to agent
+	// rules, settings or CI with no task still needs a person.
+	if l, err := s.landedPull(ctx, repo, landlabel.Pull{Number: number, Branch: pr.Head.Ref, Labels: f.Labels, Fork: p.FromFork, Draft: pr.Draft}, cfg); err != nil {
+		s.Log.Warn("merge check: couldn't read who put the landing label on, so it doesn't count", "repo", repo, "pr", number, "err", err)
+	} else if l != "" {
+		who.landLabel, who.claimedAgent, f.ByAgent = l, true, true
 	}
 	who.conflict, who.base, who.baseSHA = pr.Mergeable != nil && !*pr.Mergeable, pr.Base.Ref, pr.Base.SHA
 	who.carryOn = cfg.Merge.CarryOn()
@@ -1386,6 +1398,10 @@ type mergeAnswer struct {
 	// board's held reason counts it (mergesWaiting) with no read of its own.
 	// Kept in memory only.
 	authorClaimed bool
+	// landLabel: the landing label Mergepace merges it by although no agent
+	// claimed a task for it (agentsWork, #1563); "" when none counts. Kept
+	// in memory only.
+	landLabel string
 	// tasks: the tasks the pull request does (prTasks); Mergepace merges
 	// it only when an agent claimed one of them through Mergepace
 	// (taskClaimed). Kept in memory only.
@@ -2138,6 +2154,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.hasFacts, ans.sortedBy = true, sortedBy
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
+		ans.landLabel = who.landLabel
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn

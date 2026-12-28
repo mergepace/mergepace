@@ -97,6 +97,7 @@ func (s *Server) mergeFacts(repo string, pr *webhookPR, who string, authors []st
 	if kept, _, ok := s.keptDecision(repo, pr.Number); ok && head != "" && strings.EqualFold(kept.Head, head) {
 		ans = &kept
 	}
+	m.ByLabel = m.By == events.MergedByMergepace() && ans != nil && ans.landLabel != ""
 	switch {
 	case ans != nil && ans.Allowed:
 		m.Rule = mergeRuleWords(*ans)

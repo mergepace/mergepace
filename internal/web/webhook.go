@@ -255,6 +255,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	// Before the check this delivery queues, which then finds a commit
 	// the merge queue took out tried (noteDequeued).
 	s.noteMergeQueue(r.Context(), event, &p)
+	// Before the check this delivery queues, which then knows it.
+	s.noteLandLabel(r.Context(), event, &p)
 	if pr := p.PullRequest; pr == nil || pr.Head.Repo == nil || !fromSavedBranch(repoName(p.Repository), pr.Head.Repo.FullName, pr.Head.Ref) {
 		s.queueChecks(event, p.Action, repoName(p.Repository), prNumber(p.PullRequest), p.Issue, p.CheckRun, p.CheckSuite, p.WorkflowRun, p.SHA)
 		// A merged or closed pull request's check says so (check_closed.go).

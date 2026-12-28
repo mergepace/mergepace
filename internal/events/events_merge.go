@@ -15,6 +15,9 @@ type Merge struct {
 	// By is who merged it: MergedByMergepace, MergedByAgent or
 	// MergedByPerson; "" when it isn't known.
 	By string
+	// ByLabel: Mergepace merged it with the landing label on it
+	// (merging.land_label, #1563).
+	ByLabel bool
 	// Approvals are the logins (or agent names) whose approvals counted
 	// for Head; ApprovalsKnown is false when they can't be read. More
 	// than mergeApprovalsMax are kept as the first ones and MoreApprovals.
@@ -31,6 +34,10 @@ type Merge struct {
 func MergedByMergepace() string { return "mergepace" }
 func MergedByAgent() string     { return "agent" }
 func MergedByPerson() string    { return "person" }
+
+// mergedByLabel is how a MergeRecorded Detail writes a merge by Mergepace
+// with ByLabel.
+func mergedByLabel() string { return MergedByMergepace() + "+label" }
 
 // mergeUnknown is a MergeRecorded field Mergepace couldn't read.
 func mergeUnknown() string { return "unknown" }
@@ -98,7 +105,8 @@ func mergeHead(sha string) string {
 }
 
 // MergeDetail is a MergeRecorded event's Detail: the head ("unknown"
-// when not known), who merged it (mergepace, agent, person or unknown),
+// when not known), who merged it (mergepace, mergepace+label, agent, person
+// or unknown),
 // the approvals ("none", "unknown", or names joined by commas, then
 // "+N" for more), and the rule on one line, cut to fit with "…"
 // ("unknown" when not known). Names that can't be kept as they are
@@ -110,7 +118,11 @@ func MergeDetail(m Merge) string {
 	}
 	by := m.By
 	switch by {
-	case MergedByMergepace(), MergedByAgent(), MergedByPerson():
+	case MergedByMergepace():
+		if m.ByLabel {
+			by = mergedByLabel()
+		}
+	case MergedByAgent(), MergedByPerson():
 	default:
 		by = mergeUnknown()
 	}
@@ -205,6 +217,8 @@ func ParseMerge(detail string) Merge {
 	switch f[1] {
 	case MergedByMergepace(), MergedByAgent(), MergedByPerson():
 		m.By = f[1]
+	case mergedByLabel():
+		m.By, m.ByLabel = MergedByMergepace(), true
 	}
 	switch f[2] {
 	case mergeUnknown():

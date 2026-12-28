@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -337,6 +338,39 @@ func (s *Server) recordIssueEvents(event, repo string, p *webhookPayload) {
 	}
 }
 
+// noteLandLabel saves that a pull request's landing label
+// (merging.land_label, #1563) was put on or taken off, and by whom
+// (landlabel.Event), at the time the code host says, so a delivery that comes
+// twice or late never counts as a newer change. While the settings can't be
+// read every label change is saved: only the label's own is ever read. One
+// put on with no readable time isn't saved (it doesn't count); one taken off
+// counts from now.
+func (s *Server) noteLandLabel(ctx context.Context, event string, p *webhookPayload) {
+	repo := repoName(p.Repository)
+	if event != "pull_request" || (p.Action != "labeled" && p.Action != "unlabeled") || repo == "" || !p.fits(event) || p.Label == nil || p.PullRequest.Number <= 0 {
+		return
+	}
+	cfg, err := s.savedInForce(ctx, repo)
+	if !settingsStop(err) && (cfg.Merging.LandLabel == "" || !strings.EqualFold(strings.TrimSpace(p.Label.Name), cfg.Merging.LandLabel)) {
+		return
+	}
+	c := landlabel.Change{Added: p.Action == "labeled"}
+	if p.Sender != nil {
+		c.By = p.Sender.Login
+	}
+	if json.Unmarshal(p.PullRequest.UpdatedAt, &c.At) != nil || c.At.IsZero() {
+		if c.Added {
+			return
+		}
+		c.At = s.Now()
+	}
+	e := landlabel.Event(repo, p.PullRequest.Number, p.Label.Name, c)
+	key := fmt.Sprintf("%s:%d:%s:%s", e.Kind, e.PR, e.Detail, c.At.UTC().Format(time.RFC3339))
+	if s.firstEventOnce(repo, key) {
+		s.Events.AddOnce(e, key, c.At)
+	}
+}
+
 // outsideAuthor reports whether assoc, the author_association GitHub sends
 // with an issue, says its author has no write access: someone with no tie
 // to the repository, or one who only contributed. Everything else counts as
@@ -637,7 +671,7 @@ type webhookPayload struct {
 	PullRequest *webhookPR     `json:"pull_request"`
 	Review      *webhookReview `json:"review"` // pull_request_review
 	Issue       *webhookIssue  `json:"issue"`
-	Label       *webhookLabel  `json:"label"` // issues labeled / unlabeled
+	Label       *webhookLabel  `json:"label"` // issues and pull requests labeled / unlabeled
 	CheckRun    *checkEvent    `json:"check_run"`
 	CheckSuite  *checkEvent    `json:"check_suite"`
 	WorkflowRun *checkEvent    `json:"workflow_run"`

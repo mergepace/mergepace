@@ -357,7 +357,8 @@ A rule matches when all of its filled-in conditions hold:
   requests come from agents" above), or an agent claimed its task through
   Mergepace (a task it says it closes or is part of, or one its branch is
   named after), whatever its branch is called and whoever's account opened
-  it. Anything else counts as a person's. A pull request from a fork
+  it. One whose [landing label](#land-a-pull-request-without-a-task) counts
+  is an agent's too. Anything else counts as a person's. A pull request from a fork
   (another repository, or a fork that was since deleted) always counts as
   opened by a person, whatever its branch, author or task. **Outside its
   task's Paths** below, and [the hold on agent rules and
@@ -1491,7 +1492,9 @@ turn it back on there.
   Other apps' bots (Renovate, GitHub Actions …) count as agents for the
   rules, but Mergepace doesn't merge their pull requests, and never a
   person's.
-- It merges only pull requests for a task an agent claimed through
+- With `merging.land_label` set it also merges a pull request with that label
+  ([below](#land-a-pull-request-without-a-task)).
+- Otherwise it merges only pull requests for a task an agent claimed through
   Mergepace (`next_task` or `claim_task`): the issue the pull request
   closes ("Closes #12") or is part of ("Part of #12"), the task of a
   connected tracker or of Mergepace's own list it finishes ("Fixes
@@ -1544,6 +1547,32 @@ turn it back on there.
 
 Agents may still merge themselves, as the task texts say: merging the same
 commit twice changes nothing.
+
+### Land a pull request without a task
+
+Mergepace merges only pull requests for a task an agent claimed. Name a
+label in `merging.land_label` in the server's `.mergepace.yml`, for example
+`land`, and it also merges a pull request that has that label, with no task
+and on any branch. It is off by default, and turning it on, or naming another
+label, is looser: only an admin can, after the "Looser:" line.
+
+The label only lets Mergepace press the button. The pull request counts as an
+agent's in the merge rules, so reviews, tests, risky files, a pause, the mode
+and the stop after a broken main hold it as any other, and a change to agent
+rules, `.mergepace.yml` or CI still needs a person. Mergepace brings it up to
+date and adds it to the merge train the same way; it starts no builder for it.
+
+The label counts only when:
+
+- the account that put it on last has write access to the repository, or is in
+  `agents.authors`. When Mergepace can't read that, it doesn't count;
+- the pull request isn't a draft, isn't from a fork and isn't on a
+  `mergepace/` branch.
+
+Who put it on is read when the label changes, and saved for 400 days. So a
+label that was there before you turned this on doesn't count: take it off and
+put it on again. Taking the label off before the merge stops it. The saved
+merge says "by Mergepace, with its landing label on".
 
 ### Why a pull request merged
 
@@ -1932,8 +1961,9 @@ so a value the repository inherits stays inherited.
 
 ### For people's pull requests
 
-Mergepace doesn't merge a person's pull request: people often want to pick
-when theirs lands. The rules still judge it, and GitHub can merge it for
+Mergepace doesn't merge a person's pull request, unless it has the
+[landing label](#land-a-pull-request-without-a-task): people often want to
+pick when theirs lands. The rules still judge it, and GitHub can merge it for
 them once the rules are met:
 
 1. Make the merge rules check required (**Require Mergepace's check**, above).

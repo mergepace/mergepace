@@ -61,6 +61,7 @@ var byPerson = map[string]bool{
 	ProposalSkipped:        true,
 	ProposalDropped:        true,
 	ReferenceMoved:         true,
+	PRLandLabel:            true,
 	OperatorFixed:          true, // a workspace admin who applied a suggestion, or operator.Team
 
 	"integration_added":          true,
