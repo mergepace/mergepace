@@ -652,6 +652,21 @@ func OperatorCaseDrafts(ids []int64, inMinute int, now time.Time, base string) [
 	return out
 }
 
+// NewOrgsFullDraft is the operators' notification that today's cap new
+// organizations (new_orgs_per_day) are in, so the next one is turned away:
+// one a day, whichever server copy sees it first. It opens the list of
+// workspaces, and names none.
+func NewOrgsFullDraft(cap int, now time.Time, base string) Draft {
+	return Draft{Item: Item{
+		Kind: KindOperatorCase, Text: fmt.Sprintf("Today's %d new workspaces are in. Anyone else is turned away until tomorrow.", cap),
+		Link: strings.TrimSuffix(base, "/") + OperatorOrgsPath, Key: "new_orgs_full:" + now.UTC().Format("20060102"),
+	}}
+}
+
+// OperatorOrgsPath is the operators' list of workspaces, which
+// NewOrgsFullDraft opens.
+const OperatorOrgsPath = "/admin/workspaces"
+
 // KindReportAnswer: Mergepace's team answered someone's report
 // (docs/design/operator, "Report a problem"). It goes only to the report's
 // sender, names the team and never who in it wrote, quotes nothing, and

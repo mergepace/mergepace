@@ -248,6 +248,21 @@ func TestOperatorCaseDraftsBurstIsOne(t *testing.T) {
 	}
 }
 
+// The day's new workspaces being in is one notification a day, and the text
+// fits one.
+func TestNewOrgsFullDraftOnceADay(t *testing.T) {
+	t.Parallel()
+	d := NewOrgsFullDraft(1000000, t0, "https://m.example.com/")
+	if d.Repo != "" || d.Link != "https://m.example.com/admin/workspaces" || len(d.Text) > maxText || !strings.HasPrefix(d.Text, "Today's 1000000 new workspaces are in.") {
+		t.Errorf("got %+v", d)
+	}
+	day := t0.UTC().Truncate(24 * time.Hour)
+	first, last, next := NewOrgsFullDraft(10, day, ""), NewOrgsFullDraft(10, day.Add(24*time.Hour-time.Second), ""), NewOrgsFullDraft(10, day.Add(24*time.Hour), "")
+	if first.Key != last.Key || first.Key == next.Key {
+		t.Errorf("keys %q, %q the same day and %q the next", first.Key, last.Key, next.Key)
+	}
+}
+
 // Only the people given get it, once each however often it is delivered,
 // and it never carries a repository.
 func TestDeliverToOperators(t *testing.T) {

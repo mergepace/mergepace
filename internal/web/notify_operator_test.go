@@ -81,6 +81,10 @@ func TestNoteRowsForAnOperatorCase(t *testing.T) {
 	if rows[0].Home != "/admin/case/7" || rows[0].Label != "Open the case" || rows[1].Home != "/admin" {
 		t.Errorf("rows %+v", rows)
 	}
+	full := noteRows([]notify.Item{notify.NewOrgsFullDraft(10, time.Now(), "https://m.example.com").Item}, nil, time.Now())
+	if full[0].Home != "https://m.example.com/admin/workspaces" || full[0].Label != "See the workspaces" {
+		t.Errorf("the day's new workspaces are in: %+v", full[0])
+	}
 }
 
 // The team's answer to a report opens the person's report, never a

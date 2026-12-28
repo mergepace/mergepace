@@ -314,6 +314,11 @@ within a minute, you get one "5 new cases need you." that opens the list.
 The email follows your own choice under Email me, like any other
 notification.
 
+Where the server takes a set number of new workspaces a day, you also get one
+notification a day once they are all in ("Today's 10 new workspaces are in.
+Anyone else is turned away until tomorrow."). Its button opens the list of
+workspaces.
+
 Work stuck in a workspace opens a case without a notification: look at
 the Cases list, or at the number beside **Cases** in the top bar. Both
 leave out stuck work in a workspace you run yourself (you're an admin of

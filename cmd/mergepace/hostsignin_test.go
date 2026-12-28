@@ -30,7 +30,7 @@ func TestHostSignIns(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{HostList: []config.HostEntry{{Kind: "github"},
-		{Kind: "gitlab", URL: "https://gitlab.com/", AppID: "app-1", SecretEnv: "GL_SECRET"},
+		{Kind: "gitlab", URL: "https://gitlab.com/", AppID: "app-1", SecretEnv: "GL_SECRET", Early: true},
 		{Kind: "gitlab", URL: "https://git.example.com", AppID: "app-2", SecretEnv: "MISSING"}}}
 	env := func(name string) string { return map[string]string{"GL_SECRET": "fake"}[name] }
 	var log bytes.Buffer
@@ -40,7 +40,7 @@ func TestHostSignIns(t *testing.T) {
 	}
 	host := h.Hosts[0]
 	if host.ID != "gitlab.com" || host.Title != "GitLab" || host.URL != "https://gitlab.com" || host.Flow.ClientID != "app-1" ||
-		host.Flow.RedirectURL != "https://mergepace.example/auth/host/gitlab.com/callback" || host.Identity == nil {
+		host.Flow.RedirectURL != "https://mergepace.example/auth/host/gitlab.com/callback" || host.Identity == nil || !host.Early {
 		t.Errorf("host %+v", host)
 	}
 	// Connecting a group comes back elsewhere and asks for more; signing in

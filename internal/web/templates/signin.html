@@ -20,13 +20,15 @@
     {{if .Plan}}{{template "notice" (.Notice .PlanLine)}}{{else if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
     {{if .GitHubProblem}}{{template "notice" (.Bad .GitHubProblem)}}{{end}}
-    <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>
+    <p class="hint host-note">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     {{end}}
     {{if .HostProblem}}{{template "notice" (.Bad .HostProblem)}}{{end}}
-    {{range .Hosts}}<a class="button host" href="{{.Href}}">Sign in with {{.Title}}</a>
-    {{if .NoRepos}}<p class="hint host-note">Mergepace can't open repositories on {{.Title}} yet.</p>{{end}}
-    {{end}}
+    {{range .Hosts}}{{if not .Early}}<a class="button host" href="{{.Href}}">Sign in with {{.Title}}</a>
+    <p class="hint host-note">Uses your {{.Title}} account.{{if .NoRepos}} Mergepace can't open repositories on {{.Title}} yet.{{end}}</p>
+    {{end}}{{end}}
+    {{range .Hosts}}{{if .Early}}<p class="hint host-early">Signed in with {{.Title}} before? <a href="{{.Href}}">Sign in with {{.Title}}</a></p>
+    {{end}}{{end}}
     {{if and .CompanyProblem (not .Company)}}{{template "notice" (.Bad .CompanyProblem)}}{{end}}
     {{if .Company}}
     <details class="company-signin"{{if .CompanyOpen}} open{{end}}>

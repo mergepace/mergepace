@@ -47,7 +47,7 @@ func hostSignIns(cfg config.Config, sessions *auth.Sessions, getenv func(string)
 		}
 		app := gitlab.SignInApp{ClientID: h.AppID, RedirectURL: sessions.PublicURL() + hostsignin.CallbackPath(h.ID),
 			ClientSecret: func(context.Context) (string, error) { return getenv(h.SecretEnv), nil }}
-		hosts = append(hosts, hostsignin.Host{ID: h.ID, Title: a.Info().Title, URL: h.URL, Identity: a.Identity, Flow: a.SignIn(app)})
+		hosts = append(hosts, hostsignin.Host{ID: h.ID, Title: a.Info().Title, URL: h.URL, Early: h.Early, Identity: a.Identity, Flow: a.SignIn(app)})
 		app.RedirectURL = sessions.PublicURL() + groupconnect.CallbackPath(h.ID)
 		groups = append(groups, groupconnect.Host{ID: h.ID, Title: a.Info().Title, Flow: a.Connect(app), Identity: a.Identity, Owns: a.OwnsGroup,
 			Groups: func(ctx context.Context, token string) ([]groupconnect.Group, error) {
