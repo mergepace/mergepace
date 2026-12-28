@@ -15,8 +15,9 @@ package auth
 //     proved in a signed proof bound to the session (SetLinkProof);
 //   - the confirmation page shows it and links it on a same-origin POST
 //     (LinkProofOf, then EndLinkProof).
-// A return without that state, or for another session, is an ordinary
-// sign-in, or fails: it never links. Nothing is matched by an email.
+// A return without that state is an ordinary sign-in, or fails, and one
+// for another session or too late stops: neither ever links. Nothing is
+// matched by an email.
 
 import (
 	"context"
@@ -54,7 +55,11 @@ func (s *Sessions) linkProofName() string { return s.prefix() + "mp_link_proof" 
 const (
 	MsgLinkEnded     = "Linking stopped: you're no longer signed in here. Sign in, then press Link another on your account page again."
 	MsgLinkCancelled = "Linking was cancelled on GitHub. Nothing was linked. Press Link another on your account page to try again."
+	msgLinkLate      = "Linking stopped: it took too long, or this browser signed in again meanwhile. Nothing was linked. Press Link another on your account page to try again."
 )
+
+// nothingLinked ends a sentence that doesn't say so itself.
+const nothingLinked = " Nothing was linked."
 
 // maxProofDisplay bounds the name shown a proof keeps, in characters.
 const maxProofDisplay = 200
@@ -70,7 +75,7 @@ func (s *Sessions) StartLink(w http.ResponseWriter, r *http.Request) (string, er
 		return "", errors.New(MsgLinkEnded)
 	}
 	id := randomID()
-	if err := s.setBound(w, r, s.linkName(), linkStateKind, []byte(id)); err != nil {
+	if err := s.setBound(w, r, s.linkName(), linkStateKind, []byte(id), stateKept); err != nil {
 		return "", err
 	}
 	q := url.Values{"client_id": {s.cfg.ClientID}, "state": {id}, "redirect_uri": {s.cfg.PublicURL + callbackPath},
@@ -79,9 +84,10 @@ func (s *Sessions) StartLink(w http.ResponseWriter, r *http.Request) (string, er
 }
 
 // linkCallback answers GitHub's return when it is to a link this
-// browser's session started: it reports false, answering nothing, for any
-// other return (no link cookie, one for another session or another
-// state), which Callback then takes as an ordinary sign-in. A link's
+// browser started: it reports false, answering nothing, for any other
+// return (no link cookie, or another state), which Callback then takes as
+// an ordinary sign-in. One that took over stateTTL, or comes back to
+// another session, stops with nothing linked (LinkProblem). A link's
 // return never signs in: it proves the GitHub identity, keeps it in the
 // link proof and sends the browser to the confirmation page. The GitHub
 // token it reads the identity with is dropped.
@@ -89,39 +95,50 @@ func (s *Sessions) linkCallback(w http.ResponseWriter, r *http.Request) bool {
 	if _, err := r.Cookie(s.linkName()); err != nil {
 		return false
 	}
-	raw, _, ok := s.readBound(r, s.linkName(), linkStateKind)
+	raw, started, here, ok := s.openBound(r, s.linkName(), linkStateKind)
 	s.clearCookie(w, s.linkName()) // single use, whatever happens next
 	state := r.URL.Query().Get("state")
 	if !ok || !ValidID(state) || !hmac.Equal(raw, []byte(state)) {
 		return false
 	}
+	fail := func(code int, problem string) {
+		if s.LinkProblem == nil {
+			http.Error(w, problem, code)
+			return
+		}
+		s.LinkProblem(w, r, code, problem)
+	}
 	if s.anySession(r) == nil {
-		http.Error(w, MsgLinkEnded, http.StatusBadRequest)
+		fail(http.StatusBadRequest, MsgLinkEnded+nothingLinked)
+		return true
+	}
+	if !here || s.cfg.Now().Sub(started) >= stateTTL {
+		fail(http.StatusBadRequest, msgLinkLate)
 		return true
 	}
 	if r.URL.Query().Get("error") != "" {
-		http.Error(w, MsgLinkCancelled, http.StatusForbidden)
+		fail(http.StatusForbidden, MsgLinkCancelled)
 		return true
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "GitHub didn't send a sign-in code. Nothing was linked. Press Link another on your account page to try again.", http.StatusBadRequest)
+		fail(http.StatusBadRequest, "GitHub didn't send a sign-in code. Nothing was linked. Press Link another on your account page to try again.")
 		return true
 	}
 	tok, _, err := s.exchange(r.Context(), code)
 	if err != nil {
 		s.cfg.Log.Warn("link: code exchange failed (check the client ID, secret and callback URL)", "err", err)
-		http.Error(w, "Couldn't finish signing in with GitHub. Nothing was linked. Try again.", http.StatusBadGateway)
+		fail(http.StatusBadGateway, "Couldn't finish signing in with GitHub. Nothing was linked. Try again.")
 		return true
 	}
 	user, err := s.fetchUser(r.Context(), tok)
 	if err != nil {
 		s.cfg.Log.Warn("link: reading the account failed", "err", err)
-		http.Error(w, "Couldn't read your GitHub account. Nothing was linked. Try again.", http.StatusBadGateway)
+		fail(http.StatusBadGateway, "Couldn't read your GitHub account. Nothing was linked. Try again.")
 		return true
 	}
 	if err := s.SetLinkProof(w, r, s.identity(user)); err != nil {
-		http.Error(w, MsgCantSignIn, http.StatusInternalServerError)
+		fail(http.StatusInternalServerError, MsgCantSignIn+nothingLinked)
 		return true
 	}
 	http.Redirect(w, r, LinkPath, http.StatusSeeOther)
@@ -158,7 +175,7 @@ func (s *Sessions) SetLinkProof(w http.ResponseWriter, r *http.Request, id Ident
 	if err != nil {
 		return err
 	}
-	return s.setBound(w, r, s.linkProofName(), linkProofKind, b)
+	return s.setBound(w, r, s.linkProofName(), linkProofKind, b, boundTTL)
 }
 
 // LinkProofOf gives back the identity SetLinkProof kept, leaving it: ok

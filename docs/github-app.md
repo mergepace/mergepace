@@ -388,6 +388,10 @@ used). Each person sees only repositories they can open on GitHub **and**
 the app is installed on: repository pages, replays and the
 **Agents** page are filtered per person.
 
+- Signing in may take up to 30 minutes, on GitHub's own pages included. One
+  that took longer, was cancelled or couldn't finish comes back to
+  Mergepace's Sign in page, which says why; signing in again from there goes
+  on to the page you asked for.
 - A session ends after 2 hours without use, and at most 12 hours after you
   signed in (8 hours when GitHub's own token ends first). **Settings › How you sign in** lists where you're signed in and has **Sign out** (this browser), **Sign out** on
   another browser's row (just that one) and **Sign out

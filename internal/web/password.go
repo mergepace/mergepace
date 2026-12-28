@@ -130,6 +130,9 @@ type signinData struct {
 	// Problem is the alert above the password field (wrong password, or
 	// too many tries).
 	Problem string
+	// GitHubProblem is the alert above Sign in with GitHub: why the last
+	// sign-in or link didn't finish, and what to do next.
+	GitHubProblem string
 	// Next is a safe local path to go to after signing in ("" for /).
 	Next string
 	// Plan is the label of the plan picked on the website, when the
