@@ -124,3 +124,26 @@ func all(t *codehost.Tree) (out []Item) {
 	}
 	return out
 }
+
+// first are the documents a new repository's agents need most, by a word of
+// their name.
+var first = []string{"architecture", "contributing", "security"}
+
+// Start gives what to offer when agents get little of t yet: its
+// architecture, contributing and security documents, the nearest to the top of
+// each, then its skills.
+func Start(t *codehost.Tree) (out []Item) {
+	for _, word := range first {
+		found, _ := Find(t, word, 1000)
+		i := slices.IndexFunc(found, func(i Item) bool {
+			name := strings.ToLower(strings.TrimSuffix(i.Name(), path.Ext(i.Name())))
+			return i.Kind == Document && (name == word || word == first[0] && strings.Contains(name, word))
+		})
+		if i >= 0 {
+			out = append(out, found[i])
+		}
+	}
+	skills := slices.DeleteFunc(all(t), func(i Item) bool { return i.Kind != Skill })
+	slices.SortFunc(skills, func(a, b Item) int { return strings.Compare(a.Path, b.Path) })
+	return append(out, skills...)
+}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -51,7 +52,10 @@ func knowledgeAt(repo, id string) string {
 
 // knowledgeView is the page.
 type knowledgeView struct {
-	Head     ui.PageHead
+	Head ui.PageHead
+	// Box adds something, for who may; Found offers what the files have.
+	Box      *knowledge.Box
+	Found    knowledge.Found
 	Sections []ui.Features
 	// Refresh is asked for once by the page itself, while something it shows
 	// waits for the code host's answer.
@@ -115,6 +119,10 @@ func drawKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo strin
 	k := readKnowledge(ctx, s, look, repo)
 	v := &knowledgeView{Head: ui.PageHead{Title: "Knowledge", Line: "What do agents read before every task?"},
 		Sections: knowledge.Sections(k.facts(ctx), (&panelValues{s: s}).Names(), knowledgeSpot(repo).at(featurelist.Feature{Page: featurelist.Knowledge}))}
+	if k.view != nil && k.view.CanEdit {
+		v.Box = &knowledge.Box{To: knowledgePath(repo) + "/add", Pick: &ui.Action{Label: "Browse files and pages", Href: knowledgeAt(repo, "docs2"), Get: repoPath(repo) + "/panel/docs2", Target: "#panel"}}
+	}
+	v.Found = foundNow(ctx, k)
 	if !again && s.Auth != nil && (!s.keptAccessKnown(r, repo) || k.view != nil && len(k.view.HiddenAbove) > 0) {
 		v.Refresh = knowledgePath(repo) + "?refreshed=1"
 	}
@@ -276,7 +284,7 @@ func (k *knowledgeRead) checklist(ctx context.Context) (c knowledge.Checklist, v
 }
 
 func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
-	f := knowledge.Facts{Rules: k.rules(), Note: k.note}
+	f := knowledge.Facts{Rules: k.rules(), Note: k.note, AddAbove: k.view != nil && k.view.CanEdit}
 	f.Basics, f.Starter = k.basics()
 	if c, _, ok := k.checklist(ctx); ok {
 		f.Lines = knowledge.Lines(c.Tests, c.Docs, c.Note, c.NoteFiles != "")
@@ -482,6 +490,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	if len(f.Asks) == 0 && base != "dec" && base != "r3" && p.Locked == "" {
 		p.Locked = v.locked(ctx, r)
 	}
+	if res.Posted == nil {
+		res.Posted = knowledgeTyped(r.URL.Query(), base)
+	}
 	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit,
 		Told: agentRulesVersion(k.st), Checked: principlesVersion(k.st), Tests: testsKnown(ctx, s, sp.repo)}
 	if p.Locked == "" && k.view != nil {
@@ -493,6 +504,11 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 			d.May, p.Locked = false, k.view.LockNote
 		} else if d.May && !k.view.RoomRule {
 			d.May, p.Cost = false, strconv.Itoa(agentrules.MaxBlocks)+" rules is the most. Remove one to add another."
+		}
+		if text := r.URL.Query().Get(knowledge.TextField); text != "" && d.May && d.Posted == nil {
+			p.Title, p.About, p.Rare = "Which is it?", "", nil
+			p.Body = drawn(s, p, tabKnowledge, "knowledge-which", knowledge.Box{To: knowledgePath(sp.repo) + "/add", Text: text})
+			break
 		}
 		d.Add(p)
 	case knowledge.ToldID, knowledge.CheckedID, knowledge.CheckID:
@@ -567,6 +583,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 				p.Sections = append(p.Sections, c)
 			}
 		}
+		found := foundNow(ctx, k)
+		found.Swap = true
+		p.Body += drawn(s, p, tabKnowledge, "knowledge-found-behind", found)
 	}
 }
 
@@ -621,6 +640,112 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, address 
 	}
 }
 
+// knowledgeTyped is what the box on Knowledge carries into panel id, as the
+// form there would have sent it; nil when it carries nothing.
+func knowledgeTyped(q url.Values, id string) url.Values {
+	text, as := q.Get(knowledge.TextField), q.Get(knowledge.AsField)
+	switch {
+	case text == "":
+	case id == "addrule" && as == knowledge.AsRule:
+		return url.Values{knowledge.WordsField: {text}}
+	case id == "dec":
+		return url.Values{"text": {text}}
+	case id == knowledge.AddressID:
+		return url.Values{knowledge.AddressField: {text}, knowledge.WhereField: {as}}
+	}
+	return nil
+}
+
+// knowledgeAdd is GET /r/<owner>/<name>/knowledge/add: where the text of "What
+// should agents know?" goes on, as knowledge.Guess reads it, or as the person
+// said. It saves nothing.
+func knowledgeAdd(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		text, as := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField)), r.URL.Query().Get(knowledge.AsField)
+		id := "addrule"
+		switch meant := knowledge.Guess(text); {
+		case as == knowledge.AsDecides:
+			id = "dec"
+		case as == knowledge.AsRule:
+		case meant.Kind == knowledge.MeantPage:
+			id, text, as = knowledge.AddressID, meant.Address, "web"
+		case meant.Kind == knowledge.MeantFile:
+			id, text, as = knowledge.AddressID, meant.Address, "git"
+			if !strings.Contains(text, ":") && !strings.HasSuffix(text, ".wiki") {
+				text = repo + ":" + text
+			}
+		}
+		q := url.Values{"open": {id}, knowledge.TextField: {text}}
+		if as != "" {
+			q.Set(knowledge.AsField, as)
+		}
+		to := knowledgePath(repo) + "?" + q.Encode()
+		if !isHX(r) {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
+		sp := knowledgeSpot(repo)
+		f, ok := sp.feature(r.Context(), s, id)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		page := r.Clone(r.Context())
+		page.URL, _ = url.Parse(to)
+		renderPanel(s, w, page, sp, f, panels.Result{})
+	}
+}
+
+// foundNow is "Already in <repository>", from the file list as it is kept: it
+// reads no code host. Empty for someone who may not add, once enough is listed
+// and after Not now.
+func foundNow(ctx context.Context, k *knowledgeRead) knowledge.Found {
+	none := knowledge.Found{Repo: k.repo}
+	v := k.view
+	if v == nil || !v.CanEdit || !v.RefsShown || v.NoSignIn || !v.RoomRef || slices.Contains(k.st.PutOff, knowledge.FoundKey) {
+		return none
+	}
+	tree, ok := k.s.trees().Cached(k.repo)
+	if !ok {
+		return none
+	}
+	docs, _ := k.docs(ctx)
+	return knowledge.Found{Repo: k.repo, Rows: knowledge.FoundIn(k.repo, tree, docs), Save: addDocs(k),
+		Hide: &ui.Action{Label: "Not now", Aria: "Not now: don't show this again", Post: knowledgePath(k.repo) + "/not-now", Target: "#knowledge-found"}}
+}
+
+// addDocs is what adds the documents ticked in a form.
+func addDocs(k *knowledgeRead) ui.Action {
+	return ui.Action{Label: "Add what is ticked", Post: repoPath(k.repo) + "/rules/agent-rules", Fields: []ui.Field{{Name: "action", Value: agentRulesAddDocs}, {Name: "v", Value: agentRulesVersion(k.st)}}}
+}
+
+// knowledgeNotNow is POST /r/<owner>/<name>/knowledge/not-now: "Already in
+// <repository>" goes, for good and for everyone.
+func knowledgeNotNow(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		may, problem := s.mayEdit(r.Context(), r, repo)
+		if !may {
+			http.Error(w, cmp.Or(problem, "Only the repository's admins can change this."), http.StatusForbidden)
+			return
+		}
+		if code, why := s.setupPutOffSave(repo, s.user(r), knowledge.FoundKey, true); code != 0 {
+			http.Error(w, why, code)
+			return
+		}
+		if !s.renderHX(w, r, tabKnowledge, "knowledge-found", knowledge.Found{Repo: repo}) {
+			http.Redirect(w, r, knowledgePath(repo), http.StatusSeeOther)
+		}
+	}
+}
+
 // docPick is the picker over docs, what agents already get here. Nothing in it
 // waits for the code host: a list that isn't kept is asked for by the page
 // itself, once.
@@ -630,8 +755,7 @@ func docPick(k *knowledgeRead, d knowledge.Desk, docs []knowledge.Doc, p *ui.Pan
 		q = d.Posted
 	}
 	v := knowledge.Pick{Page: knowledgePath(k.repo), Part: knowledgePath(k.repo) + "/files", In: knowledge.PickFrom(q, k.repo), Find: q.Get(knowledge.PickFind),
-		Save: ui.Action{Label: "Add what is ticked", Post: d.Base + "/rules/agent-rules", Fields: []ui.Field{{Name: "action", Value: agentRulesAddDocs}, {Name: "v", Value: d.Told}}},
-		Fit:  knowledge.Fits(len(k.st.AgentReferences)), Paste: &ui.Action{Label: "Paste an address", Href: d.At.Open(knowledge.AddressID), Get: d.At.Panel(knowledge.AddressID), Target: "#panel"}}
+		Save: addDocs(k), Fit: knowledge.Fits(len(k.st.AgentReferences)), Paste: &ui.Action{Label: "Paste an address", Href: d.At.Open(knowledge.AddressID), Get: d.At.Panel(knowledge.AddressID), Target: "#panel"}}
 	repos := []string{k.repo}
 	for _, repo := range k.s.myRepos(k.r) {
 		if _, same := sameOrg(repo, ownerOf(k.repo)); same && !slices.ContainsFunc(repos, func(x string) bool { return strings.EqualFold(x, repo) }) {

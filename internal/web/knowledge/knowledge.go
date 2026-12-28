@@ -36,11 +36,13 @@ type Facts struct {
 	Suggested int
 	// Note says why the rules can't be read or changed just now, or who
 	// locked them.
-	Note  string
-	Docs  DocFacts
-	Dec   DecisionFacts
-	Code  CodeFacts
-	Files FileFacts
+	Note string
+	// AddAbove: the page has the box that adds something.
+	AddAbove bool
+	Docs     DocFacts
+	Dec      DecisionFacts
+	Code     CodeFacts
+	Files    FileFacts
 }
 
 // Line is one line of the pull request checklist.
@@ -115,6 +117,9 @@ func Sections(f Facts, names featurelist.Names, at panels.Page) []ui.Features {
 				}
 				row.Title, row.Line, row.Value = f.basicsTitle(), f.basicsLine(x.Line), "Always on"
 			case "addrule":
+				if f.AddAbove {
+					continue // the box on top adds one ("What should agents know?")
+				}
 				row.Value, row.Tone = "Add", ui.ToneOK
 			case "docs2":
 				row.Value, row.Tone = f.Docs.value()

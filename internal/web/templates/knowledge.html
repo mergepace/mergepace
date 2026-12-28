@@ -5,6 +5,8 @@
 {{end}}
 {{/* knowledge-body asks for itself again once, while something in it waits for the code host's answer. */}}
 {{define "knowledge-body"}}{{with .Knowledge}}<div id="knowledge"{{with .Refresh}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
+{{template "knowledge-box" .Box}}
+{{template "knowledge-found" .Found}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}</div>{{end}}{{end}}
 {{/* docpick is the picker in "Documents and skills" (knowledge.Pick): whose files, a search, and what it finds to tick. The search is a form of its own, so Enter searches and never adds; it takes along what is ticked. */}}
@@ -17,6 +19,21 @@
 <div class="mp-panel-actions"><button type="submit" class="primary">{{.Save.Label}}</button>{{template "ui-action" .Paste}}</div></form>{{end}}
 {{/* docpick-list is what it lists; it asks for itself once while the files are read. */}}
 {{define "docpick-list"}}<div id="docpick-list"{{with .Wait}} hx-get="{{.}}" hx-trigger="load" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{end}}>
-{{with .Rows}}<ul class="ui-rows docpick">{{range .}}<li class="ui-row">{{if .Have}}<span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span><span class="ui-row-side"><strong>{{.Have}}</strong></span>
-{{else}}<label class="docpick-one"><input type="checkbox" name="pick" value="{{.Value}}"{{if .On}} checked{{end}}><span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span></label>{{if .WhenName}}<label class="mp-panel-field docpick-when"><span>When do agents use it?</span><input name="{{.WhenName}}" value="{{.When}}" maxlength="200" placeholder="Before fixing any failing test"></label>{{end}}{{end}}</li>{{end}}</ul>{{end}}
+{{template "docpick-rows" .Rows}}
 <p class="hint" role="status">{{.Say}}{{with .Plain}}<noscript> <a href="{{.}}">Show them</a></noscript>{{end}}</p>{{with .Cut}}<p class="hint">{{.}}</p>{{end}}</div>{{end}}
+{{define "docpick-rows"}}{{with .}}<ul class="ui-rows docpick">{{range .}}<li class="ui-row">{{if .Have}}<span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span><span class="ui-row-side"><strong>{{.Have}}</strong></span>
+{{else}}<label class="docpick-one"><input type="checkbox" name="pick" value="{{.Value}}"{{if .On}} checked{{end}}><span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span></label>{{if .WhenName}}<label class="mp-panel-field docpick-when"><span>When do agents use it?</span><input name="{{.WhenName}}" value="{{.When}}" maxlength="200" placeholder="Before fixing any failing test"></label>{{end}}{{end}}</li>{{end}}</ul>{{end}}{{end}}
+{{/* knowledge-box is the one way to add something: what is typed goes on in a panel (knowledge.Guess). knowledge-which asks there whether a sentence is a rule or a decision. */}}
+{{define "knowledge-box"}}{{with .}}<section class="mp-section" aria-label="Add something"><form class="mp-panel-form knowledge-box" method="get" action="{{.To}}" hx-get="{{.To}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+<label class="mp-panel-field"><span>What should agents know?</span><input name="text" required maxlength="2000" autocomplete="off" placeholder="Never log an email address. Or paste a link."></label>
+<div class="mp-panel-actions"><button type="submit" class="primary">Add</button>{{template "ui-action" .Pick}}</div></form></section>{{end}}{{end}}
+{{define "knowledge-which"}}<form class="mp-panel-form" method="get" action="{{.To}}" hx-get="{{.To}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+<label class="mp-panel-field"><span>What agents should know</span><textarea name="text" required maxlength="2000" rows="3">{{.Text}}</textarea></label>
+<div class="mp-panel-actions"><button type="submit" name="as" value="rule" class="primary">A rule for every change</button><button type="submit" name="as" value="decision">A decision we made</button></div></form>
+<p class="hint">Agents follow a rule in every change. A decision is what was settled, so nobody asks again.</p>{{end}}
+{{/* knowledge-found offers what the repository's files have already (knowledge.Found). */}}
+{{define "knowledge-found"}}<div id="knowledge-found"{{if .Swap}} hx-swap-oob="true"{{end}}>{{if .Rows}}<section class="mp-section" aria-labelledby="knowledge-found-title"><h2 id="knowledge-found-title">Already in {{.Repo}}</h2><p class="hint">Agents get these once you add them. Skills aren't ticked for you, because agents act on them.</p>
+<form class="mp-panel-form" id="found-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "docpick-rows" .Rows}}</form>
+<div class="mp-panel-actions"><button type="submit" form="found-add">{{.Save.Label}}</button>{{template "ui-action" .Hide}}</div></section>{{end}}</div>{{end}}
+{{define "knowledge-found-behind"}}<template>{{template "knowledge-found" .}}</template>{{end}}

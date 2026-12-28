@@ -851,7 +851,7 @@ func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo s
 	case v.Unchanged:
 		res.Note = levelUnchanged
 	}
-	if v.Problem != "" || len(v.Looser) > 0 {
+	if v.Problem != "" || len(v.Looser) > 0 || v.Stale && id == "addrule" { // nothing typed is lost
 		res.Posted = r.PostForm
 	}
 	if v.Saved != "" && v.Undo != nil && v.Undo.Action != "" {

@@ -135,7 +135,7 @@ func TestKnowledgeSections(t *testing.T) {
 		t.Fatalf("sections %v, want %v", got, want)
 	}
 	wantIn(t, "page", page, "What do agents read before every task?", `<a href="/r/acme/app/knowledge" aria-current="page">Knowledge</a>`)
-	for id, want := range map[string]string{"r3": "5 basics", "addrule": "Add a house rule", "docs2": "None", "code": "What Mergepace worked out", "files": "Not checked yet"} {
+	for id, want := range map[string]string{"r3": "5 basics", "addrule": "", "docs2": "None", "code": "What Mergepace worked out", "files": "Not checked yet"} {
 		if row := knowledgeRow(page, id); !strings.Contains(row, want) {
 			t.Errorf("row %s says %q, want %q", id, row, want)
 		}
@@ -727,4 +727,89 @@ func TestPickWithoutTheWholeList(t *testing.T) {
 	list := p.files(url.Values{"read": {"1"}})
 	wantIn(t, "down", list, "Mergepace can't read the files of acme/app just now. Paste an address instead.")
 	wantNotIn(t, "down", list, "hx-get")
+}
+
+// One box adds everything: a link and a file go on to their address, a
+// sentence is asked about once, and then goes on as a rule or a decision with
+// what was typed.
+func TestKnowledgeBox(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.Launch.Store = &decisionsFake{}
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "page", page, "What should agents know?", "Browse files and pages")
+	if n := strings.Count(page[strings.Index(page, `id="knowledge"`):], `class="primary"`); n != 1 {
+		t.Errorf("%d filled buttons, want 1", n)
+	}
+	add := func(text, as string) string {
+		_, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/add?"+url.Values{"text": {text}, "as": {as}}.Encode(), nil)
+		return body
+	}
+	wantIn(t, "page", add("docs.example.com/x", ""), `data-panel="z_address"`, `value="https://docs.example.com/x"`, `value="web" checked`)
+	wantIn(t, "file", add("docs/a.md", ""), `data-panel="z_address"`, `value="acme/app:docs/a.md"`, `value="git" checked`)
+	said := "See https://x.y before a release"
+	wantIn(t, "sentence", add(said, ""), `data-panel="addrule"`, said+"</textarea>", "A rule for every change", "A decision we made")
+	wantIn(t, "decision", add(said, "decision"), `data-panel="dec"`, said+"</textarea>", "Record it")
+	wantIn(t, "recorded", p.press("/decisions", url.Values{"text": {said}, "issue": {"0"}}), `data-panel="dec"`, said)
+	rule := p.raw(http.MethodGet, "/knowledge/add?as=rule&text="+url.QueryEscape("Never put a password in the code."), nil)
+	wantIn(t, "rule", rule, `data-panel="addrule"`, "Mergepace can check this by itself", "When the check fails")
+
+	// Somebody else saves first: it is asked again, with nothing typed lost.
+	form := rawForm(panelForm(rule))
+	form.Set("when_fails", "send_back")
+	p.rules(reviewerPrinciple("p1", "Clean code", agentrules.Warn))
+	body := p.raw(http.MethodPost, "/rules/principles", form)
+	wantIn(t, "stale", html.UnescapeString(body), panelStale, "Never put a password in the code.", `value="send_back" checked`)
+	p.press("/rules/principles", rawForm(panelForm(body)))
+	if st := agentSaved(t, p.app); len(st.AgentRules) != 2 || st.AgentRules[1].Fails() != agentrules.SendBack {
+		t.Fatalf("saved %+v", st.AgentRules)
+	}
+	// Without script the same address leads to the page with the panel open.
+	resp, err := p.c.Get(p.srv.URL + "/r/acme/app/knowledge/add?text=" + url.QueryEscape("https://docs.example.com/h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	code, page := get(t, p.c, p.srv.URL+resp.Header.Get("Location"))
+	if code != http.StatusOK {
+		t.Fatalf("without script: %d", code)
+	}
+	wantIn(t, "without script", html.UnescapeString(page), "<h1>Knowledge</h1>", `data-panel="z_address"`, `value="https://docs.example.com/h"`)
+}
+
+// What the repository has already is offered from the kept file list, to who
+// may add, until enough is listed or someone says Not now.
+func TestKnowledgeFound(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "ARCHITECTURE.md", "SECURITY.md", "skills/release/SKILL.md", "README.md")
+	const head = "Already in acme/app"
+	wantNotIn(t, "not read yet", knowledgeOf(t, p.c, p.srv.URL), head)
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Fatalf("the page read the code host %d times", trees)
+	}
+	p.files(url.Values{"read": {"1"}})
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "found", page, head, `value="document acme/app:ARCHITECTURE.md" checked`, `value="document acme/app:SECURITY.md" checked`, `value="skill acme/app:skills/release">`)
+	if st := agentSaved(t, p.app); len(st.AgentReferences) != 0 {
+		t.Fatalf("added by itself: %+v", st.AgentReferences)
+	}
+	body := p.press("/rules/agent-rules", url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"document acme/app:ARCHITECTURE.md"}})
+	wantIn(t, "added", body, "→ added", `id="knowledge-found" hx-swap-oob="true"`, "Already in acme/app")
+	page = knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "the rest", page, head, "SECURITY.md")
+	wantNotIn(t, "the rest", page, "document acme/app:ARCHITECTURE.md")
+
+	p.setPerm("write")
+	wantNotIn(t, "a member", knowledgeOf(t, p.c, p.srv.URL), head, "What should agents know?")
+	if code, _, _ := p.hx(http.MethodPost, "/r/acme/app/knowledge/not-now", nil); code != http.StatusForbidden {
+		t.Fatalf("a member hid it: %d", code)
+	}
+	p.setPerm("admin")
+	if code, _, body := p.hx(http.MethodPost, "/r/acme/app/knowledge/not-now", nil); code != http.StatusOK || strings.Contains(body, head) || !strings.Contains(body, `id="knowledge-found"`) {
+		t.Fatalf("Not now: %d %s", code, body)
+	}
+	wantNotIn(t, "after Not now", knowledgeOf(t, p.c, p.srv.URL), head)
+	if _, _, trees, _ := fake.counts(); trees != 1 {
+		t.Fatalf("read the code host %d times", trees)
+	}
 }

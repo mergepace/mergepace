@@ -54,3 +54,15 @@ func TestFind(t *testing.T) {
 		t.Error("a list cut short counts as whole, or a whole one doesn't")
 	}
 }
+
+func TestStart(t *testing.T) {
+	tree := codehost.NewTree([]string{"docs/old/architecture.md", "docs/architecture-overview.md", "SECURITY.md", "docs/security-notes.md", ".github/CONTRIBUTING.md", "docs/contributing/how.md",
+		"skills/b/SKILL.md", "skills/a/SKILL.md", "README.md"}, true)
+	want := []string{"document docs/architecture-overview.md", "document .github/CONTRIBUTING.md", "document SECURITY.md", "skill skills/a", "skill skills/b"}
+	if got := names(Start(tree)); !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if got := Start(codehost.NewTree([]string{"README.md", "main.go"}, true)); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}
