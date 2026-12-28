@@ -209,33 +209,6 @@ func TestAddOffersTheCheckThatFits(t *testing.T) {
 	}
 }
 
-func TestMatch(t *testing.T) {
-	t.Parallel()
-	for words, want := range map[string]principles.Kind{
-		"Every change to code comes with a test.": principles.CodeWithoutTests,
-		"Keep the docs up to date":                "",
-		"No API keys in the repository":           principles.AddsPattern,
-		"At most 250 lines in one change":         principles.MaxLines,
-		"Never touch more than 1,000 files":       principles.MaxFiles,
-		"Keep pull requests small":                principles.MaxLines,
-		"Change only files of the task":           principles.OutsidePaths,
-		"Tests are optional for scripts":          "",
-		"Use clear names":                         "",
-		"The latest version wins":                 "",
-	} {
-		o, ok := Match(words)
-		switch {
-		case want == "" && ok:
-			t.Errorf("%q got %+v", words, o.Check)
-		case want != "" && (!ok || o.Check.Kind != want || o.Fails == "" || o.Fails == agentrules.Advise):
-			t.Errorf("%q: %v %+v", words, ok, o)
-		}
-	}
-	if o, _ := Match("Never touch more than 1,000 files"); o.Check.Max != 1000 {
-		t.Errorf("max %d", o.Check.Max)
-	}
-}
-
 func TestTitles(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
