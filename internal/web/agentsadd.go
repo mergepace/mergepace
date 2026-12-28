@@ -11,6 +11,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"path"
@@ -125,15 +126,20 @@ type addAgentsData struct {
 	// OtherOpen is true when the page was opened for one of the other ways
 	// (a link with where, role or the CI choices), so its steps show.
 	OtherOpen bool
-	// Open: "Add an agent" shows its steps. It does when no agent has called
-	// in yet, or the page was opened for one of the other ways; otherwise
-	// it is one "Add an agent" button that opens them.
-	Open bool
-	// Methods are the choice cards of "How should agents start?" and How
-	// the one picked (?how=, else the first), whose steps show alone; nil
-	// when there is no routine to lead with.
-	Methods *uiChoices
-	How     string
+	// Names is "Which agent?" and Named the one picked (nil: none yet, so no
+	// steps show). Ways is "Where does it run?", nil when that changes
+	// nothing for the one picked, and How the way picked, whose steps show
+	// alone. Names is nil when there is no routine to lead with.
+	Names *uiChoices
+	Named *namedAgent
+	Ways  *uiChoices
+	How   string
+	// Short are the steps of an agent the app has no form for, and Seen the
+	// last step: whether it has connected.
+	Short *shortSteps
+	Seen  addSeen
+	// Focus: the agent was just picked, so its steps come into view.
+	Focus bool
 	// For is the job the agent is added for (?role=), "" for none. Alone: it
 	// is one that may have no other (the issue sorter).
 	For   string
@@ -267,9 +273,6 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	}
 	a.CIRoles = strings.Join(roles, " and ")
 
-	if a.Where == whereCI && d.CanAdmin && d.Repo != "" {
-		s.ciFile(r.Context(), d.Repo, q, a)
-	}
 	if a.Where == whereComputer && s.Tokens != nil {
 		a.Rows, a.RowsFailed = s.setupRows(r, s.setupOwner(nil, r, false))
 	}
@@ -287,20 +290,12 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	for _, k := range []string{"where", "role", "slots", "tier", "ci_agent"} {
 		a.OtherOpen = a.OtherOpen || q.Has(k)
 	}
-	// The plan's Add link (?add=routine) opens the box at the routine, not
-	// at the other ways; a ?how= link opens it at the way it names.
-	a.Open = d.AgentsPage != nil || a.OtherOpen || q.Has("add") || q.Has("how") || !calledIn(d.AgentRows)
-	if a.Routine != nil && a.Routine.Err != "" ||
-		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Err != "" }) {
-		a.Open = true // a refused Save shows with its form
-	}
-	if a.Routine != nil && a.Routine.Replaces != "" ||
-		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Replaces != "" }) {
-		a.Open = true // Set up again shows its form filled in (handover.go)
-	}
-	a.Methods, a.How = addMethods(d, a, q)
-	if a.How == howComputer || a.How == howCI {
-		a.OtherOpen = true // the picked place's steps are in that fold
+	s.addNames(r, d, a, q)
+	if a.Where == whereCI && d.CanAdmin && d.Repo != "" {
+		if a.Named != nil && a.Named.Preset != "" {
+			q.Set("ci_agent", a.Named.Preset) // already picked by its name
+		}
+		s.ciFile(r.Context(), d.Repo, q, a)
 	}
 	// Other ways: every launcher kind but the ones made above (waiting
 	// workers) and the start event (the CI choice), each with its docs.
@@ -331,56 +326,324 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	}
 }
 
-// The "How should agents start?" picks that aren't a launcher form.
+// The ways an agent can run that aren't a launcher form's.
 const (
-	howConnector = "connector"
+	howConnector = "connector" // a chat app's connector
+	howSignIn    = "signin"    // the agent signs in to Mergepace itself
+	howAssign    = "assign"    // a person assigns it a task on the code host
 	howComputer  = whereComputer
 	howCI        = whereCI
 )
 
-// addMethods are the choice cards of "How should agents start?" and the
-// one picked: ?how=, or the old ?where= links, else the first card (the
-// routine, the recommended way). Only the picked way's steps show, and its
-// card shows as picked. While the steps are folded away (a.Open unset) no
-// card does: pressing a card already picked changes nothing, so its steps
-// could never be opened (#1082). nil when there is no routine to lead with.
-func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string) {
-	if a.Routine == nil {
-		return nil, ""
-	}
-	// The four pictured choices of the app design (mockup Team.dc.html):
-	// a chat app, a scheduled routine, a computer or server, your CI; then
-	// the other ways a launcher's form adds (webhooks).
-	ms := &uiChoices{Name: "how", Label: "How should agents start?"}
-	add := func(v, title, line, icon string) {
-		ms.Items = append(ms.Items, uiChoice{Value: v, Title: title, Line: line, Icon: icon})
-	}
-	if d.ConnectorURL != "" && !a.Alone {
-		add(howConnector, "A chat app", "An app that takes connectors.", "chat")
-	}
-	add(a.Routine.ID, "A scheduled routine", a.Routine.Tile()+": started when there is work.", "clock")
+// agentOther is "Another agent", the last name of "Which agent?".
+const agentOther = "other"
+
+// namedAgent is one name of "Which agent?".
+type namedAgent struct {
+	Value, Title string
+	// Preset is its agent adapter's name, which the worker and CI steps then
+	// don't ask for; "" for none.
+	Preset string
+	// Docs is its page in docs/launchers or docs/agents.
+	Docs string
+	// Ways are where it can run, the recommended one first.
+	Ways []uiChoice
+}
+
+// has reports whether n can run the way how.
+func (n namedAgent) has(how string) bool {
+	return slices.ContainsFunc(n.Ways, func(w uiChoice) bool { return w.Value == how })
+}
+
+// namedAgents are the agents "Which agent?" names, in its order, each with
+// the ways to run it that this server has: one with none isn't named.
+func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
+	routine := uiChoice{Value: a.Routine.ID, Title: "A scheduled routine", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
+	var machine, signIn []uiChoice
 	if d.TokensOn && !a.Alone {
-		add(howComputer, "A computer or server", "A worker that keeps running and takes tasks.", "server")
-		add(howCI, "Your CI", "A workflow file starts the agent on each event.", "ci")
-	}
-	for _, f := range a.Forms {
-		add(f.ID, f.Tile(), "Another service starts the agent when Mergepace calls it.", "link")
-	}
-	pick := cmp.Or(q.Get("how"), q.Get("where"))
-	// A refused Save, or Set up again, shows its own form.
-	for _, f := range append([]*routineForm{a.Routine}, a.Forms...) {
-		if f.Err != "" || f.Replaces != "" {
-			pick = f.ID
-			break
+		machine = []uiChoice{
+			{Value: howComputer, Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
+			{Value: howCI, Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
 		}
 	}
-	if !slices.ContainsFunc(ms.Items, func(c uiChoice) bool { return c.Value == pick }) {
-		pick = a.Routine.ID // the recommended way
+	other := namedAgent{Value: agentOther, Title: "Another agent", Docs: "docs/agents/your-own-agent.md"}
+	if d.ConnectorURL != "" && !a.Alone {
+		signIn = []uiChoice{{Value: howSignIn, Title: "Where you work with it", Line: "It signs in to Mergepace, and you tell it to take a task.", Icon: "chat"}}
+		other.Ways = []uiChoice{{Value: howConnector, Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"}}
 	}
-	for i := range ms.Items {
-		ms.Items[i].On = a.Open && ms.Items[i].Value == pick
+	other.Ways = append(other.Ways, machine...)
+	jules := namedAgent{Value: "jules", Title: "Jules", Docs: "docs/launchers/jules.md"}
+	for _, f := range a.Forms {
+		way := uiChoice{Value: f.ID, Title: f.Tile(), Line: "Another service starts the agent when Mergepace calls it.", Icon: "link"}
+		if f.Kind == launcher.KindIssueLabel {
+			jules.Ways = append(jules.Ways, way)
+		} else {
+			other.Ways = append(other.Ways, way)
+		}
 	}
-	return ms, pick
+	// It works on the main code host only: a task there is assigned to it.
+	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
+	if !a.Alone && hostInfo(s.Router, d.Repo) == nil {
+		copilot.Ways = []uiChoice{{Value: howAssign, Title: "On " + hostName, Line: "You assign it a task there.", Icon: "chat"}}
+		if d.TokensOn {
+			copilot.Ways = append(copilot.Ways, machine[0])
+		}
+	}
+	all := []namedAgent{
+		{Value: "claude", Title: "Claude Code", Preset: "claude", Docs: "docs/launchers/claude-code.md", Ways: append([]uiChoice{routine}, machine...)},
+		{Value: "codex", Title: "Codex", Preset: "codex", Docs: "docs/launchers/codex.md", Ways: slices.Concat(signIn, machine)},
+		{Value: "cursor", Title: "Cursor", Docs: "docs/launchers/cursor.md", Ways: signIn},
+		copilot,
+		{Value: "opencode", Title: "OpenCode", Preset: "opencode", Docs: "docs/agents/opencode.md", Ways: machine},
+		jules,
+		other,
+	}
+	return slices.DeleteFunc(all, func(n namedAgent) bool { return len(n.Ways) == 0 })
+}
+
+// pickNamed is the agent picked and the way it runs: ?agent= and ?how=, or
+// what a link from before the names says (?how=, ?where=, ?add=, ?ci_agent=).
+// nil when nothing is picked yet. form is the launcher form to show whatever
+// the address says (a refused Save, Set up again), and made the agent of the
+// newest setup code, which the address after making one doesn't say.
+func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent, string) {
+	how := cmp.Or(form, q.Get("how"), q.Get("where"))
+	named := func(ok func(namedAgent) bool) *namedAgent {
+		if i := slices.IndexFunc(names, ok); i >= 0 {
+			return &names[i]
+		}
+		return nil
+	}
+	n := named(func(n namedAgent) bool { return n.Value == q.Get("agent") && (form == "" || n.has(form)) })
+	if n == nil {
+		preset := ""
+		switch {
+		case how == howCI || how == "" && q.Has("ci_agent"):
+			how, preset = howCI, q.Get("ci_agent")
+		case how == howComputer:
+			preset = made
+		case how == "" && q.Has("add"): // the old links to the routine
+			how = names[0].Ways[0].Value
+		}
+		if preset != "" {
+			n = named(func(n namedAgent) bool { return n.Preset == preset && n.has(how) })
+		}
+		if n == nil && (how == howCI || how == howComputer) {
+			n = named(func(n namedAgent) bool { return n.Value == agentOther })
+		}
+		if n == nil && how != "" {
+			n = named(func(n namedAgent) bool { return n.has(how) })
+		}
+	}
+	if n == nil {
+		return nil, ""
+	}
+	if !n.has(how) {
+		how = n.Ways[0].Value
+	}
+	return n, how
+}
+
+// addNames fills a's "Which agent?", the one picked, where it runs and the
+// steps that aren't a form's.
+func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.Values) {
+	if a.Routine == nil {
+		return
+	}
+	names, form, made := s.namedAgents(d, a), "", ""
+	// A refused Save, or Set up again, shows its own form.
+	for _, f := range append([]*routineForm{a.Routine}, a.Forms...) {
+		if form == "" && (f.Err != "" || f.Replaces != "") {
+			form = f.ID
+		}
+	}
+	if len(a.Rows) > 0 {
+		made = a.Rows[0].Choice.Agent
+	}
+	a.Named, a.How = pickNamed(names, q, form, made)
+	a.Names = &uiChoices{Name: "agent", Label: "Which agent?"}
+	for _, n := range names {
+		a.Names.Items = append(a.Names.Items, uiChoice{Value: n.Value, Title: n.Title, On: a.Named != nil && a.Named.Value == n.Value})
+	}
+	if a.Named == nil {
+		return
+	}
+	a.Focus = isHX(r) && q.Has("agent")
+	if a.How == howCI {
+		a.Where = whereCI
+	}
+	if len(a.Named.Ways) > 1 {
+		a.Ways = &uiChoices{Name: "how", Label: "Where does it run?", Items: slices.Clone(a.Named.Ways)}
+		for i := range a.Ways.Items {
+			a.Ways.Items[i].On = a.Ways.Items[i].Value == a.How
+		}
+	}
+	a.Short = s.shortStepsOf(d, *a.Named, a.How)
+	a.Seen = s.addSeenOf(r, d, *a.Named, a.How, s.Now())
+}
+
+// shortSteps are the guide's steps, in short, for an agent the app has no
+// form for, with the guide's page ("" when this server shows none).
+type shortSteps struct {
+	Steps []sheetStep
+	Docs  string
+}
+
+// shortStepsOf are n's steps when it runs the way how; nil when the app has
+// its own. The commands are those of docs/launchers and docs/agents.
+func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps {
+	out := &shortSteps{Docs: s.guideDocs(n.Docs)}
+	add := func(title, text, label, value string) {
+		st := sheetStep{N: len(out.Steps) + 1, Title: title, Text: text}
+		if value != "" {
+			st.Copy = &sheetCopy{ID: "short-copy-" + strconv.Itoa(st.N), Label: label, Value: value}
+		}
+		out.Steps = append(out.Steps, st)
+	}
+	give := func(more string) {
+		add("Give it work", "Say this to it."+more, "What to tell your agent", "Get your next task from Mergepace in "+d.Repo+".")
+	}
+	switch {
+	case how == howSignIn && n.Value == "codex":
+		add("Add Mergepace to Codex", "Run these in a terminal. The second one opens "+hostName+" sign-in.", "Commands to run",
+			"codex mcp add mergepace --url "+d.ConnectorURL+"\ncodex mcp login mergepace")
+		give("")
+	case how == howSignIn && n.Value == "cursor":
+		address, _ := json.Marshal(d.ConnectorURL) // a string always marshals
+		add("Add Mergepace to Cursor", "In Cursor's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Cursor asks.", "Text for Cursor's settings",
+			"{\n  \"mcpServers\": {\n    \"mergepace\": { \"url\": "+string(address)+" }\n  }\n}")
+		give(" For Cursor's cloud agents, a team admin adds the server in Cursor's dashboard instead.")
+	case how == howAssign:
+		add("Check that Copilot can work here", "It is on by default with Copilot Pro and Pro+. On Copilot Business or Enterprise, an organization admin turns it on.", "", "")
+		add("Hand it a task", "Open a ready issue on "+hostName+" and assign it to Copilot. Mergepace counts the task as taken once it's assigned.", "", "")
+		add("Let its tests run", "Press Approve and run workflows on its pull requests, unless you turned that off in Copilot's settings for this repository.", "", "")
+		add("Merge its work", "Copilot doesn't ask Mergepace, so a person merges its pull requests when your rules allow.", "", "")
+	case how == howComputer && n.Value == "copilot":
+		out.Docs = s.guideDocs("docs/agents/your-own-agent.md")
+		login := "mergepace login"
+		if server := strings.TrimSpace(s.PublicURL); server != "" {
+			login += " --server " + server
+		}
+		add("Install Copilot's command line and sign in", "Run these on the computer.", "Commands to run", "npm install -g @github/copilot\ncopilot login")
+		add("Sign the computer in to Mergepace", "This needs the mergepace program on it.", "Command to sign in", login)
+		add("Start the worker", "Copilot can then run any command in its folder without asking, so use a computer or container of its own.", "Command to start it",
+			`mergepace work --agent "copilot --no-ask-user --allow-tool=write --allow-tool=shell" --clone "`+s.webBase()+`/{repo}.git"`)
+	default:
+		return nil
+	}
+	return out
+}
+
+// addSeen is the last step of Add an agent: whether the agent has connected.
+type addSeen struct {
+	// Who is connected, "" while nobody is; Wait then names what is waited
+	// for. Text, when set, is what to say instead.
+	Who, Wait, Text string
+	// Ask is the address the step asks again; "" when nothing will change.
+	Ask string
+}
+
+// addSeenOf says from what Mergepace saved whether n, running the way how,
+// has connected to d.Repo: its connection's status, the person's worker, or
+// an agent that asked for work under n's name or for the first time since the
+// steps were opened.
+func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how string, since time.Time) addSeen {
+	if how == howAssign {
+		return addSeen{Text: n.Title + " never asks Mergepace for work, so there is nothing to connect. A task you assign to it shows as taken."}
+	}
+	out := addSeen{Wait: n.Title}
+	if n.Value == agentOther {
+		out.Wait = "your agent"
+	}
+	out.Ask = repoPath(d.Repo) + "/agents/seen?" + url.Values{"agent": {n.Value}, "how": {how}, "since": {strconv.FormatInt(since.Unix(), 10)}}.Encode()
+	login, _ := s.userID(r)
+	kind := ""
+	for _, f := range append([]*routineForm{d.Add.Routine}, d.Add.Forms...) {
+		if f != nil && f.ID == how {
+			kind = f.Kind
+		}
+	}
+	if how == howCI {
+		kind = launcher.KindStartEvent
+	}
+	if kind != "" && d.AgentsPage != nil {
+		for _, l := range d.AgentsPage.Launchers {
+			i := slices.IndexFunc(d.AgentRows, func(row agentRow) bool { return row.IsLauncher && row.Name == l.ID })
+			if l.Kind != kind || i < 0 {
+				continue
+			}
+			switch row := d.AgentRows[i]; row.Status {
+			case statusConnected, statusWorking, statusQuiet, statusStartedAgain:
+				return addSeen{Who: cmp.Or(row.Label, n.Title)}
+			default:
+				out.Text = "Added, and not connected yet. Under Connections it says: " + row.Status
+			}
+		}
+		return out
+	}
+	if how == howComputer && n.Preset+n.Value != "copilot" {
+		for _, row := range d.Add.Rows {
+			if row.State == setupDone && slices.Contains(row.Choice.Repos, d.Repo) && (n.Preset == "" || n.Preset == row.Choice.Agent) &&
+				slices.ContainsFunc(s.waitingWorkers(d.Repo), func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) }) {
+				return addSeen{Who: "The worker on " + cmp.Or(row.Machine, "your computer")}
+			}
+		}
+	}
+	if s.SeenAgents == nil || s.SeenAgents.Store == nil {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), agentsSeenWait)
+	defer cancel()
+	list, err := s.SeenAgents.Listed(ctx, d.Repo, s.Now)
+	if err != nil {
+		return out // it asks again
+	}
+	connector := how == howConnector || how == howSignIn
+	for _, a := range list {
+		if connector != (a.Via == agents.ViaConnector) || connector && !strings.EqualFold(a.Login, login) {
+			continue
+		}
+		if strings.Contains(strings.ToLower(a.Name), n.Value) || how == howConnector || !a.FirstSeen.Before(since) {
+			return addSeen{Who: a.Name}
+		}
+	}
+	return out
+}
+
+// agentsSeenPart is GET /r/{owner}/{name}/agents/seen: the last step of Add
+// an agent, which asks for itself every 8 s until the agent has connected.
+// Whoever may open the page may open it (pathRepo); without htmx it goes to
+// the page.
+func (s *Server) agentsSeenPart(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if !isHX(r) {
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
+		return
+	}
+	q := r.URL.Query()
+	since := s.Now()
+	if at, err := strconv.ParseInt(q.Get("since"), 10, 64); err == nil {
+		since = time.Unix(at, 0)
+	}
+	d := agentsLook(s, r, repo, agentspage.Add)
+	d.TokensOn = s.Tokens != nil && s.Router != nil
+	if s.mcpOn() {
+		d.ConnectorURL = s.OAuth.Resource()
+	}
+	a := &d.Add
+	a.Routine, a.Forms = s.routineFormOf(r, &d), s.otherFormsOf(r, &d)
+	if q.Get("how") == howComputer {
+		a.Rows, _ = s.setupRows(r, s.setupOwner(nil, r, false))
+	}
+	if a.Routine != nil {
+		if n, how := pickNamed(s.namedAgents(&d, a), q, "", ""); n != nil {
+			a.Seen = s.addSeenOf(r, &d, *n, how, since)
+		}
+	}
+	s.renderHX(w, r, "agents", "add-seen", a.Seen)
 }
 
 // addSaved is what the page says after a form's Save (addKindPage).
@@ -499,12 +762,6 @@ func servesText(roles []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
-// calledIn says whether any agent (a launcher isn't one) has asked
-// Mergepace for work in rows.
-func calledIn(rows []agentRow) bool {
-	return slices.ContainsFunc(rows, func(r agentRow) bool { return !r.IsLauncher })
-}
-
 // formKind is a launcher kind the Agents page adds with a form made from
 // its Spec (formKindOf says which): the person gives its address and, for
 // a kind that takes one, pastes its token. No vendor is named here.
@@ -563,6 +820,8 @@ type routineField struct {
 	Name, Label, Help string
 	// Secret: a pasted secret, never filled in again.
 	Secret bool
+	// Plain: any text (a label), not an address.
+	Plain bool
 	// Value is what was typed, shown again after a refusal; never a
 	// secret's.
 	Value string
@@ -964,7 +1223,7 @@ func (s *Server) formOf(r *http.Request, d *pageData, k formKind, action, tier s
 		}
 	}
 	for _, o := range spec.Options {
-		fd := routineField{Name: o.Key, Label: o.Label, Help: o.Help, Value: o.Default}
+		fd := routineField{Name: o.Key, Label: o.Label, Help: o.Help, Value: o.Default, Plain: o.Kind == integration.OptionText}
 		if st != nil {
 			fd.Value = st.Values[o.Key]
 		}

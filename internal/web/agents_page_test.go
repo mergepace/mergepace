@@ -234,7 +234,7 @@ func TestAgentsPageRowsFollowUps(t *testing.T) {
 
 	app, _, _ := launcherServer(t)
 	var out strings.Builder
-	d := pageData{Repo: "acme/app", Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, APIOn: true, TokensOn: true, CanWrite: true, ConnectorURL: "https://mp.example/mcp", Add: addAgentsData{Open: true},
+	d := pageData{Repo: "acme/app", Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, APIOn: true, TokensOn: true, CanWrite: true, ConnectorURL: "https://mp.example/mcp",
 		AgentRows: []agentRow{
 			{Name: "octo/gone", Status: statusKeyCancelled, Class: "bad", Detail: "Its access key was cancelled"},
 			{Name: "octo/ok", Status: "Working", Class: "ok", Detail: "working on #12"},

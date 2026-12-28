@@ -158,7 +158,7 @@ func TestAgentsRoutineForm(t *testing.T) {
 	const token = "tok-SECRET-2990"
 	const fire = "https://hooks.example.com/routines/trig_1/fire"
 
-	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?agent=claude")
 	has(t, page, `action="/r/acme/app/agents/routine"`, `<label for="routine-url">Fire URL</label>`,
 		`<label for="routine-token">Token</label>`, `name="token" type="password"`, "Runs as octo.", ">Save and test</button>", `id="routine-tier"`, `<option value="standard" selected>`)
 	if strings.Contains(page, "Ask an admin of this repository") {
@@ -239,7 +239,7 @@ func TestAgentsRoutineFormAdminsOnly(t *testing.T) {
 			h.octo = perm
 			h.mu.Unlock()
 			forgetPerms(app)
-			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
+			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?agent=claude")
 			if perm == "write" {
 				has(t, page, "Ask an admin of this repository to connect it.")
 			}

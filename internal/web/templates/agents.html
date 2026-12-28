@@ -25,19 +25,31 @@
 {{end}}
 {{end}}
 
-{{/* add-steps is Add an agent, in its panel: where it runs, then what to do there. A pick asks for the panel again with that way open. */}}
+{{/* add-steps is Add an agent, in its panel: which agent, where it runs when that changes the steps, then what to do. A pick asks for the panel again with its steps in view. */}}
 {{define "add-steps"}}<div id="add-steps">
   {{with .Usage}}{{with .Team}}{{if .Saved}}{{template "saved" .SavedUI}}{{end}}{{end}}{{end}}
-  {{if and .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="/r/{{$.Repo}}/agents" id="add-how" data-autosubmit hx-get="/r/{{$.Repo}}/panel/addagent" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:replace">
-    <input type="hidden" name="open" value="addagent">{{with $.Add.For}}<input type="hidden" name="role" value="{{.}}">{{end}}
-    {{template "choices" .}}
+  {{if and .Repo .Tab}}{{if .Add.Names}}<form method="get" action="/r/{{.Repo}}/agents" id="add-how" data-autosubmit hx-get="/r/{{.Repo}}/panel/addagent" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:replace">
+    <input type="hidden" name="open" value="addagent">{{with .Add.For}}<input type="hidden" name="role" value="{{.}}">{{range $.Add.Tiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}<input type="hidden" name="slots" value="{{$.Add.Slots}}">{{end}}
+    <h3>Which agent?</h3>
+    {{template "choices" .Add.Names}}
+    {{with .Add.Ways}}<h3>Where does it run?</h3>
+    {{template "choices" .}}{{end}}
     <noscript><button type="submit">Show its steps</button></noscript>
   </form>{{end}}{{end}}
   {{if and .APIOn (not .TokensOn)}}<p role="note" class="note">This server has GitHub sign-in for agents turned off, so only agents that run commands can connect, using the server's shared key. {{if .Admin}}Turn sign-in on with the <code>MERGEPACE_TOKEN_KEY</code> setting.{{else}}If you need more, ask whoever runs this server to turn on access keys for each repository and sign-in with GitHub.{{end}}</p>{{end}}
   {{if .Add.Alone}}<p>It reads text from strangers, so it gets this one job. Give it a sign-in that can only read your code: it never writes on {{hostName}}.</p>{{end}}
   <p class="hint">Agents ask Mergepace for their next task and get one whose files no one else is touching.</p>
   <p class="hint">An agent's own key stays on your computer or in your CI's secrets.{{with .Add.ModelKeyHref}} A key for the AI helper is added <a href="{{.}}">under AI helper</a>.{{end}}</p>
-  {{if and .ConnectorURL (or (not .Add.Methods) (eq .Add.How "connector"))}}
+  {{with .Add.Named}}<div id="agent-steps" role="group" aria-label="The steps for {{.Title}}" tabindex="-1"{{if $.Add.Focus}} data-focus{{end}}>{{end}}
+  {{with .Add.Short}}
+  <h3>{{$.Add.Named.Title}}</h3>
+  <ol class="steps">{{range .Steps}}
+    <li><strong>{{.Title}}</strong><br>{{.Text}}
+      {{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}</li>{{end}}
+  </ol>
+  {{with .Docs}}<p><a href="{{.}}" rel="noopener noreferrer">The guide for {{$.Add.Named.Title}}</a></p>{{end}}
+  {{end}}
+  {{if and .ConnectorURL (or (not .Add.Names) (eq .Add.How "connector"))}}
   <h3 id="connector">Chat app: Claude and other MCP apps</h3>
   <p>Connect once; it works on every repository you can open.</p>
   <ol class="steps">
@@ -60,55 +72,25 @@
   {{template "launcherform" launcherFormOf $ .}}{{end}}{{end}}
   {{range .Add.Forms}}{{if eq $.Add.How .ID}}
   <h3 id="{{.ID}}">{{.Tile}}</h3>
-  <p>Mergepace calls its address when there is work, and your side starts the agent.</p>
+  <p>{{if eq $.Add.Named.Value "jules"}}First, in Jules, give its {{hostName}} app access to {{$.Repo}}. When there is work, Mergepace adds the label to a task, and Jules starts.{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
   {{template "launcherform" launcherFormOf $ .}}
   {{end}}{{end}}
   {{end}}
-  {{if and .TokensOn .Repo .Tab (or (not .Add.Methods) (eq .Add.How "computer") (eq .Add.How "ci"))}}
+  {{if and .TokensOn .Repo .Tab}}{{if not .Add.Names}}
   <details id="other-ways"{{if or .Add.OtherOpen (not .APIOn)}} open{{end}}><summary>A worker on a computer, or your CI</summary>
   <h3>Where will they run?</h3>
   <p class="where" role="group" aria-label="Where will they run?">
     <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=computer" hx-get="/r/{{.Repo}}/panel/addagent?where=computer" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "computer"}}">On a computer or server</a>
     <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=ci" hx-get="/r/{{.Repo}}/panel/addagent?where=ci" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "ci"}}">In my CI</a>
   </p>
-  {{if eq .Add.Where "ci"}}
-  <p>Your CI starts the agents: Mergepace sends it an event, and a workflow file in the repository runs the agent{{if .Add.CIRoles}} ({{.Add.CIRoles}}){{end}}. The only secret left is the agent's own sign-in, which its page names.</p>
-  {{template "cicard" .}}
-  {{else}}
-  <div id="setup-here">
-  {{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}
-  {{if .CanWrite}}
-  <form method="post" action="/cli/setup" hx-boost="true">
-    <input type="hidden" name="repo" value="{{.Repo}}">
-    <input type="hidden" name="back" value="{{.Add.Back}}">
-    <label for="add-agent">Which agent?</label>
-    <select id="add-agent" name="agent">
-      <option value="">Whichever is installed on the machine</option>
-      {{range .Add.Agents}}<option value="{{.Value}}">{{.Title}}</option>{{end}}
-    </select>
-    <fieldset>
-      <legend>What they do</legend>
-      <label><input type="checkbox" name="role" value="builder"{{if .Add.Builder}} checked{{end}}> Build: take tasks and open pull requests</label>
-      <label><input type="checkbox" name="role" value="reviewer"{{if .Add.Reviewer}} checked{{end}}> Review: review and merge pull requests</label>
-      {{if .Add.Planner}}<label><input type="checkbox" name="role" value="planner"> Plan: answer builders' questions</label>{{end}}
-      <p class="hint">A reviewer on the same machine as the builder can read the builder's keys, so its approvals don't count. For approvals that count, add the reviewer from another machine.</p>
-    </fieldset>
-    <details>
-      <summary>Task sizes, agents at once, start with the machine</summary>
-      <fieldset>
-        <legend>Task sizes they take</legend>
-        {{range .Add.TierBoxes}}<label><input type="checkbox" name="tier" value="{{.Name}}"{{if .On}} checked{{end}}> {{.Name}}</label>{{end}}
-      </fieldset>
-      <label>Agents at once on the machine <input type="number" name="slots" min="1" max="{{.Add.MaxSlots}}" value="{{.Add.Slots}}"></label>
-      <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
-    </details>
-    <button type="submit" class="make-line">Make the line to copy</button>
-  </form>
-  {{else}}<p role="note" class="note">Making the line needs write access to the repository.</p>{{end}}
-  </div>
-  {{end}}
+  {{template "add-machine" .}}
   </details>
-  {{end}}
+  {{else if and .Add.Named (not .Add.Short) (or (eq .Add.How "computer") (eq .Add.How "ci"))}}
+  <h3>{{if eq .Add.How "ci"}}Your CI{{else}}A computer or server{{end}}</h3>
+  {{template "add-machine" .}}
+  {{end}}{{end}}
+  {{if .Add.Named}}{{template "add-seen" .Add.Seen}}
+  </div>{{end}}
   {{if not .APIOn}}
   <p><strong>Task routing is off on this server.</strong> {{if .Admin}}Start it with <code>MERGEPACE_TOKEN_KEY</code> set (and GitHub sign-in for the connector).{{else}}Ask whoever runs this server to turn on handing out tasks.{{end}}</p>
   {{end}}
@@ -139,6 +121,53 @@
   </details>{{end}}
 </section>
 {{end}}
+</div>{{end}}
+
+{{/* add-machine is the steps for a worker on a computer, or for the repository's CI (Add.Where). */}}
+{{define "add-machine"}}
+  {{if eq .Add.Where "ci"}}
+  <p>Your CI starts the agents: Mergepace sends it an event, and a workflow file in the repository runs the agent{{if .Add.CIRoles}} ({{.Add.CIRoles}}){{end}}. The only secret left is the agent's own sign-in, which its page names.</p>
+  {{template "cicard" .}}
+  {{else}}
+  <div id="setup-here">
+  {{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}
+  {{if .CanWrite}}
+  <form method="post" action="/cli/setup" hx-boost="true">
+    <input type="hidden" name="repo" value="{{.Repo}}">
+    <input type="hidden" name="back" value="{{.Add.Back}}">
+    {{if and .Add.Named .Add.Named.Preset}}<input type="hidden" name="agent" value="{{.Add.Named.Preset}}">{{else}}
+    <label for="add-agent">Which agent?</label>
+    <select id="add-agent" name="agent">
+      <option value="">Whichever is installed on the machine</option>
+      {{range .Add.Agents}}<option value="{{.Value}}">{{.Title}}</option>{{end}}
+    </select>{{end}}
+    <fieldset>
+      <legend>What they do</legend>
+      <label><input type="checkbox" name="role" value="builder"{{if .Add.Builder}} checked{{end}}> Build: take tasks and open pull requests</label>
+      <label><input type="checkbox" name="role" value="reviewer"{{if .Add.Reviewer}} checked{{end}}> Review: review and merge pull requests</label>
+      {{if .Add.Planner}}<label><input type="checkbox" name="role" value="planner"> Plan: answer builders' questions</label>{{end}}
+      <p class="hint">A reviewer on the same machine as the builder can read the builder's keys, so its approvals don't count. For approvals that count, add the reviewer from another machine.</p>
+    </fieldset>
+    <details>
+      <summary>Task sizes, agents at once, start with the machine</summary>
+      <fieldset>
+        <legend>Task sizes they take</legend>
+        {{range .Add.TierBoxes}}<label><input type="checkbox" name="tier" value="{{.Name}}"{{if .On}} checked{{end}}> {{.Name}}</label>{{end}}
+      </fieldset>
+      <label>Agents at once on the machine <input type="number" name="slots" min="1" max="{{.Add.MaxSlots}}" value="{{.Add.Slots}}"></label>
+      <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
+    </details>
+    <button type="submit" class="make-line">Make the line to copy</button>
+  </form>
+  {{else}}<p role="note" class="note">Making the line needs write access to the repository.</p>{{end}}
+  </div>
+  {{end}}
+{{end}}
+
+{{/* add-seen is the last step of Add an agent: whether it has connected. It asks for itself again until it has (agentsSeenPart). */}}
+{{define "add-seen"}}<div id="add-seen"{{with .Ask}} hx-get="{{.}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
+  <h3>Has it connected?</h3>
+  <p role="status"{{if .Who}} class="ok"{{end}}>{{if .Who}}{{.Who}} is connected.{{else if .Text}}{{.Text}}{{else}}Waiting for {{.Wait}} to connect…{{end}}</p>
 </div>{{end}}
 
 {{/* "Access keys" on the Agents tab, and what its Make the key, Cancel this key and Cancel every key here answer with over htmx (server.go): the block, with what happened at its top. */}}
@@ -220,7 +249,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       {{if .LineLink}}<a class="button" href="{{.LineLink}}" rel="noopener noreferrer">Open the settings change ↗</a>{{end}}
       {{if .LineCopy}}{{template "copyline" (dict "Rows" 2 "ID" "ci-line" "Label" "Lines to add to .mergepace.yml" "Text" .LineCopy)}}{{end}}{{end}}</li>
     <li>Add the workflow file.
-      <form method="get" action="#ci-steps">
+      {{if not (and $.Add.Named $.Add.Named.Preset .File)}}<form method="get" action="#ci-steps">
         <input type="hidden" name="where" value="ci">
         {{if .LinkRole}}<input type="hidden" name="role" value="{{.LinkRole}}">{{range .LinkTiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}{{end}}
         <label for="ci-agent">Which agent?</label>
@@ -233,7 +262,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <input id="ci-key" name="ci_key" value="{{if $ci.IsAny}}{{.KeySecret}}{{end}}" pattern="[A-Z][A-Z0-9_]*" aria-describedby="ci-key-hint">
         <p class="hint" id="ci-key-hint">Only for Any command: the name your agent's docs give its key, in capital letters, digits and _. Named agents need nothing here.</p>
         <button type="submit"{{if eq .Next "make"}} class="primary"{{end}}>Make the file</button>
-      </form>
+      </form>{{end}}
       {{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
       {{if .File}}
       {{if or .FileLink .CanPR}}<form method="post" action="/r/{{$.Repo}}/agents/ci-file" class="inline" hx-post="/r/{{$.Repo}}/agents/ci-file" hx-target="#ci-card" hx-swap="outerHTML" hx-sync="this:drop">
@@ -278,7 +307,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       {{with .Open}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}} ↗</a>{{end}}
       {{if $f.CanAdd}}{{range .Fields}}
       <p class="field"><label for="{{$f.ID}}-{{.Name}}">{{.Label}}</label><br>
-      <input id="{{$f.ID}}-{{.Name}}" name="{{.Name}}" {{if .Secret}}type="password" autocomplete="new-password"{{else}}type="url" inputmode="url" value="{{.Value}}"{{end}} required spellcheck="false" aria-describedby="{{$f.ID}}-{{.Name}}-hint"></p>
+      <input id="{{$f.ID}}-{{.Name}}" name="{{.Name}}" {{if .Secret}}type="password" autocomplete="new-password"{{else if .Plain}}type="text" value="{{.Value}}"{{else}}type="url" inputmode="url" value="{{.Value}}"{{end}} required spellcheck="false" aria-describedby="{{$f.ID}}-{{.Name}}-hint"></p>
       <p class="hint" id="{{$f.ID}}-{{.Name}}-hint">{{.Help}}{{if .Secret}} Mergepace keeps it encrypted and never shows it again.{{end}}</p>
       {{end}}{{end}}
       {{with .RunsAs}}<p class="hint">Runs as {{.}}.</p>{{end}}

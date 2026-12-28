@@ -12,13 +12,16 @@ When your rules ask for an agent's review and no reviewer is there,
 one.
 
 1. Open **Agents** on the repository. If **Needs you** there says a role
-   has no agent (such as "No strong builder launcher: add one on the Agents tab"), press the button next to it: it opens the steps for a scheduled
-   routine, the recommended way.
-2. Or open **Connections**, then **Add an agent**, and pick how it starts from the four pictured
-   choices: **A chat app**, **A scheduled routine** (the recommended way, a
-   Claude Code routine, picked to begin with), **A computer or server** or
-   **Your CI**. Only the picked choice's steps show, with what to copy and
-   where to paste. Who it runs as, which roles it starts and its task size
+   has no agent (such as "No strong builder launcher: add one on the Agents tab"), press the button next to it: it opens **Add an
+   agent**.
+2. Or open **Connections**, then **Add an agent**, and pick your agent by its
+   name: **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**,
+   **OpenCode**, **Jules** or **Another agent** (a chat app, a webhook or a
+   command of your own). When it can run in several places, **Where does it
+   run?** asks which, with the recommended one picked: for Claude Code, **A
+   scheduled routine**. Its steps then show, with what to copy and
+   where to paste. The last step, **Has it connected?**, changes by itself
+   once the agent has connected. Picking connects nothing. Who it runs as, which roles it starts and its task size
    are filled in from **A ready-made team** (under **Changed less often** in
 **Connections**); you don't type them.
 3. Follow the steps and press **Save and test**. Its row under **Agents › Connections** shows the test's result.

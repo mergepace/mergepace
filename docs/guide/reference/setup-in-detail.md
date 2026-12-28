@@ -251,10 +251,10 @@ Right after you save it, Mergepace tests it once: the Agents page shows
 **Testing…**, then **Connected**, or what to fix.
 
 To have Mergepace call your own service instead, fill in the **Webhook** form
-under **Add an agent** ([the steps](../../launchers/webhook.md)).
+under **Add an agent › Another agent** ([the steps](../../launchers/webhook.md)).
 
-Other ways (a worker on your computer, or your CI) are folded under
-**Other ways**. Each platform has its own steps; the page shows them. In
+For a worker on your computer, or your CI, pick your agent, then the place
+under **Where does it run?**. Each has its own steps; the page shows them. In
 short, for a worker:
 
 1. Choose where the agent runs (your agent tool's scheduled tasks, or a
