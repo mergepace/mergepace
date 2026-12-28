@@ -1157,7 +1157,7 @@ func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
 	}
 }
 
-// A looser pick on the first run saves nothing until "Use it": the step
+// A looser pick on the first run saves nothing until the yes button: the step
 // itself asks, as Rules does, and the saved pick goes on to the tour.
 func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 	t.Parallel()
@@ -1173,19 +1173,19 @@ func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 		t.Fatalf("a looser pick: %d\n%s", resp.StatusCode, body)
 	}
 	inOrder(t, body, "Step 3 of 4", "How careful should it be?", `value="answer:tests_pass" checked>`, ">Use this</button>",
-		"Fast instead of Careful?", "Nothing is saved yet.", "Looser:", ">Use it</button>", `href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`)
+		"Fast instead of Careful?", "Nothing is saved yet.", "Most changes will merge with nobody reading them.", ">Let agents merge</button>", `href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`)
 	if n := len(filledButton.FindAllString(body, -1)); n != 1 {
 		t.Errorf("%d filled buttons, want 1", n)
 	}
 	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
-		t.Fatal("a looser pick saved before Use it")
+		t.Fatal("a looser pick saved before the yes button")
 	}
 	resp, _ = sendMerge(t, c, site.URL, url.Values{"action": {"answer:tests_pass"}, "v": {v}, "page": {firstRunPage}, "confirm": {"1"}})
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour&saved=answer") {
-		t.Fatalf("Use it: %d to %q", resp.StatusCode, loc)
+		t.Fatalf("the yes button: %d to %q", resp.StatusCode, loc)
 	}
 	if st, _ := s.Settings.Get("acme/app"); st.Merge == nil {
-		t.Fatal("Use it saved nothing")
+		t.Fatal("the yes button saved nothing")
 	} else if on, _ := answerOf(*st.Merge); on != "tests_pass" {
 		t.Fatalf("saved %q, want tests_pass", on)
 	}
@@ -1225,14 +1225,14 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || screenOf(body) != stepCareful {
 		t.Fatalf("another choice: %d\n%s", resp.StatusCode, body)
 	}
-	inOrder(t, body, "Balanced instead of Careful?", "Risky files get a reviewer agent.", ">Use it</button>",
+	inOrder(t, body, "Balanced instead of Careful?", "Risky files get a reviewer agent.", ">Let agents merge</button>",
 		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`, htmlText(noApproversSentence), `href="/r/acme/app/agents?open=addagent">Add a reviewer account</a>`)
 	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
 		t.Fatal("the question saved something")
 	}
 	resp, _ = sendMerge(t, c, site.URL, url.Values{"action": {"answer:small_changes"}, "v": {v}, "page": {firstRunPage}, "risky": {"reviewer"}, "confirm": {"1"}})
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour&saved=answer") {
-		t.Fatalf("Use it: %d to %q", resp.StatusCode, loc)
+		t.Fatalf("the yes button: %d to %q", resp.StatusCode, loc)
 	}
 	// A pick from a step that is out of date saves nothing and says so there.
 	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {firstRunPage}})

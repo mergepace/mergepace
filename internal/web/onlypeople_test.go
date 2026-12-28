@@ -53,7 +53,7 @@ func TestOnlyPeopleApproveAsksWhereNobodyElseCan(t *testing.T) {
 	form := panelForm(p.open("level"))
 	form.Set("merge", "people_approve")
 	body := send(form)
-	inOrder(t, body, "Nothing is saved yet:", nothingMerges, giveAccess, ">Add someone</a>", ">Save anyway</button>", ">Keep it as it is</a>")
+	inOrder(t, body, "Nobody else here can approve, so every change will wait.", nothingMerges, giveAccess, ">Add someone</a>", ">Save anyway</button>", ">Keep it as it is</a>")
 	if strings.Contains(body, "Looser:") || p.saved(levels.Merge) != nil {
 		t.Fatalf("saved, or called looser\n%s", panelText(body))
 	}

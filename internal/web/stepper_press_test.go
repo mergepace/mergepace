@@ -43,7 +43,7 @@ func TestStepperPressChangesTheNumber(t *testing.T) {
 	if _, most, _, _ := u.numbers(); most != 4 {
 		t.Fatalf("− left Most at %d, want 4", most)
 	}
-	// + lets more agents work: it asks first, and Use it saves it.
+	// + lets more agents work: it asks first, and the yes button saves it.
 	_, _, body := u.post(pressOf(t, "Team", u.page(), "One more: Most agents at once").fields)
 	has(t, body, "Looser: up to 5 agents at once, instead of 4.")
 }

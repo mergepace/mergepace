@@ -132,7 +132,7 @@ func TestTeamHoursAskInTheirOwnCard(t *testing.T) {
 	shorter := hoursPost(t, hoursCard(t, u.page()), url.Values{"quiet_end": {"5"}})
 	_, b := u.postLimits(shorter, true)
 	card := hoursCard(t, b)
-	inOrder(t, card, "Looser: 7 hours a week are no longer quiet.", ">Use it</button>", "Keep the hours as they are", "06:00 to 22:00")
+	inOrder(t, card, "Looser: 7 hours a week are no longer quiet.", ">Allow more hours</button>", "Keep the hours as they are", "06:00 to 22:00")
 	if kept := hoursPost(t, card, nil); kept.Get("quiet_start") != "22" || kept.Get("quiet_end") != "5" {
 		t.Errorf("while it asks the form shows %v, want what was picked, 22 to 5", kept)
 	}

@@ -3,7 +3,7 @@ package web
 // Away mode's screen (launch design, "Away mode"; #861, part 2): the panel Go
 // away, opened from Today next to Pause, the one-line notice on every repository page while it is on, "I'm back" that ends it, and the
 // way back: the "Looser:" question that undoes what away mode chose, which
-// loosens nothing until an admin presses "Use it". The setting and what it
+// loosens nothing until an admin presses the yes button. The setting and what it
 // holds back are internal/settings (SetAway, EndAway, AwayLooser) and
 // internal/notify (AwayKeeps); only admins change any of it.
 
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -46,7 +47,7 @@ type awayBlock struct {
 	// NoLink leaves the control out: it lives on Today and in
 	// Settings (docs/design/app), not above every page's content.
 	NoLink bool
-	// Looser: what an admin loosens by pressing "Use it" after away mode
+	// Looser: what an admin loosens by pressing the yes button after away mode
 	// ended (only for an admin).
 	Looser []string
 	// Problem says why a change didn't happen, inside the block.
@@ -114,7 +115,7 @@ func awayPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p 
 	default:
 		p.Row.Value = "Off"
 		if len(b.Looser) > 0 {
-			p.Looser = &ui.Looser{ID: "away-back-panel", Title: "You're back. Nothing is looser until you say so.", Lines: b.Looser, Use: press("Use it", "/away/use")}
+			p.Looser = (&ui.Looser{ID: "away-back-panel", Title: "You're back. Nothing is looser until you say so.", Lines: b.Looser, Use: press("", "/away/use")}).In(looser.Of(looser.Back))
 		}
 		p.Body = drawn(s, p, "repo", "awayfields", b)
 	}
@@ -267,7 +268,7 @@ func (s *Server) awaySave(w http.ResponseWriter, r *http.Request) {
 }
 
 // awayEnd is POST /r/{owner}/{name}/away/end: "I'm back". It ends away
-// mode now and loosens nothing: a pause or mode it set stays until "Use it".
+// mode now and loosens nothing: a pause or mode it set stays until the yes button.
 func (s *Server) awayEnd(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.awayAdmin(w, r)
 	if !ok {
@@ -293,7 +294,7 @@ func (s *Server) awayEnd(w http.ResponseWriter, r *http.Request) {
 	s.awayDone(w, r, repo)
 }
 
-// awayUse is POST /r/{owner}/{name}/away/use: "Use it" on the "Looser:"
+// awayUse is POST /r/{owner}/{name}/away/use: the yes button on the "Looser:"
 // question. Only now are the pause and the mode away mode set undone, and
 // only those still in force as it set them (AwayLooser).
 func (s *Server) awayUse(w http.ResponseWriter, r *http.Request) {

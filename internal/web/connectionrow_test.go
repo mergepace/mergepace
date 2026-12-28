@@ -138,7 +138,7 @@ func TestConnectionChangeForm(t *testing.T) {
 
 // #3310: a change that lets nothing more through saves at once and says
 // what changed; one that lets more through lists every looser line and
-// saves nothing until "Use it" sends those exact lines; the account it
+// saves nothing until the yes button sends those exact lines; the account it
 // runs as makes the person who saved it its maker; each part goes in What
 // happened.
 func TestConnectionChangeSaves(t *testing.T) {
@@ -166,18 +166,18 @@ func TestConnectionChangeSaves(t *testing.T) {
 		"Looser:</strong> It starts the planner too.",
 		"Looser:</strong> Tier Light → Strong: it gets bigger tasks (Security and sensitive code).",
 		"Looser:</strong> Reviewer approvals from this connection now count as another reviewer: it runs as octo, builders run as mallory.",
-		">Use it<", "Keep it as it is",
+		">Let it do more<", "Keep it as it is",
 	} {
 		if !strings.Contains(body, w) {
 			t.Errorf("the card lacks %q:\n%s", w, body)
 		}
 	}
 	if l := connOf(t, db, "l-r"); launcher.TierOf(l) != "light" || l.RunsAs != "mallory" || l.ServesRole(launcher.RolePlanner) {
-		t.Fatalf("saved before Use it: %+v", l)
+		t.Fatalf("saved before the yes button: %+v", l)
 	}
 	confirm := formValue(t, body, "confirm")
 
-	// "Use it" for other lines (fewer than now get looser): asked again.
+	// the yes button for other lines (fewer than now get looser): asked again.
 	fewer := url.Values{"launcher": {"l-r"}, "v": {ver}, "role": {"reviewer", "planner", "builder"}, "tier": {"strong"}, "runs_as": {"octo"}, "confirm": {confirm}}
 	if _, hd, _ := postHX(t, browser, site, path, fewer); hd.Get("HX-Retarget") != "#change-ask-l-r" || launcher.TierOf(connOf(t, db, "l-r")) != "light" {
 		t.Fatal("a confirmation for other lines saved")
@@ -189,7 +189,7 @@ func TestConnectionChangeSaves(t *testing.T) {
 	l := connOf(t, db, "l-r")
 	if !slices.Equal(l.Serves(), []launcher.Role{launcher.RoleReviewer, launcher.RolePlanner}) || l.Tier != "strong" || l.RunsAs != "octo" || l.RunsAsID != 1 ||
 		l.CreatedBy != "octo" || l.CreatedByID != 1 {
-		t.Fatalf("after Use it: %+v", l)
+		t.Fatalf("after the yes button: %+v", l)
 	}
 	kinds := map[string]string{}
 	for _, e := range launcherEvents(app) {

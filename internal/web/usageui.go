@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -193,9 +195,13 @@ func (v *usageBudgetView) LooserUI() *uiLooser {
 		fields = []uiField{{Name: "v", Value: strconv.FormatInt(v.Version, 10)}, {Name: "act", Value: "remove"}}
 	}
 	fields = append(fields, uiField{Name: "confirm", Value: a.Key})
-	return &uiLooser{ID: "budget-looser", Lines: a.Lines,
-		Use:  &uiAction{Label: "Use it", Post: budgetURL(v.Repo), Primary: true, Target: usageTarget, Fields: fields},
-		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents#budget", Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}
+	say := looser.Of(string(levels.UsageBudgets))
+	if a.Remove {
+		say = looser.Of(looser.NoBudget)
+	}
+	return (&uiLooser{ID: "budget-looser", Lines: a.Lines,
+		Use:  &uiAction{Post: budgetURL(v.Repo), Primary: true, Target: usageTarget, Fields: fields},
+		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents#budget", Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}).In(say)
 }
 
 // limitsPostURL is where the limits fold's buttons post.
@@ -273,9 +279,9 @@ func (v *limitsView) LooserUI() *uiLooser {
 	if v.Res.Hours {
 		at = "#work-hours"
 	}
-	return &uiLooser{ID: "limits-looser", Lines: a.Lines,
-		Use:  &uiAction{Label: "Use it", Post: v.limitsPostURL(), Primary: true, Target: usageTarget, Fields: fields},
-		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents" + at, Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}
+	return (&uiLooser{ID: "limits-looser", Lines: a.Lines,
+		Use:  &uiAction{Post: v.limitsPostURL(), Primary: true, Target: usageTarget, Fields: fields},
+		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents" + at, Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}).In(looser.Of(a.Setting))
 }
 
 // RowUI is one limit as a row: its name, where it comes from and its

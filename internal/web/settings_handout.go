@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -50,7 +51,7 @@ func (s *Server) namingAt(ctx context.Context, repo string, rid repoIDRead) sett
 // makes (checkLevelChange: range, locks, "only stricter") and admin access
 // checked fresh with the code host. Adding a file is stricter and saves at
 // once; removing one is looser, so it shows the "Looser:" line first and
-// saves only once "Use it" sends it back. The Saved line after it has Undo
+// saves only once the yes button sends it back. The Saved line after it has Undo
 // (?saved=all&changed=).
 
 // The actions of the fold (saveSettings), and its fields.
@@ -74,7 +75,7 @@ type oneAtATimeView struct {
 	Problem   string
 	Unchanged bool
 	// Looser are the "Looser:" lines of a removal not saved yet, Ask the
-	// file it removes, and Confirm what "Use it" sends back.
+	// file it removes, and Confirm what the yes button sends back.
 	Looser  []string
 	Ask     string
 	Confirm string
@@ -371,14 +372,14 @@ func firstAdded(list []config.FirstTask, ref string, now time.Time) (next []conf
 func (settingsForm) GivenUpNote() string { return givenUpNote }
 
 // LooserUI is what a removal that lets more through asks first: the
-// "Looser:" lines with Use it and Cancel; nil when nothing is asked.
+// "Looser:" lines with the yes button and Cancel; nil when nothing is asked.
 func (v *oneAtATimeView) LooserUI() *uiLooser {
 	if len(v.Looser) == 0 {
 		return nil
 	}
-	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings", "action", "one_at_a_time_remove", "v", v.Version, "confirm", v.Confirm, "path", v.Ask)
+	use := uiPostAction("", "/r/"+v.Repo+"/settings", "action", "one_at_a_time_remove", "v", v.Version, "confirm", v.Confirm, "path", v.Ask)
 	use.Primary, use.Target = true, "#rules-body"
-	return uiLooserAsk("one-at-a-time-looser", use, &uiAction{Label: "Cancel", Href: "/r/" + v.Repo + "/rules#more-one-at-a-time"}, v.Looser...)
+	return uiLooserAsk("one-at-a-time-looser", use, &uiAction{Href: "/r/" + v.Repo + "/rules#more-one-at-a-time"}, v.Looser...).In(looser.Of("routing.one_at_a_time"))
 }
 
 // Rows are the files held to one pull request at a time, each with Remove

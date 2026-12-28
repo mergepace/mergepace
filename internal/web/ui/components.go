@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"github.com/mergepace/mergepace/internal/looser"
 	"html/template"
 	"slices"
 	"strings"
@@ -69,7 +70,7 @@ type Action struct {
 	// them here instead of writing its own form.
 	Include string
 	// Name and Value are the button's own form field, so one form can hold
-	// several buttons that say which was pressed (Use it, Keep).
+	// several buttons that say which was pressed (the yes button, Keep).
 	Name, Value string
 	// Copy makes a plain button that copies the text of the textarea with
 	// this id (the page's script reads data-copy); nothing is posted.
@@ -234,11 +235,16 @@ type Notice struct {
 	Action *Action
 }
 
-// Looser asks before a change that lets more through: it lists what gets
-// looser, then Use it and Keep (template "looser"). ID names it for
-// screen readers; it must be unique on the page.
+// Looser asks before a change that lets more through: a sentence on what
+// happens, the exact lines folded under it, then the act and what stays
+// (template "looser"). ID names it for screen readers; it must be unique on
+// the page.
 type Looser struct {
 	ID string
+	// Says is the sentence (In); "" shows the lines themselves, for a
+	// question that has a title of its own. Closed is what a panel closed
+	// at the question says.
+	Says, Closed string
 	// Title is the line over the lines; empty, it is "Looser:" (Heading).
 	Title string
 	Lines []string
@@ -246,6 +252,22 @@ type Looser struct {
 	Fix  *Action
 	Use  *Action
 	Keep *Action
+}
+
+// In puts the question in q's words: its sentence, its button, and the other
+// one's words when it has none yet ("Keep 3" says better what stays).
+func (l *Looser) In(q looser.Question) *Looser {
+	if l == nil {
+		return nil
+	}
+	l.Says, l.Closed = q.Says, q.Closed()
+	if l.Use != nil {
+		l.Use.Label = q.Do
+	}
+	if l.Keep != nil && l.Keep.Label == "" {
+		l.Keep.Label = q.Keep
+	}
+	return l
 }
 
 // Heading is the line over the lines: Title, or "Looser:" when the lines
@@ -450,8 +472,8 @@ func SavedNote(what string, undo *Action) *Saved {
 	return &Saved{What: what, Undo: undo}
 }
 
-// LooserAsk lists what gets looser, then Use it and Keep. id must be
-// unique on the page.
+// LooserAsk lists what gets looser, then use and keep; In says it in plain
+// words. id must be unique on the page.
 func LooserAsk(id string, use, keep *Action, lines ...string) *Looser {
 	return &Looser{ID: id, Lines: lines, Use: use, Keep: keep}
 }

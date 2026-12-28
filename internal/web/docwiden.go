@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -154,14 +155,17 @@ func (d *docWiden) looserLines(lines []string) []string {
 	return append(lines, d.Looser())
 }
 
-// askTitle is the line over the question: the source can't read it yet.
-func (d *docWiden) askTitle() string { return d.Ask() + " Nothing is saved yet. This is looser:" }
+// say is the step's question: what the source may read, and its button "Let
+// it read this document".
+func (d *docWiden) say() looser.Question {
+	return looser.Question{Says: d.Title + " will let agents read this document too.", Do: docconnect.WidenLabel, Keep: looser.Unnamed.Keep}
+}
 
-// ask makes q, a save's "Looser:" question, the step's: its line, and its
-// button "Let it read this document" (nothing without one).
+// ask makes q, a save's "Looser:" question, the step's (nothing without one).
 func (d *docWiden) ask(q *uiLooser) {
 	if d != nil && q != nil && q.Use != nil {
-		q.Title, q.Use.Label = d.askTitle(), docconnect.WidenLabel
+		q.Title = d.Ask()
+		q.In(d.say())
 	}
 }
 

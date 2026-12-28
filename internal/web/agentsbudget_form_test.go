@@ -85,7 +85,7 @@ func TestBudgetFormSetsAFirstBudget(t *testing.T) {
 }
 
 // A lower budget saves at once with Undo; Undo goes back through the same
-// path, so it asks "Looser:" first and saves only on Use it.
+// path, so it asks "Looser:" first and saves only on the yes button.
 func TestBudgetFormLowerSavesAndUndoAsks(t *testing.T) {
 	t.Parallel()
 	e := budgetEnvOf(t, "admin", &budgetDB{})
@@ -101,7 +101,7 @@ func TestBudgetFormLowerSavesAndUndoAsks(t *testing.T) {
 	}
 	saves := len(e.fl.savesMade())
 	_, ask := e.postHX(budgetForm("5000000", "week", m[1]))
-	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Use it</button>") || !strings.Contains(ask, "Keep 3M tokens a week") || len(e.fl.savesMade()) != saves {
+	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Allow more</button>") || !strings.Contains(ask, "Keep 3M tokens a week") || len(e.fl.savesMade()) != saves {
 		t.Fatalf("Undo of a lower budget didn't ask first:\n%s", ask)
 	}
 	key := regexp.MustCompile(`name="confirm" value="([0-9a-f]+)"`).FindStringSubmatch(ask)
@@ -109,23 +109,23 @@ func TestBudgetFormLowerSavesAndUndoAsks(t *testing.T) {
 	v.Set("confirm", key[1])
 	_, done := e.postHX(v)
 	if got, _ := savedBudgets(e.fl); got[0].Amount != 5_000_000 || !strings.Contains(done, "Usage budget 3M tokens a week → 5M tokens a week") {
-		t.Errorf("after Use it: %+v\n%s", got, done)
+		t.Errorf("after the yes button: %+v\n%s", got, done)
 	}
 }
 
 // A bigger budget, and Remove, ask with "Looser:" and save nothing until
-// Use it; the page shows the same lines as the settings API's answer.
+// the yes button; the page shows the same lines as the settings API's answer.
 func TestBudgetFormLooserAsksFirst(t *testing.T) {
 	t.Parallel()
 	e := budgetEnvOf(t, "admin", &budgetDB{})
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	saves := len(e.fl.savesMade())
 	_, ask := e.postHX(budgetForm("9M", "week", e.version()))
-	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Use it</button>") || !strings.Contains(ask, "Keep 5M tokens a week") {
+	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Allow more</button>") || !strings.Contains(ask, "Keep 5M tokens a week") {
 		t.Fatalf("a bigger budget:\n%s", ask)
 	}
 	if got, _ := savedBudgets(e.fl); got[0].Amount != 5_000_000 || len(e.fl.savesMade()) != saves {
-		t.Fatalf("saved before Use it: %+v", got)
+		t.Fatalf("saved before the yes button: %+v", got)
 	}
 	// The question's lines are the API's own: one function checks both.
 	d, _ := levels.Lookup(levels.UsageBudgets)
@@ -143,13 +143,13 @@ func TestBudgetFormLooserAsksFirst(t *testing.T) {
 	v := budgetForm("9M", "week", e.version())
 	v.Set("confirm", key[1])
 	if _, done := e.postHX(v); !strings.Contains(done, "Usage budget 5M tokens a week → 9M tokens a week") {
-		t.Errorf("after Use it:\n%s", done)
+		t.Errorf("after the yes button:\n%s", done)
 	}
 	if got, _ := savedBudgets(e.fl); got[0].Amount != 9_000_000 {
 		t.Errorf("saved %+v", got)
 	}
 
-	// Remove asks too, and saves only on Use it.
+	// Remove asks too, and saves only on the yes button.
 	saves = len(e.fl.savesMade())
 	rm := url.Values{"act": {"remove"}, "v": {e.version()}}
 	_, ask = e.postHX(rm)
@@ -159,7 +159,7 @@ func TestBudgetFormLooserAsksFirst(t *testing.T) {
 	key = regexp.MustCompile(`name="confirm" value="([0-9a-f]+)"`).FindStringSubmatch(ask)
 	rm.Set("confirm", key[1])
 	if _, done := e.postHX(rm); !strings.Contains(done, "Usage budget 9M tokens a week → none") {
-		t.Errorf("after Use it:\n%s", done)
+		t.Errorf("after the yes button:\n%s", done)
 	}
 	if _, has := savedBudgets(e.fl); has {
 		t.Error("the repository's budget is still set after Remove")
@@ -168,7 +168,7 @@ func TestBudgetFormLooserAsksFirst(t *testing.T) {
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(1_000_000)})
 	v = budgetForm("4M", "week", e.version())
 	v.Set("confirm", "0000")
-	if _, again := e.postHX(v); !strings.Contains(again, ">Use it</button>") {
+	if _, again := e.postHX(v); !strings.Contains(again, ">Allow more</button>") {
 		t.Errorf("a wrong key saved:\n%s", again)
 	}
 	if got, _ := savedBudgets(e.fl); got[0].Amount != 1_000_000 {
@@ -374,7 +374,7 @@ func TestBudgetFormAndAPIAgree(t *testing.T) {
 }
 
 // "When it's reached" starts on Hold new starts; Only tell me asks with the
-// "Looser:" lines first, saves reached: notify only on Use it, and a fixed
+// "Looser:" lines first, saves reached: notify only on the yes button, and a fixed
 // one is shown as the choice.
 func TestBudgetFormReachedChoice(t *testing.T) {
 	t.Parallel()
@@ -391,16 +391,16 @@ func TestBudgetFormReachedChoice(t *testing.T) {
 	v := budgetForm("5M", "week", e.version())
 	v.Set("reached", "notify")
 	_, ask := e.postHX(v)
-	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Use it</button>") || len(e.fl.savesMade()) != saves {
+	if !strings.Contains(ask, "Looser:") || !strings.Contains(ask, ">Allow more</button>") || len(e.fl.savesMade()) != saves {
 		t.Fatalf("Only tell me didn't ask first:\n%s", ask)
 	}
 	if got, _ := savedBudgets(e.fl); got[0].Notifies() {
-		t.Fatal("saved before Use it")
+		t.Fatal("saved before the yes button")
 	}
 	key := regexp.MustCompile(`name="confirm" value="([0-9a-f]+)"`).FindStringSubmatch(ask)
 	v.Set("confirm", key[1])
 	if _, done := e.postHX(v); !strings.Contains(done, "Saved:") {
-		t.Errorf("after Use it:\n%s", done)
+		t.Errorf("after the yes button:\n%s", done)
 	}
 	got, _ := savedBudgets(e.fl)
 	if got[0].Reached != settings.ReachedNotify || got[0].Amount != 5_000_000 {

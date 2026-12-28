@@ -20,10 +20,11 @@
 {{define "saved-line"}}{{with .Line}}
 <section class="card" id="saved-line" role="status" aria-live="polite">
   {{if .Ask}}
-  <p><strong>Nothing is restored yet.</strong> Going back to the earlier value is looser:{{range .Lines}}<br><strong>{{.}}</strong>{{end}}</p>
+  <p><strong>{{.Say.Says}}</strong></p>
+  <details class="ui-fold"><summary>Details</summary><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul></details>
   <form method="post" action="/r/{{.Repo}}/rules/undo" hx-post="/r/{{.Repo}}/rules/undo" hx-target="{{$.Target}}" hx-swap="outerHTML" hx-sync="this:drop">
     <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}"><input type="hidden" name="confirm" value="{{.Confirm}}">
-    <button type="submit" class="primary">Use it</button> <a href="/r/{{.Repo}}/merging">Keep</a>
+    <button type="submit" class="primary">{{.Say.Do}}</button> <a href="/r/{{.Repo}}/merging">{{.Say.Keep}}</a>
   </form>
   {{else if .Problem}}
   <p>{{.Problem}}</p>

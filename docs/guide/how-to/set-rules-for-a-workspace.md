@@ -42,7 +42,7 @@ Nothing merges while tests fail, whatever the rules.
 2. Pick a choice and save.
 
 Stricter saves at once, with **Undo**. Looser lists the "Looser:" lines first and
-saves only on **Use it**.
+saves only when you confirm.
 
 ## Choose what repositories may change
 

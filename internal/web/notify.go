@@ -1092,7 +1092,7 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			}
 		case notify.KindAwayBack:
 			// The button opens the "Looser:" question on the repository's
-			// page (away.go); nothing loosens until "Use it".
+			// page (away.go); nothing loosens until the yes button.
 			r.Home, r.Label = repo+"#away-back", "See what gets looser"
 		case notify.KindBudgetNear, notify.KindBudgetUsedUp: // the agent starts of a day
 			r.Home, r.Label = repo+"/agents?open=z_starts", "Agent starts a day"

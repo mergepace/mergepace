@@ -23,7 +23,7 @@ func agentRulesFold(t *testing.T, page string) string {
 	return sectionWithID(t, page, "more-agent-rules")
 }
 
-// rulesConfirm is the key the section's "Use it" sends back, from the
+// rulesConfirm is the key the section's the yes button sends back, from the
 // page's text (unescaped, so it may hold quotes).
 func rulesConfirm(t *testing.T, page string) string {
 	t.Helper()
@@ -107,14 +107,14 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 		t.Errorf("stale with script: %d, want 200", code)
 	}
 
-	// Removing it is looser: asked first, then Use it saves.
+	// Removing it is looser: asked first, then the yes button saves.
 	rm := levelRulesForm("2", "rule_remove.0", "1")
 	_, page = o.post("/w/acme/rules", rm)
 	if len(o.fl.savesMade()) != 2 {
-		t.Fatalf("removed before Use it")
+		t.Fatalf("removed before the yes button")
 	}
 	fold = agentRulesFold(t, page)
-	wantIn(t, "looser", fold, "Nothing is saved yet. This change is looser:", "Looser:", ">Use it<", `name="rule_remove.0" value="1" checked`)
+	wantIn(t, "looser", fold, "Agents stop getting this rule.", "Looser:", ">Remove it<", `name="rule_remove.0" value="1" checked`)
 	rm.Set("confirm", rulesConfirm(t, page))
 	code, page = o.post("/w/acme/rules", rm)
 	saves = o.fl.savesMade()
@@ -270,7 +270,7 @@ func TestLevelAgentRulesLockQuestion(t *testing.T) {
 	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("lock asked: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
-	wantIn(t, "confirm", page, ">Lock it<", "Keep it as it is", `id="more-agent-rules"`)
+	wantIn(t, "confirm", page, ">Lock it<", "Leave it open", `id="more-agent-rules"`)
 	f.Set("confirm", confirmOf(t, page))
 	code, page = o.post("/w/acme/rules", f)
 	saves := o.fl.savesMade()

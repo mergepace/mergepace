@@ -169,24 +169,24 @@ func TestPromptSuggestionShownAndApplied(t *testing.T) {
 }
 
 // An edit of a rule that is there asks "Looser:" and saves nothing until
-// Use it sends the lines back; one whose rule is gone can only be skipped.
+// the yes button sends the lines back; one whose rule is gone can only be skipped.
 func TestPromptSuggestionLooserAsksFirst(t *testing.T) {
 	t.Parallel()
 	app, press, mem, kept := promptSite(t, "admin", ruleEdit)
 	_, out := press(promptForm(kept[0].ID, promptApply))
 	m := regexp.MustCompile(`name="confirm" value="(Looser: .*?)"><button`).FindStringSubmatch(out)
 	st, _ := app.Settings.Get("acme/app")
-	if m == nil || !strings.Contains(out, "ui-looser") || !strings.Contains(out, ">Use it</button>") || st.AgentRules[0].Text != keepSmall.Text {
+	if m == nil || !strings.Contains(out, "ui-looser") || !strings.Contains(out, ">Change the rule</button>") || st.AgentRules[0].Text != keepSmall.Text {
 		t.Fatalf("no question, or saved before it (%q):\n%s", st.AgentRules[0].Text, out)
 	}
 	if got, _ := mem.state(kept[0].ID); got != helperuse.StateWaiting {
-		t.Fatalf("before Use it: %s", got)
+		t.Fatalf("before the yes button: %s", got)
 	}
 	if _, out = press(promptForm(kept[0].ID, promptApply, "confirm", "0123")); !strings.Contains(out, "ui-looser") {
 		t.Fatal("another confirmation was taken")
 	}
 	if _, out = press(promptForm(kept[0].ID, promptApply, "confirm", m[1])); !strings.Contains(out, promptApplied) {
-		t.Fatalf("Use it:\n%s", out)
+		t.Fatalf("the yes button:\n%s", out)
 	}
 	if st, _ = app.Settings.Get("acme/app"); st.AgentRules[0].Text != ruleEdit.Text || st.AgentRules[0].Title != ruleEdit.Title {
 		t.Fatalf("saved %+v", st.AgentRules)

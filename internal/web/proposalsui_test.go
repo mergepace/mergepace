@@ -170,8 +170,8 @@ func TestProposalApplyStricterSetting(t *testing.T) {
 }
 
 // A looser proposal is never applied without its "Looser:" confirmation:
-// Apply asks (Use it, Keep) and saves nothing; a confirmation for other
-// lines asks again; Use it with the lines shown saves it.
+// Apply asks (the yes button, Keep) and saves nothing; a confirmation for other
+// lines asks again; the yes button with the lines shown saves it.
 func TestProposalLooserAsksFirst(t *testing.T) {
 	t.Parallel()
 	app, press, _, mem, fl := proposalsSite(t, "admin")
@@ -182,14 +182,14 @@ func TestProposalLooserAsksFirst(t *testing.T) {
 	for _, confirm := range []string{"", "not-the-lines"} {
 		code, out := press(applyPath(p.ID), url.Values{"confirm": {confirm}})
 		if code != http.StatusOK || !strings.Contains(out, "Before you apply “More merges an hour”") || !strings.Contains(out, "Looser:") ||
-			!strings.Contains(out, ">Use it</button>") || !strings.Contains(out, ">Keep 30 an hour</a>") {
+			!strings.Contains(out, ">Allow more</button>") || !strings.Contains(out, ">Keep 30 an hour</a>") {
 			t.Fatalf("confirm %q: answered %d without the question:\n%s", confirm, code, out)
 		}
 		if got := settingSaves(fl, levels.MaxPerHour); len(got) != 0 {
-			t.Fatalf("confirm %q: saved %v before Use it", confirm, got)
+			t.Fatalf("confirm %q: saved %v before the yes button", confirm, got)
 		}
 		if st, _ := mem.state(p.ID); st != store.ProposalNew {
-			t.Fatalf("confirm %q: proposal %s before Use it", confirm, st)
+			t.Fatalf("confirm %q: proposal %s before the yes button", confirm, st)
 		}
 	}
 	_, out := press(applyPath(p.ID), nil)
@@ -199,13 +199,13 @@ func TestProposalLooserAsksFirst(t *testing.T) {
 	}
 	code, out := press(applyPath(p.ID), url.Values{"confirm": {m[1]}})
 	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 60 an hour") {
-		t.Fatalf("Use it answered %d:\n%s", code, out)
+		t.Fatalf("the yes button answered %d:\n%s", code, out)
 	}
 	if got := settingSaves(fl, levels.MaxPerHour); len(got) != 1 || got[0] != 60 {
-		t.Fatalf("saved %v after Use it, want 60", got)
+		t.Fatalf("saved %v after the yes button, want 60", got)
 	}
 	if st, _ := mem.state(p.ID); st != store.ProposalApplied {
-		t.Fatalf("proposal %s after Use it", st)
+		t.Fatalf("proposal %s after the yes button", st)
 	}
 }
 

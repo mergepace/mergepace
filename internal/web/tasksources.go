@@ -39,6 +39,7 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -986,14 +987,15 @@ func (v *plannerTasksView) LooserUI() *uiLooser {
 	if len(v.Looser) == 0 {
 		return nil
 	}
-	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", "action", plannerTasksAction, "v", v.Version, "confirm", v.Confirm, plannerTasksAction, v.Ask)
+	use := uiPostAction("", "/r/"+v.Repo+"/settings/merge", "action", plannerTasksAction, "v", v.Version, "confirm", v.Confirm, plannerTasksAction, v.Ask)
 	use.Primary, use.Target = true, "#rules-body"
+	say := looser.Of("tasks.planner_tasks")
 	if v.InPanel {
 		use.Target = "#panel"
 		back := repoPath(v.Repo) + "/tasks?open=trackers"
-		return uiLooserAsk("planner-tasks-looser", use, &uiAction{Label: "Cancel", Href: back}, v.Looser...)
+		return uiLooserAsk("planner-tasks-looser", use, &uiAction{Href: back}, v.Looser...).In(say)
 	}
-	return uiLooserAsk("planner-tasks-looser", use, &uiAction{Label: "Cancel", Href: "/r/" + v.Repo + "/rules#more-tasks"}, v.Looser...)
+	return uiLooserAsk("planner-tasks-looser", use, &uiAction{Href: "/r/" + v.Repo + "/rules#more-tasks"}, v.Looser...).In(say)
 }
 
 // plannerTasksPlaces are the places of cfg's sources that are on and that

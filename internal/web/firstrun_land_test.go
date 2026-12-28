@@ -102,7 +102,7 @@ func TestFirstRunLandsWithoutAnAgent(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || screenOf(body) != stepLand {
 		t.Fatalf("turn it on: %d\n%s", resp.StatusCode, body)
 	}
-	inOrder(t, body, `value="tests_pass" checked`, "Looser:", "with the label land although no agent claimed a task", ">Use it</button>", ">Not now</a>")
+	inOrder(t, body, `value="tests_pass" checked`, "Looser:", "with the label land although no agent claimed a task", ">Save the changes</button>", ">Not now</a>")
 	if n := len(filledButton.FindAllString(body, -1)); n != 1 {
 		t.Errorf("%d filled buttons with the question, want 1", n)
 	}

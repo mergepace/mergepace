@@ -507,9 +507,9 @@ func (s *Server) tokenPress(w http.ResponseWriter, r *http.Request) (repo string
 
 // applyTokenSuggestion is POST /r/{owner}/{name}/usage-suggestions/{id}/apply:
 // the change is made through the proposals' own paths (locks from above,
-// "Looser:" asked first, "Use it" to go on), and only when it was saved is
+// "Looser:" asked first, the yes button to go on), and only when it was saved is
 // the suggestion marked applied, so a change that fails or waits for
-// "Use it" leaves it waiting.
+// the yes button leaves it waiting.
 func (s *Server) applyTokenSuggestion(w http.ResponseWriter, r *http.Request) {
 	repo, sg, ok := s.tokenPress(w, r)
 	if !ok {

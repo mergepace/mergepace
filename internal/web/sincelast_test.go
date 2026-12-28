@@ -273,10 +273,10 @@ func TestSinceLastUndoLooserAsks(t *testing.T) {
 		t.Fatalf("undo: %d %s", code, loc)
 	}
 	if len(hl.savesMade()) != saves || perHourOwn(hl) != 2 {
-		t.Fatal("a looser undo saved before Use it")
+		t.Fatal("a looser undo saved before the yes button")
 	}
 	_, page = get(t, c, site+loc)
-	if !strings.Contains(page, undoPerHourLine) || !strings.Contains(page, ">Use it</button>") {
+	if !strings.Contains(page, undoPerHourLine) || !strings.Contains(page, ">Undo it</button>") {
 		t.Fatalf("no question:\n%s", page)
 	}
 

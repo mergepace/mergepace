@@ -9,9 +9,17 @@ Every detail is in [Changes and undo in detail](../reference/changes-in-detail.m
 
 ## Put a value back
 
-Admins press **Undo** on the newest change of a setting. If that makes
-anything looser, the page lists the "Looser:" lines first and saves only on
-**Use it**.
+Admins press **Undo** on the newest change of a setting. If that lets more
+through, one sentence says what will happen, with the exact lines under
+**Details**. Press **Undo it**, or **Leave it**: until you choose, the change
+stays on, and closing the panel says so.
+
+## Before a change that lets more through
+
+The same question comes before any change that lets agents do more, or with
+fewer checks. The first button names what it does, such as **Let agents
+merge** or **Remove it**, and the other one says what stays. Closing the
+panel there changes nothing.
 
 ## Since you were last here
 

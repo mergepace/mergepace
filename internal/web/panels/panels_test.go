@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -466,10 +467,10 @@ func TestLockedAndAsked(t *testing.T) {
 	if p.Looser == nil || !slices.Equal(p.Looser.Use.Fields, want) || p.Looser.Keep.Href != "/page?open=speed" {
 		t.Errorf("asked: %+v", p.Looser)
 	}
-	if p.Looser.Use.Label != "Use it" {
-		t.Errorf("the yes button says %q, want Use it", p.Looser.Use.Label)
+	if p.Looser.Use.Label != looser.Unnamed.Do {
+		t.Errorf("the yes button says %q, want the safe words", p.Looser.Use.Label)
 	}
-	named := Build(f, Look{Values: fakeValues{}, Page: testPage, Result: Result{Ask: []string{"More."}, Confirm: "key", UseLabel: "Let it read this document"}})
+	named := Build(f, Look{Values: fakeValues{}, Page: testPage, Result: Result{Ask: []string{"More."}, Confirm: "key", Say: looser.Question{Says: "It may read this.", Do: "Let it read this document", Keep: "Keep it"}}})
 	if named.Looser == nil || named.Looser.Use.Label != "Let it read this document" {
 		t.Errorf("a question with its own yes button: %+v", named.Looser)
 	}

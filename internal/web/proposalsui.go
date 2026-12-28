@@ -9,7 +9,7 @@ package web
 //   - Apply on a setting saves it at the repository's level through the
 //     settings API's own checks (checkLevelChange, then commitLevelChange):
 //     locks from above, "only stricter", the checks across settings, and
-//     "Looser:" asked first, with "Use it" and "Keep". It answers "Saved:
+//     "Looser:" asked first, with the yes button and "Keep". It answers "Saved:
 //     X → Y" with Undo (the Rules page's Undo, undoRules).
 //   - Apply on instructions sets the text of the role's instruction block:
 //     the repository's rule for that role alone, titled "For builders" (or
@@ -52,6 +52,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -156,10 +157,12 @@ type proposalUndo struct {
 }
 
 // proposalAsk is the "Looser:" question before a looser change is saved,
-// under Title: "Use it" sends Confirm back to Post, with Fields; Keep saves
+// under Title: the yes button sends Confirm back to Post, with Fields; Keep saves
 // nothing.
 type proposalAsk struct {
+	// Title says what the question is about, "" when Say does.
 	Title   string
+	Say     looser.Question
 	Post    string
 	Fields  []levelField
 	Lines   []string
@@ -543,7 +546,7 @@ func (s *Server) pressedProposal(w http.ResponseWriter, r *http.Request, repo st
 }
 
 // applyProposal is POST /r/{owner}/{name}/proposals/{id}/apply: Apply,
-// and "Use it" after a "Looser:" question (confirm). The admin check is
+// and the yes button after a "Looser:" question (confirm). The admin check is
 // made again here, whatever the page showed.
 func (s *Server) applyProposal(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.proposalPress(w, r)
@@ -654,11 +657,11 @@ func (s *Server) applySetting(ctx context.Context, r *http.Request, repo string,
 		current = nil
 	}
 	lines := proposalLooser(p, current, ck.allLooser())
-	// "Use it" sends back a key of the lines it was shown, so a change made
+	// the yes button sends back a key of the lines it was shown, so a change made
 	// meanwhile that changes them asks again rather than saving what
 	// wasn't shown.
 	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		return &proposalNote{Ask: &proposalAsk{Title: "Before you apply “" + p.Title + "”", Post: repoPath(repo) + "/proposals/" + strconv.FormatInt(p.ID, 10) + "/apply", Lines: lines, Confirm: key,
+		return &proposalNote{Ask: &proposalAsk{Title: "Before you apply “" + p.Title + "”", Say: looser.Of(string(d.Setting)), Post: repoPath(repo) + "/proposals/" + strconv.FormatInt(p.ID, 10) + "/apply", Lines: lines, Confirm: key,
 			Keep: "Keep " + settingWords(d, current)}}, http.StatusOK
 	}
 	if prob, _ := s.commitLevelChange(ctx, r, c, d, ck); prob != nil {
@@ -999,7 +1002,7 @@ func (s *Server) proposalAnswer(w http.ResponseWriter, r *http.Request, repo str
 		http.Error(w, note.Problem, code)
 	case note.Ask != nil:
 		http.Error(w, strings.Join(append([]string{"Nothing was saved: this makes a rule looser."}, note.Ask.Lines...), " ")+
-			" To use it anyway, press Apply on the repository's page and then Use it.", http.StatusConflict)
+			" To use it anyway, press Apply on the repository's page and confirm it there.", http.StatusConflict)
 	default:
 		http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
 	}

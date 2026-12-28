@@ -212,20 +212,20 @@ func TestCustomizeAlertsLine(t *testing.T) {
 			t.Errorf("alerts line: missing %q", want)
 		}
 	}
-	// Removing it is looser: asked first, nothing saved; "Use it" saves.
+	// Removing it is looser: asked first, nothing saved; the yes button saves.
 	_, b = postCustomize(t, c, srv.URL, v, "remove:"+n)
 	if !strings.Contains(b, "Looser: line "+n+" &#34;Security alert open&#34;") {
 		t.Fatalf("removed alerts line not looser:\n%s", b)
 	}
 	v = customizeFields(t, b)
 	resp, b := postCustomize(t, c, srv.URL, v, "save")
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Nothing is saved yet.") || !strings.Contains(b, "Looser:") || !strings.Contains(b, `value="save">Use it</button>`) {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Looser:") || !strings.Contains(b, `value="save">Ask for less</button>`) {
 		t.Fatalf("looser save: %d\n%s", resp.StatusCode, b)
 	}
 	if savedMerge(app) != nil {
-		t.Fatal("saved looser rules without Use it")
+		t.Fatal("saved looser rules without the yes button")
 	}
-	// "Use it" with other lines saves nothing either.
+	// the yes button with other lines saves nothing either.
 	w := customizeFields(t, b)
 	w.Set("confirm", "Looser: something else")
 	if resp, _ := postCustomize(t, c, srv.URL, w, "save"); resp.StatusCode != http.StatusConflict || savedMerge(app) != nil {
@@ -233,7 +233,7 @@ func TestCustomizeAlertsLine(t *testing.T) {
 	}
 	resp, _ = postCustomize(t, c, srv.URL, customizeFields(t, b), "save")
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("Use it: %d", resp.StatusCode)
+		t.Fatalf("the yes button: %d", resp.StatusCode)
 	}
 	if got := savedMerge(app); got == nil || len(got.Rules) != len(mergerule.Default().Rules)-1 {
 		t.Fatalf("saved %+v", got)
@@ -751,7 +751,7 @@ func TestCustomizeEveryLooserLine(t *testing.T) {
 	v.Set("n", "1") // only the tests line
 	v.Set("default_then", mergerule.AgentMerges)
 	resp, b := postCustomize(t, c, srv.URL, v, "save")
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Nothing is saved yet.") || !strings.Contains(b, "Looser:") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Looser:") {
 		t.Fatalf("looser save: %d\n%s", resp.StatusCode, b)
 	}
 	for _, want := range []string{
@@ -767,7 +767,7 @@ func TestCustomizeEveryLooserLine(t *testing.T) {
 		t.Error("a line that gets looser is listed only as removed")
 	}
 	if got := savedMerge(app); got == nil || len(got.Rules) != len(p.Rules) {
-		t.Fatalf("saved looser rules without Use it: %+v", got)
+		t.Fatalf("saved looser rules without the yes button: %+v", got)
 	}
 }
 

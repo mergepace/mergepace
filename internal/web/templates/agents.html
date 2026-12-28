@@ -445,12 +445,12 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <p class="hint">Put it on your side, then press Test on this row.</p>
 </div>{{end}}
 
-{{/* What the Change form's Save answers in the form when it saved nothing (launchers.go connAsk): what to fix, or the "Looser:" lines with Use it and Keep it as it is. */}}
+{{/* What the Change form's Save answers in the form when it saved nothing (launchers.go connAsk): what to fix, or the "Looser:" lines folded under one sentence, with its two buttons. */}}
 {{define "connask"}}{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}{{with .Again}}<p class="hint">{{.}}</p>{{end}}
 {{if .Looser}}<div class="card" role="status">
-  <p><strong>Before you save</strong></p>
-  <ul>{{range .Looser}}<li><strong>Looser:</strong> {{.}}</li>{{end}}</ul>
-  <p class="actions"><button type="submit" name="confirm" value="{{.Confirm}}" class="primary">Use it</button> <button type="submit" formmethod="get" formaction="/r/{{.Repo}}/agents/launcher-change" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.ID}}" hx-target="#change-body-{{.ID}}" hx-swap="innerHTML">Keep it as it is</button></p>
+  <p><strong>{{.Say.Says}}</strong></p>
+  <details class="ui-fold"><summary>Details</summary><ul>{{range .Looser}}<li><strong>Looser:</strong> {{.}}</li>{{end}}</ul></details>
+  <p class="actions"><button type="submit" name="confirm" value="{{.Confirm}}" class="primary">{{.Say.Do}}</button> <button type="submit" formmethod="get" formaction="/r/{{.Repo}}/agents/launcher-change" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.ID}}" hx-target="#change-body-{{.ID}}" hx-swap="innerHTML">{{.Say.Keep}}</button></p>
 </div>{{end}}{{end}}
 
 {{/* "Use for this repository"'s confirm step (launchers_rebind.go, #56): what it does, a new token when its kind takes one, and the button; or what to fix. */}}

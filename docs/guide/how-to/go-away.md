@@ -27,7 +27,7 @@ ask again until away mode ends.
 
 Nothing you ticked is undone for you. When away mode ends, each admin gets
 one notification, "You're back. Looser: …", and the repository's pages show
-the same question. Press **Use it** to resume new work or let agents merge
+the same question. Press **Go back to before** to resume new work or let agents merge
 again; the lines say what gets looser first. Until you press it, the pause
 or mode stays as it is.
 

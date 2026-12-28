@@ -205,7 +205,7 @@ func TestAgentRulesAddEditRemove(t *testing.T) {
 		}
 	}
 	// Edit the rule (at 1) and the reference's title.
-	// Editing a rule asks first ("Looser:"), as at the levels; Use it saves.
+	// Editing a rule asks first ("Looser:"), as at the levels; the yes button saves.
 	ed := url.Values{"action": {"save"}, "rule_title.1": {"Small pull requests"}, "rule_text.1": {"Keep each change small."},
 		"rule_title.0": {"Tests with code"}, "rule_text.0": {"Always."}, "ref_title.0": {"Engineering handbook"}}
 	sec = agentRulesPost(t, c, srv.URL, ed)
@@ -222,7 +222,7 @@ func TestAgentRulesAddEditRemove(t *testing.T) {
 		t.Fatalf("after edit: %+v %+v", st.AgentRules, st.AgentReferences)
 	}
 	// Remove both; the principle stays. Removing a rule asks first
-	// ("Looser:"), and Use it saves.
+	// ("Looser:"), and the yes button saves.
 	rm := url.Values{"action": {"save"}, "rule_remove.1": {"1"}, "ref_remove.0": {"1"}}
 	sec = agentRulesPost(t, c, srv.URL, rm)
 	confirm := regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindStringSubmatch(sec)
@@ -668,8 +668,8 @@ func TestAgentRulesServerReferencesByOwnerID(t *testing.T) {
 }
 
 // A save that makes anything looser asks first; with script the "Looser:"
-// card and its Use it come back in a 200 (htmx shows nothing else), and
-// Use it saves. (Not parallel: it swaps agentRulesLooser.)
+// card and its the yes button come back in a 200 (htmx shows nothing else), and
+// the yes button saves. (Not parallel: it swaps agentRulesLooser.)
 func TestAgentRulesLooserAsksWithScript(t *testing.T) {
 	was := agentRulesLooser
 	t.Cleanup(func() { agentRulesLooser = was })
@@ -686,13 +686,14 @@ func TestAgentRulesLooserAsksWithScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_remove.0": {"1"}})
-	if !strings.Contains(sec, "Looser: Keep it small is removed.") || !strings.Contains(sec, ">Use it</button>") {
+	inOrder(t, sec, "Agents stop getting this rule.", ">Remove it</button>", ">Keep the rule</a>")
+	if !strings.Contains(sec, "Looser: Keep it small is removed.") || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser card:\n%s", sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentRules) != 1 {
-		t.Fatalf("saved before Use it: %+v", got.AgentRules)
+		t.Fatalf("saved before the yes button: %+v", got.AgentRules)
 	}
-	// Use it sends the same change.
+	// the yes button sends the same change.
 	if !strings.Contains(sec, `name="rule_remove.0" value="1"`) {
 		t.Fatalf("the change is lost:\n%s", sec)
 	}
@@ -703,7 +704,7 @@ func TestAgentRulesLooserAsksWithScript(t *testing.T) {
 	}
 	sec = agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_remove.0": {"1"}, "confirm": {confirm[1]}, "v": {v[1]}})
 	if !strings.Contains(sec, "Saved: ") {
-		t.Fatalf("Use it:\n%s", sec)
+		t.Fatalf("the yes button:\n%s", sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentRules) != 0 {
 		t.Fatalf("not saved: %+v", got.AgentRules)
@@ -711,7 +712,7 @@ func TestAgentRulesLooserAsksWithScript(t *testing.T) {
 }
 
 // Removing a plain rule asks first with the same "Looser:" line a move
-// between levels shows; nothing is saved until Use it.
+// between levels shows; nothing is saved until the yes button.
 func TestAgentRulesPlainRuleRemovalSaysLooser(t *testing.T) {
 	t.Parallel()
 	srv, app, _, _, c := undoSite(t)
@@ -722,16 +723,16 @@ func TestAgentRulesPlainRuleRemovalSaysLooser(t *testing.T) {
 	}
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_remove.0": {"1"}})
 	want := html.EscapeString(settings.RulesNotSentLine("this repository", []string{"Keep it small"}))
-	if !strings.Contains(sec, want) || !strings.Contains(sec, ">Use it</button>") {
+	if !strings.Contains(sec, want) || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser line %q:\n%s", want, sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentRules) != 1 {
-		t.Fatalf("saved before Use it: %+v", got.AgentRules)
+		t.Fatalf("saved before the yes button: %+v", got.AgentRules)
 	}
 }
 
 // Editing a rule's text asks first, as the same edit at an organization
-// does (levels.SettingLooser): one line, nothing saved until Use it. Editing
+// does (levels.SettingLooser): one line, nothing saved until the yes button. Editing
 // nothing, or only adding a rule, asks nothing.
 func TestAgentRulesEditSaysLooserLikeLevels(t *testing.T) {
 	t.Parallel()
@@ -754,11 +755,11 @@ func TestAgentRulesEditSaysLooserLikeLevels(t *testing.T) {
 		t.Fatalf("the words differ: levels %q, repository %q", lines[0], want)
 	}
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_text.0": {"Smaller."}})
-	if !strings.Contains(sec, html.EscapeString(want)) || !strings.Contains(sec, ">Use it</button>") {
+	if !strings.Contains(sec, html.EscapeString(want)) || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser line %q:\n%s", want, sec)
 	}
 	if got := agentSaved(t, app); got.AgentRules[0].Text != "Small." {
-		t.Fatalf("saved before Use it: %+v", got.AgentRules)
+		t.Fatalf("saved before the yes button: %+v", got.AgentRules)
 	}
 	// Posting the rule as it is, with a rule added, asks nothing.
 	sec = agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_text.0": {"Small."}, "new_title": {"Another"}, "new_text": {"More."}})
@@ -780,11 +781,11 @@ func TestAgentRulesRemoveAndAddSaysLooser(t *testing.T) {
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_remove.0": {"1"},
 		"new_title": {"Be brief"}, "new_text": {"Brief."}})
 	want := html.EscapeString(settings.RulesNotSentLine("this repository", []string{"Be kind"}))
-	if !strings.Contains(sec, want) || !strings.Contains(sec, ">Use it</button>") {
+	if !strings.Contains(sec, want) || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser line %q:\n%s", want, sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentRules) != 1 || got.AgentRules[0].Title != "Be kind" {
-		t.Fatalf("saved before Use it: %+v", got.AgentRules)
+		t.Fatalf("saved before the yes button: %+v", got.AgentRules)
 	}
 }
 
@@ -902,7 +903,7 @@ func TestAgentRulesStarterOnly(t *testing.T) {
 }
 
 // Removing a reference asks first with the same "Looser:" line a move between
-// levels shows, saves nothing until Use it; editing only its title asks
+// levels shows, saves nothing until the yes button; editing only its title asks
 // nothing.
 func TestAgentRulesReferenceRemovalSaysLooser(t *testing.T) {
 	t.Parallel()
@@ -917,11 +918,12 @@ func TestAgentRulesReferenceRemovalSaysLooser(t *testing.T) {
 	rm := url.Values{"action": {"save"}, "ref_remove.0": {"1"}}
 	sec := agentRulesPost(t, c, srv.URL, rm)
 	want := html.EscapeString(settings.ReferencesNotSentLine("this repository", []string{"Handbook v2"}))
-	if !strings.Contains(sec, want) || !strings.Contains(sec, ">Use it</button>") {
+	inOrder(t, sec, "Agents stop getting this document.", ">Remove it</button>", ">Keep the document</a>")
+	if !strings.Contains(sec, want) || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser line %q:\n%s", want, sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentReferences) != 1 {
-		t.Fatalf("saved before Use it: %+v", got.AgentReferences)
+		t.Fatalf("saved before the yes button: %+v", got.AgentReferences)
 	}
 	confirm := regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindStringSubmatch(sec)
 	v := agentRulesVersionField.FindStringSubmatch(sec)
@@ -931,7 +933,7 @@ func TestAgentRulesReferenceRemovalSaysLooser(t *testing.T) {
 	rm.Set("confirm", html.UnescapeString(confirm[1]))
 	rm.Set("v", v[1])
 	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved: ") {
-		t.Fatalf("Use it:\n%s", sec)
+		t.Fatalf("the yes button:\n%s", sec)
 	}
 	if got := agentSaved(t, app); len(got.AgentReferences) != 0 {
 		t.Fatalf("not saved: %+v", got.AgentReferences)

@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/quiethours"
@@ -34,7 +35,7 @@ import (
 
 const panelStale = "Nothing was saved: this changed since you opened it. Here it is as it is now. Choose again if you still want to change it."
 
-// panelPost is a panel's POST: Save, Turn off, Use it and Undo. mux draws the
+// panelPost is a panel's POST: Save, Turn off, the yes button and Undo. mux draws the
 // whole page for a browser without script.
 func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +106,10 @@ type panelSave struct {
 	// job is the connection that gets the panel's job, or loses it again, in
 	// this save; nil for none (agentspage.go).
 	job *jobChange
+	// loose are what gets looser in this save, for its question's words;
+	// undoing says it puts an earlier save back.
+	loose   []looser.Question
+	undoing bool
 	// also are the lines about what goes with a value given up and the panel
 	// doesn't show (panels.AlsoGoes).
 	also []string
@@ -252,11 +257,7 @@ func (p *panelSave) below(set levels.Setting) (panels.Result, int) {
 	case prob != nil:
 		return refusedPanel(prob.code, prob.detail)
 	case ask != nil:
-		res := panels.Result{Ask: ask.Lines, Confirm: ask.Fields[len(ask.Fields)-1].Value, Posted: form}
-		if !ask.Looser {
-			res.AskTitle = "Nothing is saved yet:"
-		}
-		return res, http.StatusOK
+		return panels.Result{Ask: ask.Lines, Say: ask.Say, Confirm: ask.Fields[len(ask.Fields)-1].Value, Posted: form}, http.StatusOK
 	case done == "":
 		return panels.Result{Note: levelUnchanged}, http.StatusOK
 	}
@@ -283,6 +284,9 @@ func (p *panelSave) save(changes []panels.Change, said string) (panels.Result, i
 			return refusedPanel(prob.code, prob.detail)
 		}
 		cks, lines = append(cks, more...), addLines(lines, l)
+		if len(l) > 0 {
+			p.loose = append(p.loose, p.inWords(ch))
+		}
 	}
 	if p.alone = p.aloneAfter(cks, kept); p.alone.Line != "" {
 		p.also, lines = append(p.also, p.alone.Line), append(lines, p.alone.Line)
@@ -318,23 +322,32 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		if problem != "" {
 			return refusedPanel(http.StatusUnprocessableEntity, problem)
 		}
-		lines = addLines(lines, p.rowLooser(p.st, next, kept))
+		more := p.rowLooser(p.st, next, kept)
+		lines = addLines(lines, more)
+		for _, ch := range kept {
+			if len(more) > 0 {
+				p.loose = append(p.loose, p.inWords(ch))
+			}
+		}
 	}
 	if p.job != nil {
-		lines = addLines(lines, p.job.lines())
+		if more := p.job.lines(); len(more) > 0 {
+			lines = addLines(lines, more)
+			p.loose = append(p.loose, looser.Of(looser.Job))
+		}
 		asked = append(asked, whoField+"="+p.job.was.ID+" "+connVersion(p.job.was, false))
 	}
 	if len(lines) > 0 {
 		key := undoKey(append(slices.Clone(lines), asked...))
 		if p.r.PostFormValue(panels.ConfirmField) != key {
-			res := panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}
-			if !slices.ContainsFunc(lines, func(l string) bool { return !slices.Contains(p.also, l) }) {
-				res.AskTitle = "Nothing is saved yet:"
+			say := looser.Join(p.loose...)
+			if p.undoing {
+				say = say.Undo()
 			}
 			if p.alone.Line != "" {
-				res.UseLabel, res.Fix = saveAnyway, p.alone.Fix
+				say = looser.Of(looser.Alone)
 			}
-			return res, http.StatusOK
+			return panels.Result{Ask: lines, Say: say, Fix: p.alone.Fix, Confirm: key, Posted: p.r.PostForm}, http.StatusOK
 		}
 	}
 	undo := url.Values{}
@@ -395,6 +408,18 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		undo.Set(undoJob+p.job.was.ID, "1")
 	}
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
+}
+
+// inWords is the question of ch alone, in plain words.
+func (p *panelSave) inWords(ch panels.Change) looser.Question {
+	if ch.Setting == levels.Merge {
+		was, ok1 := p.Value(string(levels.Merge)).V.(mergerule.Policy)
+		now, ok2 := ch.Value.(mergerule.Policy)
+		if ok1 && ok2 {
+			return looser.Merge(was, now)
+		}
+	}
+	return looser.Of(cmp.Or(string(ch.Setting), ch.Key))
 }
 
 // undoWhole goes before a setting kept with the repository (settings at levels
@@ -1057,6 +1082,7 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 	if err != nil {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)
 	}
+	p.undoing = true
 	var cks []*checkedChange
 	var lines []string
 	var kept []panels.Change
@@ -1087,6 +1113,9 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 				return panels.Result{Problem: "Nothing was undone: " + prob.detail}, prob.code
 			}
 			cks, lines = append(cks, ck), addLines(lines, l)
+			if len(l) > 0 {
+				p.loose = append(p.loose, p.inWords(panels.Change{Setting: d.Setting, Value: change.Value}))
+			}
 			if p.f.ID == "changes" { // "Try changes" saved its ranges in the same save (#960)
 				if extra := undoCompanion(p.ctx, p.s, p.c, d.Setting, version); extra != nil {
 					cks = append(cks, extra)

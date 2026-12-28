@@ -66,7 +66,7 @@ func TestAnswerLinesFailClosed(t *testing.T) {
 	}
 }
 
-// Every "Use it" form (Settings, the mode, the brake, the admin bypass)
+// Every the yes button form (Settings, the mode, the brake, the admin bypass)
 // reads confirm through postedConfirm, so lines a browser sends back with
 // "\r\n" still match, and other lines still don't.
 func TestPostedConfirmTakesCRLF(t *testing.T) {

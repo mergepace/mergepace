@@ -143,7 +143,7 @@ Two buttons take back a number you set here:
 
 - On a row that says **Changed here**, **Use the workspace value** removes this
   repository's own number, so the workspace's applies. If that makes things looser, it lists the
-  "Looser: …" lines first and saves only when you press **Use it**.
+  "Looser: …" lines first and saves only when you confirm.
 - If you had set a number here and the workspace then took it over, the row says
   "This repository's own value (…) is kept but doesn't apply while … locks
   this. It applies again if they unlock." **Use the locked value and forget
@@ -155,7 +155,7 @@ Making a limit lower saves at once and says, for example, "Saved: Most agents
 at once 10 → 8", with **Undo**. Fewest can never be above Most: lowering Most
 lowers Fewest with it, and the line says so. Making a limit higher, or going
 to a bigger size, lists every line that gets looser ("Looser: …") and saves
-only when you press **Use it**; **Keep** leaves things as they are. Undo
+only when you confirm; **Keep** leaves things as they are. Undo
 asks the same way when it would loosen. Changing any of this needs admin
 access to the repository; others see the numbers.
 

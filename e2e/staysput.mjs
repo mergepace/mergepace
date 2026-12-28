@@ -117,7 +117,7 @@ for (const width of [390, 1280]) {
   await site.waitForSelector('#panel[data-panel="limits"]');
   await press(async () => { await site.locator('#panel input[name=review_rounds][value="5"]').check(); await site.locator("#panel .mp-panel-actions button", { hasText: "Save" }).click(); });
   check(await site.evaluate(() => document.querySelector("#panel .ui-looser")?.contains(document.activeElement)), "Panel: the question isn't read out (no focus)");
-  await press(() => site.locator("#panel .ui-looser button", { hasText: "Use it" }).click());
+  await press(() => site.locator("#panel .ui-looser button", { hasText: "Allow more" }).click());
   check(await site.locator('#panel input[name=review_rounds][value="5"]').isChecked(), "Panel: the choice saved isn't picked");
   check(await row.locator(".mp-feature-value").textContent() === "1 changed", `Panel: the row behind says ${await row.locator(".mp-feature-value").textContent()}`);
   check(await inPanel(), "Panel: the keyboard left it after a save");

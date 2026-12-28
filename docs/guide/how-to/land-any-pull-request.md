@@ -9,7 +9,7 @@ pull request is ready, and Mergepace merges it once your rules allow it.
 1. Install Mergepace on the repository. On **Connect your first agent**,
    press **My agents already open pull requests**.
 2. Pick **Careful**, **Balanced** or **Fast**, then **Turn it on**.
-3. Read what gets looser, then press **Use it**.
+3. Read what changes, then press the button that says it.
 
 This saves your choice, makes the label `land` on GitHub, and lets Mergepace
 merge. You're then on **Today**. Only an admin of the repository can do it.

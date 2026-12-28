@@ -383,7 +383,7 @@ func TestDocumentMustBeRead(t *testing.T) {
 		t.Fatalf("turning it off didn't ask:\n%s", body)
 	}
 	if body = p.raw(http.MethodPost, "/rules/agent-rules", rawForm(panelUseIt(body))); agentSaved(t, p.app).AgentReferences[0].MustRead {
-		t.Fatalf("Use it saved nothing:\n%s", body)
+		t.Fatalf("the yes button saved nothing:\n%s", body)
 	}
 	// Removed, Undo puts it back as it was.
 	path, remove := panelButton(t, p.open(id), "Remove it")

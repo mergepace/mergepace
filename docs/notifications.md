@@ -212,7 +212,7 @@ nothing gets looser until an admin changes it. It
 comes once, however many Mergepace servers run, to the admins who look at
 the repository within 7 days of the end. Its button, **See what gets
 looser**, opens the repository's page, where the same lines wait under
-"Looser:" with **Use it**. Only pressing **Use it** resumes new work or
+"Looser:" with **Go back to before**. Only pressing it resumes new work or
 lets agents merge again.
 
 ## The status issue on GitHub

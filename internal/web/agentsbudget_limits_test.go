@@ -76,7 +76,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 }
 
 // Lowering saves at once with Saved and Undo, in the same stored setting
-// Rules reads; raising asks "Looser:" first and saves on Use it.
+// Rules reads; raising asks "Looser:" first and saves on the yes button.
 func TestMoreLimitsSaveLowerAndRaise(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
@@ -102,17 +102,17 @@ func TestMoreLimitsSaveLowerAndRaise(t *testing.T) {
 		t.Fatalf("raise: %d\n%s", code, b)
 	}
 	if got := u.app.Settings.For("acme/app").PlannerDaily; got != 3 {
-		t.Fatalf("saved before Use it: %d", got)
+		t.Fatalf("saved before the yes button: %d", got)
 	}
 	// A stale version saves nothing.
 	if code, b = u.postLimits(url.Values{"planner_daily": {"10"}, "confirm": {"1"}, "v": {"0000"}}, false); code != http.StatusConflict || !strings.Contains(b, "Nothing was saved") {
 		t.Fatalf("stale: %d", code)
 	}
 	if code, _ = u.postLimits(url.Values{"planner_daily": {"10"}, "confirm": {"1"}, "v": {u.limitsVersion()}}, false); code != http.StatusOK {
-		t.Fatalf("Use it: %d", code)
+		t.Fatalf("the yes button: %d", code)
 	}
 	if got := u.app.Settings.For("acme/app").PlannerDaily; got != 10 {
-		t.Fatalf("Use it saved %d", got)
+		t.Fatalf("the yes button saved %d", got)
 	}
 	// Each of the other three saves its own setting.
 	for key, check := range map[string]func(settings.Settings) int{
@@ -176,13 +176,13 @@ func TestMoreLimitsMergesKeepRulesInherited(t *testing.T) {
 	if cfg, err = u.app.repoConfigSaved(ctx, "acme/app"); err != nil || cfg.Merge.Default != people(2).Default || cfg.Merge.MergesPerHour() != 5 {
 		t.Fatalf("after a change above: %+v, %d an hour, %v", cfg.Merge.Default, cfg.Merge.MergesPerHour(), err)
 	}
-	// Raising asks "Looser:" in the limit's own words, and saves on Use it.
+	// Raising asks "Looser:" in the limit's own words, and saves on the yes button.
 	code, b = u.postLimits(url.Values{"merges_per_hour": {"8"}, "v": {u.limitsVersion()}}, true)
 	if code != http.StatusOK || !strings.Contains(b, "Looser: up to 8 merges an hour, instead of 5.") {
 		t.Fatalf("raise: %d\n%s", code, b)
 	}
 	if got := fl.level(apiRepo).Level.Settings[levels.MaxPerHour].Value; got != 5 {
-		t.Fatalf("saved before Use it: %v", got)
+		t.Fatalf("saved before the yes button: %v", got)
 	}
 	key := fieldAfter(b, `name="confirm" value="`, `"`)
 	if code, b = u.postLimits(url.Values{"merges_per_hour": {"8"}, "confirm": {key}, "v": {u.limitsVersion()}}, true); code != http.StatusOK || fl.level(apiRepo).Level.Settings[levels.MaxPerHour].Value != 8 {

@@ -114,7 +114,7 @@ working in a repository here is told, for any agent tool. It works like
 **House rules** on a repository's **Knowledge** page ([Rules for agents](../../agent-rules.md#writing-them-on-the-rules-page)):
 
 - **From above** lists the rules agents get first, read only, each marked with where it comes from, such as "from this server". When no workspace or repository rules are set, it says "Only the starter rules apply here", with **Add rules here**.
-- Under **Rules set for workspace acme** the workspace's admins add a rule (a title and its text), edit one, or tick **Remove this rule**, then press **Save**. **Discard** puts the section back as saved. Taking a rule off or changing one lists what gets looser first, and saves only when you press **Use it**.
+- Under **Rules set for workspace acme** the workspace's admins add a rule (a title and its text), edit one, or tick **Remove this rule**, then press **Save**. **Discard** puts the section back as saved. Taking a rule off or changing one lists what gets looser first, and saves only when you confirm.
 - Once rules are set here, the section asks **Can repositories in acme add their own rules for agents?** Pick one, then press the button under it. It lists what changes first, as for any other rule, and saves when you press **Lock it** or **Unlock it**. It needs rules set here first: with none, there is no question.
 - The workspace holds at most 10 rules, as each repository does, 2,000 characters each and 4,000 in all; a save over a limit is refused with what to shorten.
 - When this server locked rules, the section says so ("nothing new can be added here …"), and the rules set here before the lock show as text, with only **Remove this rule**. Changing one is refused: "acme locked rules: you can remove this block, not change it."
@@ -140,7 +140,7 @@ Everyone else sees the same values and can't save them.
    **Save**.
 
 - If the change is the same or stricter, it saves at once and says what changed, for example "Saved: Agents take tasks: Agents take tasks and merge → Watch only", with **Undo**.
-- If anything gets looser, nothing is saved yet. The page lists every line that gets looser, starting "Looser:". **Use it** saves; **Keep** leaves it as it is.
+- If anything gets looser, nothing is saved yet. The page lists every line that gets looser, starting "Looser:". The button that names the change saves it; the other one leaves it as it is.
 - **Use Mergepace's own value** removes the value set here, so the server's applies again.
 
 ## With several connected accounts
@@ -160,7 +160,7 @@ When an account is disconnected or moved to another workspace, its repositories 
 
 1. Open the row.
 2. Under **Can repositories change it?**, pick **Repositories may change this**, **Only stricter in repositories** (offered where there is a stricter direction) or **Set by the workspace**, and press **Save**.
-3. The page lists what the change does first, for example which repositories stop using their own value. Press **Lock it**, **Unlock it** or **Use it** to save it, or **Keep it as it is**.
+3. The page lists what the change does first, for example which repositories stop using their own value. Press **Lock it**, **Unlock it** or **Allow only stricter** to save it, or the other button to leave it as it is.
 
 If something changed while the question was open, nothing is saved: the page shows the question again, as it is now.
 
@@ -182,7 +182,7 @@ repository aren't here.
 Each limit has the same labels as a rule and changes the same way:
 
 - A lower limit, or a new budget, saves at once and says what changed, for example "Saved: Agents at once: Most 8 · fewest 1 → Most 6 · fewest 1", with **Undo**.
-- A higher limit, a bigger size, **Only tell me** and removing a budget ask "Looser:" first and save only on **Use it**. So does an **Undo** that raises a limit.
+- A higher limit, a bigger size, **Only tell me** and removing a budget ask "Looser:" first and save only when you confirm. So does an **Undo** that raises a limit.
 - **Can repositories change it?** and **Use Mergepace's own value** work as for
   the rules. Every change shows in **Recent changes** (**Workspace › Download
   everything**).

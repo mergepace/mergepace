@@ -178,7 +178,7 @@ func TestModeKeptBySettings(t *testing.T) {
 }
 
 // On Merging (its panel posts to /mode): an admin picks a mode; stricter saves at once, looser
-// shows "Looser:" first and saves only with "Use it"; others can't; keys
+// shows "Looser:" first and saves only with the yes button; others can't; keys
 // can't; Watch only is refused while GitHub requires the check.
 func TestModePage(t *testing.T) {
 	t.Parallel()
@@ -233,7 +233,7 @@ func TestModePage(t *testing.T) {
 	if _, _, b := panelHX(t, c, srv.URL, http.MethodGet, "/r/acme/app/panel/enforce", nil); !strings.Contains(html.UnescapeString(b), "Mergepace is only watching: this check holds no merge until you let it work.") {
 		t.Fatalf("the Enforce panel doesn't say the check won't hold merges:\n%s", b)
 	}
-	// Looser: nothing saved until "Use it".
+	// Looser: nothing saved until the yes button.
 	code, b := post(url.Values{"mode": {"full"}}, "")
 	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, `class="ui-looser"`) || !strings.Contains(b, `data-panel="who"`) ||
 		!strings.Contains(b, "Looser: Mergepace will hand out tasks") || !strings.Contains(b, "Looser: Mergepace and agents will merge") {
@@ -244,7 +244,7 @@ func TestModePage(t *testing.T) {
 		t.Fatalf("confirmed other lines: %d %s", code, mode())
 	}
 	if code, _ := post(url.Values{"mode": {"full"}, "confirm": {looserKey(lines)}}, ""); code != http.StatusSeeOther || mode() != settings.ModeFull {
-		t.Fatalf("Use it: %d %s", code, mode())
+		t.Fatalf("the yes button: %d %s", code, mode())
 	}
 	evs := kindEvents(app, events.ModeChanged)
 	if len(evs) != 2 || evs[0].Detail != "full watch_only" || evs[1].Detail != "watch_only full" || evs[1].Agent != "octo" {
@@ -298,7 +298,7 @@ func TestTurnOnMode(t *testing.T) {
 	}
 }
 
-// Turn on, on Today, asks there and changes nothing until Use it; the
+// Turn on, on Today, asks there and changes nothing until the yes button; the
 // answer says what Mergepace does now, with Undo, and the item is gone.
 func TestTurnOnFromToday(t *testing.T) {
 	t.Parallel()
@@ -323,17 +323,17 @@ func TestTurnOnFromToday(t *testing.T) {
 	}
 
 	ask := press(url.Values{"mode": {settings.ModeFull}})
-	inOrder(t, ask, `data-focus`, "Nothing is changed yet.", "Looser: Mergepace will hand out tasks", "Looser: Mergepace and agents will merge",
-		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="full"`, "Use it", "data-said-close>Cancel</a>", "Watching only", "Turn on")
+	inOrder(t, ask, `data-focus`, "Mergepace will do more by itself.", "Looser: Mergepace will hand out tasks", "Looser: Mergepace and agents will merge",
+		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="full"`, "Let it do more", "data-said-close>Keep it as it is</a>", "Watching only", "Turn on")
 	if mode() != settings.ModeWatch {
-		t.Fatal("changed before Use it")
+		t.Fatal("changed before the yes button")
 	}
 	lines := settings.ModeLooser(settings.ModeWatch, settings.ModeFull)
 	done := press(url.Values{"mode": {settings.ModeFull}, "confirm": {looserKey(lines)}})
 	inOrder(t, done, "Saved. Mergepace hands out tasks, starts agents and merges what the merge rules allow.",
 		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="watch_only"`, "Undo</button>")
 	if mode() != settings.ModeFull || strings.Contains(done, "Watching only") || strings.Contains(done, "Watch only") {
-		t.Fatalf("Use it: mode %s, and the cards still say Watch only:\n%s", mode(), done)
+		t.Fatalf("the yes button: mode %s, and the cards still say Watch only:\n%s", mode(), done)
 	}
 
 	// Why nothing changed is said there too.

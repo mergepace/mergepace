@@ -37,11 +37,11 @@ type settingsForm struct {
 	// (admins only; empty otherwise).
 	APIUse string
 	// Looser are the "Looser:" lines of a save that wasn't made yet: the
-	// page shows them first, with "Use it" (which sends Confirm back) and
+	// page shows them first, with the yes button (which sends Confirm back) and
 	// "Cancel" (launch design, "The question label").
 	Looser  []string
 	Confirm string
-	// ConfirmAction is the action "Use it" sends: "save" or "reset".
+	// ConfirmAction is the action the yes button sends: "save" or "reset".
 	ConfirmAction string
 	// FocusSlots are the focus order's pickers, one for each label picked
 	// and one more to add the next (at most config.MaxFocus).

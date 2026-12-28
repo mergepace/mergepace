@@ -18,8 +18,7 @@ under **Changed less often** in the panel it belongs to.
   statuses you trust and the settings file.
 
 A panel saves only what you changed in it, and offers **Undo**. A change that
-lets more merge is listed first, starting "Looser:", and nothing is saved until
-you press **Use it**. How many agents work at once, and when, is set on the
+lets more merge is listed first, starting "Looser:", and nothing is saved until you confirm. How many agents work at once, and when, is set on the
 **Agents** page, under **How much**.
 
 The repository's [mode](modes.md) comes first: in **Watch only** nothing
@@ -39,7 +38,7 @@ picked. An answer that only gets stricter saves at once, with **Undo** (see
 [Undo the last save](#undo-the-last-save)). An answer that makes merging looser
 in any way (a rule line, the reviewer settings or "Merges an hour") saves
 nothing yet: the panel first lists **every** line that gets looser, under
-**Looser:** (never only the strictest), and saves on **Use it**. When Mergepace
+**Looser:** (never only the strictest), and saves when you confirm. When Mergepace
 can't tell whether something gets looser, it asks too. The `preset:` name in
 the table is what `.mergepace.yml` uses for the same answer. Only the
 repository's admins can change it: others are told that only the admins can.
@@ -239,8 +238,7 @@ the date.
 
 Repository admins can take a found entry out: type it, as Mergepace found it,
 under **Changed less often** in **Found files that are not risky**. That is
-looser, so the panel lists "Looser:" first and saves only when you press **Use
-it**. Only found entries can be taken out, never a pattern of your own list.
+looser, so the panel lists "Looser:" first and saves only when you confirm. Only found entries can be taken out, never a pattern of your own list.
 What you took out is saved as the repository's `risky_found_off`.
 
 ### Under More: one fold for each setting
@@ -266,7 +264,7 @@ If one of them can't be saved, none is. Only if Mergepace can't put back what
 it had already saved does the panel say **Only a part was saved**, with what
 is saved and **Undo** for it.
 If going back makes anything looser, it lists the "Looser:" lines first and
-restores only when you press **Use it**. **Undo** is for the repository's
+restores only when you confirm. **Undo** is for the repository's
 admins, and Mergepace checks that again when you press it. Older versions of
 each value are in **Settings › What changed here**. **Undo** isn't offered when
 the server keeps no settings history, or when the rules include this
@@ -291,7 +289,7 @@ fields show the server's lists in grey.
 Adding an entry saves straight away: more pull requests then count as
 agents'. Taking one off is looser (those pull requests no longer get the
 merge rules for agents), so the page lists the "Looser:" lines first and saves
-only when you press **Use it**. **Use the server's value** takes off every
+only when you confirm. **Use the server's value** takes off every
 entry the repository added, with the same question. An entry that can't be
 used (a prefix with a space or starting with `/`, an account name with other
 characters than letters, digits and dashes) is marked on its field and
@@ -857,7 +855,7 @@ levels show; **Show folders in …** opens deeper ones, and **Type a folder**
 is there for one that isn't listed), then press **Add**. A folder that holds
 risky files, such as `.github/`, can't be ticked and says why. Adding is
 looser, so the page lists "Looser: changes in these paths may merge with no
-tests: docs/**." first and saves only when you press **Use it**; when a save
+tests: docs/**." first and saves only when you confirm; when a save
 makes several things looser, this line comes first. **Remove** next to a
 folder is stricter: it saves at once and shows "Saved: Needs no tests:
 docs/, assets/ → docs/ · Undo". Only the repository's admins can change the
@@ -1482,7 +1480,7 @@ has to press the button, and an agent whose own tool refuses to merge
 doesn't leave it waiting. It is on by default (decided 5 Nov 2026). Each
 repository can turn it off in **Merging › Who merges** (under **Changed less
 often**, **Mergepace presses the button**; turning it back on lists what gets looser
-first and waits for **Use it**),
+first and waits for your yes),
 and a server can turn it off for all its repositories with
 `merging: {enabled: false}` in its `.mergepace.yml`; a repository can't
 turn it back on there.
@@ -1981,7 +1979,7 @@ after main moved** is under **Changed less often** in **Speed** (see [Only on a
 fresh base](#only-on-a-fresh-base)). A lower number, a stronger stop, no undo or
 testing again saves at once. A higher number, a weaker stop, the undo or not
 testing again is looser: the panel lists the "Looser:" lines first and saves
-only when you press **Use it**. A choice you leave as it is keeps what is saved,
+only when you confirm. A choice you leave as it is keeps what is saved,
 so a value the repository inherits stays inherited.
 
 ### For people's pull requests

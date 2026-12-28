@@ -293,9 +293,6 @@ func aloneIn(ctx context.Context, s *Server, repo string, next mergerule.Policy,
 	return aloneSave{}
 }
 
-// saveAnyway is the yes to aloneSave's line.
-const saveAnyway = "Save anyway"
-
 // aloneLive is how many of a workspace's repositories aloneBelow asks the code
 // host about; the others count with what is kept.
 const aloneLive = 10

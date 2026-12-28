@@ -386,7 +386,7 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			} else if v.Ask = onlyKnownAsk(list, sp.repo, ""); v.Ask != nil {
 				v.Ask.Use.Target, v.Ask.Use.Plain = "#panel", false
 				v.Ask.Use.Fields = append(v.Ask.Use.Fields, ui.Field{Name: panelField, Value: sp.at(f).Self})
-				v.Ask.Keep = &ui.Action{Label: "Keep it as it is", Href: sp.at(f).Open(f.ID), Get: sp.at(f).Self, Target: "#panel"}
+				v.Ask.Keep = &ui.Action{Label: v.Ask.Keep.Label, Href: sp.at(f).Open(f.ID), Get: sp.at(f).Self, Target: "#panel"}
 				p.Looser = v.Ask
 			}
 		}

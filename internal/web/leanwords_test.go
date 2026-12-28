@@ -14,7 +14,7 @@ import (
 )
 
 // Go away's panel asks what the dialog asked, says why it did nothing, and
-// brings the page's own notice along; I'm back and Use it are in it too.
+// brings the page's own notice along; I'm back and the yes button are in it too.
 func TestAwayPanel(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
@@ -43,13 +43,13 @@ func TestAwayPanel(t *testing.T) {
 		t.Fatalf("saved %+v", st)
 	}
 	body = press("/end", nil)
-	wantIn(t, "back", body, "Nothing is looser until you say so.", "Looser: ", ">Use it<", `name="date"`)
+	wantIn(t, "back", body, "Nothing is looser until you say so.", "Looser: ", ">Go back to before<", `name="date"`)
 	if st := awaySaved(p.app); st.Paused == nil {
 		t.Fatal("coming back resumed by itself")
 	}
 	press("/use", nil)
 	if st := awaySaved(p.app); st.Paused != nil || st.ModeNow() != settings.ModeFull {
-		t.Fatalf("Use it left %+v", st)
+		t.Fatalf("the yes button left %+v", st)
 	}
 	p.setPerm("write")
 	wantNotIn(t, "not an admin", p.open("away"), `name="date"`, `action="/r/acme/app/away"`)

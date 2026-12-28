@@ -81,14 +81,14 @@ type budgetStartPick struct {
 	Text string
 }
 
-// budgetAsk is the "Looser:" card of a budget change: Use it saves the
+// budgetAsk is the "Looser:" card of a budget change: the yes button saves the
 // same change; Keep N leaves it as it is.
 type budgetAsk struct {
 	Lines []string
 	Spec  budgetSpec
 	// Remove: the change removes the budget.
 	Remove bool
-	// Key is what Use it sends back to confirm exactly these lines.
+	// Key is what the yes button sends back to confirm exactly these lines.
 	Key  string
 	Keep string
 }
@@ -370,7 +370,7 @@ func (s *Server) budgetBack(w http.ResponseWriter, r *http.Request, repo string,
 }
 
 // saveBudget is POST /r/{owner}/{name}/agents/budget: Save, Remove, a pick
-// (nothing saved), "Use it" after a "Looser:" question (confirm), and Undo.
+// (nothing saved), the yes button after a "Looser:" question (confirm), and Undo.
 // The admin check is made again here, whatever the page showed.
 func (s *Server) saveBudget(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
@@ -485,7 +485,7 @@ func (s *Server) saveBudget(w http.ResponseWriter, r *http.Request) {
 		fail(p.code, "Nothing was saved: "+p.detail)
 		return
 	}
-	// Anything that gets looser is asked about first; "Use it" sends back
+	// Anything that gets looser is asked about first; the yes button sends back
 	// a key of the lines it was shown, so a change made above since the
 	// question asks again rather than saving what wasn't shown.
 	lines := ck.allLooser()

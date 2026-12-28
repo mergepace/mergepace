@@ -543,7 +543,7 @@ builder and no second reviewer of the same head starts for that pull request
 until the label is removed. Mergepace also doesn't merge a pull request that closes an issue carrying the question label. The label is 1 to 50 characters
 and must differ from the task, urgent, strong and light labels. Renaming it,
 or clearing it back to the server's, shows "Looser:" first on that panel, because issues with the old label would be handed out; nothing is
-saved until you press "Use it". A saved value Mergepace can't read counts as
+saved until you confirm. A saved value Mergepace can't read counts as
 `needs-answer`. If Mergepace can't read the labelled issues for a claim, it
 goes by the last list it read. If it has never read that list (for example
 the GitHub App can't read the repository's issues), a new `claim_task` on an

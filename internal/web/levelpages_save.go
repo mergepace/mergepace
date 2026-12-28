@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/merging"
 )
@@ -189,11 +190,11 @@ func (s *Server) orgRestore(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
 	fields := []levelField{{"setting", string(d.Setting)}, {"act", orgActRestore}, {"v", strconv.FormatInt(version, 10)}}
-	// "Use it" sends back a key of the lines it was shown, so a change made
+	// the yes button sends back a key of the lines it was shown, so a change made
 	// meanwhile that changes them asks again rather than saving what wasn't
 	// shown.
 	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		back(http.StatusOK, levelResult{Ask: &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
+		back(http.StatusOK, levelResult{Ask: &levelAsk{Lines: lines, Fields: append(fields, levelField{"confirm", key}), Say: looser.Of(string(d.Setting)).Undo(),
 			Keep: "Keep " + before, Moved: r.PostFormValue("confirm") != ""}})
 		return
 	}
@@ -270,18 +271,18 @@ func lockLevel(ctx context.Context, s *Server, r *http.Request, c *levelCall, d 
 		return "", nil, &levelProblem{code: p.code, detail: "Nothing was changed: " + p.detail}
 	}
 	if key := lockKey(plan.preview); confirm != key {
-		button := "Lock it"
+		say := looser.Of(looser.Lock)
 		switch plan.to {
 		case levels.Open:
-			button = "Unlock it"
+			say = looser.Of(looser.Unlock)
 		case levels.Stricter:
-			button = "Use it"
+			say = looser.Of(looser.OnlyStricter)
 		}
 		lines := plan.preview.Lines
 		if len(lines) == 0 {
 			lines = []string{lockSummary(c.ref, d, plan.to)}
 		}
-		return "", &levelAsk{Lines: lines, Looser: plan.preview.Looser, Button: button, Keep: "Keep it as it is", Moved: confirm != "",
+		return "", &levelAsk{Lines: lines, Say: say, Moved: confirm != "",
 			Fields: []levelField{{"setting", string(d.Setting)}, {"act", orgActLock}, {"lock", to},
 				{"v", strconv.FormatInt(c.own.Version(d.Setting), 10)}, {"confirm", key}}}, nil
 	}

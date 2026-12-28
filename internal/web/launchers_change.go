@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/tierread"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
@@ -26,7 +27,7 @@ import (
 // connection, opened from its row, with what it starts, its tier, the
 // account it runs as, its address (#843) and a new token, and one Save. A
 // change that lets more through asks "Looser:" first, listing every line,
-// and saves only on "Use it". The form also holds Remove, which asks first
+// and saves only on the yes button. The form also holds Remove, which asks first
 // and lists what stops.
 
 // LauncherChanger is a LauncherStore that saves a launcher's roles, tier,
@@ -90,6 +91,8 @@ type connAsk struct {
 	// it" sends for exactly these lines (connConfirm).
 	Looser  []string
 	Confirm string
+	// Say is the question in plain words.
+	Say looser.Question
 	// Again says to paste the token again (a page without htmx can't keep
 	// it).
 	Again string
@@ -339,7 +342,7 @@ func connVersion(l launcher.Launcher, auto bool) string {
 	return strconv.FormatUint(h.Sum64(), 16)
 }
 
-// connConfirm is the value "Use it" sends for exactly the looser lines
+// connConfirm is the value the yes button sends for exactly the looser lines
 // lines: a Save whose lines differ asks again.
 func connConfirm(lines []string) string {
 	h := fnv.New64a()
@@ -683,7 +686,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 // one, its token ("token"; empty keeps it). "v" is the connection as the
 // form showed it: a Save from before someone else's change is refused. A
 // change that lets more through (connLooser) saves only with "confirm"
-// matching its lines ("Use it"); otherwise the form shows them. Nothing is
+// matching its lines (the yes button); otherwise the form shows them. Nothing is
 // saved half: the store saves it all, only while the connection is as it
 // was read (LauncherChanger). Each change goes in What happened (roles,
 // tier, runs as); a new token is sealed (store.SealLauncherSecret), never
@@ -817,8 +820,8 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
-	if looser := connLooser(wasSized, nowSized, sized); len(looser) > 0 && r.PostFormValue("confirm") != connConfirm(looser) {
-		ask(http.StatusOK, connAsk{Looser: looser, Confirm: connConfirm(looser)})
+	if less := connLooser(wasSized, nowSized, sized); len(less) > 0 && r.PostFormValue("confirm") != connConfirm(less) {
+		ask(http.StatusOK, connAsk{Looser: less, Say: looser.Of(looser.Connection), Confirm: connConfirm(less)})
 		return
 	}
 	to := store.LauncherChange{Roles: now.Serves(), Tier: launcher.TierOf(now), Automatic: auto, PickTier: size.Auto && !auto,

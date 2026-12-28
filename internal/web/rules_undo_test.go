@@ -93,7 +93,7 @@ func undoPost(t *testing.T, c *http.Client, site, path string, form url.Values) 
 
 var undoForm = regexp.MustCompile(`(?s)<form method="post" action="/r/acme/app/rules/undo"[^>]*>(.*?)</form>`)
 
-// undoFields are the hidden fields of the Undo (or "Use it") form on page.
+// undoFields are the hidden fields of the Undo (or the yes button) form on page.
 func undoFields(page string) url.Values {
 	m := undoForm.FindStringSubmatch(page)
 	if m == nil {

@@ -118,7 +118,7 @@ func TestUsagePresets(t *testing.T) {
 	code, _, body := post("", form("large", "agents", false))
 	if code != http.StatusOK || !strings.Contains(body, "Looser: up to 200 agent starts a day, instead of 10.") ||
 		!strings.Contains(body, "Looser: up to 20 agents at once, instead of 2.") || !strings.Contains(body, "Looser: up to 3 reviewers at once, instead of 1.") ||
-		!strings.Contains(body, ">Use it</button>") {
+		!strings.Contains(body, ">Save the changes</button>") {
 		t.Fatalf("looser: %d\n%s", code, body)
 	}
 	if a, d, r := cfg(); a != 2 || d != 10 || r != 1 {

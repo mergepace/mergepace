@@ -19,6 +19,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -999,7 +1000,7 @@ func usageChanges(was, now map[string]int) []usageChange {
 }
 
 // usageConfirmOf is the "Looser:" card for asking for preset, or for fields.
-// Use it sends the same values back; Keep N leaves what is in force.
+// the yes button sends the same values back; Keep N leaves what is in force.
 func (s *Server) usageConfirmOf(r *http.Request, repo string, preset settings.UsagePreset, isPreset bool, fields []usageField, forgets []string, lines []string) *usageConfirm {
 	cfg, rev, _, _ := s.usageNowFrom(r.Context(), repo)
 	now := usageValues(cfg, rev)
@@ -1141,10 +1142,18 @@ func (u usageView) LooserUI() *uiLooser {
 	for _, rs := range c.Restore {
 		fields = append(fields, uiField{Name: "restore", Value: rs.Key}, uiField{Name: "own." + rs.Key, Value: rs.JSON})
 	}
-	return &uiLooser{ID: "usage-looser", Lines: c.Lines,
-		Use:  &uiAction{Label: "Use it", Post: "/r/" + u.Repo + "/agents/usage", Fields: fields, Primary: true, Target: usageTarget},
-		Keep: &uiAction{Label: c.Keep, Href: "/r/" + u.Repo + "/" + u.Back + "#how-much"}}
+	var names []string
+	for _, f := range c.Fields {
+		names = append(names, usageSettings[f.Key])
+	}
+	return (&uiLooser{ID: "usage-looser", Lines: c.Lines,
+		Use:  &uiAction{Post: "/r/" + u.Repo + "/agents/usage", Fields: fields, Primary: true, Target: usageTarget},
+		Keep: &uiAction{Label: c.Keep, Href: "/r/" + u.Repo + "/" + u.Back + "#how-much"}}).In(looser.Of(names...))
 }
+
+// usageSettings is the setting each number of the usage choice is.
+var usageSettings = map[string]string{settings.UsageFewest: string(levels.Agents), settings.UsageMost: string(levels.Agents),
+	settings.UsageReviewers: string(levels.ReviewParallel), settings.UsageStarts: string(levels.StartBudget)}
 
 // NoticeUI is what the usage choice says when it saved nothing: a
 // changed-while-looking warning or the problem ("notice" in layout.html);

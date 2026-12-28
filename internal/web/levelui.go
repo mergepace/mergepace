@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"html/template"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 )
 
 // The level pages' rows and answers, as the shared pieces (components.go,
@@ -58,14 +60,14 @@ func (r *levelResult) undo() *uiAction {
 	return a
 }
 
-// LooserUI is the question asked before a change: its lines, then Use it
+// LooserUI is the question asked before a change: its lines, then the yes button
 // and Keep. Nil when nothing is asked.
 func (r *levelResult) LooserUI() *uiLooser {
 	if r == nil || r.Ask == nil {
 		return nil
 	}
 	a := r.Ask
-	use := &uiAction{Label: a.Button, Post: r.Post, Primary: true, Target: r.Target}
+	use := &uiAction{Post: r.Post, Primary: true, Target: r.Target}
 	for _, f := range a.Fields {
 		use.Fields = append(use.Fields, uiField{Name: f.Name, Value: f.Value})
 	}
@@ -73,11 +75,8 @@ func (r *levelResult) LooserUI() *uiLooser {
 	if a.Moved {
 		lines = append([]string{"Something changed since this question was shown. Here it is again, as it is now."}, lines...)
 	}
-	title := ""
-	if !a.Looser {
-		title = "Nothing is saved yet:" // a lock's confirmation
-	}
-	return &uiLooser{ID: "level-ask", Title: title, Lines: lines, Use: use, Keep: &uiAction{Label: a.Keep, Href: r.Page}}
+	q := &uiLooser{ID: "level-ask", Lines: lines, Use: use, Keep: &uiAction{Label: a.Keep, Href: r.Page}}
+	return q.In(cmp.Or(a.Say, looser.Unnamed))
 }
 
 // repoMarker is the marker of a value on a repository's own page, from where

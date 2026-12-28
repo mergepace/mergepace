@@ -126,7 +126,7 @@ func TestUsageRowsLowerSavesWithUndo(t *testing.T) {
 		t.Fatalf("undo: %d\n%s", code, body)
 	}
 	if _, m, _, _ := u.numbers(); m != 2 {
-		t.Fatalf("undo saved before Use it: %d", m)
+		t.Fatalf("undo saved before the yes button: %d", m)
 	}
 	undo.Set("confirm", "1")
 	if code, _, body := u.post(undo); code != http.StatusSeeOther {
@@ -150,7 +150,7 @@ func TestUsageRowsLowerSavesWithUndo(t *testing.T) {
 }
 
 // Raising a row or a bigger size saves nothing yet: it lists every line
-// that gets looser, saves only on Use it with the version the page showed,
+// that gets looser, saves only on the yes button with the version the page showed,
 // and a stale version saves nothing.
 func TestUsageRowsRaiseAsksLooser(t *testing.T) {
 	t.Parallel()
@@ -162,11 +162,11 @@ func TestUsageRowsRaiseAsksLooser(t *testing.T) {
 	}
 	v := u.version()
 	code, _, body := post(url.Values{"starts": {"50"}}, v)
-	if code != http.StatusOK || !strings.Contains(body, "Looser: up to 50 agent starts a day, instead of 24.") || !strings.Contains(body, ">Use it</") || !strings.Contains(body, "Keep 24") {
+	if code != http.StatusOK || !strings.Contains(body, "Looser: up to 50 agent starts a day, instead of 24.") || !strings.Contains(body, ">Allow more</") || !strings.Contains(body, "Keep 24") {
 		t.Fatalf("raise: %d\n%s", code, body)
 	}
 	if _, _, _, d := u.numbers(); d != 24 {
-		t.Fatalf("saved before Use it: %d", d)
+		t.Fatalf("saved before the yes button: %d", d)
 	}
 	// A bigger size lists every line.
 	code, _, body = post(url.Values{"preset": {"large"}}, v)
@@ -181,13 +181,13 @@ func TestUsageRowsRaiseAsksLooser(t *testing.T) {
 		t.Fatalf("stale: %d\n%s", code, body)
 	}
 	if _, _, _, d := u.numbers(); d != 24 {
-		t.Fatalf("a stale Use it saved: %d", d)
+		t.Fatalf("a stale the yes button saved: %d", d)
 	}
 	if code, _, body = post(url.Values{"starts": {"50"}, "confirm": {"1"}}, v); code != http.StatusSeeOther {
-		t.Fatalf("Use it: %d\n%s", code, body)
+		t.Fatalf("the yes button: %d\n%s", code, body)
 	}
 	if _, _, _, d := u.numbers(); d != 50 {
-		t.Fatalf("Use it saved %d", d)
+		t.Fatalf("the yes button saved %d", d)
 	}
 }
 
@@ -339,9 +339,9 @@ func TestUsageChoiceAnswersHTMX(t *testing.T) {
 	block("low again", code, h, b, "Nothing changed:")
 	// Looser: asked first, nothing saved yet.
 	code, h, b = postHX(t, u.c, u.srv.URL, "/r/acme/app/agents/usage", url.Values{"preset": {"large"}, "v": {u.version()}, "back": {"agents"}})
-	block("high", code, h, b, "Looser:", ">Use it</button>", `href="/r/acme/app/agents#how-much"`)
+	block("high", code, h, b, "Looser:", ">Save the changes</button>", `href="/r/acme/app/agents#how-much"`)
 	if _, m, _, _ := u.numbers(); m != 2 {
-		t.Fatalf("high saved before Use it: most %d", m)
+		t.Fatalf("high saved before the yes button: most %d", m)
 	}
 	// A stale version and a refused number: said in the block, nothing saved.
 	code, h, b = postHX(t, u.c, u.srv.URL, "/r/acme/app/agents/usage", url.Values{"preset": {"medium"}, "v": {"0123"}, "back": {"agents"}})

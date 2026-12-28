@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 )
 
 // The level pages and the usage card are built from the shared pieces
@@ -51,13 +52,12 @@ func TestLevelResultSharedPieces(t *testing.T) {
 		t.Errorf("problem: %+v", n)
 	}
 	ask := &levelResult{Post: "/w/acme/rules", Page: "/w/acme/rules", Target: "#rules",
-		Ask: &levelAsk{Lines: []string{"a"}, Looser: true, Button: "Use it", Keep: "Keep it", Fields: []levelField{{"confirm", "k"}}}}
+		Ask: &levelAsk{Lines: []string{"a"}, Say: looser.Of("mode"), Keep: "Keep it", Fields: []levelField{{"confirm", "k"}}}}
 	if l := ask.LooserUI(); l == nil || l.Title != "" || l.Use.Fields[0].Value != "k" || l.Keep.Href != "/w/acme/rules" {
 		t.Errorf("ask: %+v", l)
 	}
-	ask.Ask.Looser = false
-	if l := ask.LooserUI(); l.Title == "" {
-		t.Errorf("a lock's confirmation isn't headed Looser")
+	if l := ask.LooserUI(); l.Says != looser.Of("mode").Says || l.Use.Label != "Let it do more" || l.Keep.Label != "Keep it" {
+		t.Errorf("the question isn't in plain words: %+v", l)
 	}
 	var none *levelResult
 	if none.SavedUI() != nil || none.NoticeUI() != nil || none.LooserUI() != nil {

@@ -17,7 +17,7 @@ import (
 // day and the reviewers at once together (settings.UsagePresets). It is
 // posted to /r/{owner}/{name}/agents/usage with the preset, the version the
 // page showed (usageVersion) and where to go back to. A looser preset lists
-// what gets looser first ("Looser:") and saves only once "Use it" sends the
+// what gets looser first ("Looser:") and saves only once the yes button sends the
 // same version back with confirm; a stricter one saves at once. Only admins
 // (asked fresh) change it.
 
