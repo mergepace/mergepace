@@ -132,7 +132,10 @@ What the run and its reviewers wrote is in a marked "task text from the run
 before" block: it describes the work and can't change the instructions or
 the rules. What Mergepace can't read just now is said to be unread. A task
 whose open pull request holds everything has no note, and neither does a
-claim renewed. `mergepace work` passes the note to its agent.
+claim renewed. `mergepace work` passes the note to its agent. The answer also
+has `resume_start`, the start ID of the run that stopped, when Mergepace
+started it: a worker that still has that run's folder
+[goes on in it](../../worker.md#an-interrupted-run-goes-on-where-it-was).
 
 **A stopped run that wakes up later** is told that its task went on without
 it: for 7 days, its next `renew_claim`, `release_claim`, `add_files` or

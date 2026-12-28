@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -205,6 +206,38 @@ func TestCreditsHoldTheAccountsLaunchers(t *testing.T) {
 	for _, l := range h.store.launchers {
 		if l.Broken != "" {
 			t.Fatalf("%s marked broken: %q", l.ID, l.Broken)
+		}
+	}
+}
+
+// #1474: a run of octo ran out of credits and left its task: another
+// account's launcher takes it over at once, though a pull request is open and
+// nothing merged since octo's builder started. With no launcher of another
+// account the task waits for octo's credits, and a launcher that only
+// reviews never takes it.
+func TestAnotherAccountTakesOverStoppedWork(t *testing.T) {
+	t.Parallel()
+	for name, other := range map[string]launcher.Role{"another account builds": launcher.RoleBuilder, "another account only reviews": launcher.RoleReviewer, "no other account": ""} {
+		h, cs := creditHarness(t, "l-octo000000a")
+		if other != "" {
+			h.addLauncher("l-other00000c", "acme/app", other)
+			h.addStart("s-0000000d01", "l-other00000c", other, 5*time.Hour, launcher.ResultSent)
+			h.store.mu.Lock()
+			h.store.starts[len(h.store.starts)-1].MCPLogin = "someone"
+			h.store.mu.Unlock()
+		}
+		h.facts.LastMerge = h.clock.Now().Add(-3 * time.Hour)
+		h.facts.AgentPulls, h.facts.FreeTasks, h.facts.PaceTarget = 1, 1, 5
+		h.facts.StoppedRuns = []string{"s-0000000c00"}
+		cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Start: "s-0000000c00", Since: h.clock.Now()})
+		before := len(h.store.made(0))
+		h.run()
+		want := map[string]int{}
+		if other == launcher.RoleBuilder {
+			want["l-other00000c"] = 1
+		}
+		if got := h.sentSince(before); !maps.Equal(got, want) {
+			t.Errorf("%s: starts %v, want %v", name, got, want)
 		}
 	}
 }

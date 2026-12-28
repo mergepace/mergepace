@@ -1167,10 +1167,12 @@ func (d *decider) builderWithin(dur time.Duration) bool {
 // builderSinceMerge reports whether any builder was started at or after the
 // last merge (this run included). With no merge known, any builder start
 // counts. A start whose run has ended (StartRunning) while no agent pull
-// request is open ended without work, so it doesn't count (#1417).
+// request is open ended without work, so it doesn't count (#1417). Nor does
+// one whose run stopped before its task was done (stopped): another agent
+// takes that task over now, not after the next merge.
 func (d *decider) builderSinceMerge() bool {
 	for _, s := range d.f.Starts {
-		if s.Role != RoleBuilder || s.At.Before(d.f.LastMerge) {
+		if s.Role != RoleBuilder || s.At.Before(d.f.LastMerge) || d.stopped(s) {
 			continue
 		}
 		if d.f.AgentPulls == 0 && !d.running(s) {

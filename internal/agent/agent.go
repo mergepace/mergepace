@@ -87,6 +87,19 @@ func RunEnv(a Adapter) map[string]string {
 	return nil
 }
 
+// Resumer is an adapter whose agent can go on with an earlier session of its
+// own, with everything that session knew (docs/design/resume/README.md,
+// section 4). mergepace work uses it for a run that was interrupted, in that
+// run's own folder. An adapter that isn't one starts such a task in a fresh
+// folder, from the resume note.
+type Resumer interface {
+	// Resume is argv (one of Command's) made to go on with the newest
+	// session of the folder it runs in, with argv's task as its next
+	// message. It fails, without doing anything, when that folder has no
+	// session. It never changes argv.
+	Resume(argv []string) []string
+}
+
 // Setup is how a person gets an agent ready on a machine (used by
 // mergepace work, and by mergepace setup).
 type Setup struct {

@@ -39,6 +39,13 @@ func (Claude) Command(extra []string, task string) []string {
 	return withTask([]string{"claude", "-p", "--output-format", "json", "--strict-mcp-config"}, extra, task)
 }
 
+// Resume adds --continue, which goes on with the newest session of the folder
+// (with -p, one started by -p counts too). The other options are given
+// again: Claude Code doesn't restore them.
+func (Claude) Resume(argv []string) []string {
+	return slices.Insert(slices.Clone(argv), 2, "--continue")
+}
+
 // Env turns off the account's claude.ai connectors (which Claude Code
 // loads by default when signed in with a claude.ai account), for the same
 // reason as --strict-mcp-config in Command (#6587).

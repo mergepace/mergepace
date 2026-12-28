@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/pace"
@@ -197,11 +199,12 @@ func (f RepoFacts) freeTasksOf(t Tier) int {
 // for t: they take a task of their own tier. Those started this run carry
 // their tier; those still running from earlier runs carry the tier saved
 // with their start (#4089). One saved before the tier was kept has none,
-// so it counts against every tier (the strict side).
+// so it counts against every tier (the strict side). A run that stopped
+// before its task was done (stopped) takes none: its own waits for another.
 func (d *decider) newWorkPromised(t Tier) int {
 	n := 0
 	for _, s := range d.f.Starts {
-		if s.Role == RoleBuilder && s.Rule == RuleNewWork && d.running(s) && !d.claiming(s) &&
+		if s.Role == RoleBuilder && s.Rule == RuleNewWork && d.running(s) && !d.claiming(s) && !d.stopped(s) &&
 			(s.Tier == "" || ParseTier(string(s.Tier)) == t) {
 			n++
 		}
@@ -212,6 +215,17 @@ func (d *decider) newWorkPromised(t Tier) int {
 		}
 	}
 	return n
+}
+
+// stopped says whether the run of start s stopped before its task was done,
+// and that task is free for another agent (RepoFacts.StoppedRuns;
+// docs/design/resume/README.md, section 5): it doesn't hold back the builder
+// that takes the task over, through a connection of another account or
+// another agent tool. Every other limit still decides that start: the pace,
+// the starts a day, "Most agents at once", the open pull request limit, and
+// the tier and role the task needs.
+func (d *decider) stopped(s Start) bool {
+	return s.ID != "" && slices.ContainsFunc(d.f.StoppedRuns, func(id string) bool { return strings.EqualFold(id, s.ID) })
 }
 
 // start adds a start unless the role has no usable launcher or the budget

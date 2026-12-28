@@ -80,7 +80,7 @@ func resumeApp(t *testing.T, routes map[string]string, saved string) *Server {
 func TestHandoutHasTheResumeNote(t *testing.T) {
 	t.Parallel()
 	saved := savework.BranchFor("#93", "an earlier claim", time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC))
-	stop := &interrupted.Stop{Task: "#93", Why: interrupted.WhyQuiet, At: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}
+	stop := &interrupted.Stop{Task: "#93", Start: "s-7f3c01a9b2", Why: interrupted.WhyQuiet, At: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}
 	for name, tc := range map[string]struct {
 		past    *interrupted.Past
 		change  func(app *Server, routes map[string]string)
@@ -129,6 +129,7 @@ func TestHandoutHasTheResumeNote(t *testing.T) {
 				}
 				var got struct {
 					ResumeNote   string `json:"resume_note"`
+					ResumeStart  string `json:"resume_start"`
 					Instructions string `json:"instructions"`
 				}
 				if err := json.Unmarshal(b, &got); err != nil {
@@ -136,6 +137,10 @@ func TestHandoutHasTheResumeNote(t *testing.T) {
 				}
 				if has := tc.past != nil; (got.ResumeNote != "") != has || strings.HasPrefix(got.Instructions, resumeLine) != has || strings.Contains(string(b), "resume_note") != has {
 					t.Fatalf("%s: note %q, instructions %q", from, got.ResumeNote, got.Instructions)
+				}
+				// The start that stopped, so a worker finds its folder (#1474).
+				if want := map[bool]string{true: "s-7f3c01a9b2"}[tc.past != nil]; got.ResumeStart != want {
+					t.Errorf("%s: resume_start %q, want %q", from, got.ResumeStart, want)
 				}
 				for _, w := range tc.want {
 					if !strings.Contains(got.ResumeNote, w) {
@@ -150,7 +155,7 @@ func TestHandoutHasTheResumeNote(t *testing.T) {
 			}
 		})
 	}
-	if p := (&Server{}).resumeOf(context.Background(), "acme/app", route.Result{Status: route.Wait, Past: &interrupted.Past{Stop: stop}}, savedPart{}); p.ResumeNote != "" {
-		t.Errorf("an answer with no task has a note: %q", p.ResumeNote)
+	if p := (&Server{}).resumeOf(context.Background(), "acme/app", route.Result{Status: route.Wait, Past: &interrupted.Past{Stop: stop}}, savedPart{}); p != (resumePart{}) {
+		t.Errorf("an answer with no task has a note: %+v", p)
 	}
 }

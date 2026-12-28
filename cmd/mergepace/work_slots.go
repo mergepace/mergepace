@@ -262,15 +262,16 @@ const maxSweep = 50
 // sweepStartDirs removes the starts' folders in base that a worker killed
 // hard left behind: only folders startDir made, and only those older than
 // any run can last, so a worker running at the same time on the same
-// folder loses nothing. It returns how many it removed.
+// folder loses nothing. An interrupted run's folder has its own time and
+// number (pruneKept). It returns how many it removed.
 func sweepStartDirs(base string, now time.Time) int {
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		return 0
 	}
-	n := 0
+	n := pruneKept(base, now)
 	for _, e := range entries {
-		if n == maxSweep {
+		if n >= maxSweep {
 			break
 		}
 		// A start's folder, or the task file beside it.
@@ -281,6 +282,9 @@ func sweepStartDirs(base string, now time.Time) int {
 		info, err := e.Info()
 		if err != nil || now.Sub(info.ModTime()) < staleStartDir {
 			continue
+		}
+		if _, err := os.Stat(filepath.Join(base, name+keptSuffix)); err == nil {
+			continue // kept for the run that goes on (work_resume.go)
 		}
 		if os.RemoveAll(filepath.Join(base, e.Name())) == nil {
 			n++

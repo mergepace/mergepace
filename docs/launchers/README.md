@@ -679,6 +679,24 @@ don't have to press anything, and none of them is marked broken:
 - **One run that calls in frees them all.** Once a run of that account,
   started after the stop, calls Mergepace, its launchers start again over
   the next few minutes, each at its own time, never all at once.
+- **Another account takes the work over meanwhile.** When a launcher of
+  another account, or of another agent tool, can build for the repository,
+  Mergepace starts it for the interrupted task at once: it doesn't wait for
+  the next merge because of the run that stopped. The agent gets a
+  [resume note](../saved-work.md#the-next-run-goes-on-from-it) and goes on
+  from the saved work. The usual limits decide this start like any other: the
+  starts a day, the pace, "Most agents at once", the roles the launcher
+  serves, and its tier (a strong task never goes to a weaker agent). With no
+  such launcher, the task waits for the credits to come back.
+- **Mergepace never turns on paid extra usage.** It doesn't buy credits,
+  doesn't change your plan or an "extra usage" setting at your agent's
+  service, and doesn't ask an agent to. It only waits, or uses another
+  account you connected.
+- **The builder still can't be the reviewer.** Where a pull request needs
+  another person's approval
+  ([`review.other_person`](../merge-rules.md)), everyone who worked on the
+  task built it: the account that stopped and the one that took over. Neither
+  one's approval counts.
 - **Nothing gets looser.** The check is an ordinary start: the starts a day,
   the pace, a pause and Watch only still decide it, and it never counts
   toward a launcher being broken.
@@ -688,7 +706,9 @@ don't have to press anything, and none of them is marked broken:
 
 A launcher's account is the connector account of its newest start that
 called in, or its **runs as** account. While it waits, the reason on the
-Agents page and in repo_status says when Mergepace checks next. Waiting
+Agents page and in repo_status says when Mergepace checks next. On your own
+computer, [`mergepace work`](../worker.md#several-roles-several-slots-a-folder-per-start)
+keeps the stopped run's folder and goes on in it when its task comes back. Waiting
 workers are held per worker key, as for the code host's limit, not here.
 The hold is for the account itself, so a stop in one workspace also holds
 the same account's launchers in another workspace.

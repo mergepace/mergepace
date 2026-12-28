@@ -115,6 +115,46 @@ func TestDecideNewWork(t *testing.T) {
 			},
 			want: want{held: []string{"A builder already started for the free tasks hasn't taken one yet"}},
 		},
+		// #1474: a builder whose run stopped before its task was done
+		// (out of credits) holds back neither the free task it left nor
+		// the "one builder per merge" pace, though its last call was a
+		// moment ago and an agent's pull request is open; the usual limits
+		// and the tier still decide the one that takes over.
+		{
+			name: "a stopped run's task free, a pull request open, no merge since: another builder takes it over",
+			edit: stoppedRun(nil),
+			want: want{rules: []Rule{RuleNewWork}},
+		},
+		{
+			name: "the same builder not stopped: one builder per merge, as before",
+			edit: stoppedRun(func(f *Facts) { f.StoppedRuns = nil; f.Starts[0].LastSeen = ago(IdleGrace + time.Minute) }),
+			want: want{held: []string{"A builder was already started since the last merge"}},
+		},
+		{
+			name: "taking over keeps the pace target",
+			edit: stoppedRun(func(f *Facts) { f.ActiveAgents = 5 }),
+			want: want{held: []string{"Enough agents are working or starting (5, target 5)"}},
+		},
+		{
+			name: "taking over keeps the starts a day",
+			edit: stoppedRun(func(f *Facts) { f.Budget, f.StartsToday = 10, 10 }),
+			want: want{held: []string{"Today's 10 starts are used up"}},
+		},
+		{
+			name: "taking over keeps the tier the task needs",
+			edit: stoppedRun(func(f *Facts) {
+				f.FreeTaskTier, f.FreeTiers = TierStrong, map[Tier]int{TierStrong: 1}
+				f.LauncherTiers = map[Role]map[Tier]int{RoleBuilder: {TierStandard: 1}}
+			}),
+			want: want{held: []string{"the work needs a strong agent"}},
+		},
+		{
+			name: "taking over once: a second builder isn't started for the same task",
+			edit: stoppedRun(func(f *Facts) {
+				f.Starts = append(f.Starts, Start{ID: "s-00000000b2", Role: RoleBuilder, Rule: RuleNewWork, At: ago(time.Minute)})
+			}),
+			want: want{held: []string{"A builder already started for the free tasks hasn't taken one yet"}},
+		},
 		// #2586: a builder that called in and holds no claim has ended
 		// once it hasn't called for IdleGrace: it gave its claim back and
 		// stopped, or never took a task. It no longer holds the free task
@@ -389,5 +429,21 @@ func TestDecideOpenLimitHoldsTheWatchdogBuilder(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("held %+v, want a hold naming the limit", got.Held)
+	}
+}
+
+// stoppedRun is one free task whose builder's run stopped a minute ago, with
+// an agent's pull request open and nothing merged since that builder
+// started, then edit.
+func stoppedRun(edit func(*Facts)) func(*Facts) {
+	return func(f *Facts) {
+		f.FreeTask, f.FreeTasks = true, 1
+		f.PaceTarget, f.AgentPulls = 5, 1
+		f.LastMerge = ago(3 * time.Hour)
+		f.Starts = []Start{{ID: "s-00000000b1", Role: RoleBuilder, Rule: RuleNewWork, At: ago(time.Hour), CalledIn: true, LastSeen: ago(time.Minute), ClaimGranted: true}}
+		f.StoppedRuns = []string{"S-00000000B1"}
+		if edit != nil {
+			edit(f)
+		}
 	}
 }

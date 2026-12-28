@@ -222,6 +222,9 @@ type nextAnswer struct {
 	SavePaths   []string `json:"save_paths"`
 	// ResumeNote is what an earlier run left of the task, "" for none.
 	ResumeNote string `json:"resume_note"`
+	// ResumeStart is the start of that run, "" when Mergepace doesn't know
+	// it: this computer may still have its folder (work_resume.go).
+	ResumeStart string `json:"resume_start"`
 }
 
 // takesNewWork says whether a builder start with this why takes new work:
@@ -461,6 +464,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		})
 	}()
 	actx = withSaveClaim(actx, res.SavedBranch, res.SavePaths)
+	actx = withResume(actx, resumeRun{last: res.ResumeStart, over: func() bool { return stopped.Load() || limited.Load() }})
 	err = w.runOne(withClaim(actx, res.Lease.ID), repo, agent, sk.Token, sk.StartID, tier, prompt, res.Task.Ref, res.Task.Title)
 	if stopped.Load() || limited.Load() {
 		return nil // ended on purpose: not an error of the agent
@@ -579,6 +583,14 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 // gets no git access from Mergepace, opens no pull request and reports its
 // usage as recovery.
 func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID, tier, prompt, task, title string) error {
+	// The folder and session of the run that stopped on this task, when
+	// this computer has them (work_resume.go).
+	fresh, asked := withoutLast(ctx), prompt
+	dir, was := w.takeKept(ctx, repo, time.Now())
+	resumed := dir != ""
+	if resumed {
+		prompt += resumedLine
+	}
 	vars := map[string]string{
 		"MERGEPACE_URL": w.key.Server, "MERGEPACE_TOKEN": token, "MERGEPACE_START_ID": startID,
 		"MERGEPACE_TIER": tier, "MERGEPACE_REPO": repo, "MERGEPACE_AGENT": agent,
@@ -605,11 +617,14 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		}
 	}
 	argv, stdin, limitLine := w.argvSkills(ctx, role, tier, prompt)
+	if resumed {
+		argv, limitLine = w.resumer().Resume(argv), limitLine+resumeLineFor(was.Start)
+	}
 	var pr *prRequest
 	if w.openPR != "" && role == "builder" {
 		pr = &prRequest{repo: repo, startID: startID, task: task, title: title, command: w.openPR}
 	}
-	var dir string
+	var ended error // how the run ended, for its folder
 	fmt.Fprint(w.out, startLine(w.agent, repo, tier, startID), limitLine)
 	rctx := ctx
 	if w.runAs != "" {
@@ -632,11 +647,14 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	} else {
 		// A fresh folder for this start alone, removed after, so starts
 		// running at once never edit the same files.
-		var err error
-		if dir, err = w.startDir(ctx, repo, startID); err != nil {
-			return err
+		// A run that is interrupted leaves it for the one that goes on.
+		if !resumed {
+			var err error
+			if dir, err = w.startDir(ctx, repo, startID); err != nil {
+				return err
+			}
 		}
-		defer os.RemoveAll(dir)
+		defer func() { w.endDir(ctx, dir, repo, startID, was, ended, time.Now()) }()
 		writeRunName(dir, agent, startID)
 		if sk, _ := ctx.Value(skillsKey{}).([]startSkill); role != recoveryRole {
 			// The role's skills, until the run ends (#175).
@@ -666,6 +684,17 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	endSave := startSaving(rctx, dir, startID, env)
 	began := time.Now()
 	err := w.run(rctx, argv, env, stdin, out)
+	if resumed && err != nil && time.Since(began) < resumeFailFast && ctx.Err() == nil && w.claimHeld(ctx, token, claimOf(ctx)) {
+		// Its session is gone, or can't go on. Nothing was done here, so
+		// nothing is saved: the fresh folder's saves go to the same branch.
+		cancel()
+		fmt.Fprint(w.out, resumeFailedLine)
+		if err = w.runRole(fresh, role, repo, agent, token, startID, tier, asked, task, title); w.fastEnd {
+			ended = err // the agent can't run at all now: the folder waits
+		}
+		return err
+	}
+	ended = err
 	endSave(rctx, err)
 	end := "done"
 	if err != nil {
