@@ -90,6 +90,7 @@ abandoned_draft|an agent's draft nobody works on
 ci_not_its_own|fails only in tests that aren't its own
 no_ci|no CI runs
 ci_blocked|tests waiting for a machine nobody runs
+paused|work waits because it is paused
 `
 
 // personOnly are the stuck kinds no safe action can clear: only a person
@@ -103,6 +104,7 @@ var personOnly = map[string]bool{
 	"waiting_not_task":     true,
 	"issue_done_elsewhere": true,
 	"task_done_elsewhere":  true,
+	"paused":               true,
 }
 
 // PersonOnly reports whether only a person can clear a stuck thing of

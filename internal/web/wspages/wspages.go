@@ -128,8 +128,15 @@ type Repo struct {
 	Needs, Agents, Merged int
 }
 
+// A paused repository's State: everything is paused, or only starting agents.
+const (
+	Paused       = "Paused"
+	StartsPaused = "Starts paused"
+)
+
 // Row is r's row on Home: who works on it and what merged, and what needs the
-// person there.
+// person there. A pause comes before what needs the person, as resuming is
+// what most of it waits for; the line then has the number.
 func (r Repo) Row() ui.Row {
 	row := ui.Row{Title: r.Name, Href: r.Href, Value: "All good"}
 	var line []string
@@ -139,8 +146,14 @@ func (r Repo) Row() ui.Row {
 	if r.Merged >= 0 {
 		line = append(line, strconv.Itoa(r.Merged)+" merged this week.")
 	}
+	paused := !r.Red && (r.State == Paused || r.State == StartsPaused)
+	if paused && r.Needs > 0 {
+		line = append(line, wording.Count(r.Needs, "thing needs", "things need")+" you.")
+	}
 	row.Line = strings.Join(line, " ")
 	switch {
+	case paused:
+		row.Value, row.Tone = r.State, ui.ToneWarn
 	case !r.Known:
 		row.Value = "No numbers yet"
 	case r.Red:

@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/mergeline"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -169,11 +170,12 @@ type workCard struct {
 
 // workStuck are the tasks (by ref) and pull requests (by number) Today's
 // Needs you lists as stuck, so the board shows them red and its Needs you
-// filter keeps them. What Mergepace is dealing with itself isn't among them.
+// filter keeps them. What Mergepace is dealing with itself isn't among them,
+// nor what only the pause holds: that is one thing to do, on Today.
 func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
 	tasks, pulls = map[string]bool{}, map[int]bool{}
 	for _, l := range lines {
-		if l.OnIt || l.NoRush() {
+		if l.OnIt || l.NoRush() || l.Kind == stuck.PausedWork {
 			continue
 		}
 		if l.SetAside != "" {

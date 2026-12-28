@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -334,9 +335,9 @@ func TestStuckWhilePaused(t *testing.T) {
 	}
 
 	update(func(st *settings.Settings) { st.Paused = &settings.Pause{By: "octo", Since: now.Add(-time.Hour)} })
-	it := merge()
-	if it.Fix != stuck.ResumeFix || !strings.Contains(it.Why, "everything is paused") {
-		t.Fatalf("everything paused: %+v", it)
+	items := app.stuckNow(context.Background(), "acme/app", inFlight, nil)
+	if len(items) != 1 || items[0].Kind != stuck.PausedWork || items[0].Fix != stuck.ResumeFix || !slices.Equal(items[0].Refs, []string{"PR #42"}) {
+		t.Fatalf("everything paused: %+v", items)
 	}
 	if app.pauseNow("acme/app") != stuck.PauseAll {
 		t.Fatalf("pauseNow: %q", app.pauseNow("acme/app"))

@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // All repositories (design: docs/design/ui, build order 3, mockup
@@ -29,8 +30,11 @@ const (
 	goingRed   = "Tests failing on main"
 	goingSetup = "Setup to finish"
 	goingIdle  = "No tasks yet"
-	goingOK    = "All good"
-	goingNone  = "—"
+	// While everything, or only starting agents, is paused.
+	goingPaused   = wspages.Paused
+	goingNoStarts = wspages.StartsPaused
+	goingOK       = "All good"
+	goingNone     = "—"
 )
 
 // The tones of a "How it's going" word, as the CSS class names them.
@@ -854,6 +858,11 @@ func (s *Server) orgAssemble(r *http.Request, repos []string, rows []orgBuilt, x
 	built := make([]orgBuilt, len(rows))
 	for i, b := range rows {
 		built[i] = withItems(s, r, repos[i], s.withNeedLines(nctx, r, repos[i], b))
+		if row := &built[i].row; !row.red {
+			if word := s.pausedWord(r.Context(), repos[i]); word != "" {
+				row.Going, row.Tone = word, toneAmber
+			}
+		}
 	}
 	o := s.orgPageOf(repos, built, x)
 	s.withAlerts(r, &o)

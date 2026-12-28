@@ -123,6 +123,12 @@ const (
 	// branch moved under it, and nothing will update it (no merge train,
 	// no branch update by Mergepace, no builder coming) (#6095).
 	BehindMain = "behind_main"
+	// PausedWork stands for everything that waits only because the repository
+	// is paused (#1574): the approved pull requests nothing merges, the ones
+	// no reviewer comes for, and new work. Refs are the pull requests, the
+	// longest waiting first. One that waits for something else too keeps
+	// its own item.
+	PausedWork = "paused"
 )
 
 // (HandoffPending, the pending hand-off kind, is in handoffpending.go.)
@@ -1163,6 +1169,7 @@ func Find(f Facts) []Item {
 		}
 		add(Held, f.Repo, h.Since, HeldAfter, why, fix)
 	}
+	out = groupPaused(out, f, ago)
 
 	out = append(out, askedItems(f)...)
 	out = append(out, unreadItems(f)...)

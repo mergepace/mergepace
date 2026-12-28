@@ -256,7 +256,7 @@ func TestOrgProblemsFirstAndOrganizations(t *testing.T) {
 	if len(o.Groups) != 2 || o.Groups[0].Name != "a" || o.Groups[1].Name != "b" {
 		t.Errorf("with two organizations each gets its own group: %+v", o.Groups)
 	}
-	if orgRank(goingRed) >= orgRank(goingSetup) || orgRank(goingSetup) >= orgRank(goingIdle) || orgRank(goingIdle) >= orgRank(goingOK) || orgRank(goingOK) >= orgRank(goingNone) {
+	if orgRank(goingRed) >= orgRank(goingSetup) || orgRank(goingSetup) >= orgRank(goingPaused) || orgRank(goingPaused) != orgRank(goingNoStarts) || orgRank(goingPaused) >= orgRank(goingIdle) || orgRank(goingIdle) >= orgRank(goingOK) || orgRank(goingOK) >= orgRank(goingNone) {
 		t.Error("problems must sort before everything else")
 	}
 }

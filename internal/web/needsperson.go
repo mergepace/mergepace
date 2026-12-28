@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -247,6 +248,7 @@ var needKindTitles = map[string]string{
 	stuck.AbandonedDraft:     "Draft pull request abandoned",
 	stuck.PullBlocksTasks:    "A pull request blocks tasks",
 	stuck.ChecksMissing:      "Checks are missing",
+	stuck.PausedWork:         "Paused", // pausedRow says how many changes wait
 }
 
 // squashSpace is s on one line: every run of white space becomes one space.
@@ -484,6 +486,8 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		return r
 	}
 	switch {
+	case l.Kind == stuck.PausedWork:
+		d.pausedRow(&r, l)
 	case l.Kind == stuck.CINotStarted:
 		r.Action = d.needPost("CI is fixed", "/ci-fixed")
 	case l.Kind == stuck.QuestionSettled:
@@ -515,6 +519,30 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	d.startBuilderRow(&r, l)
 	d.runAgainRow(&r, l)
 	return r
+}
+
+// pausedRow makes r the one row for everything the repository's pause holds
+// (#1574): how many changes wait, and Resume for an admin. For everyone else
+// it says who can.
+func (d liveData) pausedRow(r *uiRow, l stuckLine) {
+	// The panel that resumes asks first, with what comes back.
+	title, open, label, who := wspages.Paused, uiAction{Href: todayPath(d.Repo) + "?open=pause", Get: repoPath(d.Repo) + "/panel/pause"}, "Resume", "resume it"
+	if l.Fix == stuck.ResumeStartsFix {
+		title, open, label, who = wspages.StartsPaused, uiAction{Href: agentsAt(d.Repo, "z_nostart"), Get: repoPath(d.Repo) + "/panel/z_nostart"}, "Resume starts", "resume starts"
+	}
+	r.Title = title + ": new work waits"
+	if n := len(l.Refs); n > 0 {
+		r.Title = title + ": " + plural(n, "change waits", "changes wait")
+		r.Fold = groupedRefsFold(l)
+	}
+	r.Pill, r.Href = &uiPill{Text: "Paused", Tone: toneWarn}, open.Href
+	r.Details = []string{l.Why}
+	if !d.CanResume {
+		r.Line, r.LineHTML = "Only an admin of this repository can "+who+". Ask one of them.", ""
+		return
+	}
+	open.Label, open.Target, open.Swap = label, "#panel", "outerHTML"
+	r.Action = &open
 }
 
 // pullNeedRow is a pull request that waits for a person as a row, in the words

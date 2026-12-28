@@ -44,6 +44,9 @@ func TestRepoRow(t *testing.T) {
 		{Repo{Known: true, Merged: -1, Needs: 3, Red: true, State: "Tests failing on main"}, "", "Tests failing on main"},
 		{Repo{Known: true, Merged: -1, State: "No tasks"}, "", "No tasks"},
 		{Repo{Merged: -1}, "", "No numbers yet"},
+		{Repo{Known: true, Merged: -1, Agents: 1, State: Paused}, "1 agent working.", "Paused"},
+		{Repo{Known: true, Merged: 2, Needs: 3, State: StartsPaused}, "2 merged this week. 3 things need you.", "Starts paused"},
+		{Repo{Known: true, Merged: -1, Needs: 3, Red: true, State: Paused}, "", "Paused"}, // the caller gives a red one its own words
 	} {
 		if row := tc.r.Row(); row.Line != tc.line || row.Value != tc.value {
 			t.Errorf("%+v: %q, %q; want %q, %q", tc.r, row.Line, row.Value, tc.line, tc.value)

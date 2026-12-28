@@ -11,4 +11,5 @@ var Kinds = []string{
 	NeedsAnswer, QuestionSettled, PathsUnread, WaitingNotTask, SendBackRounds,
 	TaskDoneElsewhere, IssueDoneElsewhere, AbandonedDraft, PullBlocksTasks,
 	ChecksMissing, BehindMain, HandoffPending, CINotItsOwn, NoCI, CIBlocked,
+	PausedWork,
 }

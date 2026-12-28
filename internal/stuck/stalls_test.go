@@ -258,9 +258,9 @@ func TestFindNothingStartsReviewersFoldsWaits(t *testing.T) {
 	if got := Find(f); len(got) != 0 {
 		t.Fatalf("no head waits long enough: %+v", got)
 	}
-	// Paused: the pause is why, for each head.
+	// Paused: the pause is why, for every head.
 	f.PRs, f.Paused = []PR{young}, PauseAll
-	if got := Find(f); len(got) != 1 || got[0].Kind != ReviewNotStarted {
+	if got := Find(f); len(got) != 1 || got[0].Kind != PausedWork {
 		t.Fatalf("paused: %+v", got)
 	}
 }

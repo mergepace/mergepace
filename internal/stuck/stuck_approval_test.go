@@ -480,8 +480,9 @@ func TestApprovalUnansweredNamesHost(t *testing.T) {
 	}
 }
 
-// #5612: while paused, no_agent, no_merges and changes_not_fixed say the
-// pause is why and point to Resume, never to launchers or "Start a builder".
+// #5612: while paused, the item for new work (which stands for no_agent and
+// no_merges) and changes_not_fixed say the pause is why and point to Resume,
+// never to launchers or "Start a builder".
 func TestFindWhilePausedNoAgentNoMergesChanges(t *testing.T) {
 	t.Parallel()
 	changes := PR{Number: 7, HeadPushed: at(5 * time.Hour), ChangesAsked: at(4 * time.Hour), Tests: TestsPassing, TestsSince: at(5 * time.Hour)}
@@ -493,10 +494,8 @@ func TestFindWhilePausedNoAgentNoMergesChanges(t *testing.T) {
 		seen := map[string]bool{}
 		for _, it := range got {
 			seen[it.Kind] = true
-			if it.Kind != NoAgent && it.Kind != NoMerges && it.Kind != ChangesNotFixed {
-				continue
-			}
-			if !strings.Contains(it.Fix, resumeFix(paused)) || !strings.Contains(it.Why, pausedWords(paused)) {
+			words := strings.TrimSuffix(pausedWords(paused), ".")
+			if !strings.Contains(it.Fix, resumeFix(paused)) || !strings.Contains(strings.ToLower(it.Why), words) {
 				t.Errorf("%s: %s: why %q, fix %q: want the pause and Resume", paused, it.Kind, it.Why, it.Fix)
 			}
 			for _, bad := range []string{"builders are scheduled", "Start a builder", "launcher", "work isn't landing"} {
@@ -505,10 +504,8 @@ func TestFindWhilePausedNoAgentNoMergesChanges(t *testing.T) {
 				}
 			}
 		}
-		for _, k := range []string{NoAgent, NoMerges, ChangesNotFixed} {
-			if !seen[k] {
-				t.Errorf("%s: no %s item in %+v", paused, k, got)
-			}
+		if len(got) != 2 || !seen[PausedWork] || !seen[ChangesNotFixed] {
+			t.Errorf("%s: %+v, want one item for new work and one for #7", paused, got)
 		}
 	}
 }
