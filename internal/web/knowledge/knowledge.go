@@ -36,11 +36,13 @@ type Facts struct {
 	Suggested int
 	// Note says why the rules can't be read or changed just now, or who
 	// locked them.
-	Note  string
-	Docs  DocFacts
-	Dec   DecisionFacts
-	Code  CodeFacts
-	Files FileFacts
+	Note string
+	// AddAbove: the page has the box that adds something.
+	AddAbove bool
+	Docs     DocFacts
+	Dec      DecisionFacts
+	Code     CodeFacts
+	Files    FileFacts
 }
 
 // Line is one line of the pull request checklist.
@@ -57,10 +59,10 @@ func Lines(tests, docs, note, noteFiles bool) []Line {
 		{"A change note", "Says so when code changes and there is no note for people.", note && noteFiles}}
 }
 
-// DocFacts are the documents and skills. Hidden: some are there that the
-// person may not see.
+// DocFacts are the documents and skills. Unread: their last read failed.
+// Hidden: some are there that the person may not see.
 type DocFacts struct {
-	Total, Waiting, Hidden int
+	Total, Waiting, Unread, Hidden int
 }
 
 // DecisionFacts are the decisions. Problem: they can't be read.
@@ -115,6 +117,9 @@ func Sections(f Facts, names featurelist.Names, at panels.Page) []ui.Features {
 				}
 				row.Title, row.Line, row.Value = f.basicsTitle(), f.basicsLine(x.Line), "Always on"
 			case "addrule":
+				if f.AddAbove {
+					continue // the box on top adds one ("What should agents know?")
+				}
 				row.Value, row.Tone = "Add", ui.ToneOK
 			case "docs2":
 				row.Value, row.Tone = f.Docs.value()
@@ -196,6 +201,8 @@ func (f Facts) basicsLine(line string) string {
 
 func (d DocFacts) value() (string, string) {
 	switch {
+	case d.Unread > 0:
+		return strconv.Itoa(d.Unread) + " can't be read", ui.ToneWarn
 	case d.Waiting > 0:
 		return wording.Count(d.Waiting, "new version", "new versions"), ui.ToneWarn
 	case d.Total > 0:

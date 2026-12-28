@@ -31,6 +31,9 @@ and struck.
 
 ## Record a decision
 
+Write it in **What should agents know?** on **Knowledge** and press **A decision
+we made**, or open **Decisions** there.
+
 1. Write what was decided (up to 1,000 characters). Mergepace never cuts
    the text: if it is too long, it asks you to shorten it.
 2. Optionally pick the question it answers, from the open issues that carry

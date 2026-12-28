@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"mime"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -80,9 +81,14 @@ func (w *Web) Read(ctx context.Context, address string) (Doc, error) {
 	address = strings.TrimSpace(address)
 	resp, err := w.client().Do(ctx, integration.Request{URL: address})
 	if err != nil {
-		return Doc{}, err
+		return Doc{}, w.elsewhere(address, err)
 	}
-	if resp.Status < 200 || resp.Status > 299 {
+	switch {
+	case resp.Status == http.StatusNotFound || resp.Status == http.StatusGone:
+		return Doc{}, errors.New("There is no page at this address. Check it for a mistake.")
+	case resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden:
+		return Doc{}, errors.New("The page isn't public: it needs a sign-in, so Mergepace can't read it.")
+	case resp.Status < 200 || resp.Status > 299:
 		return Doc{}, fmt.Errorf("The page answered with status %d. Check the address, and that the page is public.", resp.Status)
 	}
 	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -102,6 +108,40 @@ func (w *Web) Read(ctx context.Context, address string) (Doc, error) {
 		}
 	}
 	return Doc{Title: title, Text: text, Version: VersionOf(text)}, nil
+}
+
+// movedSays and movedEnd are around the new address of a page that moved
+// (MovedTo).
+const (
+	movedSays = "This page moved to "
+	movedEnd  = " for good. Mergepace never follows a move by itself."
+)
+
+// elsewhere is err, in words that help when the page sends its visitors to
+// another address: for good, with that address, or only now, which is what
+// most pages that need a sign-in do.
+func (w *Web) elsewhere(address string, err error) error {
+	var e *integration.Error
+	if !errors.As(err, &e) || e.Location == "" {
+		return err
+	}
+	from, _ := url.Parse(address)
+	to, perr := from.Parse(e.Location)
+	if e.Status != http.StatusMovedPermanently && e.Status != http.StatusPermanentRedirect || perr != nil || w.Check(to.String()) != nil || to.String() == address {
+		return errors.New("This page sends its visitors to another address, often to sign in first. Give the address of the page itself.")
+	}
+	return errors.New(movedSays + to.String() + movedEnd)
+}
+
+// MovedTo is the new address in what a read said of a page that moved, "" for
+// anything else.
+func MovedTo(problem string) string {
+	_, rest, ok := strings.Cut(problem, movedSays)
+	to, _, whole := strings.Cut(rest, movedEnd)
+	if !ok || !whole || (&Web{}).Check(to) != nil {
+		return ""
+	}
+	return to
 }
 
 // skipped are the elements whose content isn't part of the page's text.

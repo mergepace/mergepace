@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/attachments"
@@ -445,6 +446,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// They stop when the person who signed in has no role left in the
 		// workspace, checked before each read (#1366).
 		keeper.refs.stopWhenSignerLeaves(web.DocLeaver(app))
+		app.ReadDoc = func(ctx context.Context, r store.StoredReference) agentrules.Read {
+			read, _ := keeper.refs.readReference(ctx, r)
+			return read
+		}
 		later(func() { go safe.Restart(ctx, "references", keeper.refs.run) })
 		// The one-time copy of today's settings into levels, and the
 		// switch that reads them (#207), on with the pages (projects

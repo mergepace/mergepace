@@ -472,6 +472,11 @@ type unreadRef struct {
 	// public: its text is public, so it is in force on a repository that
 	// isn't private too.
 	public bool
+	// Own is the repository's own document (docsUnread): Why its last read
+	// failed, where Mergepace has no text of it at all (NoText), whether
+	// agents must read it (Must), and its panel (Open).
+	Own, NoText, Must bool
+	Why, Open         string
 }
 
 // refsInForce are the references in force for repo as servedRefs lists

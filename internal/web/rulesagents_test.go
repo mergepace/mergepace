@@ -411,7 +411,7 @@ func TestAgentRulesShowsAnUnreadableReference(t *testing.T) {
 	app.Launch.Store = &fakeRefs{repo: []store.StoredReference{{ID: 7, Reference: ref,
 		Pinned: agentrules.Pinned{State: agentrules.StateUnreadable, Problem: "can't read web:https://docs.example.com/a: it answered 404"}}}}
 	_, sec := agentRulesGet(t, c, srv.URL, "")
-	if !strings.Contains(sec, "can&#39;t read web:https://docs.example.com/a: it answered 404") || !strings.Contains(sec, "Not read yet") {
+	if !strings.Contains(sec, "It answered 404") || !strings.Contains(sec, "Not read yet") {
 		t.Fatalf("no reason:\n%s", sec)
 	}
 	if sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "ref_title.0": {"Handbook v2"}}); !strings.Contains(sec, "Saved: ") {

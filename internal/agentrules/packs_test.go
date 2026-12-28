@@ -3,6 +3,7 @@ package agentrules
 import (
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/principles"
@@ -17,15 +18,28 @@ func TestPacksAreValidAndFitTogether(t *testing.T) {
 		if err != nil || n != len(p.Lines) || len(blocks) != n {
 			t.Fatalf("%s alone: %d added, %v", p.ID, n, err)
 		}
+		plain(t, p.ID, p.Asks)
 		for _, l := range p.Lines {
-			if l.Says == "" {
-				t.Errorf("%s: a line says nothing about what it checks", p.ID)
-			}
+			plain(t, p.ID+" › "+l.Block.Title, l.Says)
 		}
 	}
 	// Every pack on one level fits the limits.
 	if _, n, err := AddPacks("this repository", nil, all); err != nil || n != 10 {
 		t.Fatalf("all packs: %d added, %v", n, err)
+	}
+}
+
+// plain: what a set says about itself is a short sentence or two, with no name
+// of a setting or an answer.
+func plain(t *testing.T, of, says string) {
+	t.Helper()
+	if !strings.HasSuffix(says, ".") || len(strings.Fields(says)) > 20 {
+		t.Errorf("%s: want one short sentence, got %q", of, says)
+	}
+	for _, w := range []string{"Paths", "Advise", "Warn", "Send back", "Block merge", "until you", "checked by", "principle", "_", ":"} {
+		if strings.Contains(says, w) {
+			t.Errorf("%s: %q names %q", of, says, w)
+		}
 	}
 }
 

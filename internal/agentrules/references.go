@@ -395,6 +395,17 @@ func (p Pinned) Apply(ref Reference, read Read, moves bool, room int64, holder s
 	return p
 }
 
+// Why is the reason in problem, what a read of ref left (Pinned.Problem): a
+// sentence without the reference's name.
+func (r Reference) Why(problem string) string {
+	for _, before := range []string{"can't read ", "Can't send "} {
+		if why, ok := strings.CutPrefix(problem, before+r.Named()+": "); ok && why != "" {
+			return strings.ToUpper(why[:1]) + why[1:]
+		}
+	}
+	return problem
+}
+
 // full is p when a read's text didn't fit under the cap.
 func (p Pinned) full(holder string) Pinned {
 	p.State, p.Problem = StateFull, FullMessage(holder)
