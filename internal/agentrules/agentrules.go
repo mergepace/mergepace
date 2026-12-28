@@ -457,7 +457,7 @@ func (b Block) Chars() int { return utf8.RuneCountInString(b.Title) + utf8.RuneC
 // has. Principles count toward the same limits.
 func Check(where string, blocks []Block) error {
 	if len(blocks) > MaxBlocks {
-		return fmt.Errorf("Rules for agents at %s have %d blocks; the most is %d. Remove a block.", where, len(blocks), MaxBlocks)
+		return fmt.Errorf("House rules at %s have %d blocks; the most is %d. Remove a block.", where, len(blocks), MaxBlocks)
 	}
 	total := 0
 	ids := map[string]bool{}
@@ -493,7 +493,7 @@ func Check(where string, blocks []Block) error {
 		total += b.Chars()
 	}
 	if total > MaxLevelChars {
-		return fmt.Errorf("Rules for agents at %s would be %s characters; the most is %s. Shorten or remove a block.", where, wording.Thousands(total), wording.Thousands(MaxLevelChars))
+		return fmt.Errorf("House rules at %s would be %s characters; the most is %s. Shorten or remove a block.", where, wording.Thousands(total), wording.Thousands(MaxLevelChars))
 	}
 	return nil
 }

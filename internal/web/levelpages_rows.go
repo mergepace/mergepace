@@ -50,45 +50,39 @@ func lockChoices(d levels.Def, lock levels.Lock, byGrant bool) []levelChoice {
 	return out
 }
 
-// orgRowTitle is a row's title and its hint.
+// orgRowTitle is a row's title, the setting's one name (levels.Def), and its
+// hint.
 func orgRowTitle(s levels.Setting) (title, hint string) {
-	if t, h, ok := recoveryRowTitle(s); ok {
-		return t, h
+	d, _ := levels.Lookup(s)
+	if h, ok := recoveryHint(s); ok {
+		return d.Name, h
 	}
-	if t, h, ok := learnRowTitle(s); ok {
-		return t, h
-	}
-	if t, h, ok := howMuchTitle(s); ok {
-		return t, h
+	if h, ok := howMuchHint(s); ok {
+		return d.Name, h
 	}
 	switch s {
+	case levels.SuggestionsApply:
+		hint = learnHint
 	case levels.Merge:
-		return "Who may merge once tests pass", levelMergeOwnHint
-	case levels.Mode:
-		return "Agents take tasks", ""
-	case levels.StopAfterBreak:
-		return "When a merge breaks main", ""
+		hint = levelMergeOwnHint
 	case levels.FreshBase:
-		return "Wait for a fresh base before merging", "When main has changed the same folders since a pull request's tests ran, it waits for tests on the updated branch first."
+		hint = "When main has changed the same folders since a pull request's tests ran, it waits for tests on the updated branch first."
 	case levels.ApprovalCarriesOver:
-		return "An approval counts after main is merged in", "When the only new commit on an approved pull request merges main in, and its own changes are the same, the approval still counts. Tests still have to pass."
+		hint = "When the only new commit on an approved pull request merges main in, and its own changes are the same, the approval still counts. Tests still have to pass."
 	case levels.AutoRevert:
-		return "Undo the merge by itself", "On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that reverts it, within a minute. Off by default: it writes to the repository."
+		hint = "On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that reverts it, within a minute. Off by default: it writes to the repository."
 	case levels.Train:
-		return "Merge train", "Automatic: while the code host has no merge queue and two or more pull requests are ready, they are tested together. Off: each merges on its own."
+		hint = "Automatic: while the code host has no merge queue and two or more pull requests are ready, they are tested together. Off: each merges on its own."
 	case levels.RerunFailedOnMain:
-		return "Run main's failed jobs again once", "On: when a run on main fails, Mergepace runs its failed jobs again once before it calls main broken. Off by default: it starts runs in the repository's tests and needs the GitHub App's Actions: Read and write permission."
+		hint = "On: when a run on main fails, Mergepace runs its failed jobs again once before it calls main broken. Off by default: it starts runs in the repository's tests and needs the GitHub App's Actions: Read and write permission."
 	case levels.TrainSize:
-		return "Most pull requests in a train", "A bigger train saves more CI runs, and a red one takes longer to sort out."
+		hint = "A bigger group saves more CI runs, and a red one takes longer to sort out."
 	case levels.TrainsAtOnce:
-		return "Trains at once", "While a train is tested, the next ready pull requests can be tested on top of it when test machines are free. More trains use more test machines; what may merge stays the same."
+		hint = "While a group is tested, the next ready pull requests can be tested on top of it when test machines are free. More groups use more test machines; what may merge stays the same."
 	case levels.Reviewers:
-		return "Trusted reviewer accounts", "Accounts whose approvals count as a reviewer agent's."
-	case levels.RiskyFiles:
-		return "Which files are risky", ""
+		hint = "Accounts whose approvals count as a reviewer agent's."
 	}
-	d, _ := levels.Lookup(s)
-	return d.Name, ""
+	return d.Name, hint
 }
 
 // levelValueText is a value of setting s in words, and its lines when it
@@ -238,7 +232,7 @@ func (s *Server) orgRecentChanges(ctx context.Context, r *http.Request, c *level
 		line := recentChange{Who: recentWho(ch.By), What: d.Name, Change: recentChangeText(ch), At: ch.At}
 		if ch.Setting == levels.UsageBudgets && !usageShown() {
 			// "Who sees usage": a budget's amounts are usage.
-			line.What, line.Change = "Usage budget", budgetHiddenText
+			line.Change = budgetHiddenText
 			out.List = append(out.List, line)
 			continue
 		}

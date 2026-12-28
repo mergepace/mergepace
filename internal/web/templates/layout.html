@@ -14,13 +14,9 @@
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Find, or change repository{{else}}Find, or switch workspace, group or repository{{end}}"><span class="repo-name">{{if not .Repo}}Find{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span> {{if .Repo}}<span class="repo-find-word">Find</span>{{end}}
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Change repository{{else}}Switch workspace, group or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
-      <form action="/find" method="get" role="search" hx-boost="false">
-      <label class="menu-find">Find anything
-        <input type="search" id="repo-find" role="combobox" name="q" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Feature, task, person or repository" autocomplete="off" maxlength="100" hx-get="/find" hx-trigger="input changed delay:150ms" hx-include="closest form" hx-target="#find-results" hx-sync="this:replace"></label>{{with .Repo}}<input type="hidden" name="in" value="{{.}}">{{end}}</form>
-      <p id="find-said" class="sr-only" role="status"></p>
       <div class="menu-scroll">
       <ul role="menu" aria-label="Workspaces and their repositories">
         {{range $i, $g := .Head.Groups}}<li role="none" class="menu-ws"><a role="menuitem" id="repo-opt-{{$i}}" href="{{.Link}}" data-name="{{.Name}}">{{.Name}}</a></li>
@@ -29,30 +25,29 @@
         {{- if eq . $.Repo}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-report" href="/r/{{.}}/report" data-name="report">Report <span class="hint">how the week went</span></a></li>{{end}}{{end}}
         {{end}}
       </ul>
-      <div id="find-results"></div>
-      <p class="hint" id="find-failed" hidden>Couldn't look further just now. Try again in a minute, or pick from the list.</p>
       </div>
-      <div class="menu-links" data-find-rest>
+      <div class="menu-links">
         {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
         {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New group</a>{{end}}
         {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
         {{if .Head.InstallURL}}<a href="{{.Head.InstallURL}}">+ Add a repository on GitHub ↗</a>{{end}}
       </div>
-      <p class="hint" data-find-rest>Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
+      <p class="hint" id="repo-menu-missing">Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
     </div>
   </div>
   {{end}}
   {{if and .Repo (or .Tab .SettingsView)}}{{template "repotabs" .}}{{else if .Level}}{{with .Level.Tabs}}<nav aria-label="Workspace">{{range .}}
   <a href="{{.Link}}"{{if .On}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
 </nav>{{end}}{{end}}
-  {{/* The menu needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
+  {{/* The box needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
   <div class="spacer"></div>
+  {{if or .Repo .Head.NewProject .Head.Owners}}{{template "findbox" .}}{{end}}
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab (not .Elsewhere)}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
-  {{$inMenu := and .Head.Who .Repo .Tab}}
-  {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
-  {{with .Head.Report}}<a class="help-link{{if $.Head.Who}} wide-only{{end}}" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
+  {{$inMenu := .Head.Who}}{{/* signed in, they are in the account menu on every page */}}
+  {{if not $inMenu}}<a class="help-link" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
+  {{with .Head.Report}}<a class="help-link" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
   <a class="help-link settings-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
   {{if .Head.Who}}
   <div class="menu-wrap">
@@ -66,8 +61,8 @@
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
-        <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
-        {{with .Head.Report}}<li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
+        <li role="none"><a role="menuitem" href="{{.Help}}">Help</a></li>
+        {{with .Head.Report}}<li role="none"><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
         <li role="none"><a role="menuitem" href="/docs/whats-new">What's new</a></li>
         <li role="none"><form method="post" action="/logout"><button type="submit" role="menuitem" class="menu-item">Sign out</button></form></li>
       </ul>
@@ -158,3 +153,18 @@
 
 {{/* A fold that starts closed and fills when it is opened (agentspage.go, rulesparts.go; #6055, #6056): "toggle once" asks for its body, so the page doesn't carry what nobody opened. Data: ID, Page ("team", the default, or "rules": whose /fold address fills it), Part (the fold's name in that address and in ?open=, default ID), Summary, or Title and Hint, Repo, Class (optional), Href and Show (optional: where it fills from, and the page that shows it open; the page's /fold address by default), Open (named by a save or the address: the body is in the page), Loaded (optional: the body is in the page, though the fold is closed), Body (lazyBody). Without script, the link shows it on a page load. */}}
 {{define "lazyfold"}}{{$page := or .Page "team"}}{{$part := or .Part .ID}}<details{{with .Class}} class="{{.}}"{{end}} id="{{.ID}}"{{if .Open}} open{{else if not .Loaded}} hx-get="{{or .Href (printf "/r/%s/%s/fold?part=%s" .Repo $page $part)}}" hx-trigger="toggle once" hx-target="find .fold-body" hx-swap="innerHTML"{{end}}><summary>{{if .Title}}<strong>{{.Title}}</strong> <span class="hint">{{.Hint}}</span>{{else}}{{.Summary}}{{end}}</summary><div class="fold-body">{{if or .Open .Loaded}}{{.Body}}{{else}}<p class="hint" role="status">Loading…</p><noscript><p><a href="{{or .Show (printf "/r/%s/%s?open=%s#%s" .Repo $page $part .ID)}}">Show it</a></p></noscript>{{end}}</div></details>{{end}}
+
+{{/* findbox is Find in the app bar (findbox.go): a box that names what it finds and its key, a magnifying glass where there is no room. It opens over the page; app.js opens it with Ctrl K, or ⌘ K on a Mac. Empty, it lists where one can go. */}}
+{{define "findbox"}}<div class="menu-wrap find-wrap">
+    <button type="button" class="menu-button find-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="find-menu" aria-keyshortcuts="Control+K" aria-label="Find a setting, task or person">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+      <span class="find-words">Find <span class="find-what">a setting, task or person</span></span><kbd class="find-key" aria-hidden="true">Ctrl K</kbd></button>
+    <div id="find-menu" class="menu menu-right" role="dialog" aria-label="Find" hidden>
+      <form action="/find" method="get" role="search" hx-boost="false">
+      <label class="menu-find">Find a setting, task, person or repository
+        <input type="search" id="find-box" role="combobox" name="q" aria-expanded="true" aria-controls="find-results" aria-autocomplete="list" aria-activedescendant="" autocomplete="off" maxlength="100" hx-get="/find" hx-trigger="input changed delay:150ms, mp:find" hx-include="closest form" hx-target="#find-results" hx-sync="this:replace"></label>{{with .Repo}}<input type="hidden" name="in" value="{{.}}">{{end}}</form>
+      <p id="find-said" class="sr-only" role="status"></p>
+      <div id="find-results" class="menu-scroll"></div>
+      <p class="hint" id="find-failed" hidden>Couldn't look just now. Try again in a minute.</p>
+    </div>
+  </div>{{end}}

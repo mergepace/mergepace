@@ -750,7 +750,7 @@ func TestAgentRulesEditSaysLooserLikeLevels(t *testing.T) {
 	}
 	// The repository says the same, in the repository's own place name.
 	want := settings.RulesNotSentLine("this repository", []string{"Keep it small"})
-	if !strings.Contains(lines[0], "no longer sent to agents as it was") || !strings.HasPrefix(want, "Looser: rules for agents: 1 rule is no longer sent") {
+	if !strings.Contains(lines[0], "no longer sent to agents as it was") || !strings.HasPrefix(want, "Looser: house rules: 1 rule is no longer sent") {
 		t.Fatalf("the words differ: levels %q, repository %q", lines[0], want)
 	}
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_text.0": {"Smaller."}})

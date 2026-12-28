@@ -204,7 +204,7 @@ func TestCopyKeepsSettingsInForce(t *testing.T) {
 			st.Merge = &m
 		}, copied: []Setting{Merge, AutoRevert}},
 		// merge.train and merge.train_size (#5892) are settings of their own.
-		{name: "own merge train", edit: func(st *settings.Settings) {
+		{name: "own “Merge changes together”", edit: func(st *settings.Settings) {
 			st.Train, st.TrainSize = config.TrainOff, 3
 		}, copied: []Setting{Train, TrainSize}},
 		{name: "a train size it can't use turns the train off", edit: func(st *settings.Settings) {
@@ -710,7 +710,7 @@ func TestCopyStartedRepoFollowsMergeRulesAbove(t *testing.T) {
 	if len(eff.MergeSets) != 1 || eff.MergeSets[0].Policy.Preset != base.Merge.Preset {
 		t.Errorf("a person's merge rules got the looser ones from above: %+v", eff.MergeSets)
 	}
-	// A level's own merge rules, read back over a started row, stay the
+	// A level's own “How careful”, read back over a started row, stay the
 	// level's own: never replaced by the server's.
 	own := Level{Ref: copyRef, Settings: map[Setting]Entry{Merge: set(*ownRules([]string{mergerule.RiskyMarker}))}}
 	back := Overlay(legacy, own, base)

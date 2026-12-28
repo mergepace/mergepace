@@ -544,7 +544,7 @@ func TestHeldAllowedFoundOffUnderFloor(t *testing.T) {
 	off := func(v any) store.Change {
 		return store.Change{Setting: levels.RiskyFoundOff, Op: store.SetValue, Value: v}
 	}
-	const refused = "may only make found files not treated as risky stricter (from the workspace)"
+	const refused = "may only make found files that are not risky stricter (from the workspace)"
 	for name, tc := range map[string]struct {
 		c    store.Change
 		want string

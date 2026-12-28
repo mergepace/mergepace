@@ -93,7 +93,7 @@ func TestTeamHoursOnThePersonsClock(t *testing.T) {
 	}
 	code, b := u.postLimits(form, true)
 	card = hoursCard(t, b)
-	inOrder(t, card, "When do they work?", "Saved: Quiet hours none → 22:00 to 06:00 every day", ">Undo</button>", "Every day", "06:00 to 22:00", "Change hours", "Remove the hours")
+	inOrder(t, card, "When do they work?", "Saved: Hours none → 22:00 to 06:00 every day", ">Undo</button>", "Every day", "06:00 to 22:00", "Change hours", "Remove the hours")
 	if code != http.StatusOK || strings.Contains(moreLimits(t, b), "Saved:") {
 		t.Errorf("%d: the other limits answer for the hours", code)
 	}
@@ -140,7 +140,7 @@ func TestTeamHoursAskInTheirOwnCard(t *testing.T) {
 	lacks(t, moreLimits(t, b), "Looser:")
 	shorter.Set("confirm", fieldAfter(card, `name="confirm" value="`, `"`))
 	_, b = u.postLimits(shorter, true)
-	inOrder(t, hoursCard(t, b), "Saved: Quiet hours 22:00 to 06:00 every day → 22:00 to 05:00 every day", "05:00 to 22:00")
+	inOrder(t, hoursCard(t, b), "Saved: Hours 22:00 to 06:00 every day → 22:00 to 05:00 every day", "05:00 to 22:00")
 	if q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours); len(q["mon"]) != 7 {
 		t.Errorf("stored %v, want 7 hours a day", q)
 	}
@@ -161,7 +161,7 @@ func TestMoreLimitsLeaveTheHoursAlone(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
 	b := u.page()
-	lacks(t, moreLimits(t, b), "Quiet hours", "quiet_")
+	lacks(t, moreLimits(t, b), "Hours", "quiet_")
 	old := url.Values{"save_all": {"1"}, "run_minutes": {"120"}, "quiet_start": {"22"}, "quiet_end": {"6"}, "quiet_days": {"fri"}, "v": {u.limitsVersion()}}
 	_, b = u.postLimits(old, true)
 	has(t, moreLimits(t, b), "Nothing was saved: a limit changed while you were looking.")
@@ -207,13 +207,13 @@ func TestTeamHoursWithoutAForm(t *testing.T) {
 	reader, fl := limitsLevelsSiteAs(t, "write")
 	fl.put(apiRepo, levels.QuietHours, night)
 	card := hoursCard(t, reader.page())
-	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Changed here")
+	has(t, card, "Hours", "03:00 to 04:00, Mon", "Changed here")
 	lacks(t, card, "Change hours", "Save the hours", "Remove the hours")
 
 	admin, fl := limitsLevelsSite(t)
 	night.Lock = levels.Locked
 	fl.put(apiOrg, levels.QuietHours, night)
 	card = hoursCard(t, admin.page())
-	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Set by the workspace")
+	has(t, card, "Hours", "03:00 to 04:00, Mon", "Set by the workspace")
 	lacks(t, card, "Change hours", "Save the hours")
 }

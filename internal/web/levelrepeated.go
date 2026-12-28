@@ -313,16 +313,8 @@ func (s *Server) levelRepeatedPost(ctx context.Context, w http.ResponseWriter, r
 		s.renderLevel(w, r, sp, orgTabDefaults, code, &levelResult{repeated: edit}, "d5")
 	}
 	problem := func(code int, msg string) { show(code, func(v *levelRepeated) { v.Problem = msg }) }
-	grant, ed := s.settingsAccess(ctx, r, c)
-	switch {
-	case !ed.OK && ed.Failed:
-		problem(http.StatusServiceUnavailable, "Nothing was moved. "+ed.Why)
-		return
-	case !ed.OK:
-		problem(http.StatusForbidden, "Nothing was moved. "+ed.Why)
-		return
-	case grant:
-		problem(http.StatusForbidden, "Nothing was moved: moving rules for agents needs "+codeHostRoleWho(c)+".")
+	if code, why := houseRulesRefusal(ctx, s, r, c, "moving"); code != 0 {
+		problem(code, "Nothing was moved"+why)
 		return
 	}
 	act := r.PostFormValue("act")

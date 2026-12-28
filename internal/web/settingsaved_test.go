@@ -99,7 +99,7 @@ func TestSettingMoves(t *testing.T) {
 	moves := settingMoves(before, after, base)
 	text := settingChangeText(moves)
 	for _, want := range []string{
-		"who may merge: Only people approve → Balanced",
+		"How careful: Only people approve → Balanced",
 		"Agent starts a day: " + countWords(base.Pace.DailyStarts) + " → 1,000",
 		"other settings",
 	} {
@@ -111,7 +111,7 @@ func TestSettingMoves(t *testing.T) {
 	for _, m := range moves {
 		looser[m.name] = m.looser
 	}
-	if !looser["who may merge"] || !looser["Agent starts a day"] || looser["other settings"] {
+	if !looser["How careful"] || !looser["Agent starts a day"] || looser["other settings"] {
 		t.Errorf("looser %v", looser)
 	}
 	if got := settingMoves(before, before, base); len(got) != 0 {
@@ -153,11 +153,11 @@ func TestSettingMovesLists(t *testing.T) {
 	off := on
 	off.RiskyFoundOff = []string{"db/migrate/**"}
 	m := settingMoves(on, off, base)
-	if len(m) != 1 || !m[0].looser || settingChangeText(m) != "Found files not treated as risky: none → db/migrate/**" {
+	if len(m) != 1 || !m[0].looser || settingChangeText(m) != "Found files that are not risky: none → db/migrate/**" {
 		t.Errorf("off: %+v %q", m, settingChangeText(m))
 	}
 	m = settingMoves(off, on, base)
-	if len(m) != 1 || m[0].looser || settingChangeText(m) != "Found files not treated as risky: db/migrate/** → none" {
+	if len(m) != 1 || m[0].looser || settingChangeText(m) != "Found files that are not risky: db/migrate/** → none" {
 		t.Errorf("back on: %+v %q", m, settingChangeText(m))
 	}
 }
@@ -192,7 +192,7 @@ func TestSettingSavedAPISave(t *testing.T) {
 	if len(evs) != 1 {
 		t.Fatalf("%d lines, want 1: %+v", len(evs), evs)
 	}
-	if got, want := eventText(evs[0]), "someone on the pages changed Merges per hour: 2 an hour → 4 an hour"; got != want {
+	if got, want := eventText(evs[0]), "someone on the pages changed Merges an hour: 2 an hour → 4 an hour"; got != want {
 		t.Fatalf("line %q, want %q", got, want)
 	}
 	if looser, _ := events.ParseSettingChanged(evs[0].Detail); !looser {

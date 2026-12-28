@@ -9,7 +9,7 @@ panel beside the page. Anything that can't be undone still asks first there.
   that is signed in) and **Delete your account**. Opened from a repository, the
   **What reaches you** panel also has **Go away** (**Set dates** opens
   [its panel](go-away.md) on Today), an issue on GitHub (**Turn it on**) and the
-  repository's **Daily digest** card.
+  repository's **daily message to a chat tool**.
 - **Plan**: only on a server with plans. Each of your workspaces, with its plan
   and its merged agent pull requests this month. Only a workspace's admins can
   change its plan.

@@ -51,7 +51,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 			t.Fatalf("the group %s is missing or open:\n%s", id, b)
 		}
 	}
-	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
+	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "Take a task back after",
 		"Longest run", "Review rounds", "Merges an hour: 30 · Planner starts a day: 20 · Improver starts a day: 4", "Longest run: 180 minutes", "default 30 an hour", "default 20 a day", "default 4 a day",
 		"default 180 minutes", "default 3 rounds", "Not available yet", plannerDailyHint()} {
 		if !strings.Contains(b, want) {
@@ -266,7 +266,7 @@ func TestMoreLimitsLockedAbove(t *testing.T) {
 	if !strings.Contains(b, "45 minutes without news") || !strings.Contains(b, "Set by the workspace") || !strings.Contains(b, "How much") {
 		t.Fatalf("lock not shown:\n%s", b)
 	}
-	if strings.Contains(b, `aria-label="One less: How long a task is held"`) {
+	if strings.Contains(b, `aria-label="One less: Take a task back after"`) {
 		t.Errorf("a locked limit has a stepper")
 	}
 	code, body := u.postLimits(url.Values{"claim_minutes": {"30"}, "v": {u.limitsVersion()}}, false)

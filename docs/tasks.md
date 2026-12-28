@@ -746,7 +746,7 @@ writes nothing and says so, and the planner opens its own tasks.
 
 One more sits under the choices whatever you pick:
 
-- **Improvement ideas** (`ideas`): who accepts `idea` issues. **Ask a person**
+- **Who accepts ideas** (`ideas`): who accepts `idea` issues. **Ask a person**
   (`ask`, the default): they wait for a person, as before. **Agents decide**
   (`decide`): with Everything, the planner may accept ideas from your team
   that make it faster, cheaper or more reliable, and turn them into tasks.

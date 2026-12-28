@@ -281,9 +281,9 @@ func TestFindNothingFits(t *testing.T) {
 	if got := ps.found("ana", strings.Repeat("teapot ", 2000), ""); !strings.HasPrefix(got, "200") {
 		t.Errorf("a long text answers %.40q", got)
 	}
-	if got := ps.found("ana", " ", ""); strings.Contains(got, "menuitem") || strings.Contains(got, "Nothing fits") {
-		t.Errorf("nothing typed answers\n%s", got)
-	}
+	// Nothing typed isn't nothing found, also for somebody with no repository.
+	mustNot(t, "nothing typed", ps.found("ana", " ", ""), "Nothing fits")
+	mustNot(t, "nothing typed, bob", ps.found("bob", "", ""), "Nothing fits", "menuitem")
 }
 
 // With nothing typed the box and the page list where to go: repositories,
@@ -294,11 +294,14 @@ func TestFindListsPlacesFirst(t *testing.T) {
 	_, page := ps.page("owner", "GET", "/find", nil)
 	mustHave(t, "the page", page, `href="/r/acme/app"`, `href="/r/acme/vault"`, `href="/w/acme"`, `/report"`, `<form action="/find" method="get"`)
 
+	box := ps.found("owner", "", "acme/app")
+	mustHave(t, "the box", box, `aria-label="Where to go"`, `href="/r/acme/app"`, `href="/r/acme/vault"`, `href="/w/acme"`, `href="/r/acme/app/report"`)
+	// A repository and a workspace are found by name too.
+	mustHave(t, "the box, vault", ps.found("owner", "vault", ""), `aria-label="Found"`, "Repositories and workspaces", `href="/r/acme/vault"`)
+
 	srv := appServer(t, "mergepace-x")
 	_, today := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	menu := between(today, `id="repo-menu"`, `data-find-rest`)
-	mustHave(t, "the box", menu, `href="/w/acme"`, `href="/r/acme/other"`, `href="/r/acme/app/report" data-name="report"`,
-		`hx-get="/find"`, `<form action="/find" method="get"`, `name="in" value="acme/app"`)
+	mustHave(t, "the picker", between(today, `id="repo-menu"`, "Not in the list?"), `href="/w/acme"`, `href="/r/acme/other"`, `href="/r/acme/app/report" data-name="report"`)
 	mustHave(t, "without script", today, `<noscript><a class="help-link" href="/find?in=acme%2fapp">Find</a></noscript>`)
 }
 

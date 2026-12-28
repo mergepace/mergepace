@@ -62,16 +62,16 @@ func helperOK(v string) bool {
 var recoveryDefs = []Def{
 	// A value Mergepace can't read counts as tell (as
 	// config.Config.RecoveryMode reads it), never as fix or not set.
-	rankedDef(RecoveryMode, "When work gets stuck", "none: new", "off, tell or fix",
+	rankedDef(RecoveryMode, "Work gets stuck", "none: new", "off, tell or fix",
 		"off, then tell, then fix: repositories can only move towards off", config.RecoveryModes, config.CleanRecoveryMode),
-	{Setting: RecoveryHelper, Name: "Who works it out", Today: "none: new", zero: "",
+	{Setting: RecoveryHelper, Name: "AI helper", Today: "none: new", zero: "",
 		allowed: "rules, hosted, or model or agent followed by \":\" and a connection's ID",
 		ok:      func(v any) bool { return helperOK(v.(string)) },
 		fix:     func(any) any { return string(recovery.HelperRules) }},
-	{Setting: RecoveryAfter, Name: "Recover after", Today: "none: new", zero: 0,
+	{Setting: RecoveryAfter, Name: "Stuck means", Today: "none: new", zero: 0,
 		allowed: fmt.Sprintf("a whole number of minutes from %d to %d", config.MinRecoveryAfter, config.MaxRecoveryAfter),
 		ok:      func(v any) bool { n := v.(int); return n >= config.MinRecoveryAfter && n <= config.MaxRecoveryAfter },
 		fix:     func(any) any { return config.DefaultRecoveryAfter }},
-	fewerDef(RecoveryActions, "Most actions a day", recovery.MaxActionsADay, recovery.DefaultActionsADay),
-	fewerDef(RecoveryChecks, "Most checks a month", config.MaxRecoveryChecksAMonth, config.DefaultRecoveryChecksAMonth),
+	fewerDef(RecoveryActions, "Most safe steps a day", recovery.MaxActionsADay, recovery.DefaultActionsADay),
+	fewerDef(RecoveryChecks, "Times the AI helper may be asked", config.MaxRecoveryChecksAMonth, config.DefaultRecoveryChecksAMonth),
 }

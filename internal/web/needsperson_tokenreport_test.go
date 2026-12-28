@@ -54,7 +54,7 @@ func TestTokenReportNeedsYouAndApply(t *testing.T) {
 	mem, kept := keepTokens(t, app, settingSuggestion(2.0),
 		helperuse.Change{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run <b>only</b> the tests you touched.", Numbers: []helperuse.Number{{Label: "runs that did nothing", Value: 3}}})
 	body := live()
-	for _, want := range []string{"Token report: Change merges per hour to 2 an hour", "merges an hour at the busiest: 30", "1 more suggestion after this one",
+	for _, want := range []string{"Token report: Change merges an hour to 2 an hour", "merges an hour at the busiest: 30", "1 more suggestion after this one",
 		`action="` + tokenApplyPath(kept[0].ID) + `"`, `action="` + tokenSkipPath(kept[0].ID) + `"`, ">Apply</button>", ">Skip</button>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Needs you lacks %q:\n%s", want, body)
@@ -64,7 +64,7 @@ func TestTokenReportNeedsYouAndApply(t *testing.T) {
 		t.Error("the second suggestion has buttons while the first waits")
 	}
 	code, out := press(tokenApplyPath(kept[0].ID), nil)
-	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges per hour: 30 an hour → 2 an hour") {
+	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 2 an hour") {
 		t.Fatalf("apply answered %d:\n%s", code, out)
 	}
 	if got := settingSaves(fl, levels.MaxPerHour); len(got) != 1 || got[0] != 2 {
@@ -106,7 +106,7 @@ func TestTokenReportLooserAsksFirst(t *testing.T) {
 		t.Fatalf("no confirmation to send back:\n%s", out)
 	}
 	code, out = press(tokenApplyPath(kept[0].ID), url.Values{"confirm": {m[1]}})
-	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges per hour: 30 an hour → 60 an hour") {
+	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 60 an hour") {
 		t.Fatalf("Use it answered %d:\n%s", code, out)
 	}
 	if st, _ := mem.state(kept[0].ID); st != helperuse.StateApplied {
@@ -140,7 +140,7 @@ func TestTokenReportSkip(t *testing.T) {
 	app, press, _, live, _, fl := proposalsSitePlain(t, "admin")
 	mem, kept := keepTokens(t, app, settingSuggestion(2.0))
 	code, out := press(tokenSkipPath(kept[0].ID), nil)
-	if code != http.StatusOK || !strings.Contains(out, "Skipped “Change merges per hour to 2 an hour”.") {
+	if code != http.StatusOK || !strings.Contains(out, "Skipped “Change merges an hour to 2 an hour”.") {
 		t.Fatalf("skip answered %d:\n%s", code, out)
 	}
 	if st, by := mem.state(kept[0].ID); st != helperuse.StateSkipped || by != "octo" || len(fl.savesMade()) != 0 {
@@ -209,7 +209,7 @@ func TestTokenReportCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	for _, want := range []string{"Ways to use fewer tokens", "Change merges per hour to 2 an hour", "merges an hour at the busiest: 30",
+	for _, want := range []string{"Ways to use fewer tokens", "Change merges an hour to 2 an hour", "merges an hour at the busiest: 30",
 		"Change what builders are told", `href="/r/acme/app#token-report"`, "&lt;script&gt;alert(1)&lt;/script&gt;", "Nothing changes until an admin applies it"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the card lacks %q:\n%s", want, out)

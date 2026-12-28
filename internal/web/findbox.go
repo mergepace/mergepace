@@ -16,11 +16,11 @@ import (
 	"github.com/mergepace/mergepace/internal/web/find"
 )
 
-// Find (docs/design/lean, rule 9): the box in the app bar's menu. The menu
-// itself lists the repositories and workspaces and filters them as somebody
-// types (app.js); GET /find?q= adds the features they mean and the tasks,
-// pull requests and people by that name. For htmx it answers with the menu's
-// part, otherwise with a page, which is what the box opens without script.
+// Find (docs/design/lean, rule 9): the box in the app bar. GET /find?q=
+// answers with the features somebody means, and the repositories, workspaces,
+// tasks, pull requests and people by that name; with nothing typed, with where
+// they can go. For htmx it is the box's part, otherwise a page, which is what
+// there is without script.
 //
 // It answers from what is kept or saved: nothing here waits for the code
 // host. So it goes by the person's list of repositories as this copy last
@@ -79,22 +79,12 @@ func findPage(s *Server) http.HandlerFunc {
 			return
 		}
 		c := newFindCall(ctx, s, r, r.URL.Query().Get("in"))
-		if isHX(r) {
-			v := find.View{Query: q}
-			if q != "" {
-				v = c.answer(q)
-				// The menu's own list is filtered in the page.
-				v.Groups = slices.DeleteFunc(v.Groups, func(g find.Group) bool { return g.ID == "places" })
-				if len(c.repos) > menuLimit {
-					v.Groups = slices.Insert(v.Groups, 0, find.Group{ID: "more", Name: "More repositories", Things: c.repoThings(find.Repos(q, c.repos[menuLimit:]))})
-				}
-			}
-			s.renderHX(w, r, "find", "find-results", v)
-			return
-		}
 		v := c.places()
 		if q != "" {
 			v = c.answer(q)
+		}
+		if s.renderHX(w, r, "find", "find-results", v) {
+			return
 		}
 		v.Repo = c.repo
 		s.render(w, "find", "layout.html", s.page(r, pageData{Title: "Find", Find: &v}))

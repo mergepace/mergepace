@@ -76,7 +76,7 @@ func TestTrustedStatusesLooserLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Looser: trusted CI statuses: 1 status is added") || !strings.Contains(lines[0], "`ci by octo-ci`") {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Looser: “Test statuses you trust”: 1 status is added") || !strings.Contains(lines[0], "`ci by octo-ci`") {
 		t.Errorf("adding one: %q, want one Looser line naming it", lines)
 	}
 	lines, err = SettingLooser(TrustedStatuses, after, before, server())

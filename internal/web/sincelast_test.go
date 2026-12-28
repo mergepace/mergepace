@@ -90,11 +90,11 @@ func TestSinceLastList(t *testing.T) {
 	}
 	want := []string{`Since you were last here (<time datetime="2026-11-20T09:00:00Z">`}
 	for i := 12; i >= 3; i-- {
-		want = append(want, fmt.Sprintf("Merges per hour: %d → %d", i, i+1), "alice · ")
+		want = append(want, fmt.Sprintf("Merges an hour: %d → %d", i, i+1), "alice · ")
 	}
 	want = append(want, `<a href="/settings?repo=acme/app&amp;open=changes">And 2 more under What changed here</a>`)
 	inOrder(t, sec, want...)
-	if strings.Contains(sec, "Merges per hour: 2 → 3") || strings.Contains(sec, "bob") {
+	if strings.Contains(sec, "Merges an hour: 2 → 3") || strings.Contains(sec, "bob") {
 		t.Errorf("listed more than 10, or a change from before the visit:\n%s", sec)
 	}
 	if strings.Contains(sec, "<form") || strings.Contains(sec, "ask first") {
@@ -262,9 +262,9 @@ func TestSinceLastUndoLooserAsks(t *testing.T) {
 	sec := sinceSection(page)
 	forms := sinceForms(sec)
 	if len(forms) != 1 || forms[0].Get("setting") != string(levels.MaxPerHour) {
-		t.Fatalf("want one Undo, on merges per hour: %v\n%s", forms, sec)
+		t.Fatalf("want one Undo, on merges an hour: %v\n%s", forms, sec)
 	}
-	if !strings.Contains(sec, "Merges per hour: not set → 2") || !strings.Contains(sec, "octo · ") || !strings.Contains(sec, ">Undo</button>") || !strings.Contains(sec, "Undo and Restore ask first when they make anything looser.") {
+	if !strings.Contains(sec, "Merges an hour: not set → 2") || !strings.Contains(sec, "octo · ") || !strings.Contains(sec, ">Undo</button>") || !strings.Contains(sec, "Undo and Restore ask first when they make anything looser.") {
 		t.Fatalf("section:\n%s", sec)
 	}
 	saves := len(hl.savesMade())

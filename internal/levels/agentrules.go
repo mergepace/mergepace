@@ -38,16 +38,17 @@ type LevelReference struct {
 // rulesDefs are the rules for agents settings, added to defs after the
 // usage ones.
 var rulesDefs = []Def{
-	{Setting: AgentRules, Name: "Rules for agents", Today: "Settings.AgentRules, and agent_rules in the server's .mergepace.yml",
-		allowed: "a list of rules, each with a title and a text",
-		zero:    []agentrules.Block(nil), refuse: true, sum: true, keepBelow: true,
-		total: stackRules,
-		named: func(name string, v any) error { return agentrules.Check(name, v.([]agentrules.Block)) }},
-	{Setting: References, Name: "References", Today: "Settings.AgentReferences, and references in the server's .mergepace.yml",
-		allowed: "a list of references, each with where the document is, its address and a title",
-		zero:    []agentrules.Reference(nil), refuse: true, sum: true, keepBelow: true,
-		total: sumReferences,
-		named: func(name string, v any) error { return agentrules.CheckReferences(name, v.([]agentrules.Reference)) }},
+	sumDef(Def{Setting: AgentRules, Name: "House rules", Today: "Settings.AgentRules, and agent_rules in the server's .mergepace.yml",
+		allowed: "a list of rules, each with a title and a text", zero: []agentrules.Block(nil), total: stackRules}, agentrules.Check),
+	sumDef(Def{Setting: References, Name: "Documents and skills", Today: "Settings.AgentReferences, and references in the server's .mergepace.yml",
+		allowed: "a list of references, each with where the document is, its address and a title", zero: []agentrules.Reference(nil), total: sumReferences}, agentrules.CheckReferences),
+}
+
+// sumDef is d for a list that adds up over the levels, each checked by check.
+func sumDef[T any](d Def, check func(name string, v []T) error) Def {
+	d.refuse, d.sum, d.keepBelow = true, true, true
+	d.named = func(name string, v any) error { return check(name, v.([]T)) }
+	return d
 }
 
 // Rules are the rules for agents in force for the repository: every level's

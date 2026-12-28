@@ -73,7 +73,7 @@ func TestLooserNeedsConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Looser || len(p.LooserLines) == 0 || !strings.HasPrefix(p.LooserLines[0], "Looser: mode was") {
+	if !p.Looser || len(p.LooserLines) == 0 || !strings.HasPrefix(p.LooserLines[0], "Looser: “Who merges” was") {
 		t.Fatalf("looser proposal: %+v", p)
 	}
 	_, err = k.Apply(ctx, "acme/app", p.ID, "alex", settings.ModeWatch, false)
@@ -107,7 +107,7 @@ func TestLooserNeedsConfirmation(t *testing.T) {
 	if err != nil || p.Looser {
 		t.Fatalf("stricter merges per hour: %+v, %v", p, err)
 	}
-	if _, err := k.Apply(ctx, "acme/app", p.ID, "alex", 2, false); !errors.As(err, &le) || !strings.Contains(le.Lines[0], "merges per hour") {
+	if _, err := k.Apply(ctx, "acme/app", p.ID, "alex", 2, false); !errors.As(err, &le) || !strings.Contains(le.Lines[0], "Merges an hour") {
 		t.Fatalf("became looser, applied without the confirmation: %v", err)
 	}
 
@@ -266,7 +266,7 @@ func TestLooserLines(t *testing.T) {
 		looser      bool
 		wantContain string
 	}{
-		{levels.Mode, settings.ModeWatch, settings.ModeFull, true, "Looser: mode was"},
+		{levels.Mode, settings.ModeWatch, settings.ModeFull, true, "Looser: “Who merges” was"},
 		{levels.Mode, settings.ModeFull, settings.ModeWatch, false, ""},
 		{levels.Agents, levels.AgentRange{Fewest: 1, Most: 2}, levels.AgentRange{Fewest: 1, Most: 5}, true, "Looser: up to 5 agents at once, instead of 2."},
 		{levels.Reviewers, []string{"a"}, []string{"a", "b"}, true, "Looser:"},

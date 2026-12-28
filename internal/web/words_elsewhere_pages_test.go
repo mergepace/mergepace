@@ -46,7 +46,7 @@ func (r labRepo) QueuedRuns(context.Context, string, string) (int, error) { retu
 // pageFrame is what every page shares around its content: its scripts, its
 // menus and the list to pick a repository from, whose words are about the
 // server's own app, not about the repository shown.
-var pageFrame = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<p class="hint" data-find-rest>.*?</p>|<[^>]*>`)
+var pageFrame = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<p class="hint" id="repo-menu-missing">.*?</p>|<[^>]*>`)
 
 // namesHost is each line of page's text that says word.
 func namesHost(page, word string) (out []string) {

@@ -55,9 +55,9 @@ func TestMovePreviewLooserFirst(t *testing.T) {
 		"Moving fabrikam/app from group Client X to group Mobile app changes:",
 		`Looser: "Everything else" was 1 person (from workspace fabrikam), now a reviewer agent (from workspace fabrikam).`,
 		"Looser: up to 3 agents at once, instead of 2.",
-		"Looser: risky files: 3 patterns are no longer on the list (from workspace fabrikam): `**/billing/**` and 2 more.",
-		"Locked by workspace fabrikam: what agents are told with each task. This repository's own value is kept but won't apply.",
-		"Kept: this repository's own task time, 180 minutes.",
+		"Looser: “Risky files”: 3 patterns are no longer on the list (from workspace fabrikam): `**/billing/**` and 2 more.",
+		"Locked by workspace fabrikam: “What builders are told”. This repository's own value is kept but won't apply.",
+		"Kept: this repository's own “Take a task back after”, 180 minutes.",
 		"Nothing changes until you move it.",
 	)
 	if !p.Looser {
@@ -88,9 +88,9 @@ func TestMovePreviewNothingGetsLooser(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"Agents at the same time: was 1 to 3 (from workspace fabrikam), now 1 to 2 (from workspace fabrikam).",
-		"Kept: this repository's own task time, 180 minutes.",
-		"Kept: this repository's own what agents are told with each task.",
+		"Agents at once: was 1 to 3 (from workspace fabrikam), now 1 to 2 (from workspace fabrikam).",
+		"Kept: this repository's own “Take a task back after”, 180 minutes.",
+		"Kept: this repository's own “What builders are told”.",
 	} {
 		if !slices.Contains(p.Lines, want) {
 			t.Errorf("missing %q in %q", want, p.Lines)
@@ -116,7 +116,7 @@ func TestMovePreviewNoChange(t *testing.T) {
 	linesEqual(t, p,
 		`Moving fabrikam/app from "Not in a group" to group Mobile app changes:`,
 		"Nothing gets looser.",
-		"Kept: this repository's own aim to merge within, 4 hours.",
+		"Kept: this repository's own “Aim to merge within”, 4 hours.",
 		"Nothing changes until you move it.",
 	)
 }
@@ -164,9 +164,9 @@ func TestRemovePreview(t *testing.T) {
 	linesEqual(t, p,
 		`Moving fabrikam/app from group Mobile app to "Not in a group" changes:`,
 		`Looser: an approval from rev-bot now counts as a reviewer agent's (from this server's settings).`,
-		`Looser: mode was "Hand out work" (from workspace fabrikam), now "Full" (from this server's settings).`,
-		`Looser: merges per hour was 2 an hour (from workspace fabrikam), now 30 an hour (from this server's settings).`,
-		`Looser: planner agent was "off" (from workspace fabrikam), now "questions" (from this server's settings).`,
+		`Looser: “Who merges” was "Hand out work" (from workspace fabrikam), now "Full" (from this server's settings).`,
+		`Looser: “Merges an hour” was 2 an hour (from workspace fabrikam), now 30 an hour (from this server's settings).`,
+		`Looser: “Planner” was "off" (from workspace fabrikam), now "questions" (from this server's settings).`,
 		"Nothing changes until you move it.",
 	)
 }
@@ -197,7 +197,7 @@ func TestDeletePreview(t *testing.T) {
 		`Looser: "Everything else" was 1 person (from workspace fabrikam), now a reviewer agent (from this server's settings).`,
 		"fabrikam/web changes:",
 		"Nothing gets looser.",
-		"Kept: this repository's own merge rules.",
+		"Kept: this repository's own “How careful”.",
 		"Nothing changes until you delete it.",
 	)
 	if !p.Looser {
@@ -231,7 +231,7 @@ func TestTransferPreviewLeavesAFloor(t *testing.T) {
 	linesEqual(t, p,
 		"Transferring acme/app from fabrikam to acme changes:",
 		`Looser: "Everything else" was a reviewer agent (from workspace fabrikam), now the agent merges it (from this repository).`,
-		"Kept: this repository's own merge rules.",
+		"Kept: this repository's own “How careful”.",
 	)
 	// Into an organization with the same floor, nothing gets looser.
 	after.Org = level(acme, map[Setting]Entry{Merge: setLock(needsReviewer, Stricter)})
@@ -280,7 +280,7 @@ func TestMovePreviewSetFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Looser: agent accounts and branch prefixes: 2 entries are no longer on the list, so their pull requests no longer count as agents' (from workspace fabrikam): `bot/` and 1 more.",
+		"Looser: “Which changes come from agents”: 2 entries are no longer on the list, so their pull requests no longer count as agents' (from workspace fabrikam): `bot/` and 1 more.",
 		"Looser: an approval from rev-bot now counts as a reviewer agent's (from workspace fabrikam).",
 	} {
 		if !slices.Contains(p.Lines, want) {
@@ -310,12 +310,12 @@ func TestMovePreviewFoundOffAndLockedLooser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := `Looser: stop after a bad merge was "` + mergerule.StopTitle(mergerule.StopUntilPerson) + `" (from this repository), now "` + mergerule.StopTitle(mergerule.StopOff) + `" (from workspace fabrikam).`
+	stop := `Looser: “A merge breaks main” was "` + mergerule.StopTitle(mergerule.StopUntilPerson) + `" (from this repository), now "` + mergerule.StopTitle(mergerule.StopOff) + `" (from workspace fabrikam).`
 	linesEqual(t, p,
 		`Moving fabrikam/app from "Not in a group" to group Mobile app changes:`,
 		"Looser: 1 found file is no longer treated as risky (from workspace fabrikam): `deploy/**`.",
 		stop,
-		"Locked by workspace fabrikam: stop after a bad merge. This repository's own value is kept but won't apply.",
+		"Locked by workspace fabrikam: “A merge breaks main”. This repository's own value is kept but won't apply.",
 		"Nothing changes until you move it.",
 	)
 }
@@ -331,7 +331,7 @@ func TestMovePreviewUnsetCountsAsLooser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(p.Lines, `Looser: improvement ideas was "ask" (from workspace fabrikam), now not set.`) {
+	if !slices.Contains(p.Lines, `Looser: “Who accepts ideas” was "ask" (from workspace fabrikam), now not set.`) {
 		t.Errorf("lines %q", p.Lines)
 	}
 }
@@ -348,14 +348,14 @@ func TestMovePreviewMergeRulesOnOneSide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Looser || p.Lines[1] != "Looser: merge rules: none applied before, so nothing merged; now the rules from workspace fabrikam decide." {
+	if !p.Looser || p.Lines[1] != "Looser: “How careful”: none applied before, so nothing merged; now the rules from workspace fabrikam decide." {
 		t.Errorf("into rules: %q", p.Lines)
 	}
 	p, err = MovePreview(Move{Repo: "fabrikam/app", Before: after, After: before}, srv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Looser || !slices.Contains(p.Lines, "Merge rules: none apply any more, so nothing merges.") {
+	if p.Looser || !slices.Contains(p.Lines, "How careful: no rules apply any more, so nothing merges.") {
 		t.Errorf("out of rules: %q", p.Lines)
 	}
 }
@@ -370,7 +370,7 @@ func TestMovePreviewUnreadableRulesAreLooser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Looser || !strings.HasPrefix(p.Lines[1], "Looser: merge rules: the rules from workspace fabrikam can't be compared") {
+	if !p.Looser || !strings.HasPrefix(p.Lines[1], "Looser: “How careful”: the rules from workspace fabrikam can't be compared") {
 		t.Errorf("lines %q", p.Lines)
 	}
 }
@@ -513,9 +513,9 @@ func TestMovePreviewStartLimitsAndPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Looser: reviewers at once was 1 reviewer (from workspace fabrikam), now 3 reviewers (from workspace fabrikam).",
-		"Looser: agent starts a day was 10 agent starts (from workspace fabrikam), now 50 agent starts (from workspace fabrikam).",
-		"Looser: starting agents paused was paused (from workspace fabrikam), now not paused (from this server's settings).",
+		"Looser: “Reviewers at once” was 1 reviewer (from workspace fabrikam), now 3 reviewers (from workspace fabrikam).",
+		"Looser: “Agent starts a day” was 10 agent starts (from workspace fabrikam), now 50 agent starts (from workspace fabrikam).",
+		"Looser: “Pause new starts only” was paused (from workspace fabrikam), now not paused (from this server's settings).",
 	} {
 		if !slices.Contains(p.Lines, want) {
 			t.Errorf("missing %q in:\n%s", want, strings.Join(p.Lines, "\n"))
@@ -613,7 +613,7 @@ func TestMovesPreview(t *testing.T) {
 	}
 }
 
-// One pull request at a time: a file taken off the list is looser, and its
+// One change at a time: a file taken off the list is looser, and its
 // "Looser:" line comes before the other lines of a move; a file added is
 // stricter, listed with the other changes.
 func TestOneAtATimePreview(t *testing.T) {
@@ -621,7 +621,7 @@ func TestOneAtATimePreview(t *testing.T) {
 	chain := func(v []string) Chain {
 		return Chain{Org: level(orgRef, one(OneAtATime, set(v))), Repo: level(repoRef, nil)}
 	}
-	removed := []string{"Looser: one pull request at a time: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`."}
+	removed := []string{"Looser: “One change at a time”: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`."}
 	for _, tc := range []struct {
 		name   string
 		b, a   []string
@@ -630,7 +630,7 @@ func TestOneAtATimePreview(t *testing.T) {
 		{"removed", []string{"go.sum", "api/*.yaml"}, []string{"api/*.yaml"}, removed},
 		{"added", []string{"api/*.yaml"}, []string{"api/*.yaml", "go.sum"}, nil},
 		{"same", []string{"go.sum"}, []string{"go.sum"}, nil},
-		{"case counts", []string{"go.sum"}, []string{"GO.SUM"}, []string{"Looser: one pull request at a time: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`."}},
+		{"case counts", []string{"go.sum"}, []string{"GO.SUM"}, []string{"Looser: “One change at a time”: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`."}},
 	} {
 		got, err := SettingLooser(OneAtATime, chain(tc.b), chain(tc.a), server())
 		if err != nil {
@@ -646,10 +646,10 @@ func TestOneAtATimePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Looser || len(p.Lines) < 3 || p.Lines[1] != "Looser: one pull request at a time: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`." {
+	if !p.Looser || len(p.Lines) < 3 || p.Lines[1] != "Looser: “One change at a time”: 1 file is no longer on the list, so several pull requests may change it at once (from workspace fabrikam): `go.sum`." {
 		t.Fatalf("lines %q", p.Lines)
 	}
-	if !slices.Contains(p.Lines, "One pull request at a time: 1 file added (from this repository): `docs/index.md`.") {
+	if !slices.Contains(p.Lines, "One change at a time: 1 file added (from this repository): `docs/index.md`.") {
 		t.Errorf("no added line: %q", p.Lines)
 	}
 }
@@ -663,7 +663,7 @@ func TestMovePreviewFreshBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: wait for a fresh base before merging was on (from this server's settings), now off (from workspace fabrikam).`
+	want := `Looser: “Test again after main moved” was on (from this server's settings), now off (from workspace fabrikam).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}
@@ -674,7 +674,7 @@ func TestMovePreviewFreshBase(t *testing.T) {
 	linesEqual(t, p,
 		`Moving fabrikam/app from group Mobile app to "Not in a group" changes:`,
 		"Nothing gets looser.",
-		"Wait for a fresh base before merging: was off (from workspace fabrikam), now on (from this server's settings).",
+		"Test again after main moved: was off (from workspace fabrikam), now on (from this server's settings).",
 		"Nothing changes until you move it.",
 	)
 }
@@ -683,14 +683,14 @@ func TestMovePreviewFreshBase(t *testing.T) {
 func TestMovePreviewApprovalCarriesOver(t *testing.T) {
 	t.Parallel()
 	testMovePreviewOnIsLooser(t, ApprovalCarriesOver, "carry-over",
-		`Looser: an approval counts after main is merged in was off (from this server's settings), now on (from workspace fabrikam).`)
+		`Looser: “After main is merged in” was off (from this server's settings), now on (from workspace fabrikam).`)
 }
 
 // Turning auto-revert on (#5306) is looser; off is stricter.
 func TestMovePreviewAutoRevert(t *testing.T) {
 	t.Parallel()
 	testMovePreviewOnIsLooser(t, AutoRevert, "auto-revert",
-		`Looser: undo a merge that breaks main by itself was off (from this server's settings), now on (from workspace fabrikam).`)
+		`Looser: “Undo the merge by itself” was off (from this server's settings), now on (from workspace fabrikam).`)
 }
 
 // testMovePreviewOnIsLooser moves the repository so the workspace turns
@@ -719,7 +719,7 @@ func testMovePreviewOnIsLooser(t *testing.T, setting Setting, name, want string)
 // (#4962's follow-up).
 func TestNounSuggestionsApply(t *testing.T) {
 	t.Parallel()
-	if got := noun(SuggestionsApply); got != "apply suggestions" {
+	if got := noun(SuggestionsApply); got != "“Apply suggestions”" {
 		t.Errorf("noun = %q, want %q", got, "apply suggestions")
 	}
 }
@@ -743,9 +743,9 @@ func TestMovePreviewDroppedRulesAreLooser(t *testing.T) {
 	}
 	linesEqual(t, p,
 		"Moving fabrikam/app from group Client X to group Mobile app changes:",
-		`Looser: rules for agents: 2 rules are no longer sent to agents as they were (from group Client X): "No secrets" and 1 more.`,
-		`Looser: references: 1 reference is no longer sent to agents (from group Client X): "Style guide".`,
-		`Rules for agents: 1 rule added (from group Mobile app): "Ask first".`,
+		`Looser: house rules: 2 rules are no longer sent to agents as they were (from group Client X): "No secrets" and 1 more.`,
+		`Looser: documents and skills: 1 reference is no longer sent to agents (from group Client X): "Style guide".`,
+		`House rules: 1 rule added (from group Mobile app): "Ask first".`,
 		"Nothing changes until you move it.",
 	)
 	if !p.Looser {
@@ -756,7 +756,7 @@ func TestMovePreviewDroppedRulesAreLooser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Lines) < 2 || p.Lines[1] != `Looser: rules for agents: 1 rule is no longer sent to agents as it was (from group Mobile app): "Ask first".` {
+	if len(p.Lines) < 2 || p.Lines[1] != `Looser: house rules: 1 rule is no longer sent to agents as it was (from group Mobile app): "Ask first".` {
 		t.Errorf("moving back: %q", p.Lines)
 	}
 }
@@ -767,7 +767,7 @@ func TestRulesLinesUnreadableIsLooser(t *testing.T) {
 	var c change
 	rulesLines(&c, Resolved{Set: true, Value: "not rules", From: orgRef}, Resolved{})
 	referencesLines(&c, Resolved{}, Resolved{Set: true, Value: 3, From: orgRef})
-	if len(c.looser) != 2 || !strings.HasPrefix(c.looser[0], "Looser: rules for agents:") || !strings.HasPrefix(c.looser[1], "Looser: references:") {
+	if len(c.looser) != 2 || !strings.HasPrefix(c.looser[0], "Looser: house rules:") || !strings.HasPrefix(c.looser[1], "Looser: documents and skills:") {
 		t.Errorf("looser: %q", c.looser)
 	}
 }
@@ -822,7 +822,7 @@ func TestMovePreviewTriage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: triage agent was "off" (from this server's settings), now "on" (from workspace fabrikam).`
+	want := `Looser: “Issue sorter” was "off" (from this server's settings), now "on" (from workspace fabrikam).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}
@@ -862,7 +862,7 @@ func TestMovePreviewFoldersFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: folders with nothing open first was on (from this server's settings), now off (from workspace fabrikam).`
+	want := `Looser: “Quiet folders first” was on (from this server's settings), now off (from workspace fabrikam).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}

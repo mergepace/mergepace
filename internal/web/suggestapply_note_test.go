@@ -94,7 +94,7 @@ func TestSuggestionUndo(t *testing.T) {
 	evs := kindEvents(x.app, events.SettingChanged)
 	last := evs[len(evs)-1]
 	if looser, change := events.ParseSettingChanged(last.Detail); strings.HasPrefix(last.Agent, "Mergepace") || !looser ||
-		change != "One pull request at a time: internal/web/server.go → none" {
+		change != "One change at a time: internal/web/server.go → none" {
 		t.Errorf("undo's setting_changed by %q: looser %v, %q", last.Agent, looser, change)
 	}
 	if rows, _ := x.applied.SuggestionsApplied(context.Background(), "acme/app"); len(rows) != 1 || rows[0].Rule != stats.SuggestWaitsOnTask {

@@ -49,7 +49,7 @@ func TestLevelCoverageLines(t *testing.T) {
 		t.Fatalf("got %d\n%s", code, page)
 	}
 	wantIn(t, "coverage", page,
-		"Rules for agents: none set here. 1 of 1 repository gets only the basic rules from this server.",
+		"House rules: none set here. 1 of 1 repository gets only the basic rules from this server.",
 		"1 of 1 repository misses required files.", "acme/app", "Missing: AGENTS.md")
 	if cs.asked.Load() == 0 {
 		t.Error("the lines didn't use the saved Setup result")
@@ -95,7 +95,7 @@ func TestLevelCoverageOwnRules(t *testing.T) {
 	}
 	_, page := o.get("/w/acme/defaults?open=d5")
 	wantNotIn(t, "own rules", page, "none set here")
-	wantIn(t, "own rules", page, "Rules for agents: ")
+	wantIn(t, "own rules", page, "House rules: ")
 	// A repository with rules of its own no longer gets only the starter ones.
 	if _, _, err := o.app.Settings.Update("acme/app", func(st *settings.Settings) {
 		st.AgentRules = []agentrules.Block{{Title: "Small PRs", Text: "Keep them small."}}
@@ -146,7 +146,7 @@ func TestLevelCoverageReadsNoCodeHostPerRepository(t *testing.T) {
 			t.Fatalf("got %d\n%s", code, page)
 		}
 		if withLines {
-			wantIn(t, "coverage", page, "Rules for agents:")
+			wantIn(t, "coverage", page, "House rules:")
 		}
 		return fetched.Load()
 	}
