@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/hostlinks"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/route"
@@ -210,6 +212,13 @@ func eventTextAt(e events.Event, now time.Time) string {
 		head, rest, _ := strings.Cut(e.Detail, " ")
 		_, answer, _ := strings.Cut(rest, " ")
 		return "Mergepace couldn't merge " + pr + " at " + short(head) + ": " + answer
+	case events.PRLandLabel:
+		c, label := landlabel.Read(e)
+		who := cmp.Or(c.By, "Someone")
+		if !c.Added {
+			return who + " took the landing label " + label + " off " + pr + ": Mergepace no longer merges it for the label"
+		}
+		return who + " put the landing label " + label + " on " + pr + ": Mergepace merges it once your merge rules allow it, if " + who + " has write access or is a listed agent"
 	case events.BranchUpdated:
 		return "Mergepace merged the base branch into " + pr + " (it was at " + short(e.Detail) + ")"
 	case events.PRRerunAfterMain:
@@ -571,6 +580,9 @@ func mergeRecordedText(pr string, e events.Event) string {
 	switch m.By {
 	case events.MergedByMergepace():
 		text += " by Mergepace"
+		if m.ByLabel {
+			text += ", with its landing label on"
+		}
 	case events.MergedByAgent():
 		text += " by an agent"
 	case events.MergedByPerson():

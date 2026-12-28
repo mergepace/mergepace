@@ -949,7 +949,10 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// it only delays the reviewer, who starts once tests pass on the
 		// head (#5056). A real conflict is fixed right away, above.
 		moved := false
-		if fixable && cfg.ConflictsOn() && ok && !ans.Draft && !ans.conflict && ans.Head == p.HeadSHA && reviewIsIn(ans) {
+		// One that lands by its label (#1563) may have no builder: then
+		// Mergepace's own update is the only one it gets.
+		mayUpdate := fixable && cfg.ConflictsOn() || updateBranches && ans.landLabel != ""
+		if mayUpdate && ok && !ans.Draft && !ans.conflict && ans.Head == p.HeadSHA && reviewIsIn(ans) {
 			// A hold saved before the repository turned fresh base off
 			// starts nothing: the switch is read now, not the old hold
 			// (#4923).

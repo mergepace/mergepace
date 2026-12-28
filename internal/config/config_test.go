@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +54,28 @@ func TestFoldersFirst(t *testing.T) {
 	}
 	if got := c.Lock.Mode("routing.folders_first"); got != LockStricter {
 		t.Errorf("lock mode %q, want stricter", got)
+	}
+}
+
+// merging.land_label is off by default; a label the code host can't hold,
+// a hidden character or the question label is refused in the server's file
+// (#1563).
+func TestLandLabel(t *testing.T) {
+	t.Parallel()
+	if got := Default().Merging.LandLabel; got != "" {
+		t.Fatalf("default %q, want off", got)
+	}
+	c, err := parse(Default(), "x.yml", []byte("merging:\n  land_label: land\n"))
+	if err != nil || c.Merging.LandLabel != "land" || !c.Merging.Enabled {
+		t.Fatalf("set: %+v %v", c.Merging, err)
+	}
+	for _, bad := range []string{"'a,b'", "needs-answer", `"la\u200bnd"`, strings.Repeat("x", MaxQuestionLabel+1)} {
+		if _, err := parse(Default(), "x.yml", []byte("merging:\n  land_label: "+bad+"\n")); err == nil || !strings.Contains(err.Error(), "merging.land_label") {
+			t.Errorf("%s: %v, want a refusal naming it", bad, err)
+		}
+	}
+	c.Lock.Merge.Mode = LockLocked
+	if got := c.LockedLandLabel("ship"); got != "land" {
+		t.Errorf("locked: %q, want the server's", got)
 	}
 }

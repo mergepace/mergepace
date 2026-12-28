@@ -931,7 +931,7 @@ func (p *panelSave) inRow(changes []panels.Change, yes []string) (panels.Result,
 // forms ask them.
 func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Change) []string {
 	a, b := was.Apply(p.base), now.Apply(p.base)
-	lines := slices.Concat(settings.UsageLooser(a, was.Reviewers(), b, now.Reviewers()), p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b))
+	lines := slices.Concat(settings.UsageLooser(a, was.Reviewers(), b, now.Reviewers()), p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b), settings.LandLooser(a, b))
 	lines = addLines(lines, looserTexts(folderChanges(a, b)))
 	lines = append(lines, merging.Writes(switchesOf(was, p.base), switchesOf(now, p.base), hostName)...)
 	for _, n := range []struct {

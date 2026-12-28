@@ -260,6 +260,12 @@ const (
 	// TaskQuestion: the question label was set or removed on a ready task.
 	// Task is the issue; Detail is "set" or "removed". Stats only.
 	TaskQuestion = "task_question"
+	// PRLandLabel: the landing label (merging.land_label, #1563) was put
+	// on a pull request or taken off it. Agent is the account that did it,
+	// a person's login or an agent's account; Detail is "added <label>" or
+	// "removed <label>" (internal/landing), At when the code host says the
+	// pull request changed.
+	PRLandLabel = "pr_land_label"
 	// PRReverts: a pull request opened with the "Reverts owner/repo#41"
 	// line GitHub writes in a revert, for a pull request of the same
 	// repository. PR is the revert; Detail is the number reverted ("41"),
