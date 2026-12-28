@@ -504,6 +504,9 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.Fix == stuck.NoReviewerFix:
 		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
 		r.Also = []*uiAction{needLink("Open Merging", repo+"/merging")}
+	case l.Fix == stuck.NoReviewerRulesFix:
+		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
+		r.Also = []*uiAction{needLink("Open Knowledge", repo+"/knowledge")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.

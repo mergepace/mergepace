@@ -395,3 +395,35 @@ func TestPanelOf(t *testing.T) {
 		}
 	}
 }
+
+// Before a rule a reviewer checks is turned on, its panel says that it starts
+// a reviewer for each change it applies to, and how many of the last pull
+// requests that is.
+func TestRuleSaysHowManyReviewsItAsks(t *testing.T) {
+	t.Parallel()
+	d := Desk{At: at, Base: "/r/a/b", May: true, Recent: [][]string{{"web/a.go"}, {"docs/a.md"}, {"web/b.go", "docs/b.md"}},
+		Touches: func(p agentrules.Principle, files []string) bool {
+			return len(p.AppliesTo) == 0 || slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "docs/") })
+		}}
+	const starts = "it starts a reviewer for each change it applies to, whatever your merge rules ask"
+	show := func(d Desk, by string, applies ...string) string {
+		r := principle("p1", "Clean code", by, agentrules.Warn, nil)
+		r.Principle.AppliesTo = applies
+		p := &ui.Panel{}
+		d.Show(p, Own([]agentrules.Block{r}, "")[0])
+		return p.Cost
+	}
+	if got := show(d, agentrules.ByReviewer); !strings.Contains(got, starts+": 3 of the last 3 merged pull requests.") {
+		t.Errorf("a rule for every file: %q", got)
+	}
+	if got := show(d, agentrules.ByReviewer, "docs/**"); !strings.Contains(got, starts+": 2 of the last 3 merged pull requests.") {
+		t.Errorf("a rule for docs: %q", got)
+	}
+	d.Recent = nil
+	if got := show(d, agentrules.ByReviewer); !strings.Contains(got, starts+".") || strings.Contains(got, " 0 of") {
+		t.Errorf("no merge kept: %q", got)
+	}
+	if got := show(d, agentrules.ByRule); strings.Contains(got, "reviewer for each change") {
+		t.Errorf("a rule Mergepace checks: %q", got)
+	}
+}

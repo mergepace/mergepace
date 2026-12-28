@@ -299,6 +299,8 @@ type prWho struct {
 	// landLabel: the landing label that lets Mergepace merge it without a
 	// claimed task (landedPull), "" when none counts.
 	landLabel string
+	// fork: it comes from another repository.
+	fork bool
 	// tasks: the tasks it does (prTasks), whose claims say whether an
 	// agent took its task through Mergepace (taskClaimed).
 	tasks []string
@@ -665,6 +667,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	} else if l != "" {
 		who.landLabel, who.claimedAgent, f.ByAgent = l, true, true
 	}
+	who.fork = p.FromFork
 	who.conflict, who.base, who.baseSHA = pr.Mergeable != nil && !*pr.Mergeable, pr.Base.Ref, pr.Base.SHA
 	who.carryOn = cfg.Merge.CarryOn()
 	// The checks agents reported on this head (#154): shown in every
@@ -1527,6 +1530,11 @@ type mergeAnswer struct {
 	kindLines   []approvals.KindLine
 	kindsHeld   bool
 	kindsUnread bool
+	// rulesWait: a rule the reviewer checks (Block merge or Send back) has
+	// no answer on Head yet, so a reviewer agent is needed whatever the
+	// merge rules ask (noteRulesWait, #1520). fork: it comes from another
+	// repository, so none is started for that. Kept in memory only.
+	rulesWait, fork bool
 	// mergeHeld: why Mergepace's own merge of this allowed head waits, in
 	// words, with when it tries again where that is known (holdMerge,
 	// #3543); "" while nothing holds it. Set on the kept decision only,
@@ -2154,7 +2162,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.hasFacts, ans.sortedBy = true, sortedBy
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
-		ans.landLabel = who.landLabel
+		ans.landLabel, ans.fork = who.landLabel, who.fork
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
