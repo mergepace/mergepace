@@ -202,3 +202,74 @@ func TestText(t *testing.T) {
 		}
 	}
 }
+
+// Only leaves work the hours picked and no other, PickedOnly reads them back,
+// and where the clock isn't a whole number of hours from UTC work never starts
+// outside the pick.
+func TestOnly(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"UTC", "America/New_York", "Asia/Kolkata", "Pacific/Auckland"} {
+		c := clockIn(t, name)
+		for _, p := range []Pick{
+			{Start: 9, End: 17, Days: settings.Weekdays[:5]}, {Start: 22, End: 6, Days: []string{"fri", "sun"}}, {Start: 0, End: 0, Days: settings.Weekdays[:5]},
+			{Start: 18, End: 8, Days: settings.Weekdays}, {Start: 12, End: 12, Days: []string{"mon"}},
+		} {
+			q, problem := c.Only(p)
+			if problem != "" {
+				t.Fatalf("%s %+v: %s", name, p, problem)
+			}
+			whole := p
+			if p.Start == p.End {
+				whole.Start, whole.End = 0, 0
+			}
+			if got, ok := c.PickedOnly(q); !ok || !reflect.DeepEqual(got, whole) {
+				t.Errorf("%s %+v reads back as %+v %v", name, p, got, ok)
+			}
+			hours := (p.End - p.Start + 24) % 24
+			for m := 0; m < weekMinutes; m += step {
+				in := false
+				for i, d := range settings.Weekdays {
+					from := i*dayMinutes + whole.Start*60
+					in = in || slices.Contains(p.Days, d) && inWeek(m-from) < (hours+23)%24*60+60
+				}
+				if !c.quietAt(q, m) && !in {
+					t.Fatalf("%s %+v: work starts at minute %d of the week, outside it", name, p, m)
+				}
+				if name != "Asia/Kolkata" && c.quietAt(q, m) && in {
+					t.Fatalf("%s %+v: no work at minute %d of the week, inside it", name, p, m)
+				}
+			}
+		}
+	}
+	c := clockIn(t, "UTC")
+	for name, q := range map[string]settings.QuietHours{"any hour": nil, "never": utc(t, c, 0, 0), "quiet by day on work days": utc(t, c, 8, 18, settings.Weekdays[:5]...)} {
+		if p, ok := c.PickedOnly(q); ok {
+			t.Errorf("%s: shown as %+v", name, p)
+		}
+	}
+	if _, problem := c.Only(Pick{Start: 9, End: 17}); problem == "" {
+		t.Error("no days, and nothing is wrong")
+	}
+}
+
+// The zones to pick from say how far they are from UTC now, west to east,
+// with the clock's own among them.
+func TestPlaces(t *testing.T) {
+	t.Parallel()
+	list := clockIn(t, "America/Moncton").Places()
+	texts := make([]string, len(list))
+	for i, p := range list {
+		texts[i] = p.Text
+	}
+	at := -1
+	for _, want := range []string{"America/New York (UTC−5)", "America/Moncton (UTC−4)", "Universal time (UTC)", "Europe/Paris (UTC+1)", "Asia/Kolkata (UTC+5:30)", "Pacific/Auckland (UTC+13)"} {
+		i := slices.Index(texts, want)
+		if i <= at {
+			t.Fatalf("%q at %d, after %d: %q", want, i, at, texts)
+		}
+		at = i
+	}
+	if len(list) != len(places)+1 {
+		t.Errorf("%d zones, want every one of %d and its own", len(list), len(places))
+	}
+}

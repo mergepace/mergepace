@@ -103,6 +103,9 @@ const (
 	Number  = "number"
 	Address = "address"
 	Tokens  = "tokens" // an amount such as 500M
+	Hour    = "hour"   // a whole hour of the day
+	Days    = "days"   // days of the week, each a button
+	Zone    = "zone"   // a time zone
 )
 
 // Names are what the list leaves open, as only an adapter names a code host

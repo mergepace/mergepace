@@ -567,3 +567,43 @@ func TestRerunFailedOnMainLevels(t *testing.T) {
 		t.Error("a text value was accepted")
 	}
 }
+
+// A value out of a setting's range is refused with its name on the pages and
+// what it takes, never its code name or the level it was saved at.
+func TestRangeRefusalsArePlain(t *testing.T) {
+	t.Parallel()
+	n := 0
+	for _, d := range Defs() {
+		var bad any
+		switch d.zero.(type) {
+		case int:
+			bad = 1 << 30
+		case float64:
+			bad = 1e9
+		case AgentRange:
+			bad = AgentRange{Fewest: 3, Most: 2}
+		default:
+			continue
+		}
+		for _, ref := range []Ref{repoRef, orgRef, serverRef} {
+			err := (Level{Ref: ref, Settings: one(d.Setting, set(bad))}).Validate()
+			if err == nil {
+				continue // a setting without a highest value
+			}
+			n++
+			said := err.Error()
+			if strings.Contains(said, "_") || strings.Contains(said, " at repo") || strings.Contains(said, ref.Name) && ref.Name != "" || strings.Contains(said, "The value of") {
+				t.Errorf("%s: %q names it as the code does", d.Setting, said)
+			}
+			if !strings.Contains(said, d.Name) && said != d.must {
+				t.Errorf("%s: %q doesn't name %q", d.Setting, said, d.Name)
+			}
+		}
+	}
+	if n < 20 {
+		t.Errorf("%d refusals, want every setting with a range at three levels", n)
+	}
+	if d, _ := Lookup(ClaimMinutes); d.Must() != "A claim lasts 10 to 1440 minutes." {
+		t.Errorf("claims: %q", d.Must())
+	}
+}

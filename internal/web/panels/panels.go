@@ -13,6 +13,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/quiethours"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -81,6 +83,10 @@ type Page struct {
 	Open  func(id string) string
 }
 
+// Wrong is one answer that was refused: its question's key, and what to give
+// instead.
+type Wrong struct{ Key, Text string }
+
 // Result is what a press on a panel left.
 type Result struct {
 	Saved string
@@ -102,8 +108,8 @@ type Result struct {
 	Problem  string
 	// Note is said when the press changed nothing.
 	Note string
-	// Wrong is the question Problem is about.
-	Wrong string
+	// Wrongs are the answers that were refused, each said beside its field.
+	Wrongs []Wrong
 	// Posted is the form that asked or was refused, shown as it was filled
 	// in; nil shows the values in force.
 	Posted url.Values
@@ -167,7 +173,7 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 			p.Fields = append(p.Fields, b.field(a, shown, closed, i == 0))
 			continue
 		}
-		p.Groups = append(p.Groups, b.group(a, shown, v, closed, isOff))
+		p.Groups = append(p.Groups, b.group(a, shown, now, v, closed, isOff))
 	}
 	if p.Locked == "" {
 		p.Locked = strings.Join(notes, " ")
@@ -299,6 +305,8 @@ func Say(a featurelist.Ask, text string) string {
 	switch {
 	case text == Own:
 		return "Your own"
+	case strings.HasPrefix(text, hoursKept):
+		return "No new work " + strings.TrimPrefix(text, hoursKept)
 	case text == "":
 		return "None"
 	case text == off:
@@ -351,8 +359,12 @@ func (b *builder) isOff() bool {
 // none of the choices is a card of its own, so it is seen and stays as it is
 // while something else is saved. Turning a feature on starts at its first,
 // strictest choice.
-func (b *builder) group(a featurelist.Ask, text string, v Value, closed, isOff bool) ui.Choices {
-	g := ui.Choices{Name: a.Key, Label: a.Text}
+func (b *builder) group(a featurelist.Ask, text, now string, v Value, closed, isOff bool) ui.Choices {
+	g := ui.Choices{Name: a.Key, Label: a.Text, Why: b.why(a.Key)}
+	typed := ""
+	if g.Why != "" && a.Field != nil && !offers(a, text) { // what was refused stays where it was typed
+		text, typed = now, text
+	}
 	if isOff && a.Key == b.f.Switch && text == off && len(a.Choices) > 0 {
 		text = a.Choices[0].Value
 	}
@@ -371,15 +383,45 @@ func (b *builder) group(a featurelist.Ask, text string, v Value, closed, isOff b
 	}
 	if a.Field != nil && !closed {
 		g.Other = &ui.PanelField{Name: a.Key + otherField, Label: a.Field.Label, Unit: a.Field.Unit, Placeholder: a.Field.Hint, Number: a.Field.Kind == featurelist.Number,
-			Wrong: b.l.Result.Wrong == a.Key}
+			Value: typed, Wrong: g.Why != "", Why: g.Why}
+		g.Why = "" // said once, beside the value to type
 	}
 	return g
 }
 
 func (b *builder) field(a featurelist.Ask, text string, closed, first bool) ui.PanelField {
-	k := a.Field.Kind
-	return ui.PanelField{Name: a.Key, Label: a.Field.Label, Placeholder: a.Field.Hint, Unit: a.Field.Unit, Value: text, Disabled: closed, First: first,
-		Area: k == featurelist.List || k == featurelist.Long, Number: k == featurelist.Number, Wrong: b.l.Result.Wrong == a.Key}
+	k, why := a.Field.Kind, b.why(a.Key)
+	field := ui.PanelField{Name: a.Key, Label: a.Field.Label, Placeholder: a.Field.Hint, Unit: a.Field.Unit, Value: text, Disabled: closed, First: first,
+		Area: k == featurelist.List || k == featurelist.Long, Number: k == featurelist.Number, Wrong: why != "", Why: why}
+	switch k {
+	case featurelist.Hour:
+		for h := range 24 {
+			at := hourText(h)
+			field.Options = append(field.Options, ui.PanelOption{Value: at, Text: at, On: at == text})
+		}
+	case featurelist.Days:
+		field.Multi, field.Buttons = true, true
+		on := strings.Fields(text)
+		for _, d := range settings.Weekdays {
+			field.Options = append(field.Options, ui.PanelOption{Value: d, Text: quiethours.DayLabel(d), On: slices.Contains(on, d)})
+		}
+	case featurelist.Zone:
+		for _, z := range b.codec.Clock.Places() {
+			field.Options = append(field.Options, ui.PanelOption{Value: z.Name, Text: z.Text, On: z.Name == text})
+		}
+		field.Hint = "The hours above are on this clock."
+	}
+	return field
+}
+
+// why is what the last press found wrong with a question's answer.
+func (b *builder) why(key string) string {
+	for _, w := range b.l.Result.Wrongs {
+		if w.Key == key {
+			return w.Text
+		}
+	}
+	return ""
 }
 
 // turnOff is the button beside Save that turns the feature off.
@@ -458,8 +500,8 @@ func postedText(form url.Values, key, now string) string {
 	if t := strings.TrimSpace(form.Get(key + otherField)); t != "" {
 		return t
 	}
-	if form.Has(key) {
-		return strings.ReplaceAll(form.Get(key), "\r\n", "\n")
+	if form.Has(key) { // several values are the days ticked
+		return strings.TrimSpace(strings.ReplaceAll(strings.Join(form[key], " "), "\r\n", "\n"))
 	}
 	return now
 }
@@ -479,13 +521,13 @@ type Change struct {
 
 // Changes are the values form changes in feature f's panel, over the values
 // in force. A question the form doesn't answer, or answers as it was shown,
-// changes nothing; so does one that is locked. problem says what is wrong
-// with an answer, and wrong which question it is.
-func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, problem, wrong string) {
+// changes nothing; so does one that is locked. wrongs are the answers that
+// can't be saved, every one, in the questions' order.
+func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, wrongs []Wrong) {
 	f = f.For(v.Names())
 	b := builder{f: f, l: Look{Values: v}, codec: v.Codec()}
 	if form.Get(TurnField) == follow {
-		return followed(f, v, form), "", ""
+		return followed(f, v, form), nil
 	}
 	hours := false
 	for _, a := range f.Asks {
@@ -501,13 +543,15 @@ func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, p
 			continue
 		}
 		if cur.Locked != "" {
-			return nil, cur.Locked, a.Key
+			wrongs = append(wrongs, Wrong{a.Key, cur.Locked})
+			continue
 		}
 		if list, _, ok := v.Choices(a.Key); ok {
 			a.Choices = list
 		}
 		if a.Field == nil && !offers(a, text) && (text != off || a.Key != f.Switch) {
-			return nil, pickOne, a.Key
+			wrongs = append(wrongs, Wrong{a.Key, pickOne})
+			continue
 		}
 		ch := Change{Key: a.Key, Text: text, Stale: form.Get(VersionField+a.Key) != cur.Version,
 			Said: strings.TrimSuffix(a.Text, "?") + ": " + Say(a, now) + " → " + Say(a, text)}
@@ -517,16 +561,19 @@ func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, p
 			continue
 		}
 		ch.Setting = set
+		problem := ""
 		if set == levels.QuietHours {
 			// One value, said by several answers together.
 			if hours {
 				continue
 			}
 			hours = true
-			ch.Value, problem = b.codec.putHours(func(key string) string {
-				return postedText(form, key, b.text(key, v.Value(key)))
-			})
-			ch.Said = f.Name
+			was := func(key string) string { return b.text(key, v.Value(key)) }
+			hoursNow, wrong, ok := b.codec.putHours(func(key string) string { return postedText(form, key, was(key)) }, was)
+			if wrongs = append(wrongs, wrong...); !ok || len(wrong) > 0 {
+				continue
+			}
+			ch.Value, ch.Said = hoursNow, f.Name
 		} else {
 			i := slices.IndexFunc(list, func(c Change) bool { return c.Setting == set })
 			base := cur.V
@@ -545,14 +592,15 @@ func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, p
 			}
 		}
 		if problem != "" {
-			return nil, problem, a.Key
+			wrongs = append(wrongs, Wrong{a.Key, problem})
+			continue
 		}
 		if _, gone := ch.Value.(Unset); !gone && cur.V != nil && same(ch.Value, cur.V) {
 			continue
 		}
 		list = append(list, ch)
 	}
-	return list, "", ""
+	return list, wrongs
 }
 
 // followed are the changes that give up f's values set here.

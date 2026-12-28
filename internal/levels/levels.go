@@ -302,6 +302,9 @@ type Def struct {
 	// StricterWay is the stricter direction in words; empty when the setting
 	// has none, and then it can only be open or locked.
 	StricterWay string
+	// must says what the setting takes in one sentence, where its name and
+	// allowed don't read as one (Must).
+	must string
 	// zero is a value of the setting's Go type.
 	zero any
 	// ok, if set, checks a value of the right type further.
@@ -475,6 +478,7 @@ var defs = append([]Def{
 		}},
 	{Setting: ClaimMinutes, Name: "Take a task back after", Today: "Settings.ClaimMinutes", zero: 0,
 		allowed: fmt.Sprintf("a whole number of minutes from %d to %d", settings.MinClaimMinutes, settings.MaxClaimMinutes),
+		must:    fmt.Sprintf("A claim lasts %d to %d minutes.", settings.MinClaimMinutes, settings.MaxClaimMinutes),
 		ok: func(v any) bool {
 			m := v.(int)
 			return m >= settings.MinClaimMinutes && m <= settings.MaxClaimMinutes
@@ -791,6 +795,15 @@ func stopRank(v string) int {
 // Defs lists every setting, in the order of the design's table.
 func Defs() []Def { return append([]Def(nil), defs...) }
 
+// Must says what the setting takes, for a person who gave it something else:
+// "Reviewers at once must be a whole number from 1 to 20."
+func (d Def) Must() string {
+	if d.must != "" {
+		return d.must
+	}
+	return d.Name + " must be " + d.allowed + "."
+}
+
 // Lookup finds a setting's description.
 func Lookup(s Setting) (Def, bool) {
 	for _, d := range defs {
@@ -877,15 +890,15 @@ func (l Level) Validate() error {
 		}
 		if e.IsSet() && d.why != nil && reflect.TypeOf(e.Value) == d.Type() {
 			if err := d.why(e.Value); err != nil {
-				return fmt.Errorf("The value of %s at %s can't be saved: %s", s, where(l.Ref), err.Error())
+				return fmt.Errorf("%s can't be saved: %s", d.Name, err.Error())
 			}
 		}
 		if e.IsSet() && !d.valid(e.Value) {
-			return fmt.Errorf("The value of %s at %s must be %s. Set it again.", s, where(l.Ref), d.allowed)
+			return errors.New(d.Must())
 		}
 		if e.IsSet() && d.strict != nil {
 			if err := d.strict(e.Value); err != nil {
-				return fmt.Errorf("The value of %s at %s can't be saved: %s Set it again.", s, where(l.Ref), err.Error())
+				return fmt.Errorf("%s can't be saved: %s Set it again.", d.Name, err.Error())
 			}
 		}
 	}

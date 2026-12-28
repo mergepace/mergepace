@@ -193,6 +193,8 @@ type Choice struct {
 type Choices struct {
 	Name, Label string
 	Items       []Choice
+	// Why says what is wrong with the choice sent, under the cards.
+	Why string
 	// Other is a value to type instead of the ones offered (another number),
 	// drawn under the cards by a panel.
 	Other *PanelField

@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -72,6 +73,9 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		}
 		switch {
 		case isHX(r):
+			if zone, ok := quiethours.ZoneNamed(r.PostForm.Get("quiet_hours.zone")); ok && res.Saved != "" {
+				r = r.WithContext(context.WithValue(r.Context(), hoursZoneKey{}, zone))
+			}
 			renderPanel(s, w, r, sp, f, res)
 		case res.Saved == "" && (code == http.StatusForbidden || code == http.StatusServiceUnavailable):
 			http.Error(w, res.Problem, code)
@@ -89,6 +93,10 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		}
 	}
 }
+
+// hoursZoneKey holds the time zone hours were just saved in, so the panel
+// shows them as they were set, not on the browser's clock.
+type hoursZoneKey struct{}
 
 // panelSave is one press on f's panel, over the values in force.
 type panelSave struct {
@@ -145,12 +153,14 @@ func (p *panelSave) run() (panels.Result, int) {
 	if set := levels.Setting(form.Get("lock_of")); set != "" {
 		return p.below(set)
 	}
-	changes, problem, wrong := panels.Changes(p.f, p, form)
-	switch {
-	case problem != "":
-		res, code := refusedPanel(http.StatusUnprocessableEntity, problem)
-		res.Posted, res.Wrong = form, wrong
-		return res, code
+	changes, wrongs := panels.Changes(p.f, p, form)
+	for _, ch := range changes {
+		if why := p.refusedValue(ch); why != "" {
+			wrongs = append(wrongs, panels.Wrong{Key: ch.Key, Text: why})
+		}
+	}
+	if len(wrongs) > 0 {
+		return panels.Result{Problem: "Nothing was saved. What to fix is marked below.", Wrongs: wrongs, Posted: form}, http.StatusUnprocessableEntity
 	}
 	job, why, code := p.jobFor(form, changes)
 	if code != 0 {
@@ -190,10 +200,29 @@ func (p *panelSave) run() (panels.Result, int) {
 		said += ". " + connName(job.was) + " runs it"
 	}
 	res, code := p.save(changes, said)
+	if code == http.StatusUnprocessableEntity && res.Posted == nil {
+		res.Posted = form // what was typed stays
+	}
 	if res.Saved != "" && form.Get(panels.TurnField) == "off" {
 		res.Note = p.jobStays()
 	}
 	return res, code
+}
+
+// refusedValue says why a change's new value can't be its setting's at all,
+// whoever sets it: out of its range. "" when it can.
+func (p *panelSave) refusedValue(ch panels.Change) string {
+	if _, gone := ch.Value.(panels.Unset); gone || ch.Setting == "" {
+		return ""
+	}
+	ref := levels.Ref{Kind: levels.Repo, Name: p.sp.repo}
+	if p.c != nil {
+		ref = p.c.ref
+	}
+	if err := (levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{ch.Setting: {Value: ch.Value}}}).Validate(); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // below answers the press about set that isn't a question of the panel:
