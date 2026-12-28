@@ -814,6 +814,9 @@ type liveData struct {
 	// Paused: everything is, so the page's paused card is the answer and
 	// "Nothing needs you" doesn't show.
 	Paused bool
+	// Land is the label Mergepace merges pull requests with no task by, set for
+	// the page while no agent is connected (landingNow); "" for none.
+	Land string
 	// IssuesURL lists the open tasks on the code host.
 	IssuesURL string
 	// RepoAsk is the Needs you item for a required license or security

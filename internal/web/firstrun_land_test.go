@@ -119,8 +119,11 @@ func TestFirstRunLandsWithoutAnAgent(t *testing.T) {
 		t.Fatalf("mode %q, label %v, rules %v, %d labels made", m, st.LandLabel, st.Merge, h.labels.Load())
 	}
 
+	page("/r/acme/app/today") // starts the read of its cards
+	s.live.WG.Wait()
 	body = page("/r/acme/app/today")
-	inOrder(t, body, "No pull request has the label land yet", "Add it to one that is ready", `href="/r/acme/app/merging?open=z_land">Get the line for your agents</a>`)
+	inOrder(t, body, "No pull request has the label land yet", "Add it to one that is ready", `href="/r/acme/app/merging?open=z_land">Get the line for your agents</a>`,
+		"It starts here when a pull request gets the label land.")
 	if strings.Contains(body, "No agent has connected yet") {
 		t.Error("Today still waits for an agent")
 	}
