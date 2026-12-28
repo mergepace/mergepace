@@ -332,7 +332,7 @@ func TestReportStates(t *testing.T) {
 		_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 		// Without stored numbers, all cancelled runs keep their own label
 		// and nothing calls them stopped by a newer push (#3221).
-		for _, want := range []string{"Updated ", "Pull requests from agents: 4 of 9.",
+		for _, want := range []string{"Updated ", "Merged counts every change an agent worked on, whoever opened it. Opened from an agent's branch or account: 4 of 9.",
 			`data-fold="files-changed-together"`, `<span class="hint">5</span>`,
 			"No single file stood out"} {
 			if !strings.Contains(body, want) {
@@ -379,7 +379,7 @@ func TestReportStates(t *testing.T) {
 			return string(b)
 		}
 		_, page := getReport(t, noFollow(), base+"/r/acme/app/report")
-		if !strings.Contains(page, `hx-trigger="load"`) || !strings.Contains(page, "Pull requests from agents: 4 of 9.") {
+		if !strings.Contains(page, `hx-trigger="load"`) || !strings.Contains(page, "Merged counts every change an agent worked on, whoever opened it. Opened from an agent's branch or account: 4 of 9.") {
 			t.Fatalf("an old read doesn't show at once and ask for a new one:\n%s", page)
 		}
 		for range 2 {
