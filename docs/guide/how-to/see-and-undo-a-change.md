@@ -4,7 +4,7 @@ Every detail is in [Changes and undo in detail](../reference/changes-in-detail.m
 
 1. On the repository, open **Settings** in the app bar.
 2. Open **What changed here**: the newest changes of settings, house rules,
-   documents and decisions, each with who did it and when. It shows 5;
+   documents and decisions, and each pause, with who did it and when. It shows 5;
    **See more** shows up to 30.
 
 ## Put a value back

@@ -9,9 +9,9 @@
   --bad: #9A3020; --bad-bg: #F7E0DA; --warn: #7A4E08; --warn-bg: #FBF1DC;
   --ok: #14573F; --ok-bg: #DCEFE7; --neutral: #33463F; --neutral-bg: #E3E9E6;
   --bar: #1F6F5C; --radius: 10px;
-  --good: #1F6F5C; --good-bg: #DCEFE7; --highlight: #D9961A; --pill-line: transparent;
-  /* States (docs/design/app): green moving or done, amber waiting, red needs you, grey not started. */
-  --state-go: #1F6F5C; --state-hold: #D9961A; --state-stop: #B8432F; --state-idle: #8C9C95;
+  --good: #1F6F5C; --good-bg: #DCEFE7; --highlight: #B0750F; --pill-line: transparent;
+  /* States (docs/design/app): green moving or done, amber waiting, red needs you, grey not started. Each is 3:1 or better on every surface, so amber is darker than the website's --hold. */
+  --state-go: #1F6F5C; --state-hold: #B0750F; --state-stop: #B8432F; --state-idle: #74857E;
   --shade: rgba(16, 36, 30, .25); /* over the page, behind an open panel: dark in both themes */
   --ink: #10241E; --ink-fg: #FFFFFF; /* the dark "Sign in with GitHub" button, the same in both themes */
 

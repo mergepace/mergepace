@@ -19,12 +19,11 @@ a { color: var(--accent); }
 /* Below 900px there is no room for the path: the bar keeps the logo, the picker, the tabs and the pill (docs/design/app, "Getting around"). The picker's menu links to the workspace and its projects. */
 @media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }
 .repo-button .repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-/* Phones (#2934): the picker keeps a readable label (the short name, owner dropped), the title wraps, the tabs scroll inside their bar and nothing widens the page. */
+/* Phones (#2934): the picker keeps a readable label (the short name), the title wraps, the tabs scroll inside their bar and nothing widens the page. */
 @media (max-width: 599px) {
   .top { gap: 8px; padding-left: 12px; padding-right: 12px; }
   .top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }
   .repo-button { width: 100%; justify-content: space-between; padding: 0 10px; }
-  .repo-button .repo-owner { display: none; }
   .page-head h1 { min-width: 0; overflow-wrap: anywhere; font-size: 22px; }
   .tabs { max-width: 100%; }
   html, body { overflow-x: clip; }
@@ -1213,7 +1212,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-daylanes .names text { fill: var(--fg); font-size: var(--daylane-name); }
 .mp-daylanes .axis text { fill: var(--muted); font-size: var(--daylane-axis); }
 .mp-daylanes .stop { fill: var(--stop); }
-.mp-daylanes .now { fill: var(--hold); }
+.mp-daylanes .now { fill: var(--state-hold); }
 .mp-daylanes .done { fill: var(--go); }
 .mp-daylegend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); list-style: none; margin: 0 0 var(--sp-2); padding: 0; font-size: var(--fs-sm); color: var(--body); }
 .mp-daylegend li { display: flex; align-items: center; gap: var(--sp-2); }
@@ -1227,7 +1226,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .live-page h1 { margin: 0; max-width: 16em; font-family: var(--display); font-size: var(--fs-hero); line-height: 1.06; overflow-wrap: anywhere; }
 .live-head { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-6); }
 .live-head p, .live-end p { margin: 0; max-width: 60ch; }
-.live-behind { padding: var(--sp-3) var(--sp-4); border: 2px solid var(--hold); border-radius: var(--r-md); }
+.live-behind { padding: var(--sp-3) var(--sp-4); border: 2px solid var(--state-hold); border-radius: var(--r-md); }
 
 .live-line .mp-line-who strong { overflow-wrap: anywhere; }
 .live-line .mp-main { width: 260px; }

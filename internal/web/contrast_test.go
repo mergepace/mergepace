@@ -12,7 +12,7 @@ import (
 
 // contrastPairs is every text-on-background (or control-on-card) pair the
 // pages use. A new token pair is one line. min is the WCAG 2.2 AA ratio:
-// 4.5 for text, 3 for control borders.
+// 4.5 for text, 3 for control borders and signs.
 var contrastPairs = []struct {
 	fg, bg string
 	min    float64
@@ -29,6 +29,13 @@ var contrastPairs = []struct {
 	{"--ok", "--ok-bg", 4.5},
 	{"--neutral", "--neutral-bg", 4.5},
 	{"--ctl", "--card", 3},
+	{"--highlight", "--card", 3},
+	{"--state-hold", "--bg", 3},
+	{"--state-hold", "--card", 3},
+	{"--state-hold", "--panel", 3},
+	{"--state-idle", "--bg", 3},
+	{"--state-idle", "--card", 3},
+	{"--state-idle", "--panel", 3},
 }
 
 var cssVarRe = regexp.MustCompile(`(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\b`)

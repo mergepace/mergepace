@@ -14,7 +14,7 @@
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Change repository{{else}}Switch workspace, group or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Change repository{{else}}Switch workspace, group or repository{{end}}"{{with .Repo}} title="{{.}}"{{end}}><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
       <div class="menu-scroll">

@@ -501,6 +501,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	}
 	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit,
 		Told: agentRulesVersion(k.st), Checked: principlesVersion(k.st), Tests: testsKnown(ctx, s, sp.repo)}
+	if d.Posted.Get(undoingField) != "" { // an Undo typed nothing: the rule shows as it is saved
+		d.Posted = nil
+	}
 	if p.Locked == "" && k.view != nil {
 		p.Locked = k.view.Note
 	}

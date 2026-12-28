@@ -298,13 +298,16 @@ func Steps(evs []events.Event) []livepage.Step {
 	if merged >= 0 {
 		evs = evs[:merged+1]
 	}
-	approved := -1
+	approved, tested := -1, -1 // the last one of each counts
 	for i, e := range evs {
-		if e.Kind == events.Approved {
-			approved = i // the last one counts
+		switch e.Kind {
+		case events.Approved:
+			approved = i
+		case events.CIPassed, events.CIFailed:
+			tested = i
 		}
 	}
-	var opened, failed, passed bool
+	var opened, failed bool
 	for i, e := range evs {
 		switch e.Kind {
 		case events.PROpened:
@@ -317,13 +320,12 @@ func Steps(evs []events.Event) []livepage.Step {
 				}
 			}
 		case events.CIFailed:
-			if !failed && !passed {
+			if !failed {
 				failed = true
 				add(e, "Its tests failed")
 			}
 		case events.CIPassed:
-			if !passed {
-				passed = true
+			if i == tested { // a check that passes first says nothing about the others
 				if failed {
 					add(e, "It was fixed, and its tests passed")
 				} else {

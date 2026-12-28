@@ -138,12 +138,12 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatal("Add a task still offered over its own form")
 	}
 
-	code, loc, body := tp.post("add", url.Values{"title": {" Fix the login page "}, "paths": {"web/**\napi/login.go\n\n"}, "done_when": {"Login works\non phones"}, "priority": {"2"}, "ref": {"LIN-482"}, "url": {"https://linear.app/x/LIN-482"}}, "")
+	code, loc, body := tp.post("add", url.Values{"title": {" Fix the login page "}, "paths": {"web/**\napi/login.go\n\n"}, "what": {"The button does nothing."}, "done_when": {"Login works\non phones"}, "priority": {"2"}, "ref": {"LIN-482"}, "url": {"https://linear.app/x/LIN-482"}}, "")
 	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=added&task=LIN-482" {
 		t.Fatalf("add: %d %q\n%s", code, loc, body)
 	}
 	got, ok := tp.task("LIN-482")
-	if !ok || got.Title != "Fix the login page" || strings.Join(got.Paths, " ") != "web/** api/login.go" || got.DoneWhen != "Login works\non phones" ||
+	if !ok || got.Title != "Fix the login page" || strings.Join(got.Paths, " ") != "web/** api/login.go" || got.What != "The button does nothing." || got.DoneWhen != "Login works\non phones" ||
 		got.Priority != 2 || got.URL != "https://linear.app/x/LIN-482" || got.By != "octo" {
 		t.Fatalf("saved %+v", got)
 	}
@@ -158,7 +158,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	if strings.Contains(b, "?add=1") {
 		t.Error("Add a task is offered over an open edit form")
 	}
-	if !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
+	if !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "The button does nothing.</textarea>") || !strings.Contains(b, "Login works\non phones</textarea>") {
 		t.Fatalf("edit form:\n%s", b)
 	}
 	if b := tp.pageAt("/r/acme/app/tasks?remove=LIN-482"); !strings.Contains(b, "Remove “Fix the login page”?") || !strings.Contains(b, `action="/r/acme/app/tasks/remove"`) {
@@ -173,11 +173,11 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("%d tasks, want 2", tp.count())
 	}
 
-	code, loc, body = tp.post("edit", url.Values{"ref": {"LIN-482"}, "title": {"Fix the login page now"}, "paths": {"web/**"}, "done_when": {""}, "priority": {"3"}, "url": {""}}, "")
+	code, loc, body = tp.post("edit", url.Values{"ref": {"LIN-482"}, "title": {"Fix the login page now"}, "paths": {"web/**"}, "what": {"It does too much."}, "done_when": {""}, "priority": {"3"}, "url": {""}}, "")
 	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=updated&task=LIN-482" {
 		t.Fatalf("edit: %d %q\n%s", code, loc, body)
 	}
-	if got, _ := tp.task("LIN-482"); got.Title != "Fix the login page now" || len(got.Paths) != 1 || got.DoneWhen != "" || got.Priority != 3 || got.URL != "" {
+	if got, _ := tp.task("LIN-482"); got.Title != "Fix the login page now" || len(got.Paths) != 1 || got.What != "It does too much." || got.DoneWhen != "" || got.Priority != 3 || got.URL != "" {
 		t.Fatalf("edited %+v", got)
 	}
 	if b := tp.pageAt(loc); !strings.Contains(b, "Task saved.") || !strings.Contains(b, "Fix the login page now") || !strings.Contains(b, "Urgent · ") {
@@ -454,4 +454,20 @@ func TestOwnQueueNow(t *testing.T) {
 	if got := ownQueueNow(queue, own, false, route.Turn{}); len(got) != 4 {
 		t.Fatalf("with a partial list, %d cards, want 4", len(got))
 	}
+}
+
+// Turning on Mergepace's own list in its panel has Work's head asked for
+// again, which then offers Add a task.
+func TestOwnListOnShowsAddATask(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.Router.TaskSources = []route.TaskSource{route.GitHubIssues{}, &route.Builtin{Store: newFakeOwnTasks(), Invalidate: p.app.Router.Invalidate}}
+	form := panelForm(p.open("mylist"))
+	form.Set("sources.builtin", "on")
+	_, head, body := p.hx(http.MethodPost, "/r/acme/app/panel/mylist", form)
+	if head.Get("HX-Trigger") != "mp:tasklist" || !strings.Contains(body, "Saved: ") {
+		t.Fatalf("HX-Trigger %q\n%s", head.Get("HX-Trigger"), body)
+	}
+	_, page := get(t, p.c, p.srv.URL+"/r/acme/app/tasks")
+	inOrder(t, page, `<div id="work-head" hx-get="/r/acme/app/tasks" hx-trigger="mp:tasklist from:body"`, ">Add a task</a>", "</header></div>")
 }

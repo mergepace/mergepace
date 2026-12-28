@@ -247,6 +247,9 @@ func renderPanel(s *Server, w http.ResponseWriter, r *http.Request, sp panelSpot
 	} else {
 		p.Row = nil
 	}
+	if res.Saved != "" && f.ID == "mylist" { // Work's head offers "Add a task", or stops
+		w.Header().Set("HX-Trigger", "mp:tasklist")
+	}
 	s.renderHX(w, r, "repo", "mp-panel", p)
 }
 
