@@ -155,7 +155,8 @@ Counted per repository and day, and per agent.
 | `tasks_no_pr` | Tasks taken that ended without a pull request | A `claim_released` or `claim_expired` with no `pr_opened` naming that task between the `claim_granted` and the end. Split into "given back" and "ran out of time". A claim ended by a takeover (the same owner's other session took it, `claim_released` with Detail `takeover`) isn't counted. |
 | `tests_stopped` | Test runs stopped by a newer push | A `tests_cancelled` event on a pull request, with the minutes the tests ran (from the run's own start and end times in the event). |
 | `prs_redone` | Pull requests redone | A `pr_closed` (not merged) whose task gets a new `pr_opened` within 7 days; plus every `pr_reopened`. |
-| `time_thrown` | Time on pull requests closed without merging | All parts of pull requests whose last outcome is `closed`. |
+| `prs_closed` | Pull requests closed without merging | Pull requests whose last outcome is `closed`. A line of its own: not a run that did nothing, so never part of "wasted" (owner, 2026-12-28, #1576). |
+| `time_thrown` | Time on them (on the same line) | All parts of pull requests whose last outcome is `closed`. |
 | `main_breaks` | Merges that broke main | A `main_red` event whose PR is set: the first failing commit on main is that pull request's merge commit. Its time is until the next `main_green`. |
 
 ### Runs
@@ -503,16 +504,17 @@ Six numbers, the same on Today ("This week"), the Report (top of "Numbers"), eac
 
 | # | On screen | Definition | Good is |
 | --- | --- | --- | --- |
-| 1 | **Merged a day** | agent pull requests merged in the period ÷ days in the period, one decimal | higher |
+| 1 | **Merged a day** | agent pull requests merged in the period ÷ days in the period, one decimal; "N merged, M closed without merging" under it | higher |
 | 2 | **Ready to merged** | median and slowest 10% of the task's start (the "task's start" above) to `pr_merged`, for agent pull requests merged in the period; a pull request with no task starts at `pr_opened` and is counted the same | lower |
 | 3 | **Merged first time** | share of agent pull requests merged in the period with no `changes_asked` part and no failed commit | higher |
-| 4 | **Runs wasted** | (`runs_idle` + `runs_silent` + runs whose pull request closed without merging) ÷ all runs; "N of M runs" under it | lower |
+| 4 | **Runs wasted** | (`runs_idle` + `runs_silent`) ÷ all runs; "N of M runs did nothing" under it. A pull request that closed without merging doesn't count here (amended 2026-12-28, #1576): it is said under number 1 and in "Wasted work" | lower |
 | 5 | **Main green** | share of the period's time with no open `main_red`; "N breaks" under it | higher |
 | 6 | **Biggest wait** | the biggest time sink in one sentence ("Waiting for the reviewer agent: 41% of waiting") with the first suggestion's one button | — |
 
 Rules:
 - **Arrows only past noise:** an arrow (up or down) and the word "better" or "worse" show only when the change is at least 20% and both periods have at least 5 ended agent pull requests; otherwise "about the same" or nothing.
 - **Never a number from too little:** under 5 ended agent pull requests in a period, numbers 2–5 read "Too few yet (N)".
+- **One way to say it** (#1576): a rate a day, the wasted share and "Too few yet (N)" are each worked out and rounded by one function in `internal/stats/headline.go`, which the Report's rows use too.
 - **One source:** every page and the digest read the same function over the same stored rows (`stats.Headline(repo, from, to)`), so the same period shows the same six values everywhere. A page never computes a headline number itself.
 - **Each number opens its part of the Report** (1 → merged list, 2 → "Where the time went", 3 → review rounds, 4 → "Wasted work", 5 → "Tests on main", 6 → the suggestion), like today's "See what to change" tiles.
 - "Typical time to merge" (opened → merged) stays in the Report's details as **"Open to merged"**, next to "Ready to merged", so a team can tell waiting before the pull request from waiting after it.
