@@ -118,6 +118,39 @@ func (s *Server) savedSendBack(ctx context.Context, repo string, pr int, head st
 	return sendBackFails(rep), true
 }
 
+// noteRulesWait notes on ans whether a rule the reviewer checks (Block
+// merge or Send back) has no answer on its head yet (#1520): a reviewer agent
+// is then needed whatever the merge rules ask (waitsForReviewer). Never for a
+// pull request from a fork.
+func noteRulesWait(ans *mergeAnswer, rep principleReport) {
+	ans.rulesWait = !ans.fork && len(rep.waiting()) > 0
+}
+
+// savedRulesWait is noteRulesWait for a decision made outside the merge
+// check (after a restart, say): from the results the check saved for the
+// head, or, where Mergepace posts no check, decided now as can_merge does.
+// What can't be read leaves it off: the check notes it when it runs.
+func (s *Server) savedRulesWait(ctx context.Context, ans *mergeAnswer) {
+	if ans.Draft || ans.fork || !ans.testsPass() || ans.Head == "" {
+		return
+	}
+	if s.checksOn() && !s.checkOff(ans.Repo) {
+		if rep, ok := s.savedReport(ctx, ans.Repo, ans.PR, ans.Head); ok {
+			noteRulesWait(ans, rep)
+		}
+		return
+	}
+	rep, err := s.checkPrinciples(ctx, *ans)
+	if err != nil {
+		s.Log.Debug("dispatch: couldn't read whether a rule waits for a review", "repo", ans.Repo, "pr", ans.PR, "err", err)
+		return
+	}
+	noteRulesWait(ans, rep)
+	if rep.holds() {
+		ans.Allowed, ans.MergeWith = false, ""
+	}
+}
+
 // savedReport is the principles' results on head as the merge check saved
 // them, under the principles in force, and the must-read lines it kept
 // (keepMustRead), with the waivers given on head applied (applyWaivers): savedSendBack's and Let it merge's

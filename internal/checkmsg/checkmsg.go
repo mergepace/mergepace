@@ -591,6 +591,8 @@ type Principles struct {
 	// Block merge or Send back, and of those that wait for a review; ""
 	// for one the public check doesn't name.
 	Failing, Waiting []string
+	// ReviewerStarts: Mergepace starts the reviewer the waiting ones need.
+	ReviewerStarts bool
 	// Text: their lines, for the fold.
 	Text string
 }
@@ -630,14 +632,23 @@ func ApplyPrinciples(c *Check, p Principles) {
 		case len(p.Waiting) == 1 && p.Waiting[0] != "":
 			m.State, m.What = message.Waiting, FitTitle(message.Waiting, "a review of “%s”", p.Waiting[0])
 			m.Why = "A reviewer answers “" + p.Waiting[0] + "” on the latest commit."
-			m.Next = "Nothing to do. The reviewer answers it in their review."
+			m.Next = reviewerNext(p.ReviewerStarts, "it")
 		default:
 			m.State, m.What = message.Waiting, "a review of "+n
 			m.Why = "A reviewer answers " + n + " on the latest commit."
-			m.Next = "Nothing to do. The reviewer answers them in their review."
+			m.Next = reviewerNext(p.ReviewerStarts, "them")
 		}
 	}
 	m.Detail = append(m.Detail, p.Text)
+}
+
+// reviewerNext is what to do about principles (it or them) that wait for a
+// review: nothing where Mergepace starts the reviewer.
+func reviewerNext(starts bool, them string) string {
+	if starts {
+		return "Nothing to do. Mergepace starts a reviewer once tests pass, and it answers " + them + " in its review."
+	}
+	return "A reviewer answers " + them + " in their review. Add an agent that reviews on the Agents page, so one starts by itself."
 }
 
 // Watch makes c neutral, for Watch only: the check never holds a merge

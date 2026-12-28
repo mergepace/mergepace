@@ -130,6 +130,8 @@ type principleReport struct {
 	// Public: the repository is (or may be) public, so organization and
 	// project principles show only as a count.
 	Public bool
+	// Starts: Mergepace starts the reviewer a waiting line needs (#1520).
+	Starts bool
 }
 
 // blocking is the failing lines whose principle is Block merge or Send
@@ -682,7 +684,7 @@ func plainCode(s string) bool {
 // keeps Mergepace from merging a head rep holds (ans.Allowed). Watch only
 // is applied after, by the caller.
 func applyPrinciples(d *checkDraft, ans *mergeAnswer, rep principleReport) {
-	p := checkmsg.Principles{Holds: rep.holds(), Unread: rep.Unread, Text: principleText(rep)}
+	p := checkmsg.Principles{Holds: rep.holds(), Unread: rep.Unread, Text: principleText(rep), ReviewerStarts: rep.Starts}
 	if p.Text != "" && p.Holds {
 		ans.Allowed, ans.MergeWith = false, ""
 	}
@@ -941,12 +943,39 @@ func reviewerTouched(ans mergeAnswer, rules []agentrules.Rule) map[string]bool {
 			out[r.ID] = true
 			continue
 		}
-		for _, f := range ans.facts.Files {
-			if (len(r.Principle.AppliesTo) == 0 || principleGlob(r.Principle.AppliesTo, f, true)) && !principleGlob(r.ExceptIn, f, false) {
-				out[r.ID] = true
-				break
-			}
+		if ruleTouches(r.Principle, ans.facts.Files) {
+			out[r.ID] = true
 		}
+	}
+	return out
+}
+
+// ruleTouches says whether principle p looks at one of files: applies to
+// (every file when empty) matches it and except in doesn't.
+func ruleTouches(p agentrules.Principle, files []string) bool {
+	return slices.ContainsFunc(files, func(f string) bool {
+		return (len(p.AppliesTo) == 0 || principleGlob(p.AppliesTo, f, true)) && !principleGlob(p.ExceptIn, f, false)
+	})
+}
+
+// lastMerged is how many merged pull requests a rule's panel counts on.
+const lastMerged = 20
+
+// lastMergedFiles is the files each of repo's last merged pull requests
+// changed, as saved when they merged: nothing is read from the code host.
+// None where that isn't kept or can't be read.
+func lastMergedFiles(ctx context.Context, s *Server, repo string) [][]string {
+	if s.MergedFiles == nil {
+		return nil
+	}
+	merges, err := s.MergedFiles.MergedFiles(ctx, repo)
+	if err != nil {
+		s.Log.Debug("knowledge: couldn't read the last merges' files", "repo", repo, "err", err)
+		return nil
+	}
+	var out [][]string
+	for _, m := range merges[:min(len(merges), lastMerged)] {
+		out = append(out, m.Files)
 	}
 	return out
 }
@@ -1276,6 +1305,7 @@ func (s *Server) canMergePrinciples(ctx context.Context, ans *mergeAnswer) princ
 		// too, with no new commit (mustReadLines).
 		s.queueCheck(ans.Repo, ans.PR)
 	}
+	noteRulesWait(ans, rep)
 	part, rep, approveOnly := s.principlesFor(ctx, ans.Repo, rep)
 	if !rep.holds() {
 		return part
