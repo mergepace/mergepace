@@ -127,7 +127,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		}
 	}
 	b = tp.pageAt("/r/acme/app/tasks?add=1")
-	for _, want := range []string{`<h2 id="add-task-title">Add a task</h2>`, `action="/r/acme/app/tasks/add"`, `<option value="0" selected>0: normal</option>`} {
+	for _, want := range []string{`<h2 id="add-task-title">Add a task</h2>`, `action="/r/acme/app/tasks/add"`, `<option value="0" selected>Normal</option>`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("add form lacks %q:\n%s", want, b)
 		}
@@ -139,7 +139,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	}
 
 	code, loc, body := tp.post("add", url.Values{"title": {" Fix the login page "}, "paths": {"web/**\napi/login.go\n\n"}, "done_when": {"Login works\non phones"}, "priority": {"2"}, "ref": {"LIN-482"}, "url": {"https://linear.app/x/LIN-482"}}, "")
-	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=added" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=added&task=LIN-482" {
 		t.Fatalf("add: %d %q\n%s", code, loc, body)
 	}
 	got, ok := tp.task("LIN-482")
@@ -148,7 +148,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("saved %+v", got)
 	}
 	b = tp.pageAt(loc)
-	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
+	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("board lacks %q:\n%s", want, b)
 		}
@@ -174,13 +174,13 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	}
 
 	code, loc, body = tp.post("edit", url.Values{"ref": {"LIN-482"}, "title": {"Fix the login page now"}, "paths": {"web/**"}, "done_when": {""}, "priority": {"3"}, "url": {""}}, "")
-	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=updated" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=updated&task=LIN-482" {
 		t.Fatalf("edit: %d %q\n%s", code, loc, body)
 	}
 	if got, _ := tp.task("LIN-482"); got.Title != "Fix the login page now" || len(got.Paths) != 1 || got.DoneWhen != "" || got.Priority != 3 || got.URL != "" {
 		t.Fatalf("edited %+v", got)
 	}
-	if b := tp.pageAt(loc); !strings.Contains(b, "Task saved.") || !strings.Contains(b, "Fix the login page now") || strings.Contains(b, "Move up Fix the login page now") {
+	if b := tp.pageAt(loc); !strings.Contains(b, "Task saved.") || !strings.Contains(b, "Fix the login page now") || !strings.Contains(b, "Urgent · ") {
 		t.Fatalf("after the edit:\n%s", b)
 	}
 
@@ -398,7 +398,8 @@ func TestTaskListPressShowsListAtOnce(t *testing.T) {
 	if b := page(loc); !strings.Contains(b, "Task mp-c") {
 		t.Fatalf("after Add, the new task isn't on the page:\n%s", b)
 	}
-	_, loc, _ = tp.post("edit", url.Values{"ref": {"mp-b"}, "title": {"Task mp-b"}, "priority": {"1"}}, "")
+	page("/r/acme/app/tasks")
+	_, loc, _ = tp.post("edit", url.Values{"ref": {"mp-b"}, "move": {"up"}, "back": {"work"}}, "")
 	if b := page(loc); !order(b, "Task mp-b", "Task mp-a") {
 		t.Fatalf("after Move up, mp-b isn't before mp-a:\n%s", b)
 	}
@@ -438,7 +439,7 @@ func TestOwnQueueNow(t *testing.T) {
 	}
 	queue := []route.Queued{q("mp-a", config.SourceBuiltin, 0), q("#7", "github", 0), q("mp-b", config.SourceBuiltin, 0), q("mp-gone", config.SourceBuiltin, 0)}
 	own := []ownTaskRow{{Ref: "mp-a", Title: "new a"}, {Ref: "mp-b", Title: "new b", Priority: 1}}
-	got := ownQueueNow(queue, own, true)
+	got := ownQueueNow(queue, own, true, route.Turn{})
 	var refs, titles []string
 	for _, x := range got {
 		refs, titles = append(refs, x.Ref), append(titles, x.Title)
@@ -450,7 +451,7 @@ func TestOwnQueueNow(t *testing.T) {
 		t.Fatal("the queue was changed")
 	}
 	// A list longer than the page's cap leaves nothing out.
-	if got := ownQueueNow(queue, own, false); len(got) != 4 {
+	if got := ownQueueNow(queue, own, false, route.Turn{}); len(got) != 4 {
 		t.Fatalf("with a partial list, %d cards, want 4", len(got))
 	}
 }

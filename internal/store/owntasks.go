@@ -93,10 +93,14 @@ type OwnTaskFields struct {
 }
 
 // WithEdit is t with the fields an edit may change (Title, URL, Paths,
-// DoneWhen, Priority, OwnTaskFields) taken from next; the rest stay t's.
+// DoneWhen, Priority, OwnTaskFields) taken from next, and its Order when
+// next has one (a task moved in the list); the rest stay t's.
 func (t OwnTask) WithEdit(next OwnTask) OwnTask {
 	t.Title, t.URL, t.DoneWhen, t.Priority, t.Paths = next.Title, next.URL, next.DoneWhen, next.Priority, next.Paths
 	t.OwnTaskFields = next.OwnTaskFields
+	if !next.Order.IsZero() {
+		t.Order = next.Order
+	}
 	return t
 }
 
@@ -135,7 +139,7 @@ type OwnTaskPut struct {
 	// Edit, when set, makes the call an edit of an open task: it never
 	// adds one. Edit gets the task as the list keeps it, read under the
 	// list's lock, and returns the task to keep (Title, URL, Paths,
-	// DoneWhen, Priority, OwnTaskFields; the rest is ignored), or an error that changes
+	// DoneWhen, Priority, OwnTaskFields, and Order unless it is zero; the rest is ignored), or an error that changes
 	// nothing. So two edits of one task at once each start from what the
 	// other saved, and each keeps its own change. No open task is
 	// ErrOwnTaskNotFound; a done one is OwnTaskIgnored. The task's t
@@ -195,8 +199,8 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 		if err != nil {
 			return "", err
 		}
+		t.Order, opts.KeepOrder = cur.Order, false
 		t = t.WithEdit(next)
-		t.Order, opts.KeepOrder = cur.Order, true
 	}
 	paths, after := orEmpty(t.Paths), orEmpty(t.After)
 	if err := countOwnTaskChange(ctx, tx, repo, now); err != nil {

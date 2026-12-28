@@ -309,17 +309,21 @@ func (b *Builtin) Done(ctx context.Context, repo, ref string) error {
 }
 
 // Put adds in to repo's list for by (who or what sent it), or updates the
-// open task with its ref. A ref in the built-in form is the task's; any
-// other, or none, gets one Mergepace makes ("mp-" and 6 hex characters).
-// Refused, as a *TaskError: a "#" ref (GitHub's), a ref longer than
-// BuiltinRefMax or one another source owns; a field past its limit or
+// open task with its ref. Without a ref Mergepace makes one ("mp-" and 6
+// hex characters). Refused, as *TaskErrors: a ref that isn't in the
+// built-in form or that another source owns; a field past its limit or
 // not valid; a full list; too many changes this minute. A done task with
 // the ref is left as it is (TaskWasIgnored).
 func (b *Builtin) Put(ctx context.Context, repo, by string, in TaskInput) (PutResult, error) {
 	if b.Store == nil {
 		return PutResult{}, errNoOwnTasks
 	}
+	ref := strings.TrimSpace(in.Ref)
+	made := ref == ""
 	t, err := b.check(in)
+	if b.Owns(ref) {
+		err = errors.Join(b.ownedElsewhere(ref), err)
+	}
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -333,13 +337,6 @@ func (b *Builtin) Put(ctx context.Context, repo, by string, in TaskInput) (PutRe
 		t.Order = now // never ahead of the tasks written before it
 	default:
 		t.Order = in.CreatedAt
-	}
-	ref := strings.TrimSpace(in.Ref)
-	made := ref == "" || !b.Owns(ref)
-	if !made {
-		if err := b.ownedElsewhere(ref); err != nil {
-			return PutResult{}, err
-		}
 	}
 	for try := 0; try < builtinRefTries; try++ {
 		if made {
@@ -369,6 +366,95 @@ func (b *Builtin) Put(ctx context.Context, repo, by string, in TaskInput) (PutRe
 	}
 	return PutResult{}, errNoFreeRef
 }
+
+// PriorityWord is a task's priority in a word, 0 to UrgentPriority.
+func PriorityWord(priority int) string {
+	words := []string{"Normal", "Above normal", "High", "Urgent"}
+	return words[max(0, min(priority, len(words)-1))]
+}
+
+// Turn is the order agents get a repository's tasks in (mergeTasks), for
+// saying which of two tasks goes first.
+type Turn struct{ focus, first []string }
+
+// TurnOf is the order under cfg at now.
+func TurnOf(cfg config.Config, now time.Time) Turn {
+	return Turn{focus: cfg.Tasks.Focus, first: firstRefs(cfg.Routing.First, now)}
+}
+
+// Place is what sets a task's place in the list besides its priority and
+// when it was added: the first focus label it carries, that it is the flaky
+// issue of a quarantined test, or that it goes after all other work.
+type Place struct {
+	Label             string
+	Quarantined, Late bool
+}
+
+func placeOf(t Task, focus []string) Place {
+	p := Place{Quarantined: t.quarantined, Late: t.late}
+	if i := focusRank(t, focus); i < len(focus) {
+		p.Label = focus[i]
+	}
+	return p
+}
+
+// task is q's task with the marks its Place kept.
+func (q Queued) task() Task {
+	t := q.Task
+	if t.labels == nil && q.Place.Label != "" {
+		t.labels = []string{q.Place.Label}
+	}
+	t.quarantined, t.late = t.quarantined || q.Place.Quarantined, t.late || q.Place.Late
+	return t
+}
+
+// Before says whether an agent gets a before b.
+func (o Turn) Before(a, b Queued) bool { return o.before(a.task(), b.task()) }
+
+func (o Turn) before(a, b Task) bool {
+	two := mergeTasks([]Task{b, a}, o.focus, o.first)
+	quarantinedFirst(two)
+	return two[0].Ref == a.Ref
+}
+
+// above is t with the priority and place that put it right above over.
+func above(t, over Task) Task {
+	t.Priority = max(t.Priority, over.Priority)
+	if over.Order.IsZero() { // its place isn't known: only a priority goes above it
+		t.Priority = min(max(t.Priority, over.Priority+1), UrgentPriority)
+		return t
+	}
+	t.Order = over.Order.Add(-time.Microsecond) // the database keeps microseconds
+	return t
+}
+
+// CanGoAbove says whether t, a task of Mergepace's own list, can be moved
+// right above over (MoveAbove), and else why over goes first, as a clause
+// for its card.
+func (o Turn) CanGoAbove(moved, first Queued) (ok bool, why string) {
+	t, over := moved.task(), first.task()
+	if o.before(above(t, over), over) {
+		return true, ""
+	}
+	label := focusRank(over, o.focus)
+	switch {
+	case t.late:
+		return false, "it goes after all other work"
+	case over.SourceName == "mergepace":
+		return false, "Mergepace's own fix goes first"
+	case over.quarantined && !t.quarantined:
+		return false, over.Ref + " goes first: it is about a flaky test"
+	case label < focusRank(t, o.focus):
+		return false, over.Ref + " goes first: it has the label " + o.focus[label]
+	case firstRank(over, o.first) < firstRank(t, o.first):
+		return false, over.Ref + " goes first: someone set it to be next"
+	}
+	return false, over.Ref + " goes first"
+}
+
+// PathsNotThere are the entries of paths that match no file or folder in
+// files, a repository's (sorted).
+func PathsNotThere(paths, files []string) []string { return unmatched(paths, files) }
 
 // TaskPatch is the fields of a task an edit changes: nil is left as it
 // is.
@@ -419,6 +505,26 @@ func (p TaskPatch) Apply(in TaskInput) TaskInput {
 // done task too), a field past its limit or not valid, too many changes
 // this minute. Edit never adds a task.
 func (b *Builtin) Edit(ctx context.Context, repo, by, ref string, p TaskPatch) error {
+	return b.edit(ctx, repo, by, ref, func(cur store.OwnTask) (store.OwnTask, error) {
+		return b.check(p.Apply(TaskInput{Ref: strings.TrimSpace(ref), Title: cur.Title, URL: cur.URL, Paths: cur.Paths, DoneWhen: cur.DoneWhen, Priority: cur.Priority,
+			OwnTaskFields: cur.OwnTaskFields}))
+	})
+}
+
+// MoveAbove puts repo's open task ref right above over, the task agents get
+// before it now, whatever source that is from (Turn.Above). Its text and
+// files stay as they are. Refused as Edit is.
+func (b *Builtin) MoveAbove(ctx context.Context, repo, by, ref string, over Task) error {
+	return b.edit(ctx, repo, by, ref, func(cur store.OwnTask) (store.OwnTask, error) {
+		to := above(Task{Priority: cur.Priority, Order: cur.Order}, over)
+		cur.Priority, cur.Order = to.Priority, to.Order
+		return cur, nil
+	})
+}
+
+// edit changes repo's open task ref for by to what change makes of it, read
+// under the list's lock.
+func (b *Builtin) edit(ctx context.Context, repo, by, ref string, change func(cur store.OwnTask) (store.OwnTask, error)) error {
 	if b.Store == nil {
 		return errNoOwnTasks
 	}
@@ -430,9 +536,7 @@ func (b *Builtin) Edit(ctx context.Context, repo, by, ref string, p TaskPatch) e
 	now := b.now()
 	var title string
 	opts := store.OwnTaskPut{MaxOpen: b.maxOpen(repo), KeepBy: ErrorAgainBy, Edit: func(cur store.OwnTask) (store.OwnTask, error) {
-		in := p.Apply(TaskInput{Ref: ref, Title: cur.Title, URL: cur.URL, Paths: cur.Paths, DoneWhen: cur.DoneWhen, Priority: cur.Priority,
-			OwnTaskFields: cur.OwnTaskFields})
-		next, err := b.check(in)
+		next, err := change(cur)
 		title = next.Title
 		return next, err
 	}}
@@ -473,60 +577,99 @@ func (b *Builtin) Remove(ctx context.Context, repo, by, ref string) error {
 }
 
 // check is in as the store keeps it (no ref, repo, order or who yet), or
-// the first limit it breaks.
+// every limit it breaks: a *TaskError for each, joined (TaskErrors), so a
+// form can say all of them at once.
 func (b *Builtin) check(in TaskInput) (store.OwnTask, error) {
-	ref := strings.TrimSpace(in.Ref)
-	switch {
-	case strings.HasPrefix(ref, "#"):
-		return store.OwnTask{}, fieldErr(TaskFieldRef, "Refs that start with # are GitHub issues, which Mergepace reads from GitHub. Send another ref, or none and Mergepace makes one.")
-	case utf8.RuneCountInString(ref) > BuiltinRefMax:
-		return store.OwnTask{}, fieldErr(TaskFieldRef, "The ref is longer than %d characters. Send a shorter one, or none and Mergepace makes one.", BuiltinRefMax)
+	var errs []error
+	refuse := func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
+	refuse(b.checkRef(strings.TrimSpace(in.Ref)))
 	title := strings.TrimSpace(in.Title)
-	if err := checkText(TaskFieldTitle, "title", title, BuiltinTitleMax); err != nil {
-		return store.OwnTask{}, err
-	}
 	if title == "" {
-		return store.OwnTask{}, fieldErr(TaskFieldTitle, "Add a title: a few words saying what the task is.")
+		refuse(fieldErr(TaskFieldTitle, "Add a title: a few words saying what the task is."))
 	}
+	refuse(checkText(TaskFieldTitle, "title", title, BuiltinTitleMax))
 	doneWhen := strings.TrimSpace(in.DoneWhen)
-	if err := checkText(TaskFieldDoneWhen, "done-when", doneWhen, BuiltinDoneWhenMax); err != nil {
-		return store.OwnTask{}, err
-	}
+	refuse(checkText(TaskFieldDoneWhen, "done-when", doneWhen, BuiltinDoneWhenMax))
 	link := strings.TrimSpace(in.URL)
-	if link != "" {
-		if err := checkText(TaskFieldURL, "URL", link, BuiltinURLMax); err != nil {
-			return store.OwnTask{}, err
-		}
-		u, err := url.Parse(link)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(link, " \t\r\n") {
-			return store.OwnTask{}, fieldErr(TaskFieldURL, "The URL must be a web address starting with http:// or https://. Fix it, or leave it out.")
-		}
-	}
+	refuse(checkLink(link))
 	if in.Priority < 0 || in.Priority > UrgentPriority {
-		return store.OwnTask{}, fieldErr(TaskFieldPriority, "Priority must be 0 to %d (%d is urgent). Leave it out for 0.", UrgentPriority, UrgentPriority)
+		refuse(fieldErr(TaskFieldPriority, "Priority must be 0 to %d (%d is urgent). Leave it out for 0.", UrgentPriority, UrgentPriority))
 	}
-	paths := make([]string, 0, len(in.Paths))
-	seen := map[string]bool{}
-	for i, p := range in.Paths {
-		p = strings.TrimSpace(p)
-		if !ValidPath(p) {
-			return store.OwnTask{}, fieldErr(TaskFieldPaths, "Path %d isn't valid. %s", i+1, PathRule)
-		}
-		if seen[p] {
-			continue
-		}
-		seen[p] = true
-		paths = append(paths, p)
-	}
-	if len(paths) > MaxPaths {
-		return store.OwnTask{}, fieldErr(TaskFieldPaths, "A task can list at most %d paths. Use folders or globs (web/**) to list fewer.", MaxPaths)
-	}
+	paths, err := checkPaths(in.Paths)
+	refuse(err)
 	fields, err := checkFields(in.OwnTaskFields)
-	if err != nil {
-		return store.OwnTask{}, err
+	refuse(err)
+	if len(errs) > 0 {
+		return store.OwnTask{}, errors.Join(errs...)
 	}
 	return store.OwnTask{Title: title, URL: link, Paths: paths, DoneWhen: doneWhen, Priority: in.Priority, OwnTaskFields: fields}, nil
+}
+
+// TaskErrors are the refusals in err, in the order of the form's fields; none
+// when err isn't about the task sent.
+func TaskErrors(err error) []*TaskError {
+	if many, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []*TaskError
+		for _, e := range many.Unwrap() {
+			out = append(out, TaskErrors(e)...)
+		}
+		return out
+	}
+	var te *TaskError
+	if errors.As(err, &te) {
+		return []*TaskError{te}
+	}
+	return nil
+}
+
+// checkRef refuses a ref the list can't keep. "" is none: Mergepace makes one.
+func (b *Builtin) checkRef(ref string) error {
+	switch {
+	case strings.HasPrefix(ref, "#"):
+		return fieldErr(TaskFieldRef, "Refs that start with # are GitHub issues, which Mergepace reads from GitHub. Send another ref, or none and Mergepace makes one.")
+	case utf8.RuneCountInString(ref) > BuiltinRefMax:
+		return fieldErr(TaskFieldRef, "The ref is longer than %d characters. Send a shorter one, or none and Mergepace makes one.", BuiltinRefMax)
+	case ref != "" && !b.Owns(ref):
+		return fieldErr(TaskFieldRef, "This ID can't be used. An ID is a letter, then up to 39 letters, digits, - or _, such as LIN-482. Fix it, or leave it out and Mergepace makes one.")
+	}
+	return nil
+}
+
+func checkLink(link string) error {
+	if link == "" {
+		return nil
+	}
+	if err := checkText(TaskFieldURL, "URL", link, BuiltinURLMax); err != nil {
+		return err
+	}
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(link, " \t\r\n") {
+		return fieldErr(TaskFieldURL, "The URL must be a web address starting with http:// or https://. Fix it, or leave it out.")
+	}
+	return nil
+}
+
+func checkPaths(in []string) ([]string, error) {
+	paths := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for i, p := range in {
+		p = strings.TrimSpace(p)
+		if !ValidPath(p) {
+			return nil, fieldErr(TaskFieldPaths, "Path %d isn't valid. %s", i+1, PathRule)
+		}
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) > MaxPaths {
+		return nil, fieldErr(TaskFieldPaths, "A task can list at most %d paths. Use folders or globs (web/**) to list fewer.", MaxPaths)
+	}
+	return paths, nil
 }
 
 // formFields are the task format's fields Builtin keeps, as taskform's

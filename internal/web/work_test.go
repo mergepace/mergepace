@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -276,30 +277,30 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 	}
 }
 
-// #191: Mergepace's list's tasks get Edit, Move up (one priority higher,
+// #191: Mergepace's list's tasks get Edit, Move up (above the card over it,
 // through the list's own Save) and Remove for someone who may change them;
 // a task added after the cards were read shows at once; All / Needs you /
 // Mine filter the cards, and Up next folds past 5.
 func TestWorkBoardListTasksAndFilters(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
-	readAt := now.Add(-time.Minute)
+	readAt, added := now.Add(-time.Minute), now.Add(-2*time.Hour)
 	d := liveData{Repo: "acme/app", Queue: []route.Queued{
-		{Task: route.Task{Ref: "LIN-1", Title: "Mine", Priority: 1}},
+		{Task: route.Task{Ref: "LIN-1", Title: "Mine", Priority: 1, SourceName: config.SourceBuiltin, Order: added}},
 		{Task: route.Task{Ref: "#7", Title: "Held"}, WaitsFor: route.NeedsPersonWaits},
 	}, Over: overview{Pulls: []overviewPull{{Number: 9, Title: "My pull request", Phase: stats.PhaseTests, Opener: "octo"}}}}
 	own := []ownTaskRow{
-		{Ref: "LIN-1", Title: "Mine", Paths: []string{"web/**"}, Priority: 1, By: "octo", Changed: readAt.Add(-time.Hour)},
-		{Ref: "LIN-2", Title: "Just added", Priority: 3, By: "octo", Changed: now},
+		{Ref: "LIN-1", Title: "Mine", Paths: []string{"web/**"}, Priority: 1, By: "octo", Added: added, Changed: readAt.Add(-time.Hour)},
+		{Ref: "LIN-2", Title: "Just added", Priority: 3, By: "octo", Added: now, Changed: now},
 		{Ref: "LIN-3", Title: "Old, not in the cards", By: "someone", Changed: readAt.Add(-time.Hour)},
 	}
 	in := workIn{d: d, own: own, canWrite: true, login: "octo", now: now, readAt: readAt}
 	b := buildWorkBoard(in)
 	up := b.Columns[boardColumn[colUpNext]].Cards
-	if len(up) != 3 || up[2].Title != "Just added" || up[2].State != ui.StateNext {
+	if len(up) != 3 || up[0].Title != "Just added" || up[0].State != ui.StateNext {
 		t.Fatalf("Up next: %+v", up)
 	}
-	menu := up[0].Menu
+	menu := up[1].Menu
 	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
 		t.Fatalf("menu: %+v", menu)
 	}
@@ -307,12 +308,12 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 	for _, f := range menu[1].Fields {
 		fields[f.Name] = f.Value
 	}
-	if fields["priority"] != "2" || fields["ref"] != "LIN-1" || fields["title"] != "Mine" || fields["paths"] != "web/**" || fields["back"] != "work" {
+	if fields["ref"] != "LIN-1" || fields["move"] != "up" || fields["back"] != "work" {
 		t.Fatalf("Move up posts %v", fields)
 	}
-	// An urgent task can't move up; a reader gets no menu.
-	if l := up[2].Menu; len(l) != 2 || l[1].Label != "Remove" {
-		t.Errorf("urgent task's menu: %+v", l)
+	// The first card can't move up; a reader gets no menu.
+	if l := up[0].Menu; len(l) != 2 || l[1].Label != "Remove" {
+		t.Errorf("the first card's menu: %+v", l)
 	}
 	in.canWrite = false
 	if m := buildWorkBoard(in).Columns[boardColumn[colUpNext]].Cards[0].Menu; m != nil {
