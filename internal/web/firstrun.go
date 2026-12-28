@@ -1257,6 +1257,7 @@ func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
 		res.Posted = r.PostForm
 	}
 	if code != http.StatusOK && r.Header.Get("HX-Request") != "true" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code) // with script the answer is 200, as htmx drops the rest
 	}
 	renderStart(s, w, stepAsked(r, repo, stepLand), s.myReposNow(r), repo, func(fr *firstRun) {
