@@ -57,8 +57,9 @@ func docAt(refs []agentrules.Reference, at string) string {
 }
 
 // PostedDoc is the document or skill a form adds: from "Add it", or, again,
-// one an Undo puts back with everything it had.
-func PostedDoc(form url.Values, again bool) agentrules.Reference {
+// one an Undo puts back with everything it had. here is the repository it is
+// added to.
+func PostedDoc(form url.Values, here string, again bool) agentrules.Reference {
 	get := func(name string) string { return strings.TrimSpace(form.Get(name)) }
 	r := agentrules.Reference{Address: get(AddressField), MustRead: get(MustField) == "on"}
 	if again {
@@ -77,6 +78,9 @@ func PostedDoc(form url.Values, again bool) agentrules.Reference {
 		r.Source = get(AppField)
 	default:
 		r.Source = where
+		if r.Address != "" {
+			return Placed(r, r.Address, here)
+		}
 	}
 	if r.Address != "" && r.Kind == "" {
 		r.Title = DocTitle(r.Address)
@@ -118,7 +122,7 @@ func Undo(wasRules, rules []agentrules.Block, wasRefs, refs []agentrules.Referen
 		return name(wasRefs[j].Title) + " → removed", d.AgainDoc(wasRefs[j])
 	case refKind == changed:
 		r, at := wasRefs[j], "."+strconv.Itoa(j)
-		back = append(base, hidden("ref_title"+at, r.Title, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","),
+		back = append(base, hidden("ref_title"+at, r.Title, "ref_address"+at, r.Address, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","),
 			"ref_opts"+at, "1", "ref_version"+at, r.Version, "ref_files"+at, strings.Join(r.Files, "\n"))...)
 		return name(refs[j].Title) + " changed", back
 	}

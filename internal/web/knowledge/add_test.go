@@ -15,7 +15,7 @@ func TestGuess(t *testing.T) {
 		"acme/api.wiki":                    {MeantFile, "acme/api.wiki"},
 		"docs/a.md":                        {MeantFile, "docs/a.md"},
 		"README.md":                        {MeantFile, "README.md"},
-		".github/CONTRIBUTING.md":          {MeantFile, ".github/CONTRIBUTING.md"},
+		".well/CONTRIBUTING.md":            {MeantFile, ".well/CONTRIBUTING.md"},
 		"See https://x.y before a release": {MeantWords, ""},
 		"Read docs/a.md first":             {MeantWords, ""},
 		"tests":                            {MeantWords, ""},

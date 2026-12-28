@@ -910,8 +910,8 @@ type liveData struct {
 	// for a viewer who may change the repository's rules; never saved:
 	// liveForViewer adds them.
 	Refused []refusedNeed
-	// Unread are the must-read texts that can't be read
-	// (mustReadUnreadNeedsFor, #1228), for a viewer who may change the
+	// Unread are the documents that can't be read
+	// (unreadNeedsFor, #1228), for a viewer who may change the
 	// repository's rules; never saved: liveForViewer adds them.
 	Unread []unreadRef
 	// Proposals are the improvement proposals waiting for an admin
@@ -1495,7 +1495,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.Refused = n
 		d.Waiting += len(n)
 	}
-	if n := mustReadUnreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+	if n := unreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
 		d.Unread = n
 		d.Waiting += len(n)
 	}

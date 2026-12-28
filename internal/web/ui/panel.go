@@ -34,6 +34,8 @@ type Panel struct {
 	Saved           *Saved
 	Looser          *Looser
 	Locked, Problem string
+	// Ways are the ways on after Problem, quiet buttons under it.
+	Ways []*Action
 	// Note is what a press did when it changed nothing.
 	Note string
 	// Save is the one button; Second a quieter one beside it (Turn off).

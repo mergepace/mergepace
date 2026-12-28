@@ -109,6 +109,8 @@ type Result struct {
 	// Fix is the way out the question offers first; nil for none.
 	Fix     *ui.Action
 	Problem string
+	// Ways are the ways on after Problem.
+	Ways []*ui.Action
 	// Note is said when the press changed nothing.
 	Note string
 	// Wrongs are the answers that were refused, each said beside its field.
@@ -132,7 +134,7 @@ type Look struct {
 func Build(f featurelist.Feature, l Look) *ui.Panel {
 	names := l.Values.Names()
 	f = f.For(names)
-	p := &ui.Panel{ID: f.ID, Self: l.Page.Self, Title: f.Name, About: f.About, Cost: f.Cost, Needs: f.Needs, Final: f.Final, Locked: l.Locked, Problem: l.Result.Problem, Note: l.Result.Note,
+	p := &ui.Panel{ID: f.ID, Self: l.Page.Self, Title: f.Name, About: f.About, Cost: f.Cost, Needs: f.Needs, Final: f.Final, Locked: l.Locked, Problem: l.Result.Problem, Ways: l.Result.Ways, Note: l.Result.Note,
 		Close: &ui.Action{Label: "Close", Href: l.Page.Close}}
 	if p.About == "" {
 		p.About = f.Line

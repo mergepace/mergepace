@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"path"
 	"reflect"
@@ -241,6 +242,7 @@ type agentRulesView struct {
 	NewRoles                                 []skillRoleChoice // Add a rule's "For", as posted
 	NewRefSource, NewRefAddress, NewRefTitle string
 	Problem                                  string
+	Ways                                     []*uiAction // the ways on after Problem
 	Saved                                    string
 	UndoFields                               []uiField // what puts the save back
 	Unchanged                                bool
@@ -883,6 +885,10 @@ type agentRulesForm struct {
 	newRef *agentrules.Reference
 	// newRefs are those ticked in the picker, added in one save.
 	newRefs []agentrules.Reference
+	// refAddress is the address of each reference whose panel showed it, and
+	// changed the one that has another one now (readChanged).
+	refAddress map[int]string
+	changed    *agentrules.Reference
 	// widen is "Let it read this document" for the document it adds, when
 	// the workspace's connection may not read it yet (docwiden.go).
 	widen *docWiden
@@ -896,7 +902,7 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
 		refOpts: map[int]bool{}, refVersion: map[int]string{}, refFiles: map[int]string{},
-		refTitle: map[int]string{}, refRemove: map[int]bool{},
+		refTitle: map[int]string{}, refAddress: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
 		newRefTitle: r.PostFormValue("new_ref_title"), sentVersion: r.PostFormValue("v"), confirm: postedConfirm(r),
@@ -932,6 +938,8 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 			f.roles[n] = splitRoles(vals)
 		case "ref_title":
 			f.refTitle[n] = vals[0]
+		case "ref_address":
+			f.refAddress[n] = vals[0]
 		case "ref_remove":
 			f.refRemove[n] = true
 		case "ref_must":
@@ -1133,7 +1141,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 		edit(v)
 	}
 	post := repoPath(repo) + "/rules/agent-rules"
-	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, Say: v.Say, Post: post}
+	res := panels.Result{Problem: v.Problem, Ways: v.Ways, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, Say: v.Say, Post: post}
 	switch {
 	case v.Stale:
 		res.Problem = panelStale
@@ -1238,6 +1246,7 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 	case agentRulesAccept:
 		s.acceptReference(w, r, repo, f)
 	case agentRulesSave:
+		f.changed = changedDoc(settingsNow(r.Context(), s, repo).AgentReferences, f.refAddress, repo)
 		s.saveAgentRulesForm(w, r, repo, f, problem)
 	case agentRulesAdd:
 		// The words of "Add a house rule": a told rule is saved now, a
@@ -1253,7 +1262,7 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 			s.saveAgentRulesForm(w, r, repo, f, problem)
 		}
 	case agentRulesAddDoc, agentRulesAgainDoc:
-		ref := knowledge.PostedDoc(r.PostForm, action == agentRulesAgainDoc)
+		ref := knowledge.PostedDoc(r.PostForm, repo, action == agentRulesAgainDoc)
 		if ref.Address == "" {
 			problem(http.StatusUnprocessableEntity, "Nothing was saved. Give the address of the document first.")
 			return
@@ -1332,6 +1341,100 @@ func (s *Server) acceptReference(w http.ResponseWriter, r *http.Request, repo st
 	}
 }
 
+// changedDoc is the document among refs that a form gives another address, as
+// it is with it; nil for none.
+func changedDoc(refs []agentrules.Reference, address map[int]string, repo string) *agentrules.Reference {
+	for i, ref := range refs {
+		if a, ok := address[i]; ok && strings.TrimSpace(a) != ref.Address {
+			placed := knowledge.Placed(ref, a, repo)
+			return &placed
+		}
+	}
+	return nil
+}
+
+// readdressed is st with the addresses a form gives its documents, or why not.
+// Everything else about each stays, also which checked rules name it: a
+// document that is somewhere else now is the same document.
+func readdressed(st settings.Settings, address map[int]string, repo, addedBy string, signedIn bool) (settings.Settings, string) {
+	refs, blocks := slices.Clone(st.AgentReferences), slices.Clone(st.AgentRules)
+	for i, was := range refs {
+		ref := changedDoc(refs[i:i+1], map[int]string{0: cmp.Or(address[i], was.Address)}, repo)
+		if ref == nil {
+			continue
+		}
+		ref.AddedBy = addedBy
+		if why := newReferenceRefused(*ref, ownerOf(repo), signedIn); why != "" {
+			return st, why
+		}
+		refs[i] = *ref
+		for j := range blocks {
+			if at := slices.Index(blocks[j].References, was.Ref()); at >= 0 {
+				blocks[j].References = slices.Clone(blocks[j].References)
+				blocks[j].References[at] = ref.Ref()
+			}
+		}
+	}
+	st.AgentReferences, st.AgentRules = refs, blocks
+	return st, ""
+}
+
+// anywayField saves a document though it can't be read now.
+const anywayField = "anyway"
+
+// docReadWait bounds the one read of a document before it is saved.
+const docReadWait = 15 * time.Second
+
+// cantReadDoc reads ref once before the form on r saves it: why agents
+// wouldn't get it, or not all of it, and the ways on. "" when it can be read,
+// when nothing here reads it yet (asks: the connection is asked about first),
+// and when the person said to save it anyway or puts it back.
+func cantReadDoc(s *Server, r *http.Request, repo string, ref agentrules.Reference, asks bool) (why string, ways []*uiAction) {
+	src, ok := sources.Default.Lookup(ref.Source)
+	if s.ReadDoc == nil || asks || !ok || src.Check(ref.Address) != nil || r.PostFormValue(anywayField) != "" || r.PostFormValue(undoingField) != "" {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docReadWait)
+	defer cancel()
+	got := s.ReadDoc(ctx, store.StoredReference{Level: store.RefLevelRepository, Repo: strings.ToLower(repo), Org: ownerOf(repo), Reference: ref})
+	again := func(label string, change ...string) *uiAction {
+		a := &uiAction{Label: label, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel"}
+		for _, name := range slices.Sorted(maps.Keys(r.PostForm)) {
+			for _, v := range r.PostForm[name] {
+				if name == change[0] {
+					v = change[1]
+				}
+				a.Fields = append(a.Fields, uiField{Name: name, Value: v})
+			}
+		}
+		if change[0] == anywayField {
+			a.Fields = append(a.Fields, uiField{Name: anywayField, Value: "1"})
+		}
+		return a
+	}
+	label, field := "Add anyway", knowledge.AddressField
+	if r.PostFormValue("action") == agentRulesSave {
+		label = "Save anyway"
+		for name, v := range r.PostForm {
+			if strings.HasPrefix(name, "ref_address.") && knowledge.Placed(ref, v[0], repo).Address == ref.Address {
+				field = name
+			}
+		}
+	}
+	switch {
+	case got.Err != nil:
+		why = got.Err.Error()
+		if to := sources.MovedTo(why); to != "" {
+			ways = append(ways, again("Use the new address", field, to))
+		}
+	case strings.HasSuffix(strings.TrimSpace(got.Text), sources.CutNote):
+		why = "It is longer than " + strconv.Itoa(sources.MaxDocBytes/1024) + " KB, so agents would get only the start of it."
+	default:
+		return "", nil
+	}
+	return why, append(ways, again(label, anywayField, ""))
+}
+
 // saveAgentRulesForm saves the rules and references as posted.
 func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo string, f agentRulesForm, problem func(int, string)) {
 	_, uid := s.userID(r)
@@ -1363,6 +1466,10 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		f.widen = d
+		if why, ways := cantReadDoc(s, r, repo, ref, d != nil); why != "" {
+			s.agentRulesShow(w, r, repo, http.StatusUnprocessableEntity, func(v *agentRulesView) { v.Problem, v.Ways = "Nothing was saved yet. "+why, ways })
+			return
+		}
 	}
 	by, at := s.user(r), s.Now().UTC()
 	const (
@@ -1386,7 +1493,12 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			out = stale
 			return
 		}
-		next, why := agentRulesNext(*st, f, repo, addedBy, signedIn)
+		from, why := readdressed(*st, f.refAddress, repo, addedBy, signedIn)
+		if why != "" {
+			out, msg = refused, why
+			return
+		}
+		next, why := agentRulesNext(from, f, repo, addedBy, signedIn)
 		if why != "" {
 			out, msg = refused, why
 			return
@@ -1395,14 +1507,14 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			out = unchanged
 			return
 		}
-		lines = agentRulesLooser(*st, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
+		lines = agentRulesLooser(from, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
 		lines = f.widen.looserLines(lines)
 		if len(lines) > 0 && f.confirm != looserKey(lines) {
-			out, was, wanted = ask, *st, next
+			out, was, wanted = ask, from, next
 			return
 		}
 		out = saved
-		wasRefs, savedRefs, wasRules = st.AgentReferences, next.AgentReferences, st.AgentRules
+		wasRefs, savedRefs, wasRules = st.AgentReferences, next.AgentReferences, from.AgentRules
 		st.AgentRules, st.AgentReferences = next.AgentRules, next.AgentReferences
 		st.UpdatedBy, st.UpdatedAt = by, at
 	})
@@ -1494,8 +1606,9 @@ func (s *Server) mayReadReference(r *http.Request, repo string, f agentRulesForm
 			return why, code
 		}
 	}
-	if f.newRef != nil {
-		return s.mayReadNewReference(r, ownerOf(repo), *f.newRef)
+	if f.newRef != nil || f.changed != nil {
+		ref, _ := f.newDoc()
+		return s.mayReadNewReference(r, ownerOf(repo), ref)
 	}
 	if ref, ok := f.newSkill(""); ok {
 		return s.mayReadNewReference(r, ownerOf(repo), ref)

@@ -32,6 +32,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/apperrors"
@@ -142,6 +143,9 @@ type Server struct {
 	// ChangeHost opens the changes Mergepace offers as a pull request
 	// (repochange.go); nil: the GitHub client does. Tests set it.
 	ChangeHost changeHost
+	// ReadDoc reads a repository's document now, as the reader of references
+	// does, saving nothing: before one is added (cantReadDoc). nil reads none.
+	ReadDoc func(ctx context.Context, r store.StoredReference) agentrules.Read
 	// changeLocks keeps one press of such a change per repository at a
 	// time.
 	changeLocks changeLocks

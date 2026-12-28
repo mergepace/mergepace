@@ -586,7 +586,7 @@ func TestKnowledgeWithoutSettings(t *testing.T) {
 // The files' panel lists what was found, and the one under it makes the task.
 func TestKnowledgeFiles(t *testing.T) {
 	t.Parallel()
-	site, _, c, list := filesSite(t)
+	site, app, c, list := filesSite(t)
 	page := knowledgeOf(t, c, site)
 	if row := knowledgeRow(page, "files"); !strings.Contains(row, "missing") {
 		t.Fatalf("row %q", row)
@@ -599,7 +599,7 @@ func TestKnowledgeFiles(t *testing.T) {
 	if n := strings.Count(body, `class="primary`) + strings.Count(body, `button primary`); n != 1 {
 		t.Errorf("%d filled buttons\n%s", n, body)
 	}
-	_, today := get(t, c, site+"/r/acme/app/live")
+	today := liveNow(t, app, c, site)
 	if n := strings.Count(today, "4 files are missing"); n != 1 {
 		t.Errorf("Today offers it %d times", n)
 	}
@@ -614,7 +614,7 @@ func TestKnowledgeFiles(t *testing.T) {
 	if got := openFilesTasks(t, list); len(got) != 1 {
 		t.Fatalf("%d tasks", len(got))
 	}
-	if _, today = get(t, c, site+"/r/acme/app/live"); strings.Contains(today, "files are missing") {
+	if today = liveNow(t, app, c, site); strings.Contains(today, "files are missing") {
 		t.Error("Today still offers it while an agent adds them")
 	}
 }
@@ -632,7 +632,7 @@ func TestKnowledgeFilesNeedAnAgent(t *testing.T) {
 			t.Errorf("%s: offered with no agent", id)
 		}
 	}
-	if _, today := get(t, c, site+"/r/acme/app/live"); strings.Contains(today, "files are missing") {
+	if today := liveNow(t, app, c, site); strings.Contains(today, "files are missing") {
 		t.Error("Today offers it with no agent")
 	}
 }
@@ -795,8 +795,8 @@ func TestKnowledgeBox(t *testing.T) {
 		_, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/add?"+url.Values{"text": {text}, "as": {as}}.Encode(), nil)
 		return body
 	}
-	wantIn(t, "page", add("docs.example.com/x", ""), `data-panel="z_address"`, `value="https://docs.example.com/x"`, `value="web" checked`)
-	wantIn(t, "file", add("docs/a.md", ""), `data-panel="z_address"`, `value="acme/app:docs/a.md"`, `value="git" checked`)
+	wantIn(t, "page", add("docs.example.com/x", ""), `data-panel="z_address"`, `value="https://docs.example.com/x"`, `value="any" checked`)
+	wantIn(t, "file", add("docs/a.md", ""), `data-panel="z_address"`, `value="acme/app:docs/a.md"`, `value="any" checked`)
 	said := "See https://x.y before a release"
 	wantIn(t, "sentence", add(said, ""), `data-panel="addrule"`, said+"</textarea>", "A rule for every change", "A decision we made")
 	wantIn(t, "decision", add(said, "decision"), `data-panel="dec"`, said+"</textarea>", "Record it")

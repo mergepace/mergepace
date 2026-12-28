@@ -305,6 +305,9 @@ func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
 			if d.Waiting {
 				f.Docs.Waiting++
 			}
+			if d.Problem != "" {
+				f.Docs.Unread++
+			}
 		}
 	}
 	list, err := k.s.RepoDecisions(ctx, k.repo, decisionsShown)
@@ -375,7 +378,8 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 		d := knowledge.Doc{ID: knowledge.DocKey(ref), At: i, Ref: ref, Place: docPlace(ref), MustFrom: must[agentrules.CleanReferences([]agentrules.Reference{ref})[0].Key()]}
 		if i < len(v.Refs) {
 			row := v.Refs[i]
-			d.Waiting, d.Problem = row.Held && v.CanEdit, row.Problem
+			d.Waiting, d.Problem = row.Held && v.CanEdit, ref.Why(row.Problem)
+			d.Moved, row.Problem = sources.MovedTo(row.Problem), d.Problem
 			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit, ref.Stays() && ref.MustRead)
 			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, runs, row.ID)
 		}
@@ -677,9 +681,7 @@ func knowledgeAdd(s *Server) http.HandlerFunc {
 			id, text, as = knowledge.AddressID, meant.Address, "web"
 		case meant.Kind == knowledge.MeantFile:
 			id, text, as = knowledge.AddressID, meant.Address, "git"
-			if !strings.Contains(text, ":") && !strings.HasSuffix(text, ".wiki") {
-				text = repo + ":" + text
-			}
+			text = knowledge.InRepo(text, repo)
 		}
 		q := url.Values{"open": {id}, knowledge.TextField: {text}}
 		if as != "" {

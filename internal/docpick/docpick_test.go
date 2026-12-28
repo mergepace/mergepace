@@ -56,9 +56,9 @@ func TestFind(t *testing.T) {
 }
 
 func TestStart(t *testing.T) {
-	tree := codehost.NewTree([]string{"docs/old/architecture.md", "docs/architecture-overview.md", "SECURITY.md", "docs/security-notes.md", ".github/CONTRIBUTING.md", "docs/contributing/how.md",
+	tree := codehost.NewTree([]string{"docs/old/architecture.md", "docs/architecture-overview.md", "SECURITY.md", "docs/security-notes.md", ".well/CONTRIBUTING.md", "docs/contributing/how.md",
 		"skills/b/SKILL.md", "skills/a/SKILL.md", "README.md"}, true)
-	want := []string{"document docs/architecture-overview.md", "document .github/CONTRIBUTING.md", "document SECURITY.md", "skill skills/a", "skill skills/b"}
+	want := []string{"document docs/architecture-overview.md", "document .well/CONTRIBUTING.md", "document SECURITY.md", "skill skills/a", "skill skills/b"}
 	if got := names(Start(tree)); !slices.Equal(got, want) {
 		t.Fatalf("%q, want %q", got, want)
 	}

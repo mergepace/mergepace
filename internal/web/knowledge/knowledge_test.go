@@ -251,7 +251,7 @@ func TestDocumentMustRead(t *testing.T) {
 	if g := group(p, MustField); g == nil || !g.Items[0].On || g.Items[0].Value != "off" {
 		t.Fatalf("add: %+v", p.Groups)
 	}
-	if g := group(p, WhereField); len(g.Items) != 4 {
+	if g := group(p, WhereField); len(g.Items) != 3 {
 		t.Errorf("where: %+v", g.Items)
 	}
 	own := Doc{ID: "doc.x", At: 2, Ref: agentrules.Reference{Source: "web", Address: "https://a", Title: "Guide"}}
@@ -362,7 +362,7 @@ func TestUndoOfOneSave(t *testing.T) {
 	for _, f := range back {
 		form.Set(f.Name, f.Value)
 	}
-	if got := PostedDoc(form, true); !agentrules.SameReference(got, doc) {
+	if got := PostedDoc(form, "acme/app", true); !agentrules.SameReference(got, doc) {
 		t.Errorf("a document put back: %+v, want %+v", got, doc)
 	}
 	if _, back = Undo([]agentrules.Block{a}, []agentrules.Block{b, a}, []agentrules.Reference{doc}, nil, "v"); back != nil {

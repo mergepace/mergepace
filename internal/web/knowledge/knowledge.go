@@ -59,10 +59,10 @@ func Lines(tests, docs, note, noteFiles bool) []Line {
 		{"A change note", "Says so when code changes and there is no note for people.", note && noteFiles}}
 }
 
-// DocFacts are the documents and skills. Hidden: some are there that the
-// person may not see.
+// DocFacts are the documents and skills. Unread: their last read failed.
+// Hidden: some are there that the person may not see.
 type DocFacts struct {
-	Total, Waiting, Hidden int
+	Total, Waiting, Unread, Hidden int
 }
 
 // DecisionFacts are the decisions. Problem: they can't be read.
@@ -201,6 +201,8 @@ func (f Facts) basicsLine(line string) string {
 
 func (d DocFacts) value() (string, string) {
 	switch {
+	case d.Unread > 0:
+		return strconv.Itoa(d.Unread) + " can't be read", ui.ToneWarn
 	case d.Waiting > 0:
 		return wording.Count(d.Waiting, "new version", "new versions"), ui.ToneWarn
 	case d.Total > 0:

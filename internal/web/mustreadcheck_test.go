@@ -227,7 +227,7 @@ func TestMustReadCheckUnreadableHoldsNothing(t *testing.T) {
 	keepMustRead(app, ans.Repo, ans.PR, ans.Head, principleReport{Lines: lines}, unread)
 	d := liveData{Repo: "acme/app", Unread: mustReadUnread(app, "acme/app")}
 	rows := d.NeedRows()
-	if len(rows) != 1 || rows[0].Title != "“Down guide” can't be read" || rows[0].Action == nil || rows[0].Action.Href != "/r/acme/app/merging" {
+	if len(rows) != 1 || rows[0].Title != "“Down guide” can't be read" || rows[0].Action == nil || rows[0].Action.Href != "/r/acme/app/knowledge?open=docs2" {
 		t.Fatalf("rows %+v", rows)
 	}
 	if n := d.FirstNeed(); n == nil || n.Text != rows[0].Title {
@@ -236,7 +236,7 @@ func TestMustReadCheckUnreadableHoldsNothing(t *testing.T) {
 	// Only a viewer who may change the rules gets it.
 	r := httptest.NewRequest(http.MethodGet, "/r/acme/app", nil)
 	r.Header.Set("Authorization", "Bearer x")
-	if got := mustReadUnreadNeedsFor(context.Background(), app, r, "acme/app"); len(got) != 0 {
+	if got := unreadNeedsFor(context.Background(), app, r, "acme/app"); len(got) != 0 {
 		t.Fatalf("an agent's call gets %+v", got)
 	}
 	// Readable again: the next check forgets it.

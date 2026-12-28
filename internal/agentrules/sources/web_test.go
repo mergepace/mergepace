@@ -94,15 +94,28 @@ func TestWebReadErrors(t *testing.T) {
 		case "/image":
 			w.Header().Set("Content-Type", "image/png")
 			w.Write([]byte("PNGSECRETBODY"))
+		case "/private":
+			http.Error(w, "SECRETBODY", http.StatusForbidden)
+		case "/login":
+			http.Redirect(w, r, "/signin", http.StatusFound)
+		case "/old":
+			http.Redirect(w, r, "/new", http.StatusMovedPermanently)
 		default:
 			http.Error(w, "SECRETBODY", http.StatusNotFound)
 		}
 	})
 	w := &sources.Web{Client: f.Client}
-	for path, want := range map[string]string{"/image": "isn't a text page", "/gone": "status 404"} {
+	for path, want := range map[string]string{"/image": "isn't a text page", "/gone": "There is no page at this address", "/private": "needs a sign-in", "/login": "often to sign in first", "/old": "This page moved to " + f.URL + "/new"} {
 		_, err := sources.Fetch(context.Background(), w, f.URL+path)
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "SECRETBODY") {
 			t.Errorf("%s: err %v, want one saying %q and nothing of the body", path, err, want)
+		}
+		moved := ""
+		if path == "/old" {
+			moved = f.URL + "/new"
+		}
+		if got := sources.MovedTo("can't read web: " + err.Error()); got != moved {
+			t.Errorf("%s: moved to %q, want %q", path, got, moved)
 		}
 	}
 }
