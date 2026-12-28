@@ -58,8 +58,8 @@ func TestHeadline(t *testing.T) {
 	if h.This.FirstTime != 5.0/6 || h.Before.FirstTime != 1 {
 		t.Errorf("first time: %v %v", h.This.FirstTime, h.Before.FirstTime)
 	}
-	// 2 wasted runs + 1 closed pull request, of 3 runs: capped at the runs.
-	if h.This.RunsWasted != 3 || h.This.Runs != 3 || h.Before.RunsWasted != 0 || h.Before.Runs != 1 {
+	// 2 of 3 runs did nothing. The closed pull request is counted on its own.
+	if h.This.Closed != 1 || h.Before.Closed != 0 || h.This.RunsWasted != 2 || h.This.Runs != 3 || h.Before.RunsWasted != 0 || h.Before.Runs != 1 {
 		t.Errorf("runs: %+v %+v", h.This, h.Before)
 	}
 	// Red 1 day, then 1 day open: 5 of 7 days green; 2 breaks.
@@ -81,6 +81,21 @@ func TestHeadline(t *testing.T) {
 	// Biggest wait: agent waits 1..6 h = 21 h vs review 6 h.
 	if h.Wait == nil || h.Wait.Part != PartAgent || h.Wait.Share != 78 || h.Wait.Sentence != "Waiting for an agent: 78% of waiting" {
 		t.Errorf("wait: %+v", h.Wait)
+	}
+}
+
+// The words every page shares: one way to round, one "too few" (#1576).
+func TestHeadlineWords(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ got, want string }{
+		{PerDayWords(PerDay(9, 7)), "1.3 a day"}, {PerDayWords(PerDay(7, 7)), "1 a day"},
+		{PerDayWords(PerDay(3, 0)), "0 a day"}, {PerDayWords(PerDay(525, 7)), "75 a day"},
+		{WastedShare(6, 18), "33%"}, {WastedShare(1, 8), "13%"}, {WastedShare(0, 4), "0%"}, {WastedShare(0, 0), ""},
+		{TooFewYet(2), "Too few yet (2)"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
 	}
 }
 

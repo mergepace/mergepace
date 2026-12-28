@@ -237,7 +237,7 @@ func TestStatsSumsDaysAndRepositories(t *testing.T) {
 		t.Fatalf("biggest wait: %+v", a.BiggestWait)
 	}
 	want := statsWasted{TasksTaken: 3, TasksNoPR: 2, TasksGivenBack: 1, TasksRanOut: 1, TestsStopped: 1, TestsStoppedMinutes: 4,
-		PRsRedone: 1, TimeThrownSeconds: 500, MainBreaks: 1, MainRedAfterMergeSeconds: 3600}
+		PRsRedone: 1, PRsClosed: 1, TimeThrownSeconds: 500, MainBreaks: 1, MainRedAfterMergeSeconds: 3600}
 	if a.Wasted != want {
 		t.Fatalf("wasted %+v, want %+v", a.Wasted, want)
 	}

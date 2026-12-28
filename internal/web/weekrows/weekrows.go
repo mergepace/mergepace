@@ -92,6 +92,12 @@ type Facts struct {
 	Merged, LastWeek int
 	HasLastWeek      bool
 
+	// Ended is the agents' pull requests that ended in the period: with too
+	// few (stats.EnoughData) the time and the wasted share say so. Usual is
+	// the usual time to merge, for a period whose Steps aren't known.
+	Ended int
+	Usual time.Duration
+
 	// Total is an average change's time, and Steps where it went.
 	Total time.Duration
 	Steps []ui.Segment
@@ -195,16 +201,18 @@ func (f Facts) merged() (line, value, tone string) {
 	if f.Merged == 0 || f.Days <= 0 {
 		return line, "None yet", ""
 	}
-	day := float64(f.Merged) / float64(f.Days)
-	if day >= 1 {
-		return line, fmt.Sprintf("%.0f a day", day), ui.ToneOK
-	}
-	return line, fmt.Sprintf("%.1f a day", day), ui.ToneOK
+	return line, stats.PerDayWords(stats.PerDay(f.Merged, float64(f.Days))), ui.ToneOK
 }
 
 func (f Facts) time() (line, value, tone string) {
-	if len(f.Steps) == 0 {
-		return "", "Too few yet", ""
+	if !stats.EnoughData(f.Ended) {
+		return "", stats.TooFewYet(f.Ended), ""
+	}
+	if len(f.Steps) == 0 || f.Total <= 0 { // or no step was timed
+		if f.Usual <= 0 {
+			return "", "Not known", ""
+		}
+		return "Where the time went isn't known.", stats.Duration(f.Usual) + " usual", ""
 	}
 	most := slices.MaxFunc(f.Steps, func(a, b ui.Segment) int {
 		switch {
@@ -274,7 +282,10 @@ func (f Facts) tokens() (line, value, tone string) {
 		return strings.Join(said, " "), "No runs yet", ""
 	}
 	said = append(said, fmt.Sprintf("%d of %s did nothing.", f.Idle, wording.Count(f.Runs, "run", "runs")))
-	return strings.Join(said, " "), strconv.Itoa((100*f.Idle+f.Runs/2)/f.Runs) + "% wasted", ""
+	if !stats.EnoughData(f.Ended) {
+		return strings.Join(said, " "), stats.TooFewYet(f.Ended), ""
+	}
+	return strings.Join(said, " "), stats.WastedShare(f.Idle, f.Runs) + " wasted", ""
 }
 
 func lower(s string) string {

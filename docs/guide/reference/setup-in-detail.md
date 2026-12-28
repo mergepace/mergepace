@@ -23,13 +23,15 @@ request has merged.
 The repository's **Setup** in Settings is one flow of 9 steps: connect a
 repository, turn tasks on, who may merge, who works here, connect your
 agents, write a first task, usage reports, a second reviewer account, and
-what Mergepace does. Each shows ✓ Done or ! To do and one action; the next
+what Mergepace does. Each shows ✓ Done or ! To do and one action, or that
+Mergepace is still reading it; the next
 step you have to do holds the one filled button. Usage reports and the
-second reviewer account say **Optional** and never hold it. The page counts
-the steps once, in one line such as "8 of 8 needed · 2 optional": optional
-steps, and a step your GitHub plan can't do, are named there and never
-counted as needed. "Setup is done" shows only when that line says every
-needed step is done. A repository that runs no tests has one more needed
+second reviewer account say **Optional** and never hold it. The steps are
+counted once, in one line such as "7 of 7 needed steps done · 1 optional
+left", and Settings, Today and Agents show the same numbers. A step your
+GitHub plan doesn't allow says **Blocked by your plan**: it isn't one for you
+to do, and no other number has it. "Every needed step is done" shows only when
+it is true on every page. A repository that runs no tests has one more needed
 step, **Run your tests on pull requests**, because nothing merges until tests
 run. It shows when Mergepace saw no test results on recent pull requests and
 no test run on the default branch in the last 30 days. Press **Open a pull
@@ -59,14 +61,16 @@ item with the same questions and picks as the step, and the task is made once
 an admin answers there, without opening Set up. Mergepace writes nothing to
 your repository itself. The step never holds Setup open and never blocks a task
 or a merge. Steps that
-Mergepace can't read yet show as to do, never as done. The other checks
+Mergepace can't read yet say **Still reading**, never done, and aren't counted
+as left. The other checks
 (tests, alerts and the rest) are below, folded under **Other checks**.
 **Who may merge** is done when GitHub requires Mergepace's check, or when
 you have saved who may merge on **Merging**. Its card still shows the
 advice to make the check required. Open it any time from Setup.
 
 Once every step that isn't optional is done, Setup shows **✓ Setup is done**
-with **Open Today**. Done steps leave the list and fold together, and
+with **Open Today**. An optional step left shows on Today as a quiet suggestion that
+names it. Done steps leave the list and fold together, and
 **Setup** in Settings says **Done**: open it again there any time. If a check
 breaks after that, it shows in Today's **Needs you**, saying what broke, with
 **Fix it** to open it on Setup (**Open Setup** when several broke), and the
