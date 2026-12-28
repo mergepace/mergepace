@@ -46,6 +46,7 @@ func TestCanonicalHost(t *testing.T) {
 		{"/health", "GET", other, "/health", ""},
 		{"/healthz", "GET", other, "/healthz", ""},
 		{"/healthz/deep", "GET", other, "/healthz/deep", ""},
+		{"/healthz/app", "GET", other, "/healthz/app", ""},
 		{"/ready", "GET", other, "/ready", ""},
 		{"/readyz", "GET", other, "/readyz", ""},
 		{"localhost", "GET", "localhost:8080", "/", ""},

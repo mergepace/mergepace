@@ -1337,8 +1337,8 @@ never treats an unknown as "nothing waits" or "all clear".
   app. Only pages are sent there (`GET` and `HEAD`): webhooks, the API and
   agents' calls (`POST` and the rest) are still answered on any address, so
   `MERGEPACE_URL` can stay as it is. Also answered on any address: the
-  health addresses (`/health`, `/healthz`, `/healthz/deep`, `/ready`,
-  `/readyz`) and addresses only reachable from inside: the machine itself
+  health addresses (`/health`, `/healthz`, `/healthz/deep`, `/healthz/app`,
+  `/ready`, `/readyz`) and addresses only reachable from inside: the machine itself
   (`localhost`, `127.0.0.1`, `::1`), private addresses such as `10.0.0.5`,
   and names without a dot (a container's name), so a proxy in front of
   Mergepace that passes its own address keeps working. Without
@@ -1401,10 +1401,10 @@ never treats an unknown as "nothing waits" or "all clear".
 - **Get told when Mergepace is down, errors spike or webhooks stop.** Give a free uptime
   checker (for example UptimeRobot or Cloudflare health checks) this
   address: `https://<your domain>/healthz/deep`. Check every 5 minutes,
-  alert after 2 failures in a row, and also alert when it's back up. The
-  hosted app's checks are public at
-  [stats.uptimerobot.com/95tuE4hD4r](https://stats.uptimerobot.com/95tuE4hD4r)
-  (a status page, not a place to report problems). It
+  alert after 2 failures in a row, and also alert when it's back up. Keep
+  this one private: it also fails when nothing is down, such as when GitHub
+  is quiet for half an hour. For a page that shows people your uptime, see
+  "A public status page" below. It
   answers `200` when all is well, and `503` with one line saying what's wrong
   and what to check:
   - `database not reached: …`: check `DATABASE_URL` and that the database
@@ -1446,6 +1446,16 @@ never treats an unknown as "nothing waits" or "all clear".
   **During a planned switch** (such as moving to another host), pause the
   check in the uptime checker before you start and resume it once webhooks
   show `200` again, so nobody gets an alert for it.
+- **A public status page.** Let it watch `https://<your domain>/healthz/app`,
+  every 5 minutes. It answers `200` while the server runs and its database
+  answers, and `503` with `database not reached: …` when it doesn't: that is
+  when the app is down for the people who use it. Quiet webhooks, a late job
+  and server errors don't change it: they are for you, on `/healthz/deep`.
+  Without a database it answers `200`, as `/ready` does. It needs no sign-in,
+  names no repository and reuses its answer for 15 seconds. The hosted app's
+  status page is
+  [stats.uptimerobot.com/95tuE4hD4r](https://stats.uptimerobot.com/95tuE4hD4r)
+  (not a place to report problems).
 - **Get a GitHub issue for each server error (`MERGEPACE_PROBLEMS_REPO`).** Set it
   to a repository, as `owner/name`, and a crash or an error that keeps happening
   opens one issue there, without repository or personal names. See
