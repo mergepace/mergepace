@@ -264,6 +264,12 @@ func (c *readCounter) note(name string) {
 	}
 }
 
+// on counts a read and answers with the store that does it.
+func (c *readCounter) on(name string) *fakePrevented {
+	c.note(name)
+	return c.fakePrevented
+}
+
 func (c *readCounter) holdReads() (release func()) {
 	hold := make(chan struct{})
 	c.mu.Lock()
@@ -278,53 +284,43 @@ func (c *readCounter) holdReads() (release func()) {
 }
 
 func (c *readCounter) StatsDays(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsDay, error) {
-	c.note("days")
-	return c.fakePrevented.StatsDays(ctx, repos, from, to)
+	return c.on("days").StatsDays(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsAgentDays(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsDay, error) {
-	c.note("agents")
-	return c.fakePrevented.StatsAgentDays(ctx, repos, from, to)
+	return c.on("agents").StatsAgentDays(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsPulls(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsPull, error) {
-	c.note("pulls")
-	return c.fakePrevented.StatsPulls(ctx, repos, from, to)
+	return c.on("pulls").StatsPulls(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsTasks(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsTask, error) {
-	c.note("tasks")
-	return c.fakePrevented.StatsTasks(ctx, repos, from, to)
+	return c.on("tasks").StatsTasks(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsFiles(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsFile, error) {
-	c.note("files")
-	return c.fakePrevented.StatsFiles(ctx, repos, from, to)
+	return c.on("files").StatsFiles(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsBlockers(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsBlocker, error) {
-	c.note("blockers")
-	return c.fakePrevented.StatsBlockers(ctx, repos, from, to)
+	return c.on("blockers").StatsBlockers(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsBreaks(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsBreak, error) {
-	c.note("breaks")
-	return c.fakePrevented.StatsBreaks(ctx, repos, from, to)
+	return c.on("breaks").StatsBreaks(ctx, repos, from, to)
 }
 
 func (c *readCounter) StatsRuns(ctx context.Context, repos []string, since time.Time) ([]store.StatsRun, error) {
-	c.note("runs")
-	return c.fakePrevented.StatsRuns(ctx, repos, since)
+	return c.on("runs").StatsRuns(ctx, repos, since)
 }
 
 func (c *readCounter) FlowFactDays(ctx context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error) {
-	c.note("flow")
-	return c.fakePrevented.FlowFactDays(ctx, repos, from, to)
+	return c.on("flow").FlowFactDays(ctx, repos, from, to)
 }
 
 func (c *readCounter) PreventedCounts(ctx context.Context, repo string, from, to time.Time) ([]stats.PreventedGroup, error) {
-	c.note("prevented")
-	return c.fakePrevented.PreventedCounts(ctx, repo, from, to)
+	return c.on("prevented").PreventedCounts(ctx, repo, from, to)
 }
 
 // numbersSite is reportSnapSite with its reads counted, the repository's ID
