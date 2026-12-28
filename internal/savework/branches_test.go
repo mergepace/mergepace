@@ -215,3 +215,31 @@ func TestSweepIsBounded(t *testing.T) {
 		t.Errorf("%d branches of a repository that deletes nothing are still tried", len(m.at))
 	}
 }
+
+// SavedFor lists one task's saved branches, the newest first, without the
+// one just named, and nothing of another task or repository (#1473).
+func TestSavedFor(t *testing.T) {
+	t.Parallel()
+	m := newMemPushes()
+	ctx := context.Background()
+	first, second, next := BranchFor("#12", "one", savedAt), BranchFor("#12", "two", savedAt), BranchFor("#12", "three", savedAt)
+	for i, b := range []string{first, second, next, BranchFor("#123", "four", savedAt), taskPrefix("#12") + "mine"} {
+		if err := m.SaveBranchPush(ctx, "acme/app", b, savedAt.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.SaveBranchPush(ctx, "acme/other", BranchFor("#12", "five", savedAt), savedAt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := SavedFor(ctx, m, "acme/app", "#12", next, savedAt.Add(time.Hour))
+	if err != nil || !slices.Equal(got, []string{second, first}) {
+		t.Fatalf("%q %v, want %q", got, err, []string{second, first})
+	}
+	if got, err := SavedFor(ctx, m, "acme/app", "", "", savedAt.Add(time.Hour)); err != nil || got != nil {
+		t.Errorf("without a task: %q %v", got, err)
+	}
+	m.err = errors.New("down")
+	if _, err := SavedFor(ctx, m, "acme/app", "#12", next, savedAt.Add(time.Hour)); err == nil {
+		t.Error("a read that failed gave no error")
+	}
+}

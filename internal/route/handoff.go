@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/lease"
 )
 
@@ -254,16 +255,91 @@ func (r *Router) heldFor(repo string, ws waitState) []InFlight {
 
 // continueFor sets res.ContinueBranch when res hands out a task with a
 // hand-off saved (the decision that made res ended the ones a pull request
-// or a closed issue ended): the claim continues the work on that branch. A
-// read that fails leaves res as it is.
+// or a closed issue ended): the claim continues the work on that branch. It
+// also sets res.Past (pastFor). A read that fails leaves res as it is.
 func (r *Router) continueFor(ctx context.Context, repo string, res Result) Result {
 	if res.Status != Assigned || res.Task == nil || res.ContinueBranch != "" {
 		return res
 	}
-	if h, ok := r.savedHandoff(ctx, repo, res.Task.Ref); ok {
+	h, ok := r.savedHandoff(ctx, repo, res.Task.Ref)
+	if ok {
 		res.ContinueBranch = h.Branch
 	}
+	res.Past = r.pastFor(ctx, repo, res, h)
 	return res
+}
+
+// pastFor is what is known of the runs before the claim res grants (#1473;
+// docs/design/resume/README.md, section 4), nil when no run is known to have
+// left the task unfinished: none stopped holding it (interrupted.go), left
+// a branch without handing it over (h, the task's hand-off, if any), was
+// taken over or gave it back with a line, and no pull request is open for it. A claim renewed goes on
+// with its own work: nil. When another run stopped, its claim is told it was
+// taken over at its next call (lease.Store.WentOn).
+func (r *Router) pastFor(ctx context.Context, repo string, res Result, h Handoff) *interrupted.Past {
+	if res.Lease == nil || !res.Lease.Renewed.IsZero() || res.Task.Ref == FixMainRef {
+		return nil
+	}
+	p := &interrupted.Past{Stop: r.savedStop(ctx, repo, res.Task.Ref), Pushed: h.Branch}
+	if p.Stop != nil {
+		if _, err := r.Leases.WentOn(repo, res.Task.Ref, res.Lease.Agent); err != nil {
+			r.logger().Warn("route: couldn't tell a stopped run that its task went on", "repo", repo, "task", res.Task.Ref, "err", err)
+		}
+	}
+	if res.Own != nil {
+		p.PR, p.Pushed = res.Own.Number, res.Own.Branch
+	}
+	p.Line = r.leftLine(ctx, repo, res.Task.Ref, h)
+	if p.Stop == nil && !h.Unfinished() && p.PR == 0 && res.Lease.From == "" && p.Line == "" {
+		return nil
+	}
+	if snap := r.cachedSnapshot(repo); snap != nil {
+		p.Main = snap.branch
+	}
+	return p
+}
+
+// savedStop is repo's stop of task as saved now, nil when there is none or
+// it can't be read.
+func (r *Router) savedStop(ctx context.Context, repo, task string) *interrupted.Stop {
+	st := r.interruptedStore()
+	if st == nil {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, handoffStoreWait)
+	defer cancel()
+	saved, err := st.InterruptedTasks(cctx, repo, maxInterrupted)
+	if err != nil {
+		return nil
+	}
+	for _, s := range saved {
+		if strings.EqualFold(s.Task, task) && r.now().Sub(s.At) < interruptedKeep {
+			return &s
+		}
+	}
+	return nil
+}
+
+// leftLine is the one line the last run of task sent about its work: the
+// why of its hand-off h, or of its claim given back (release_claim's why).
+// "" when it sent none, or that can't be read. Outside text.
+func (r *Router) leftLine(ctx context.Context, repo, task string, h Handoff) string {
+	if h.Why != "" && !h.Unfinished() {
+		return h.Why
+	}
+	if r.GiveBacks == nil {
+		return ""
+	}
+	cctx, cancel := context.WithTimeout(ctx, handoffStoreWait)
+	defer cancel()
+	all, err := r.GiveBacks.GiveBacks(cctx, repo, []string{task})
+	if err != nil || len(all[task]) == 0 {
+		return ""
+	}
+	if g := all[task][0]; g.Why != RunEndedWhy && r.now().Sub(g.At) < handoffKeep { // the newest is first
+		return g.Why
+	}
+	return ""
 }
 
 // savedHandoff is repo's hand-off of task as saved now (one the next

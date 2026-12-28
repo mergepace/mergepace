@@ -141,6 +141,9 @@ func (m *Memory) EndInterrupted(_ context.Context, repo, task string, through ti
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := strings.ToLower(repo)
+	if len(m.rows[key]) == 0 {
+		return nil
+	}
 	m.rows[key] = slices.DeleteFunc(slices.Clone(m.rows[key]), func(o Stop) bool {
 		return strings.EqualFold(o.Task, task) && !o.At.After(through)
 	})

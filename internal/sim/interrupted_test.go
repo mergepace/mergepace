@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // simStops keeps hand-offs and interrupted tasks in memory, as the database
@@ -120,6 +121,130 @@ func TestStoppedRunIsContinued(t *testing.T) {
 			}
 			if len(list) != 1 || list[0].Task != "#2" || list[0].Why != interrupted.WhyQuiet || list[0].Head != head || list[0].Start != "s-00000000a1" {
 				t.Fatalf("stops %+v, want #2 stopped quiet with head %q", list, head)
+			}
+		})
+	}
+}
+
+// simPushes keeps the last push to each branch in memory, as the database
+// does (web.BranchPushStore).
+type simPushes struct {
+	mu   sync.Mutex
+	list []savework.Push
+}
+
+func (p *simPushes) SaveBranchPush(_ context.Context, repo, branch string, at time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list = append(slices.DeleteFunc(p.list, func(o savework.Push) bool { return o.Repo == repo && o.Branch == branch }), savework.Push{Repo: repo, Branch: branch, At: at})
+	return nil
+}
+
+func (p *simPushes) DropBranchPush(_ context.Context, repo, branch string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list = slices.DeleteFunc(p.list, func(o savework.Push) bool { return o.Repo == repo && o.Branch == branch })
+	return nil
+}
+
+func (p *simPushes) BranchPushes(context.Context, string, string) (map[string]time.Time, error) {
+	return nil, nil
+}
+
+func (p *simPushes) PushesUnder(_ context.Context, repo, prefix string, before time.Time, _ int) ([]savework.Push, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := slices.DeleteFunc(slices.Clone(p.list), func(o savework.Push) bool {
+		return (repo != "" && o.Repo != repo) || !strings.HasPrefix(o.Branch, prefix) || !o.At.Before(before)
+	})
+	slices.SortFunc(out, func(a, b savework.Push) int { return a.At.Compare(b.At) })
+	return out, nil
+}
+
+// A run stopped between two saves (docs/design/resume/README.md, section 7;
+// #1473), with a commit of its own pushed before them: the next builder is
+// told to go on from the last save, with the files it holds and the ones it
+// left out, not from the push or the save before. The run that stopped wakes
+// up later and is told its task went on, whichever call it makes first.
+func TestStoppedBetweenTwoSaves(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"renew", "add files"} {
+		t.Run(first, func(t *testing.T) {
+			t.Parallel()
+			clk := newClock()
+			h := newHost(clk.now, HostLimits{}, CI{RunTime: 10 * time.Minute, Runners: 2}, 1)
+			defer h.Close()
+			h.addRepo("acme/app", []string{"a"}, 2, "agent-ready")
+			ccfg := config.Default()
+			ccfg.Tasks.Label = "agent-ready"
+			ccfg.SaveWork = config.SaveWorkOn
+			app, _, err := newServer(h, clk, ccfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "9f1c2e7a4b6d8053e1a7c9b2d4f60817a3c5e7092b4d6f81c3e5a7092b4d6f81")
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.Router.Handoffs = &simStops{}
+			app.BranchPushes = &simPushes{}
+			app.APIToken = "secret"
+			api := httptest.NewServer(app.Handler())
+			defer api.Close()
+
+			claim := callSim(t, api.URL+"/api/v1/claim", map[string]any{"repo": "acme/app", "agent": "builder-s-00000000a1", "task": "#2", "paths": []string{"a/**"}})
+			named, _ := claim["branch"].(string)
+			saved, _ := claim["saved_branch"].(string)
+			held, _ := claim["lease"].(map[string]any)
+			if claim["status"] != "assigned" || named == "" || saved == "" || held == nil || claim["resume_note"] != nil {
+				t.Fatalf("claim: %v, want a saved branch and no resume note", claim)
+			}
+			// A commit, then two saves. The edits after the second are lost.
+			put := func(on, parent, message string, files ...string) string {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				rp := h.repos["acme/app"]
+				if parent == "" {
+					parent = rp.mainSHA
+				}
+				sha := rp.newSHA()
+				rp.made[sha] = madeCommit{message: message, parents: []string{parent, rp.mainSHA}, files: files}
+				rp.branches[on] = &branch{head: sha}
+				return sha
+			}
+			pushed := put(named, "", "Half of it", "a/one.go")
+			put(saved, pushed, "Save 1", "a/one.go", "a/two.go")
+			clk.add(5 * time.Minute)
+			last := put(saved, pushed, "Save 2\n\n"+savework.LineLeftOut+": a/.env (may hold a secret)", "a/one.go", "a/two.go", "a/three.go")
+
+			clk.add(2*time.Hour + time.Minute)
+			app.Router.Leases.Expire(clk.now())
+			if err := app.WaitBackground(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			clk.add(10 * time.Minute)
+			app.Router.Invalidate("acme/app")
+
+			got := callSim(t, api.URL+"/api/v1/next", map[string]any{"repo": "acme/app", "agent": "builder-2"})
+			task, _ := got["task"].(map[string]any)
+			note, _ := got["resume_note"].(string)
+			if task == nil || task["ref"] != "#2" {
+				t.Fatalf("next: %v, want #2 continued first", got)
+			}
+			for _, want := range []string{"Start from its saved branch " + saved + " (commit " + last[:12], "a/one.go", "a/three.go", "a/.env (may hold a secret)"} {
+				if !strings.Contains(note, want) {
+					t.Errorf("the note lacks %q:\n%s", want, note)
+				}
+			}
+			if own, _ := got["saved_branch"].(string); own == "" || own == saved {
+				t.Errorf("the next claim saves to %q, want a branch of its own", own)
+			}
+
+			// The first run's credits are back: its first call says stop.
+			var woke map[string]any
+			if first == "renew" {
+				woke = callSim(t, api.URL+"/api/v1/renew", map[string]any{"lease_id": held["id"]})
+			} else {
+				woke = callSim(t, api.URL+"/api/v1/add-files", map[string]any{"lease_id": held["id"], "paths": []string{"b/x.go"}})
+			}
+			if woke["stop"] != "taken_over" {
+				t.Errorf("the run that woke up was told %v, want stop taken_over", woke)
 			}
 		})
 	}

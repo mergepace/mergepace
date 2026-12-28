@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -1046,6 +1047,10 @@ type Result struct {
 	// (handoff.go): the agent finishes the work there and opens the pull
 	// request from it.
 	ContinueBranch string `json:"continue_branch,omitempty"`
+	// Past, when a task an earlier run left is handed out, is what the
+	// router knows of that run (pastFor); the web side makes the answer's
+	// resume note from it.
+	Past *interrupted.Past `json:"-"`
 	// AlreadyDoneRefused, when a task is handed out, is what a reviewer
 	// said when it disagreed that the task was already done
 	// (alreadydone.go): outside text, quoted.
