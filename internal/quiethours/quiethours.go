@@ -195,15 +195,18 @@ func (c Clock) PickedOnly(q settings.QuietHours) (p Pick, ok bool) {
 	if Same(q, nil) {
 		return Pick{}, false
 	}
+	quiet, free := c.week(q)
 	for start := range 24 {
 		for hours := 1; hours <= 24; hours++ {
 			p := Pick{Start: start, End: (start + hours) % 24}
 			for i, day := range settings.Weekdays {
-				if from := (i*24 + start) * 60; !c.quietIn(q, from, from+hours*60) {
+				if from := (i*24 + start) * 60; !anyQuiet(quiet, from, from+hours*60) {
 					p.Days = append(p.Days, day)
 				}
 			}
-			if len(p.Days) == 0 {
+			// Each day leaves its hours, or one less where the two clocks don't
+			// share whole hours.
+			if n := len(p.Days); free > n*hours || free < n*(hours-1) || n == 0 {
 				continue
 			}
 			if again, problem := c.Only(p); problem == "" && Same(again, q) {
@@ -214,11 +217,24 @@ func (c Clock) PickedOnly(q settings.QuietHours) (p Pick, ok bool) {
 	return Pick{}, false
 }
 
-// quietIn reports whether an hour of UTC that lies whole between two minutes
-// of the week on this clock is quiet in q.
-func (c Clock) quietIn(q settings.QuietHours, from, to int) bool {
+// week is, for each step of the week on this clock where an hour of UTC
+// starts, whether q is quiet then, and how many hours of the week aren't.
+func (c Clock) week(q settings.QuietHours) (quiet []bool, free int) {
+	quiet, ahead := make([]bool, weekMinutes/step), c.ahead()
+	for h := range weekMinutes / 60 {
+		on := q.Quiet(settings.Weekdays[h/24], h%24)
+		if quiet[inWeek(h*60+ahead)/step] = on; !on {
+			free++
+		}
+	}
+	return quiet, free
+}
+
+// anyQuiet reports whether an hour of UTC that lies whole between two minutes
+// of the week on the clock is quiet (week).
+func anyQuiet(quiet []bool, from, to int) bool {
 	for m := from; m+60 <= to; m += step {
-		if inWeek(m-c.ahead())%60 == 0 && c.quietAt(q, m) {
+		if quiet[inWeek(m)/step] {
 			return true
 		}
 	}

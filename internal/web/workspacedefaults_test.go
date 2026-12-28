@@ -83,7 +83,7 @@ func TestWorkspaceDefaultsSave(t *testing.T) {
 			t.Parallel()
 			o := newLevelPageSite(t)
 			if tc.bad != "" {
-				if body := o.pickDefault("/w/acme", tc.id, tc.key, tc.bad, "0"); len(o.fl.savesMade()) != 0 || !strings.Contains(body, "Nothing was saved: ") {
+				if body := o.pickDefault("/w/acme", tc.id, tc.key, tc.bad, "0"); len(o.fl.savesMade()) != 0 || !strings.Contains(body, "Nothing was saved. What to fix is marked below.") || !strings.Contains(body, `<span class="error" id="why-`) {
 					t.Errorf("%q: %d saves\n%s", tc.bad, len(o.fl.savesMade()), body)
 				}
 			}

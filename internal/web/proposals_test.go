@@ -308,7 +308,7 @@ func TestProposeThroughTheConnector(t *testing.T) {
 	if !strings.Contains(string(b), `"status":"proposed"`) || !strings.Contains(string(b), `"role":"builder"`) {
 		t.Fatalf("answer: %s", b)
 	}
-	if _, err := propose(octo, `{"start_id":"s-00000000f1","title":"t","change":{"kind":"setting","setting":"claim_minutes","value":5000000}}`); !strings.Contains(userErr(err), "claim_minutes") {
+	if _, err := propose(octo, `{"start_id":"s-00000000f1","title":"t","change":{"kind":"setting","setting":"claim_minutes","value":5000000}}`); !strings.Contains(userErr(err), "A claim lasts 10 to 1440 minutes.") {
 		t.Errorf("out of range through the connector: %v", err)
 	}
 	app.Proposals = nil
