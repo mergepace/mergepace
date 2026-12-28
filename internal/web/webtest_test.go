@@ -111,7 +111,7 @@ func newWebTest(t *testing.T, opts ...webTestOpt) *webTest {
 	for _, f := range b.tune {
 		f(app)
 	}
-	t.Cleanup(app.waitBackground) // registered first, so it runs after srv closes (#3823)
+	letGo(t, app.waitBackground) // registered first, so it runs after srv closes (#3823)
 	srv := serveApp(t, app)
 	return &webTest{App: app, Srv: srv, GH: b.gh}
 }
@@ -163,11 +163,30 @@ func mountApp(t *testing.T, srv *httptest.Server, app *Server) *httptest.Server 
 	site.app.Store(&h)
 	addr := srv.Listener.Addr().String() // known before an unstarted site starts
 	servedApps.Store(addr, app)
-	t.Cleanup(func() {
+	letGo(t, func() {
 		srv.Close()
 		servedApps.Delete(addr)
+		site.app.CompareAndSwap(&h, nil)
+		app.pagesMu.Lock()
+		clear(app.pages) // parsed again if a job still draws one
+		app.pagesMu.Unlock()
 	})
 	return srv
+}
+
+// letGo is t.Cleanup for an f that holds a *Server: once f has run, nothing
+// t keeps holds what f held. The testing package keeps every parallel test,
+// with its cleanups that already ran, until the whole pass over the package
+// ends. mountApp also empties what is large in a server (its routes and
+// parsed pages), for a test that holds the server in a cleanup of its own.
+// Without the two, a pass held thousands of servers, and ten passes with
+// -race ran out of memory (#1534).
+func letGo(t *testing.T, f func()) {
+	t.Cleanup(func() {
+		run := f
+		f = nil
+		run()
+	})
 }
 
 // Hand-written GitHub routes in web tests (a handler that switches on a

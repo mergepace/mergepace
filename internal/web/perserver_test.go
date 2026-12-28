@@ -1,8 +1,13 @@
 package web
 
 import (
+	"runtime"
 	"sync"
 	"testing"
+	"time"
+	"weak"
+
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // A Server made as &Server{} gets its own state, and two servers never
@@ -42,5 +47,42 @@ func TestLazyMakesOneUnderRace(t *testing.T) {
 	l.clear()
 	if l.peek() != nil {
 		t.Fatal("clear left a value")
+	}
+}
+
+// The planner's lists are the server's own: the same ones each time, others
+// for another server, and new ones when the server is given another router.
+func TestPlannerListsFollowTheServer(t *testing.T) {
+	t.Parallel()
+	r := &route.Router{}
+	a, b := &Server{Router: r}, &Server{Router: r}
+	first := questionsOf(a)
+	if questionsOf(a) != first {
+		t.Fatal("a server's lists changed between two asks")
+	}
+	if questionsOf(b) == first {
+		t.Fatal("two servers share lists")
+	}
+	a.Router = &route.Router{}
+	if q := questionsOf(a); q == first || q.q.Router != a.Router {
+		t.Fatal("the lists still read through the router the server had before")
+	}
+}
+
+// Nothing keeps a server that is no longer used once its lists were asked
+// for. A package variable did, so a long test run held every server it had
+// made and ran out of memory (#1534).
+func TestPlannerListsLetTheServerGo(t *testing.T) {
+	t.Parallel()
+	router := func() weak.Pointer[route.Router] {
+		s := &Server{Router: &route.Router{}}
+		questionsOf(s)
+		return weak.Make(s.Router)
+	}()
+	for end := time.Now().Add(10 * time.Second); router.Value() != nil; {
+		if time.Now().After(end) {
+			t.Fatal("the router of a server nobody uses is still held")
+		}
+		runtime.GC()
 	}
 }

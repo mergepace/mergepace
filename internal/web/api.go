@@ -262,8 +262,8 @@ func (s *Server) removeQuestionLabel(w http.ResponseWriter, r *http.Request) {
 	ref := strings.TrimSpace(r.PostFormValue("ref"))
 	// Only a question nobody is left to answer: read fresh, not from a
 	// page that may be old.
-	questionsOf(s.Router).q.Forget(repo)
-	asked, _ := questionsOf(s.Router).Asked(r.Context(), repo)
+	questionsOf(s).q.Forget(repo)
+	asked, _ := questionsOf(s).Asked(r.Context(), repo)
 	settled := false
 	for _, a := range asked {
 		if a.Ref == ref && a.Settled {
@@ -286,7 +286,7 @@ func (s *Server) removeQuestionLabel(w http.ResponseWriter, r *http.Request) {
 		s.liveFail(w, r, repo, "Couldn't reach the code host just now. Try again in a minute.", http.StatusBadGateway)
 		return
 	}
-	questionsOf(s.Router).q.Forget(repo)
+	questionsOf(s).q.Forget(repo)
 	s.Log.Info("question label removed", "repo", repo, "ref", ref)
 	s.Launch.kick(repo)
 	if s.liveApply(w, r, repo, labelRemovedCards(ref)) {

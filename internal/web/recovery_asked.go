@@ -64,7 +64,7 @@ func (s *Server) noteAskedEvent(ctx context.Context, event, repo string, p *webh
 	if !askedChanges(event, p, label) {
 		// Other activity on a question: read again only once the answer
 		// is a minute old (askedFacts checks again when it runs).
-		lists := questionsOf(s.Router)
+		lists := questionsOf(s)
 		if askedConcerns(lists, event, repo, p, label) && lists.q.AskedDue(repo) {
 			s.addHookWork(ctx, hookWork{Repo: repo, Key: "asked-due|" + strings.ToLower(repo), Kind: "asked", Facts: &askedFacts{IfDue: true}})
 		}
@@ -128,7 +128,7 @@ func (f *askedFacts) run(ctx context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
-	lists := questionsOf(s.Router)
+	lists := questionsOf(s)
 	if f.IfDue && !lists.q.AskedDue(repo) {
 		return
 	}

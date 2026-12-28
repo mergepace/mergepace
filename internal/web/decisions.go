@@ -245,7 +245,7 @@ func (s *Server) decisionQuestions(ctx context.Context, repo string) []decisionQ
 	if s.Router == nil {
 		return nil
 	}
-	asked, _ := questionsOf(s.Router).Asked(ctx, repo)
+	asked, _ := questionsOf(s).Asked(ctx, repo)
 	return questionIssues(asked)
 }
 
@@ -255,7 +255,7 @@ func decisionQuestionsKept(s *Server, repo string) (out []decisionQuestion, know
 	if s.Router == nil {
 		return nil, true
 	}
-	asked, unread := questionsOf(s.Router).AskedKept(repo)
+	asked, unread := questionsOf(s).AskedKept(repo)
 	return questionIssues(asked), !unread
 }
 

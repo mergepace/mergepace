@@ -2628,4 +2628,5 @@ type perServer struct {
 	mainFollowing  lazy[sync.WaitGroup]
 	webhookWork    lazy[workQueue]
 	hookSetup      lazy[hookSetup]
+	planner        lazy[plannerLists] // read through questionsOf (dispatch_roles.go)
 }
