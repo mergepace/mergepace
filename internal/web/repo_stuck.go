@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // ClaimEvent turns a claim starting or ending (lease.Store.OnEvent) into an
@@ -170,13 +171,21 @@ func (s *Server) ownKey(nonce string, get func(nonce string) (agenttoken.Issued,
 	return nonce
 }
 
+// questionTitleMax is the most characters of a question in a title.
+const questionTitleMax = 90
+
+// questionTitle is question q as a title: one line, cut at a whole word. The
+// pages, the email, the digest and the comment on the code host all show it
+// this way (Item.Why quotes it).
+func questionTitle(q string) string { return wording.AtWord(q, questionTitleMax) }
+
 // askedOf is a question waiting for an answer as Stuck now reads it, with
 // its options read from its whole line (route.ParseOptions; none when they
 // can't be read, so no button is guessed: #5269). The line and options are
 // outside text: shown as text only.
 func askedOf(a route.Question) stuck.Asked {
 	opts, rec := route.ParseOptions(a.FullLine)
-	return stuck.Asked{Ref: a.Ref, Since: a.At, Line: a.Line, Link: a.URL, Settled: a.Settled, NotTask: a.NotTask,
+	return stuck.Asked{Ref: a.Ref, Since: a.At, Line: questionTitle(cmp.Or(route.QuestionText(a.FullLine), route.QuestionText(a.Line), a.Line)), Link: a.URL, Settled: a.Settled, NotTask: a.NotTask,
 		Options: opts, Recommended: rec}
 }
 

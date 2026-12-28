@@ -86,7 +86,8 @@ func (s *Server) mayAnswer(ctx context.Context, r *http.Request, repo string) bo
 }
 
 // answerButtons are a question item's buttons: its options, the
-// recommended one first and marked so, each posting its number and text.
+// recommended one first, filled and marked so, each posting its number and
+// text.
 func (d liveData) answerButtons(l stuckLine) []*uiAction {
 	var out []*uiAction
 	add := func(i int) {
@@ -96,6 +97,7 @@ func (d liveData) answerButtons(l stuckLine) []*uiAction {
 			label = "Recommended: " + label
 		}
 		a := d.needPost(label, answerPath, "ref", l.Ref, "option", strconv.Itoa(i+1), "text", o)
+		a.Primary = i+1 == l.Recommended
 		a.Aria = "Answer " + l.Ref + ": option " + strconv.Itoa(i+1) + ", " + o
 		out = append(out, a)
 	}

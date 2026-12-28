@@ -344,6 +344,8 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 			line := template.HTML(template.HTMLEscapeString(q))
 			if r.Title == squashSpace(q) {
 				line = "" // the title already is the whole question
+			} else {
+				r.Whole = q
 			}
 			if line != "" && r.LineHTML != "" {
 				line += "<br>" + r.LineHTML
@@ -359,7 +361,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		case l.Note != "":
 			r.Note = &uiNotice{Tone: toneOK, Text: l.Note}
 		case d.CanAnswer && len(l.Options) > 0:
-			r.Also = append(r.Also, d.answerButtons(l)...)
+			r.Answers = d.answerButtons(l)
 		}
 		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
@@ -450,7 +452,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 			// rows would otherwise read the same.
 			r.Title = r.Title + ": " + cutRunes(ref, 80)
 		}
-		if q := cutRunes(squashSpace(askedWords(l)), 90); l.Kind == stuck.NeedsAnswer && q != "" {
+		if q := questionTitle(askedWords(l)); l.Kind == stuck.NeedsAnswer && q != "" {
 			r.Title = q // the question itself, as text
 		}
 		fix := l.Fix
@@ -818,6 +820,9 @@ func (d liveData) NeedRows() []uiRow {
 		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}
 	for i := range out {
+		if len(out[i].Answers) > 0 {
+			break // its recommended answer is filled, or none is
+		}
 		if a := out[i].Action; a != nil && !quiet[i] {
 			a.Primary = true
 			break

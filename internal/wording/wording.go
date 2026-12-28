@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -70,6 +71,28 @@ func Shorten(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:max(n, 0)]) + "…"
+}
+
+// AtWord is s as one line of at most most characters: cut at the end of a
+// whole word, with "…", when it is longer. Text without spaces near the end
+// (Japanese, a long address) is cut between two characters, never inside one
+// made of several parts.
+func AtWord(s string, most int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) <= most {
+		return string(r)
+	}
+	end := most - 1 // room for the mark
+	for i := end; i > most/2; i-- {
+		if r[i] == ' ' {
+			return strings.TrimRight(string(r[:i]), " ,;:(–—-") + "…"
+		}
+	}
+	joined := func(c rune) bool { return unicode.In(c, unicode.M) || c == '\u200d' || c >= 0x1F3FB && c <= 0x1F3FF }
+	for end > 1 && (joined(r[end]) || r[end-1] == '\u200d') {
+		end--
+	}
+	return string(r[:end]) + "…"
 }
 
 // Thousands is n with thousands separators: 4,600.

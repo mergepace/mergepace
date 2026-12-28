@@ -114,6 +114,11 @@ type Row struct {
 	// before it ("Keep it" beside "Open").
 	Action *Action
 	Also   []*Action
+	// Answers are the answers to a question the row asks, in their order and
+	// before any other button; the recommended one is filled (Primary).
+	Answers []*Action
+	// Whole is all of a title that was cut short.
+	Whole string
 	// Extra is more of the row's own content under its line (a card of
 	// tabs, text to copy), HTML built by the page's own template.
 	Extra template.HTML
