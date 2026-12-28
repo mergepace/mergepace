@@ -1268,7 +1268,7 @@ request for changes.
   round. A builder that stops without pushing a fix is tried once more, as
   for a review; a builder is never started while another is on its way to the
   pull request.
-- At most **Most review rounds** rounds per pull request (**Agents › Limits for one task**; 3 unless you change it). After that no builder is started for
+- At most as many rounds per pull request as **Review rounds** says (**Agents › Limits for one task**; 3 unless you change it). After that no builder is started for
   it: `repo_status`'s `stuck` (kind `send_back_rounds`) says "Tests with
   code failed 4 times on #812." with what to do: open the pull request and
   its merge rules check, then fix it yourself or close it. On Today it shows
@@ -1832,8 +1832,8 @@ Mergepace looks at what changed on its base branch (main) since then:
 Because those pull requests merge in single file, Mergepace doesn't hand out
 more work in a folder than it can merge. `next_task` hands out a task only
 while every folder its `Paths:` line changes has fewer open agent pull
-requests plus claims than **Most open pull requests per folder** (2 unless
-changed; `pace.max_open_per_folder`, **Open changes per folder** on **Agents**).
+requests plus claims than **Open changes per folder** on **Agents** (2 unless
+changed; `pace.max_open_per_folder`).
 A task that waits says which folder: `folder_busy: internal/web (2 open)`.
 Among the free tasks, ones whose folders have nothing open go first.
 `repo_status` lists the full folders in `busy_folders` ("internal/web: 2
@@ -1911,7 +1911,7 @@ migration and the code generated from the schema, for example. Two pull
 requests that each pass alone, one in each, can break main when they merge
 one after the other, because the wait for a fresh base only compares
 folders. List such folders in **Folders that belong together**, under
-**Wait for a fresh base before merging**, one group on each line with its
+**Test again after main moved**, one group on each line with its
 folders joined by `+`:
 
 ```

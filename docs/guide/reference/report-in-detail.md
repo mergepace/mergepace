@@ -337,7 +337,7 @@ The parts, one by one:
   every merge and revert, setting and rule change, mode change, pause,
   access key made or cancelled, and launcher change. If you may change the
   repository's rules, each setting change ends with **Change back**, which
-  opens Settings › What changed here, where **Restore** shows what gets looser
+  opens Settings › What changed here, where **Undo** shows what gets looser
   before it puts the old value back. Press **Show older** for earlier
   entries; they keep the filter. **Changes and actions** ignores the
   period: it goes back 400 days, 50 entries at a time, so a change from

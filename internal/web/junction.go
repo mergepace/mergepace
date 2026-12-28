@@ -222,7 +222,7 @@ func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.
 	n, last := todayline.MergedToday(list, now, zone)
 	m.Merged = n
 	for _, x := range last {
-		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
+		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Title: todayline.PullTitle(x.Title, x.PR), Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
 	}
 	return m
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,21 @@ func TestMergedWhen(t *testing.T) {
 	if got := mergedWhen(lineNow.Add(-25*time.Hour), lineNow); got != "Wed Dec 23, 11:00 UTC" {
 		t.Errorf("a day old = %q", got)
 	}
+}
+
+// Main's newest merges are shown by their title, as text, and one with no
+// saved title still says what it is.
+func TestNewestMergesShowTheirTitle(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", MergesKnown: true, Merges: []mergeSeen{
+		{PR: 172, At: lineNow.Add(-time.Minute), Title: "feat: <b>search</b>"}, {PR: 171, At: lineNow.Add(-time.Hour)}}}
+	app, _, done := issuesApp(t)
+	defer done()
+	var out strings.Builder
+	if err := app.pageTemplates("repo").ExecuteTemplate(&out, "mp-main", d.line(lineNow, time.UTC).Main); err != nil {
+		t.Fatal(err)
+	}
+	has(t, out.String(), `<a href="/r/acme/app/pr/172">feat: &lt;b&gt;search&lt;/b&gt;</a>`, `>#172, `, `>A pull request with no title yet, #171</a>`)
 }
 
 // A ready change that only waits for the merge train says "Next to merge";
