@@ -44,6 +44,8 @@ type withInstructions struct {
 	Branch string `json:"branch,omitempty"`
 	// Where the claim's work is saved as it goes (savedWork).
 	savedPart
+	// What an earlier run left of the task (resumeOf).
+	resumePart
 	// SettingsFrom is the level the instructions come from (locked: true
 	// when it locks them); not set until settings at levels are read.
 	SettingsFrom *levelOut `json:"settings_from,omitempty"`
@@ -467,6 +469,11 @@ func (s *Server) apiAddFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		// Its task went on without it: the run is told to stop.
+		if e, ended, err := s.endedInScope(r, req.LeaseID); err == nil && ended {
+			writeJSON(w, http.StatusOK, stopOf(e))
+			return
+		}
 		writeErr(w, http.StatusNotFound, missing)
 		return
 	}
@@ -767,7 +774,8 @@ func handout(s *Server, ctx context.Context, repo string, res route.Result, rule
 	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 	kinds := assignedKinds(ctx, s, repo, res)
 	saved := s.savedWork(ctx, repo, res)
-	return withInstructions{mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), res, withKinds(saved.told(s.handoutInstructions(repo, res)), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), saved, s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
+	resume := s.resumeOf(ctx, repo, res, saved)
+	return withInstructions{mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), res, withKinds(resume.told(saved.told(s.handoutInstructions(repo, res))), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), saved, resume, s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
 }
 
 // Tasks already done (#64; internal/alreadydone decides, route holds the

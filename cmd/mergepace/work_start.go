@@ -220,6 +220,8 @@ type nextAnswer struct {
 	// goes, and which files may be (savework.go); none when saving is off.
 	SavedBranch string   `json:"saved_branch"`
 	SavePaths   []string `json:"save_paths"`
+	// ResumeNote is what an earlier run left of the task, "" for none.
+	ResumeNote string `json:"resume_note"`
 }
 
 // takesNewWork says whether a builder start with this why takes new work:
@@ -393,13 +395,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 	if tier == "" {
 		tier = "standard"
 	}
-	msg.Given = &prompts.Given{Ref: res.Task.Ref, Source: res.Task.Source, Title: res.Task.Title, URL: res.Task.URL,
-		Body: res.Task.Body, DoneWhen: res.Task.DoneWhen, Paths: res.Task.Paths, Instructions: res.Instructions, ClaimID: res.Lease.ID}
-	if res.TaskFields != nil {
-		// The fields already hold the body and done-when, read from the
-		// task's text: not twice.
-		msg.Given.Fields, msg.Given.Body, msg.Given.DoneWhen = *res.TaskFields, "", ""
-	}
+	msg.Given = givenTask(res)
 	prompt := roleText + "\n\n" + prompts.StartMessage(msg)
 	// Renew the claim while the agent runs; give it back after, unless the
 	// agent did (the deferred end runs after this). Claims the agent took
@@ -765,4 +761,17 @@ func writeRunName(dir, agent, startID string) {
 		text += "start_id=" + cleanName(startID) + "\n"
 	}
 	_ = os.WriteFile(filepath.Join(gd, "mergepace-agent"), []byte(text), 0o600)
+}
+
+// givenTask is what the agent's start message says of the task res gave.
+func givenTask(res nextAnswer) *prompts.Given {
+	t := res.Task
+	g := &prompts.Given{Ref: t.Ref, Source: t.Source, Title: t.Title, URL: t.URL, Body: t.Body, DoneWhen: t.DoneWhen, Paths: t.Paths,
+		Instructions: res.Instructions, Resume: res.ResumeNote, ClaimID: res.Lease.ID}
+	if res.TaskFields != nil {
+		// The fields already hold the body and done-when, read from the
+		// task's text: not twice.
+		g.Fields, g.Body, g.DoneWhen = *res.TaskFields, "", ""
+	}
+	return g
 }

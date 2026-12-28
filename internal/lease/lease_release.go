@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -303,6 +304,7 @@ func endOf(l Lease, reason string, now time.Time) End {
 // Ended is the end record of the claim with id (see End), if it ended a
 // moment ago for a reason its agent should hear, or ErrUnread when that
 // can't be read. A backend that keeps no records (not an Ender) has none.
+// One whose reason isn't told yet (EndInterrupted) is none.
 func (s *Store) Ended(id string, now time.Time) (End, bool, error) {
 	var e End
 	var ok bool
@@ -318,12 +320,22 @@ func (s *Store) Ended(id string, now time.Time) (End, bool, error) {
 	if err != nil {
 		return End{}, false, unread(err)
 	}
+	if e.Reason == EndInterrupted {
+		return End{}, false, nil
+	}
 	return e, ok, nil
 }
 
 // ReadEnds is repo's end records that run past now, oldest first, or
-// ErrUnread.
+// ErrUnread. Those whose reason isn't told yet (EndInterrupted) are left
+// out.
 func (s *Store) ReadEnds(repo string, now time.Time) ([]End, error) {
+	out, err := s.readEnds(repo, now)
+	return slices.DeleteFunc(out, func(e End) bool { return e.Reason == EndInterrupted }), err
+}
+
+// readEnds is ReadEnds with every record.
+func (s *Store) readEnds(repo string, now time.Time) ([]End, error) {
 	if repo == "" {
 		return nil, nil
 	}

@@ -193,6 +193,7 @@ type repo struct {
 type madeCommit struct {
 	message string
 	parents []string
+	files   []string // what it changes, when a test says so
 }
 
 // branch is a branch made through the API: its head, the pull request
@@ -1237,6 +1238,9 @@ func (h *Host) route(rp *repo, r *http.Request, sub string, body []byte) (int, a
 	case len(seg) == 2 && seg[0] == "commits" && get:
 		o := commitJSON(seg[1], rp.commitOf(seg[1]), h.now())
 		o["files"] = []any{}
+		if m, ok := rp.made[seg[1]]; ok {
+			o["commit"].(jsonObj)["message"] = m.message
+		}
 		return 200, o
 	case len(seg) == 2 && seg[0] == "compare" && get:
 		// The merge decision's fresh-base read (#3757, #3807): compare of a
@@ -1247,6 +1251,21 @@ func (h *Host) route(rp *repo, r *http.Request, sub string, body []byte) (int, a
 		from, to, _ := strings.Cut(seg[1], "...")
 		if from == rp.mainSHA && (to == "main" || to == rp.mainSHA) {
 			return 200, jsonObj{"status": "identical", "ahead_by": 0, "commits": []any{}, "files": []any{}}
+		}
+		// A commit made with files (a run's own push, or a save of its
+		// work) has them all over the commit it builds on.
+		if m, ok := rp.made[to]; ok && len(m.files) > 0 {
+			if from == "main" {
+				from = rp.mainSHA
+			}
+			if !slices.Contains(m.parents, from) {
+				return 200, jsonObj{"status": "diverged", "ahead_by": 1, "behind_by": 1, "commits": []any{}, "files": []any{}}
+			}
+			files := []any{}
+			for _, f := range m.files {
+				files = append(files, jsonObj{"filename": f, "status": "modified"})
+			}
+			return 200, jsonObj{"status": "ahead", "ahead_by": 1, "commits": []any{}, "files": files}
 		}
 		for _, p := range rp.pulls {
 			if p.Head == from && (to == p.baseRef() || to == rp.mainSHA) {

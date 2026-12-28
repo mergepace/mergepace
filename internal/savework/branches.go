@@ -115,6 +115,26 @@ func (c Cleaner) Name(ctx context.Context, repo, task, id string, granted, now t
 	return b, nil
 }
 
+// SavedFor lists the saved branches of repo's task, the newest first, without
+// except (the one just named for its next claim): where its earlier runs'
+// edits are. One may have been named and never pushed to.
+func SavedFor(ctx context.Context, p Pushes, repo, task, except string, now time.Time) ([]string, error) {
+	if task == "" {
+		return nil, nil
+	}
+	found, err := p.PushesUnder(ctx, repo, taskPrefix(task), now.Add(time.Second), listMost)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for i := len(found) - 1; i >= 0; i-- { // the oldest is first
+		if b := found[i].Branch; b != except && Named(b) {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
 // Clean deletes repo's saved branches of tasks, which ended before now: the
 // task's pull request merged or its issue closed. One the host doesn't
 // delete stays remembered, and Sweep tries it again.

@@ -283,8 +283,11 @@ func (s *Server) mcpAddFiles(ctx context.Context, args json.RawMessage) (any, er
 		return nil, &mcp.UserError{Msg: claimsUnreadMsg}
 	}
 	u := mcpUser(ctx)
-	if !ok || u == nil || !l.HeldByPerson(u.ID, u.Login) {
+	if u == nil || ok && !l.HeldByPerson(u.ID, u.Login) {
 		return nil, missing
+	}
+	if !ok {
+		return s.mcpEnded(ctx, a.LeaseID, false, missing) // stop, when its task went on
 	}
 	perm, err := s.permission(ctx, u.Login, u.ID, l.Repo, true)
 	if err != nil {

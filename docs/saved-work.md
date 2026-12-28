@@ -44,6 +44,10 @@ It works for repositories on GitHub, on a server with a database (Mergepace reme
 - It never gets a pull request from Mergepace, a reviewer or a merge check, and an agent can't hand it in as its work. If someone opens a pull request from it, Mergepace leaves it out and `can_merge` answers that it never merges: open one from the task's own branch.
 - Files added to a claim later (`add_files`) are saved from the agent's next `next_task` or `claim_task` answer on.
 
+## The next run goes on from it
+
+When Mergepace hands the task out again, the answer has a `resume_note` ([what it says](guide/reference/agent-tools-and-api.md#tasks-and-claims)): it names the last saved branch when that holds edits newer than what the run pushed, the files changed, and the files the save left out. The next agent starts from that branch, reads the difference and goes on, on the task's own branch: it never pushes to the saved one, and gets a saved branch of its own. If the stopped run wakes up later, its first call to Mergepace tells it to stop, so two runs never work on the same task.
+
 ## With Claude Code
 
 Copy [`mergepace-save.sh`](agents/claude-code/mergepace-save.sh) to `.claude/hooks/mergepace-save.sh` and add its hooks to `.claude/settings.json`:

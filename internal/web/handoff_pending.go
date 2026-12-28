@@ -12,9 +12,14 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/duework"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/savework"
 )
@@ -273,4 +278,145 @@ func savedBranchesJob(s *Server) duework.Job {
 		}
 		return now.Add(savedBranchesEvery), nil
 	}}
+}
+
+// The resume note (docs/design/resume/README.md, section 4; #1473). The
+// answer that hands out a task an earlier run left unfinished carries
+// resume_note: where that run's work is and what it left. interrupted.Resume
+// decides what it says from what the router knows (route.Result.Past) and
+// what the code host has; prompts.ResumeText writes it.
+
+// resumePart is what a hand-out's answer says of the run before.
+type resumePart struct {
+	// ResumeNote is the note, "" for a task no earlier run left unfinished.
+	// Mergepace's own words come first, then a marked block of outside text.
+	ResumeNote string `json:"resume_note,omitempty"`
+}
+
+// resumeLine starts the instructions of an answer with a resume note.
+const resumeLine = "An earlier run left this task unfinished: read resume_note first and go on from its work."
+
+// told is instructions with resumeLine first, when there is a note.
+func (p resumePart) told(instructions string) string {
+	if p.ResumeNote == "" {
+		return instructions
+	}
+	return strings.TrimSpace(resumeLine + " " + instructions)
+}
+
+// resumeWait bounds the reads of one resume note: the answer waits for it.
+const resumeWait = 10 * time.Second
+
+// resumeHost is what the note reads from the code host (*github.Client is
+// one).
+type resumeHost interface {
+	BranchRef(ctx context.Context, owner, name, branch string) (string, bool, error)
+	CommitMessage(ctx context.Context, owner, name, sha string) (time.Time, string, error)
+	CompareCommits(ctx context.Context, owner, name, base, head string) (github.Compare, error)
+	CommitCI(ctx context.Context, owner, name, sha, skip string, skipApp int64) (github.CI, error)
+}
+
+// resumeOf is res's resumePart, for a claim whose own saved branch is saved.
+func (s *Server) resumeOf(ctx context.Context, repo string, res route.Result, saved savedPart) resumePart {
+	owner, name, ok := strings.Cut(repo, "/")
+	host, can := s.changeHostOf().(resumeHost)
+	if res.Status != route.Assigned || res.Past == nil || !ok || !can || sourceElsewhere(s.Router, repo) != nil {
+		return resumePart{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, resumeWait)
+	defer cancel()
+	past := *res.Past
+	if s.BranchPushes != nil {
+		list, err := savework.SavedFor(ctx, s.BranchPushes, repo, res.Task.Ref, saved.SavedBranch, s.Now())
+		if err != nil {
+			s.Log.Warn("resume note: couldn't read the task's saved branches; the note goes without them", "repo", repo, "task", res.Task.Ref, "err", err)
+		}
+		past.Saved = list
+	}
+	n := interrupted.Resume(ctx, &resumeReads{s: s, host: host, repo: repo, owner: owner, name: name}, past)
+	return resumePart{prompts.ResumeText(n, s.handoutBranch(repo, res))}
+}
+
+// resumeReads is interrupted.Host for one repository.
+type resumeReads struct {
+	s                 *Server
+	host              resumeHost
+	repo, owner, name string
+}
+
+func (r *resumeReads) Branch(ctx context.Context, branch string) (string, bool, error) {
+	return r.host.BranchRef(ctx, r.owner, r.name, branch)
+}
+
+func (r *resumeReads) Commit(ctx context.Context, sha string) (time.Time, string, error) {
+	return r.host.CommitMessage(ctx, r.owner, r.name, sha)
+}
+
+func (r *resumeReads) Compare(ctx context.Context, base, head string) (interrupted.Diff, error) {
+	c, err := r.host.CompareCommits(ctx, r.owner, r.name, base, head)
+	return interrupted.Diff{Ahead: c.Status == "ahead", Files: c.Files, Cut: !c.FilesComplete}, err
+}
+
+// Checks is sha's CI, with the names of what failed, then the checks the
+// builder reported on it, for a pull request.
+func (r *resumeReads) Checks(ctx context.Context, sha string, pr int) ([]interrupted.Check, error) {
+	ci, err := r.host.CommitCI(ctx, r.owner, r.name, sha, CheckName, r.s.appID())
+	if err != nil {
+		return nil, err
+	}
+	var out []interrupted.Check
+	switch ci.State {
+	case github.ChecksPassing:
+		out = append(out, interrupted.Check{Name: "CI", Result: "passed"})
+	case github.ChecksPending:
+		out = append(out, interrupted.Check{Name: "CI", Result: "still running"})
+	case github.ChecksFailing:
+		for _, f := range ci.Failed {
+			out = append(out, interrupted.Check{Name: f.Name, Result: "failed"})
+		}
+		if ci.FailedMore || ci.StatusFailed || len(ci.Failed) == 0 {
+			out = append(out, interrupted.Check{Name: "CI", Result: "failed"})
+		}
+	case github.ChecksStopped:
+		out = append(out, interrupted.Check{Name: "CI", Result: "stopped without a result"})
+	}
+	if pr <= 0 || r.s.AgentChecks == nil {
+		return out, nil
+	}
+	reported, err := r.s.AgentChecks.AgentChecks(ctx, r.repo, pr, sha)
+	for _, c := range reported {
+		result := "failed"
+		switch {
+		case c.Skipped:
+			result = "not run"
+		case c.Passed:
+			result = "passed"
+		}
+		out = append(out, interrupted.Check{Name: c.Name + " (reported by the builder)", Result: result})
+	}
+	return out, err
+}
+
+// errFindingsUnread: the review that asks for changes couldn't be read.
+var errFindingsUnread = errors.New("the review couldn't be read")
+
+// Findings is what the review asking for changes on pr's head asks for, as
+// start_info's review_findings has it: none when the last decision on it
+// says no changes are asked.
+func (r *resumeReads) Findings(ctx context.Context, pr int) ([]string, error) {
+	if ans, _, ok := r.s.keptDecision(r.repo, pr); ok && ans.changesKnown && !ans.changesAsked {
+		return nil, nil
+	}
+	f := r.s.startFixFindings(ctx, launcher.Start{Role: launcher.RoleBuilder, Rule: string(dispatch.RuleChanges), Repo: r.repo, PR: pr})
+	if f == nil || f.Note != fixFindingsNote {
+		return nil, errFindingsUnread
+	}
+	var out []string
+	if f.Body != "" {
+		out = append(out, f.Reviewer+": "+f.Body)
+	}
+	for _, c := range f.Comments {
+		out = append(out, fmt.Sprintf("%s:%d: %s", c.Path, c.Line, c.Text))
+	}
+	return out, nil
 }
