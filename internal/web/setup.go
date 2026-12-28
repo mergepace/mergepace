@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -30,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/yoursettings"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -687,8 +687,10 @@ type setupData struct {
 	Ready    bool // a check has finished
 	NoApp    bool // no runner: Mergepace has no GitHub App
 	CanEdit  bool
-	Headline string
-	Left     int        // the steps left that Headline counts (setupLeft)
+	Headline string // the heading while nothing is left (Heading)
+	// Count is the one count of what is left (setFlow), as Settings' row,
+	// Today and Agents say it (setupStateFor).
+	Count    yoursettings.SetupLeft
 	Todo     []setupRow // problems, then unknown rows
 	Done     []setupRow
 	Optional []setupRow
@@ -727,12 +729,11 @@ type setupData struct {
 	Reading, Refresh, Failed, Strict bool
 	From                             time.Time
 	// Flow is the 9 steps (setupFlow), in order; empty until a check has
-	// finished. Other counts the checks that aren't one of them.
+	// finished.
 	Flow []setupStep
 	// Behind is Setup's row on the page behind the panel, as it is now, for
 	// the answer to a press with script.
 	Behind *ui.Row
-	Other  int
 	// MergeSaved: the repository saved who may merge on Rules, so step 3 is
 	// done even when the host doesn't require Mergepace's check (#3660).
 	MergeSaved bool
@@ -741,69 +742,54 @@ type setupData struct {
 	// Both make steps 4 and 6 done when the first run didn't see it
 	// (#3747).
 	Worked, Team bool
+	// NoModes: this server keeps no settings, so there is no mode to pick
+	// and the last step isn't one.
+	NoModes bool
 }
 
 // AllDone says every step of the 9 that isn't optional is done: the page
 // then shows its done card (docs/design/ui, SetupDone).
-func (d *setupData) AllDone() bool {
-	if len(d.Flow) == 0 {
-		return false
-	}
-	for _, st := range d.Flow {
-		if !st.Optional && !st.Note && !st.Done {
-			return false
-		}
-	}
-	return true
-}
+func (d *setupData) AllDone() bool { return d.Count.Done() }
 
-// Heading is the line over the steps: Headline, but once every needed step
-// is done, what is left by its kind, under "Setup is done". HeadingOther
-// follows it.
+// Heading is the line over the steps: what is left, by its kind, from the
+// page's one count; Headline when nothing is. HeadingOther follows it.
 func (d *setupData) Heading() string {
-	optional, other := d.leftByKind()
-	steps := plainCount(optional) + " optional " + wording.Plural(optional, "step", "steps")
-	switch {
-	case optional == 0 && other == 0:
-		return d.Headline
-	case optional == 0:
-		return ""
-	case other == 0:
-		return steps + " left"
+	var kinds []string
+	if n := d.Count.Steps(); n > 0 {
+		kinds = append(kinds, plainCount(n)+" needed "+wording.Plural(n, "step", "steps"))
 	}
-	return steps + ", and"
+	if n := d.Count.Optional; n > 0 {
+		kinds = append(kinds, plainCount(n)+" optional "+wording.Plural(n, "step", "steps"))
+	}
+	switch {
+	case d.Count.Left() == 0 && d.Count.Reading > 0 && !d.Strict:
+		return stillChecking
+	case d.Count.Left() == 0:
+		return d.Headline
+	case len(kinds) == 0:
+		return ""
+	case len(kinds) == 2 && d.Count.Checks > 0:
+		return kinds[0] + ", " + lowerFirst(kinds[1]) + ", and"
+	case d.Count.Checks > 0:
+		return kinds[0] + ", and"
+	case len(kinds) == 2:
+		return kinds[0] + " and " + lowerFirst(kinds[1]) + " left"
+	}
+	return kinds[0] + " left"
 }
 
 // HeadingOther is the heading's link to Other checks, with the number that
-// section shows; "" while a needed step is left, or when no other check has
-// a problem.
+// section shows; "" when no other check has a problem.
 func (d *setupData) HeadingOther() string {
-	optional, other := d.leftByKind()
-	if other == 0 {
+	n := d.Count.Checks
+	if n == 0 {
 		return ""
 	}
-	text := plainCount(other) + " other " + wording.Plural(other, "check", "checks") + " to look at"
-	if optional > 0 {
+	text := plainCount(n) + " other " + wording.Plural(n, "check", "checks") + " to look at"
+	if d.Count.Left() > n {
 		return lowerFirst(text)
 	}
 	return text
-}
-
-// leftByKind is how many optional steps and other checks are left once
-// every needed step is done; 0 and 0 before that, and when nothing is left.
-func (d *setupData) leftByKind() (optional, other int) {
-	if !d.AllDone() || d.Left == 0 {
-		return 0, 0
-	}
-	for _, st := range d.Flow {
-		if st.Optional && !st.Done && st.Row != nil && st.Row.State == setupcheck.Problem {
-			optional++
-		}
-	}
-	if slices.ContainsFunc(d.Todo, func(r setupRow) bool { return r.State == setupcheck.Problem }) {
-		other = d.Other
-	}
-	return optional, other
 }
 
 // TodayHref is where the done card's Open Today goes.
@@ -878,84 +864,11 @@ func alertsDetailWithoutCount(r setupcheck.Row) string {
 	return ""
 }
 
-// setupTab is what the Setup tab's badge shows: todo, the Problem rows
-// (0 before the first check), and putOff, true when a step is put off
-// ("Not now"), which the badge shows as "1 put off" when nothing is left
-// to do. As on the Setup page, while the repository's ID can't be read
-// the task label's row isn't counted (setupIDStop): the checker looked for
-// a label that may not be the repository's. Under keptIDsOnly (Your
-// repositories) the ID is the one kept in memory, never read from the code
-// host.
+// setupTab is how many of repo's Setup steps and checks are left (0 before
+// the first check), and whether one is put off, from its one count.
 func (s *Server) setupTab(ctx context.Context, repo string) (todo int, putOff bool) {
-	if s.Setup == nil {
-		return 0, false
-	}
-	rows, _, ok := s.Setup.Latest(repo)
-	if !ok {
-		return 0, false
-	}
-	idStop := s.setupIDStop(ctx, repo) != nil
-	off := s.putOff(ctx, repo)
-	if idStop {
-		rows = withoutLabelRow(rows)
-	}
-	// The rows the Setup page adds to the checker's: usage, reviewers,
-	// issue templates, and agents take tasks.
-	rows = s.withUsageRow(ctx, repo, rows)
-	_, _, reviewersHeld := s.reviewersHeldRow(ctx, repo)
-	if row, ok := setupcheck.ReviewersRow(s.setupReviewers(ctx, repo)); ok && !reviewersHeld {
-		rows = append(slices.Clone(rows), row)
-	}
-	// What was read of the issue templates (#1753); nothing is read for
-	// the badge.
-	if more := s.issueTemplateRows(ctx, repo, false); len(more) > 0 {
-		rows = append(slices.Clone(rows), more...)
-	}
-	if row, ok := s.agentsTakeTasksRow(ctx, repo, off); ok {
-		rows = append(slices.Clone(rows), row)
-	}
-	for _, r := range rows {
-		if hiddenPutOff(r, off) {
-			putOff = true
-		}
-	}
-	todo = setupLeft(rows, off)
-	if _, gap := s.agentPlanRow(repo); gap {
-		todo++
-	}
-	if s.statusIssueProblem(repo) {
-		todo++
-	}
-	if _, ok := s.rerunRow(ctx, repo); ok {
-		todo++
-	}
-	if _, ok := s.droppedStatusRow(ctx, repo); ok {
-		todo++
-	}
-	if reviewersHeld {
-		todo++
-	}
-	if s.plannerAgentNeeded(ctx, repo) {
-		todo++
-	}
-	if s.ciOfferFailed(repo) { // "Add the connection", as last seen here
-		todo++
-	}
-	return todo, putOff
-}
-
-// setupLeft is the one count of Setup steps left: the rows in the Problem
-// state, except one put off ("Not now") and "Require Mergepace's check"
-// when only a paid plan allows it (nothing a person can do here, #2765).
-// Rows still being read (unknown) aren't counted. The tab, Overview, Your
-// repositories, the Setup page's headline and Agents all show this number.
-func setupLeft(rows []setupcheck.Row, putOff []string) (n int) {
-	for _, r := range rows {
-		if r.State == setupcheck.Problem && !hiddenPutOff(r, putOff) && !planBlocked(r) {
-			n++
-		}
-	}
-	return n
+	st := s.setupStateFor(ctx, repo)
+	return st.Todo, st.PutOff
 }
 
 // setupPage is GET /r/{owner}/{name}/setup. Setup is a panel of Settings
@@ -1097,6 +1010,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 	if sd.Ready {
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
+		sd.NoModes = s.Settings == nil
 		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
 	}
 	if isHX(r) { // the row behind the panel says what is left now
@@ -1423,8 +1337,10 @@ type setupStep struct {
 	Title, Detail  string
 	Done, Optional bool
 	// Note: the step can't be done here (the host's plan doesn't allow it):
-	// shown as a note, neither done nor to do, and never holds Set up open.
+	// it says so, is neither done nor to do, and never holds Set up open.
 	Note bool
+	// Unread: whether it is done isn't known yet, so it isn't one to do.
+	Unread bool
 	// Row is the check's card; nil for a step with no check of its own.
 	Row *setupRow
 	// Links is the action of a step with no card, or with a card without
@@ -1464,28 +1380,37 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		r := byKey[key]
 		return r != nil && r.State == setupcheck.Done
 	}
+	unread := func(key string) bool {
+		r := byKey[key]
+		return r == nil || r.State == setupcheck.Unknown
+	}
 	planNote := byKey[setupcheck.KeyRequired] != nil && byKey[setupcheck.KeyRequired].Plan
 	home := func(path, text string) []setupLink { return []setupLink{{Text: text, Href: "/r/" + repo + path}} }
 	steps := []setupStep{
-		{Title: "Connect a repository", Row: byKey[setupcheck.KeyInstalled], Done: done(setupcheck.KeyInstalled),
+		{Title: "Connect a repository", Row: byKey[setupcheck.KeyInstalled], Done: done(setupcheck.KeyInstalled), Unread: unread(setupcheck.KeyInstalled),
 			Detail: "Install Mergepace on the repository so it can read pull requests and tests."},
-		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Done: done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn),
+		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Unread: unread(setupcheck.KeyTaskLabel),
+			// A label that is gone is to do again, whatever was done before.
+			Done:   done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn && !(byKey[setupcheck.KeyTaskLabel] != nil && labelMissing(byKey[setupcheck.KeyTaskLabel].Row))),
 			Detail: "Pick the label that makes an issue a task for agents."},
-		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote,
+		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote, Unread: unread(setupcheck.KeyRequired),
 			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/merging?open=who", "Change who may merge")},
-		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked,
+		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked, Unread: fr == nil,
 			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents?open=z_team", "Pick who works here")},
-		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent),
+		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent), Unread: unread(setupcheck.KeyAgent),
 			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?open=addagent", "Add an agent")},
-		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked,
+		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked, Unread: fr == nil,
 			Detail: "Label an issue so an agent can take it.", Links: []setupLink{{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(repo)}}},
-		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true,
+		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true, Unread: unread(setupcheck.KeyUsageReport),
 			Detail: "See how much your agents use."},
 		{Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
-			Done:   byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers),
+			Done: byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers), Unread: unread(setupcheck.KeyReviewers),
 			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?open=addagent", "Pick another account")},
-		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks),
+		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks), Unread: unread(keyAgentsTakeTasks),
 			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/merging?open=who", "Change what Mergepace does")},
+	}
+	if d.NoModes {
+		steps = steps[:len(steps)-1]
 	}
 	// Nothing merges in a repository that runs no tests, so running them is a
 	// step there, after who may merge, until they do (#609).
@@ -1495,13 +1420,9 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		card.Title = "" // the step's title is the heading
 		steps = slices.Insert(steps, 3, setupStep{Title: title, Row: &card})
 	}
-	n := 0
 	for i := range steps {
 		st := &steps[i]
 		st.N = i + 1
-		if st.Done {
-			n++
-		}
 		if st.Note {
 			st.Links = nil
 		}
@@ -1563,7 +1484,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		return out
 	}
 	d.Todo, d.Done, d.Optional = keep(d.Todo), keep(d.Done), keep(d.Optional)
-	d.Other = len(d.Todo) + len(d.Optional)
+	d.Count = setupCountOf(d.Flow, d.Todo)
 	d.Progress = d.StepsLine()
 }
 
@@ -1579,44 +1500,46 @@ func (d *setupData) noTestRun() bool {
 	return setupcheck.NoTestRun(rows)
 }
 
-// StepCount is the page's one count of its steps (setFlow): how many needed
-// steps are done and how many there are, and how many more are optional or
-// blocked by the host's plan. Every count on the page comes from here, and
-// AllDone is true exactly when needDone == need.
-func (d *setupData) StepCount() (needDone, need, optional, blocked int) {
-	for _, st := range d.Flow {
+// StepNeed and StepNeedDone are the count's two numbers for the progress bar.
+func (d *setupData) StepNeed() int { return d.Count.Need }
+
+// StepNeedDone: see StepNeed.
+func (d *setupData) StepNeedDone() int { return d.Count.NeedDone }
+
+// StepsLine is the count in one line.
+func (d *setupData) StepsLine() string { return d.Count.Line() }
+
+// ListLabel names the list of steps left for a screen reader.
+func (d *setupData) ListLabel() string { return "Steps left: " + d.Count.Line() }
+
+// setupCountOf is the one count of Setup: the steps by what they are, and
+// the other checks (todo) with a problem. A check only whoever runs the
+// server sees isn't the repository's, so it isn't counted.
+func setupCountOf(steps []setupStep, todo []setupRow) yoursettings.SetupLeft {
+	var c yoursettings.SetupLeft
+	for _, st := range steps {
 		switch {
 		case st.Note:
-			blocked++
+			c.Blocked++
 		case st.Optional:
-			optional++
+			if !st.Done && !st.Unread {
+				c.Optional++
+			}
 		default:
-			need++
+			c.Need++
 			if st.Done {
-				needDone++
+				c.NeedDone++
+			} else if st.Unread {
+				c.Reading++
 			}
 		}
 	}
-	return needDone, need, optional, blocked
-}
-
-// StepNeed and StepNeedDone are StepCount's two numbers for the progress bar.
-func (d *setupData) StepNeed() int { _, n, _, _ := d.StepCount(); return n }
-
-// StepNeedDone: see StepNeed.
-func (d *setupData) StepNeedDone() int { n, _, _, _ := d.StepCount(); return n }
-
-// StepsLine is StepCount in words: "8 of 8 needed · 2 optional".
-func (d *setupData) StepsLine() string {
-	done, need, optional, blocked := d.StepCount()
-	line := fmt.Sprintf("%d of %d needed", done, need)
-	if optional > 0 {
-		line += fmt.Sprintf(" · %d optional", optional)
+	for _, r := range todo {
+		if r.State == setupcheck.Problem && r.Key != setupcheck.KeyProxy && r.Key != setupcheck.KeyPendingLinks {
+			c.Checks++
+		}
 	}
-	if blocked > 0 {
-		line += fmt.Sprintf(" · %d blocked by your plan", blocked)
-	}
-	return line
+	return c
 }
 
 // setupListOf names the list a row of this state is in ("todo", "done" or
@@ -1886,9 +1809,11 @@ func (st setupStep) OptionalPill() *uiPill { return &uiPill{Text: "Optional"} }
 func (st setupStep) StatePill() *uiPill {
 	switch {
 	case st.Note:
-		return &uiPill{Text: "Note"}
+		return &uiPill{Text: "Blocked by your plan"}
 	case st.Done:
 		return &uiPill{Text: "✓ Done", Tone: toneOK}
+	case st.Unread:
+		return &uiPill{Text: "Still reading"}
 	}
 	return &uiPill{Text: "To do", Tone: toneWarn}
 }
