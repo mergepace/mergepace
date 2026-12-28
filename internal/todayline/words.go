@@ -10,6 +10,9 @@ type HeadIn struct {
 	// Unread: the pull requests couldn't be read, so nothing is claimed
 	// about them. NoAgent: no agent has connected.
 	Unread, NoAgent bool
+	// Land is the label a pull request with no task merges by, "" while none
+	// does: then nothing waits for an agent.
+	Land string
 	// Waiting is how many tasks haven't started; Next is the page's own
 	// sentence for what happens next, and LastAsked when an agent last
 	// asked for work ("1 hour ago"), "" for either when not known.
@@ -41,6 +44,8 @@ func Heading(in HeadIn) (title, text string, add bool) {
 		return "1 change waits for you", "", false
 	case in.Changes.NeedsYou > 1:
 		return strconv.Itoa(in.Changes.NeedsYou) + " changes wait for you", "", false
+	case in.NoAgent && in.Land != "":
+		return nothingMoves, "It starts here when a pull request gets the label " + in.Land + ".", false
 	case in.NoAgent && in.Waiting > 0:
 		return nothingMoves, "Tasks wait for an agent.", false
 	case in.NoAgent:
