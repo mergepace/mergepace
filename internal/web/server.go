@@ -1199,7 +1199,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	// paths ending in "z" itself, so checks from outside use these there.
 	mux.HandleFunc("GET /health", healthz)
 	mux.HandleFunc("GET /ready", s.readyz)
-	mux.HandleFunc("GET /healthz/deep", s.healthzDeep) // for an outside uptime checker (health.go)
+	mux.HandleFunc("GET /healthz/deep", s.healthzDeep) // for a private alert from outside (health.go)
+	mux.HandleFunc("GET /healthz/app", s.healthzApp)   // for a public status page: is the app up?
 	// Go's profiles, for the server-wide access key only (pprof.go).
 	s.pprofRoutes(mux)
 	// Sign in: the page, the password form, and signing out (GitHub

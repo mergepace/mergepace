@@ -139,7 +139,7 @@ func (s *Server) countErrors(next http.Handler) http.Handler {
 // failing for errWindow after the database is back.
 func healthPath(r *http.Request) bool {
 	switch r.URL.Path {
-	case "/healthz", "/readyz", "/healthz/deep", "/health", "/ready":
+	case "/healthz", "/readyz", "/healthz/deep", "/healthz/app", "/health", "/ready":
 		return true
 	}
 	return false
