@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +34,7 @@ func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 		"Runs that did nothing: 0 of 0.",
 		"Tasks taken that ended without a pull request: 2 (1 given back, 1 ran out of time).",
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
-		"Pull requests redone: 1.", "Time on pull requests closed without merging: 8 min.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
+		"Pull requests redone: 1.", "Pull requests closed without merging: 1. Time on them: 8 min.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
 		"Some events from Thu 12 Nov were lost, so that day's numbers may be low.",
 	} {
 		if !strings.Contains(body, want) {
@@ -305,6 +307,97 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	_, raw0 := getReport(t, noFollow(), base0+"/r/acme/app/report?days=7")
 	if !strings.Contains(raw0, "No file was changed by several pull requests at the same time.") || strings.Contains(raw0, "No single file stood out") {
 		t.Errorf("count 0: want only the empty sentence:\n%s", raw0)
+	}
+}
+
+// "Wasted" is one thing, runs that did nothing, on Today, the Report, the
+// digest, the workspace's page and the API, and the changes that closed
+// without merging are said on their own (#1576): 6 of 18 runs is 33%
+// everywhere, never 50% with 3 closed changes added.
+func TestWastedMeansOneThing(t *testing.T) {
+	t.Parallel()
+	f := newFakeStats()
+	f.days = []store.StatsDay{{Repo: "acme/app", Day: day(12), TasksTaken: 1},
+		{Repo: "acme/app", Agent: "builder-a", Day: day(12), Runs: 18, RunsIdle: 4, RunsSilent: 2}}
+	for i := range 12 {
+		p := store.StatsPull{Repo: "acme/app", PR: 10 + i, Opened: statsNow.Add(-30 * time.Hour), Ended: statsNow.Add(-29 * time.Hour), Outcome: stats.OutcomeMerged}
+		if i >= 9 {
+			p.Outcome, p.Parts = stats.OutcomeClosed, map[string]store.StatsPart{stats.PartWorking: {Seconds: 160, Starts: 1}}
+		}
+		f.pulls = append(f.pulls, p)
+	}
+	ctx := context.Background()
+
+	base, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", PullsOpened: 14, AgentPulls: 1, PullsMerged: 14}))
+	app.Now, app.Usage = func() time.Time { return statsNow }, f
+	_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
+	report := html.UnescapeString(raw)
+	week := app.weekFor(ctx, "acme/app")
+	digestWeek, ok := app.digestWeek(ctx, "acme/app", false, func(h string) string { return h })
+	if !ok {
+		t.Fatal("the digest has no week")
+	}
+
+	share := map[string]string{"Today": week.Tiles[3].Num + " " + week.Tiles[3].Hint, "the digest": digestWeek.Numbers[3].This}
+	for page, got := range share {
+		if !strings.Contains(got, "33%") || !strings.Contains(got, "6 of 18 runs did nothing") {
+			t.Errorf("%s says %q", page, got)
+		}
+	}
+	closed := map[string]string{"Today": week.Tiles[0].Num + " " + week.Tiles[0].Hint, "the digest": digestWeek.Numbers[0].This}
+	for page, got := range closed {
+		if !strings.Contains(got, "1.3 a day") || !strings.Contains(got, "9 merged, 3 closed without merging") {
+			t.Errorf("%s says %q", page, got)
+		}
+	}
+	for _, want := range []string{"33% wasted", "6 of 18 runs did nothing.", "Runs that did nothing: 6 of 18.",
+		">1.3 a day<", "9 merged, 3 closed without merging", "Pull requests closed without merging: 3. Time on them: 8 min.",
+		"Merged counts every change an agent worked on, whoever opened it. Opened from an agent's branch or account: 1 of 14."} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the Report has no %q in:\n%s", want, report)
+		}
+	}
+	if strings.Contains(report, "50% wasted") || strings.Contains(report, ">1 a day<") {
+		t.Error("the Report has a second number for the same week")
+	}
+
+	org := orgStatsSite(t, f).orgPage(keptIDsOnly(ctx), []string{"acme/app"})
+	for _, want := range []string{"Runs that did nothing: 6 of 18.", "Pull requests closed without merging: 3. Time on them: 8 min."} {
+		if !slices.Contains(org.Stats.Wasted, want) {
+			t.Errorf("the workspace says %v, want %q", org.Stats.Wasted, want)
+		}
+	}
+
+	api, u := statsAPI(t, f)
+	tok, _, _ := listed(t, api)(api.Tokens.Make("acme/app", "octo", time.Now()))
+	if _, body := getStats(t, u+"?repo=acme/app", tok); !strings.Contains(body, `"runs": 18`) || !strings.Contains(body, `"runs_idle": 6`) || !strings.Contains(body, `"prs_closed_unmerged": 3`) {
+		t.Errorf("the API says %s", body)
+	}
+}
+
+// Today and the Report say "too few yet" for the same weeks, and the same
+// usual time when where it went isn't known (#1576).
+func TestTooFewAndUsualTimeAreOne(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		merged int
+		want   string
+	}{{4, "Too few yet (4)"}, {5, "13 min usual"}} {
+		f := newFakeStats()
+		f.days = []store.StatsDay{{Repo: "acme/app", Day: day(12), TasksTaken: 1}}
+		for i := range c.merged {
+			ended := statsNow.Add(-29 * time.Hour)
+			f.pulls = append(f.pulls, store.StatsPull{Repo: "acme/app", PR: 10 + i, Opened: ended.Add(-13 * time.Minute), Ended: ended, Outcome: stats.OutcomeMerged})
+		}
+		_, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main"}))
+		app.Now, app.Usage = func() time.Time { return statsNow }, f
+		if got := app.weekFor(context.Background(), "acme/app").Tiles[1].Num; got != c.want {
+			t.Errorf("%d merged: Today says %q, want %q", c.merged, got, c.want)
+		}
+		b := reportBodyOf(app, httptest.NewRequest("GET", "/", nil), "acme/app", 7, false)
+		if _, got, _ := weekrows.Say(weekrows.Time, weekFactsOf(b, statsNow)); got != c.want {
+			t.Errorf("%d merged: the Report says %q, want %q", c.merged, got, c.want)
+		}
 	}
 }
 

@@ -67,6 +67,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to), flowNowFor(ctx, s.Router, repo, now, s.usageNow))
 	v.Flow = flowStripFrom(flow)
 	endedFlow, endedN := endedFlowOf(rows.pulls, from, to)
+	v.ended = endedN
 	v.timeStack, v.timeTotal = timeStackOf(endedFlow, endedN)
 	if v.timeStack != nil {
 		v.timeLine = "Average change: " + stats.Duration(v.timeTotal) + " from start to main."
@@ -98,6 +99,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		}
 	}
 	if h, ok := s.headlineOver(ctx, repo, days, now); ok {
+		v.usual = h.This.ReadyMedian
 		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
 		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return weekrows.At(repoPath(repo), days, headlineAnchor(key)) })
 		for i, r := range digest.HeadlineRows(h) {
@@ -464,9 +466,15 @@ func reportWastedLines(w statsWasted, idle, runs int) []string {
 		"Test runs stopped by a newer push: " + n(w.TestsStopped) + "; the tests had run up to " +
 			plural(int(w.TestsStoppedMinutes), "minute", "minutes") + ".",
 		"Pull requests redone: " + n(w.PRsRedone) + ".",
-		"Time on pull requests closed without merging: " + stats.Duration(secondsOf(w.TimeThrownSeconds)) + ".",
+		closedLine(w),
 		w.mainTotals().Sentence(),
 	}
+}
+
+// closedLine is the pull requests that closed without merging, on a line of
+// their own: no run is wasted for it (#1576).
+func closedLine(w statsWasted) string {
+	return "Pull requests closed without merging: " + strconv.Itoa(w.PRsClosed) + ". Time on them: " + stats.Duration(secondsOf(w.TimeThrownSeconds)) + "."
 }
 
 // reportAgentTotals is one agent's or account's numbers over the period.
