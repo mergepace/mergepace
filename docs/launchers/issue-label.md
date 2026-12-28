@@ -38,7 +38,7 @@ words, and gives the claim back, so the task isn't held.
 
 ## Add it
 
-On the Agents page, open **Add an agent** and pick this kind. The label is
+On the Agents page, open **Add an agent** and pick **Jules**. The label is
 filled in (`jules`): change it only if your agent starts on another one,
 then press **Save and test**. Leave the label alone otherwise: the label
 must already exist on the repository (1 to 50 characters, no commas).

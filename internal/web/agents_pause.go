@@ -185,6 +185,8 @@ func (s *Server) agentPauseRoutes(mux *http.ServeMux) {
 	// and "What this repository needs" once a slow read finishes.
 	mux.Handle("GET /r/{owner}/{name}/agents/list", s.ui(s.agentsListPart))
 	mux.Handle("GET /r/{owner}/{name}/agents/needs", s.ui(s.agentsNeedsPart))
+	// The last step of Add an agent: whether it has connected (agentsadd.go).
+	mux.Handle("GET /r/{owner}/{name}/agents/seen", s.ui(s.agentsSeenPart))
 }
 
 // agentsListPart is GET /r/{owner}/{name}/agents/list?of=<feature>: the

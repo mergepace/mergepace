@@ -9,7 +9,7 @@ work` worker, a CI job or your own script).
    private and local addresses, follows no redirects and waits at most 10
    seconds, so start the agent in the background and answer at once.
 2. On the repository's **Agents** page, under **Add an agent**, pick
-   **Webhook** (after the four pictured choices). Paste the address and
+   **Another agent**, then **Webhook**. Paste the address and
    press **Save and test**. It serves the roles
    of **Who works here** and runs as you, so nothing else is asked; to pick the
    task size it takes (standard unless the repository misses a stronger

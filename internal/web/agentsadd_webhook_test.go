@@ -157,7 +157,7 @@ func TestAgentsWebhookFormAdminsOnly(t *testing.T) {
 			h.octo = perm
 			h.mu.Unlock()
 			forgetPerms(app)
-			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
+			_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?how=launcher-hook")
 			if strings.Contains(page, `action="/r/acme/app/agents/launcher-new"`) {
 				t.Errorf("%s access sees the form", perm)
 			}

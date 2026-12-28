@@ -87,8 +87,8 @@ Copy the one line, `mergepace next --repo owner/name`, and paste it where
 your agent starts (Claude Code, Codex or a script): it asks Mergepace for
 the next task each time. The screen says **Waiting for your agent to
 connect…** and moves on by itself once the agent asks Mergepace for
-anything, no reload needed. **Other ways to connect** opens **Agents › Add an agent** (a chat app, a scheduled routine, a computer or server, your
-CI; [the steps for a routine](how-to/claude-code.md)). **My agents already
+anything, no reload needed. **Other ways to connect** opens **Agents › Add an agent**: pick your agent by its name, and its steps
+show ([the steps for a Claude Code routine](how-to/claude-code.md)). **My agents already
 open pull requests** needs no agent here: you pick how careful Mergepace
 should be, and it merges what they label
 ([Land any pull request](how-to/land-any-pull-request.md)).
