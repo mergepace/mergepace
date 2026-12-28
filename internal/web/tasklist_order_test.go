@@ -14,14 +14,11 @@ import (
 // tasklistCard is the board's card of task ref in page b, with its menu.
 func tasklistCard(t *testing.T, b, ref string) string {
 	t.Helper()
-	i := strings.Index(b, `href="/r/acme/app/task/`+ref+`"`)
-	if i < 0 {
+	_, card, ok := strings.Cut(b, `href="/r/acme/app/task/`+ref+`"`)
+	if !ok {
 		t.Fatalf("no card of %s:\n%s", ref, b)
 	}
-	card := b[i:]
-	if j := strings.Index(card, `<div class="mp-card-box">`); j >= 0 {
-		card = card[:j]
-	}
+	card, _, _ = strings.Cut(card, `<div class="mp-card-box">`)
 	return card
 }
 
