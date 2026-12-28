@@ -98,6 +98,7 @@ func (d liveData) lookOnly(rows []uiRow) []uiRow {
 		if !link(r.Action) {
 			r.Action = nil
 		}
+		r.Answers = nil
 		r.Also = slices.DeleteFunc(slices.Clone(r.Also), func(a *uiAction) bool { return !link(a) })
 		if r.Note != nil && !link(r.Note.Action) {
 			n := *r.Note

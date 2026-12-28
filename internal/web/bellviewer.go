@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"strings"
 
@@ -140,6 +141,14 @@ func rowItem(repo string, row uiRow) needslist.Item {
 		return &c
 	}
 	it.Do = use(row.Action)
+	for _, a := range row.Answers {
+		b := use(a)
+		b.Primary = a.Primary // the recommended answer is filled on its own card
+		it.Answers = append(it.Answers, b)
+	}
+	if row.Whole != "" {
+		it.Fold = &uiFold{Summary: "The whole question", Extra: template.HTML(`<p>` + template.HTMLEscapeString(row.Whole) + `</p>`)}
+	}
 	var also []*uiAction
 	if f := row.Fold; f != nil {
 		if f.Looser != nil {

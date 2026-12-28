@@ -37,6 +37,9 @@ type Item struct {
 	Pill    *ui.Pill
 	Details []string
 	Fold    *ui.Fold
+	// Answers are the answers to a question it asks, before every other
+	// button; the recommended one is filled, and then no other button is.
+	Answers []*ui.Action
 	// Do is the main button and Else the other answer, nil without one;
 	// More are the answers besides them.
 	Do, Else *ui.Action
