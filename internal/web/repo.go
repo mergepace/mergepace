@@ -2972,7 +2972,12 @@ func (d liveData) TaskSourceName(i int) string {
 	if i < 0 || i >= len(d.Queue) {
 		return ""
 	}
-	switch n := d.Queue[i].SourceName; n {
+	return sourceShown(d.Queue[i].SourceName)
+}
+
+// sourceShown is what a task source's name shows as.
+func sourceShown(n string) string {
+	switch n {
 	case config.SourceGitHub:
 		return "GitHub"
 	case config.SourceBuiltin:

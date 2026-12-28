@@ -84,7 +84,10 @@ type whyView struct {
 	// Facts, HostLink and Log are the "For engineers" fold: the files,
 	// folder held and checks, the code host's page, and the raw log with
 	// exact times.
-	Facts    []taskFact
+	Facts []taskFact
+	// Work is the work itself: when it is done, its files and where it comes
+	// from; nil when Mergepace keeps nothing of it.
+	Work     *taskWork
 	HostLink *ui.Action
 	Log      []uiRow
 	// Held is a task's hold for an edit after it was labelled, with its

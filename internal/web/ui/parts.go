@@ -31,6 +31,9 @@ type Step struct {
 	When  string    // "Mon 09:12", "took 26 min"; may be empty
 	At    time.Time // draws When in the reader's own time zone; zero: When as it is
 	State string
+	// Here marks the step the task is at, whatever its state: one that waits
+	// in Up next too.
+	Here bool
 }
 
 // StepTrack is a task's way to main, one step after another.

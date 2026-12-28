@@ -43,6 +43,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/taskbrief"
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
@@ -96,8 +97,138 @@ type taskAction struct {
 	Note *uiNotice
 }
 
-// taskFact is one line of the "For engineers" fold.
-type taskFact struct{ Name, Value string }
+// taskFact is one line of the "For engineers" fold or of the work, with where
+// it leads, if anywhere.
+type taskFact struct{ Name, Value, Href string }
+
+// taskWork is the work itself on a task's page (#1582): when it is done, its
+// files, its ID, where it comes from and who added it, all from what Mergepace
+// keeps already. Its text is outside text: shown as text.
+type taskWork struct {
+	DoneWhen []string
+	Facts    []taskFact
+	// Buttons are Edit and Remove, for a task on Mergepace's list and a person
+	// who may change it.
+	Buttons []*ui.Action
+	// title is the task's, and since when it was put on the list, for one the
+	// cards don't have yet (zero: they had their time to).
+	title string
+	since time.Time
+}
+
+// taskWorkFor is the work of task: from Mergepace's list as it is now, else
+// from the ready tasks as last read. Nothing is read from the code host or a
+// tracker. nil when Mergepace keeps nothing of it.
+func taskWorkFor(ctx context.Context, s *Server, r *http.Request, repo, task string, evs []events.Event) *taskWork {
+	if task == "" || s.Router == nil {
+		return nil
+	}
+	if own := ownTaskOf(ctx, s, repo, task); own != nil {
+		w := &taskWork{title: own.Title, DoneWhen: doneLines(own.DoneWhen)}
+		w.fact("Files", own.PathsLine(), "")
+		w.fact("ID", own.Ref, "")
+		w.fact("From", sourceNameBuiltin, "")
+		if strings.HasPrefix(own.URL, "https://") {
+			w.fact("Link", own.URL, own.URL)
+		}
+		added := lastAdded(evs, task)
+		if added != nil {
+			w.fact("Added", "by "+cmpOr(shownName(added.Agent), "someone")+", "+whenText(added.At), "")
+		} else {
+			w.fact("Last changed", "by "+cmpOr(shownName(own.By), "someone")+", "+whenText(own.Changed), "")
+		}
+		if s.taskListOn(repo) && s.Now().Sub(own.Changed) < taskJustAdded {
+			w.since = own.Changed
+			if added != nil {
+				w.since = added.At
+			}
+		}
+		if may, _, _ := s.taskPageBy(ctx, r, repo, false); may {
+			w.Buttons = workOwnMenu(repo, *own, false)
+		}
+		return w
+	}
+	kept := s.Router.CachedTasks(repo)
+	i := slices.IndexFunc(kept, func(t route.Task) bool { return t.Ref == task })
+	if i < 0 {
+		return nil
+	}
+	return readyWork(kept[i])
+}
+
+// readyWork is the work of a ready task as its source gave it: an issue, or a
+// tracker's. Its source is where it is changed.
+func readyWork(t route.Task) *taskWork {
+	w := &taskWork{title: t.Title}
+	done, more := taskbrief.DoneWhen(t.BodyText())
+	if w.DoneWhen = done; more > 0 {
+		w.DoneWhen = append(w.DoneWhen, "and "+strconv.Itoa(more)+" more")
+	}
+	if len(done) == 0 {
+		w.DoneWhen = doneLines(t.DoneWhen)
+	}
+	link := ""
+	if strings.HasPrefix(t.URL, "https://") {
+		link = t.URL
+	}
+	w.fact("Files", strings.Join(t.Paths, ", "), "")
+	w.fact("ID", t.Ref, "")
+	w.fact("From", sourceShown(t.SourceName), link)
+	return w
+}
+
+// fact adds a line, unless its value is empty.
+func (w *taskWork) fact(name, value, href string) {
+	if value = strings.TrimSpace(value); value != "" {
+		w.Facts = append(w.Facts, taskFact{Name: name, Value: value, Href: href})
+	}
+}
+
+// taskJustAdded is how long a task on Mergepace's list that the cards don't
+// have yet is one that was just added: longer, and something else holds it.
+const taskJustAdded = 5 * time.Minute
+
+// doneLines is a "Done when" as typed, a line each.
+func doneLines(text string) (out []string) {
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// lastAdded is the newest event that put task on Mergepace's list.
+func lastAdded(evs []events.Event, task string) *events.Event {
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Kind == events.TaskAdded && evs[i].Task == task {
+			return &evs[i]
+		}
+	}
+	return nil
+}
+
+// ownTaskOf is the open task with ref on Mergepace's list for repo; nil for
+// none, or when the list can't be read just now.
+func ownTaskOf(ctx context.Context, s *Server, repo, ref string) *ownTaskRow {
+	b := s.ownList()
+	if b == nil || issueOf(ref) > 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	open, err := b.Store.OpenOwnTasks(ctx, repo, store.OwnTasksOpenMax)
+	if err != nil {
+		s.Log.Warn("task page: reading Mergepace's list", "repo", repo, "err", err)
+		return nil
+	}
+	i := slices.IndexFunc(open, func(t store.OwnTask) bool { return t.Ref == ref })
+	if i < 0 {
+		return nil
+	}
+	row := ownTaskRowOf(open[i])
+	return &row
+}
 
 // taskPlace is where a task and its pull request are on the board, from
 // Today's cards.
@@ -547,8 +678,13 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.Story.Events = append(v.Story.Events, ui.Event{When: stepWhen(l.At), At: l.At, What: l.Title, Why: l.Reason, State: state})
 		v.Log = append(v.Log, uiRow{Title: l.Title, LineHTML: whyLine(l)})
 	}
+	if e := lastAdded(evs, task); e != nil {
+		v.Story.Events = slices.Insert(v.Story.Events, 0, ui.Event{When: stepWhen(e.At), At: e.At, What: "Added to Mergepace's list", Why: "By " + cmpOr(shownName(e.Agent), "someone") + ".", State: ui.StateDone})
+	}
+	v.Work = taskWorkFor(ctx, s, r, repo, task, evs)
+	storied := len(v.Story.Events) > 0
 	v.Story = v.Story.Fold(taskStoryShown)
-	if v.Status == nil && len(lines) == 0 {
+	if v.Status == nil && !storied {
 		v.Status = &uiStatus{Title: "Nothing saved about it yet", Text: "Mergepace has nothing about it in the last 400 days."}
 	}
 
@@ -587,9 +723,18 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 			v.Updated = savedUpdated(res)
 			// A finished read of the history and of the board that found
 			// nothing: the number is unknown (the page answers 404).
-			v.Unknown = histRead && len(lines) == 0 && !place.Found
+			v.Unknown = histRead && !storied && !place.Found && v.Work == nil
 		} else if !merged && !closed {
 			v.Loading = true
+		}
+	}
+
+	if v.Work != nil && !place.Found && !merged && !closed && !prClosed && !v.Work.since.IsZero() {
+		// On the list, and not in the cards yet.
+		place = taskPlace{Found: true, Step: colUpNext, State: ui.StateNext, Title: v.Work.title,
+			Note: "Just added, " + agoText(s.Now().Sub(v.Work.since)) + ": an agent gets it in its turn"}
+		if d.Paused {
+			place.State, place.Note = ui.StateHold, "Just added, "+agoText(s.Now().Sub(v.Work.since))+". "+pausedNote
 		}
 	}
 
@@ -601,7 +746,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		place.State = ui.StateDone
 	case place.Found:
 		v.Steps = ui.NewStepTrack(labels, place.Step, place.State == ui.StateStop)
-		v.Steps.Steps[place.Step].State = place.State
+		v.Steps.Steps[place.Step].State, v.Steps.Steps[place.Step].Here = place.State, true
 	default:
 		reached := -1
 		for i, t := range starts {
@@ -635,13 +780,20 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	}
 	var said []string
 	for _, st := range v.Steps.Steps {
-		said = append(said, st.Label+" "+ui.StateWord(st.State))
+		word := ui.StateWord(st.State)
+		if st.Here && st.State == ui.StateNext {
+			word = "where it is now"
+		}
+		said = append(said, st.Label+" "+word)
 	}
 	v.Steps.Label = "Steps: " + strings.Join(said, ", ") + "."
 
 	// The head: title, one sentence, the pill, Follow.
 	if place.Pull != nil && pr == 0 {
 		pr, v.PR = place.Pull.Number, place.Pull.Number // the cards link them
+	}
+	if v.Work != nil && place.Title == "" {
+		place.Title = v.Work.title
 	}
 	v.Title = taskTitle(task, pr, place, evs, d.Merges)
 	var kicker []string
@@ -716,32 +868,32 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	// For engineers.
 	if task != "" {
-		v.Facts = append(v.Facts, taskFact{"Task", task})
+		v.Facts = append(v.Facts, taskFact{Name: "Task", Value: task})
 	}
 	if pr > 0 {
-		v.Facts = append(v.Facts, taskFact{"Pull request", "#" + strconv.Itoa(pr)})
+		v.Facts = append(v.Facts, taskFact{Name: "Pull request", Value: "#" + strconv.Itoa(pr)})
 	}
-	if len(place.Files) > 0 {
-		v.Facts = append(v.Facts, taskFact{"Files", strings.Join(place.Files, ", ")})
+	if len(place.Files) > 0 && v.Work == nil {
+		v.Facts = append(v.Facts, taskFact{Name: "Files", Value: strings.Join(place.Files, ", ")})
 	}
 	if len(place.Held) > 0 {
-		v.Facts = append(v.Facts, taskFact{"Folder held", strings.Join(place.Held, ", ")})
+		v.Facts = append(v.Facts, taskFact{Name: "Folder held", Value: strings.Join(place.Held, ", ")})
 	}
 	if place.Agent != "" {
-		v.Facts = append(v.Facts, taskFact{"Agent", place.Agent})
+		v.Facts = append(v.Facts, taskFact{Name: "Agent", Value: place.Agent})
 	}
 	if p := place.Pull; p != nil {
 		checks := cmpOr(p.State, "not checked yet")
 		if p.Facts != "" {
 			checks += " · " + p.Facts
 		}
-		v.Facts = append(v.Facts, taskFact{"Checks", checks})
+		v.Facts = append(v.Facts, taskFact{Name: "Checks", Value: checks})
 		for _, c := range p.Checklist {
-			v.Facts = append(v.Facts, taskFact{"Checklist", c})
+			v.Facts = append(v.Facts, taskFact{Name: "Checklist", Value: c})
 		}
 	}
 	if undo != nil && undo.Rule != "" {
-		v.Facts = append(v.Facts, taskFact{"Merged under", undo.Rule})
+		v.Facts = append(v.Facts, taskFact{Name: "Merged under", Value: undo.Rule})
 	}
 	host := s.hostTitle()
 	if other := hostInfo(s.Router, repo); other != nil {
