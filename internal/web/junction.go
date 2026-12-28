@@ -194,7 +194,7 @@ func (d liveData) line(now time.Time, zone *time.Location) ui.Line {
 	var add bool
 	l.Unread = unread || d.Older && c.Moving+c.NeedsYou == 0
 	l.Title, l.Text, add = todayline.Heading(todayline.HeadIn{Changes: c, MainRed: d.Status.MainRed, Paused: d.Paused, Unread: l.Unread,
-		NoAgent: d.Connect, Waiting: max(d.Waits.Total(), len(d.Queue)), Next: d.nextText(), LastAsked: asked})
+		NoAgent: d.Connect, Land: d.Land, Waiting: max(d.Waits.Total(), len(d.Queue)), Next: d.nextText(), LastAsked: asked})
 	if add {
 		l.Action = &ui.Action{Label: "Add a task", Href: repoPath(d.Repo) + "/tasks?add=1"}
 	}
@@ -264,6 +264,9 @@ type junctionView struct {
 // lineView is the part for the person on r, from the cards as saved.
 func (s *Server) lineView(r *http.Request, d *liveData) *junctionView {
 	d.Paused = d.Paused || s.Settings != nil && s.pauseShown(r.Context(), d.Repo) != nil
+	if d.Connect {
+		d.Land = s.landingNow(r.Context(), d.Repo)
+	}
 	now := s.Now()
 	v := &junctionView{Repo: d.Repo, Line: d.line(now, cmp.Or(clockOf(r, now).Zone, time.UTC))}
 	if v.Action != nil {
