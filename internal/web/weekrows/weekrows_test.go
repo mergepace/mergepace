@@ -10,7 +10,7 @@ import (
 
 func TestRowsSayTheWeek(t *testing.T) {
 	t.Parallel()
-	f := Facts{Days: 7, Counted: true, Merged: 525, LastWeek: 51, HasLastWeek: true, Total: 9*time.Hour + 16*time.Minute, Unit: "h",
+	f := Facts{Days: 7, Counted: true, Merged: 525, Ended: 530, LastWeek: 51, HasLastWeek: true, Total: 9*time.Hour + 16*time.Minute, Unit: "h",
 		Steps: []ui.Segment{{Label: "Writing", Value: 0.4}, {Label: "Waiting for an agent", Value: 8.3}},
 		Red:   time.Minute, Length: 7 * 24 * time.Hour, Breaks: 1, Agents: []Agent{{"b", 1}, {"a", 288}}, Others: 3,
 		Usage: "about 4M", Runs: 1443, Idle: 77, Trial: "Trying a new text.", TrialState: "Trying", Advice: "Review #278 first.", Advices: 2}
@@ -38,6 +38,32 @@ func TestRowsWithoutNumbers(t *testing.T) {
 		}
 		if _, value, _ := Say(id, Facts{Days: 7, Waiting: true}); strings.ContainsAny(value, "0123456789") {
 			t.Errorf("%s gives a number while it is read: %q", id, value)
+		}
+	}
+}
+
+// Too few changes, and a time that isn't known, say so in the headline's
+// own words (#1576).
+func TestRowsWithTooFewOrNoSteps(t *testing.T) {
+	t.Parallel()
+	few := Facts{Days: 7, Counted: true, Ended: 4, Merged: 3, Runs: 18, Idle: 6}
+	enough := few
+	enough.Ended = 5
+	known := enough
+	known.Usual = 13 * time.Minute
+	for _, c := range []struct {
+		id, line, value string
+		f               Facts
+	}{
+		{Time, "", "Too few yet (4)", few},
+		{Time, "", "Not known", enough},
+		{Time, "Where the time went isn't known.", "13 min usual", known},
+		{Tokens, "6 of 18 runs did nothing.", "Too few yet (4)", few},
+		{Tokens, "6 of 18 runs did nothing.", "33% wasted", enough},
+		{Merged, "3 this week.", "0.4 a day", few},
+	} {
+		if line, value, _ := Say(c.id, c.f); line != c.line || value != c.value {
+			t.Errorf("%s of %d ended says %q, %q; want %q, %q", c.id, c.f.Ended, line, value, c.line, c.value)
 		}
 	}
 }

@@ -18,6 +18,7 @@ func TestSetupTabDoesNotCountPlanBlockedRequire(t *testing.T) {
 	t.Parallel()
 
 	site, app := connectorApp(t, "admin")
+	app.firstLabels.noteDone("acme/app")
 	req := setupcheck.Row{Key: putOffRequired, State: setupcheck.Problem, Problem: string(setupcheck.RequirePlan), Title: "Require"}
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{req, row(setupcheck.KeyTests, setupcheck.Problem, "Tests")}}
 	if todo, _ := app.setupTab(context.Background(), "acme/app"); todo != 1 {
