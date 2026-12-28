@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // PanelOf is the panel a form about told rules or documents was sent from,
@@ -20,7 +21,9 @@ func PanelOf(form url.Values, rules []agentrules.Block, refs []agentrules.Refere
 		return docAt(refs, form.Get("doc_at"))
 	case action == "add":
 		return "addrule"
-	case action == "add_doc" || action == "again_doc":
+	case action == "add_doc" && !saved:
+		return AddressID
+	case action == "add_doc" || action == "add_docs" || action == "again_doc":
 		return "docs2"
 	case action != "save":
 		return SuggestedID
@@ -54,8 +57,9 @@ func docAt(refs []agentrules.Reference, at string) string {
 }
 
 // PostedDoc is the document or skill a form adds: from "Add it", or, again,
-// one an Undo puts back with everything it had.
-func PostedDoc(form url.Values, again bool) agentrules.Reference {
+// one an Undo puts back with everything it had. here is the repository it is
+// added to.
+func PostedDoc(form url.Values, here string, again bool) agentrules.Reference {
 	get := func(name string) string { return strings.TrimSpace(form.Get(name)) }
 	r := agentrules.Reference{Address: get(AddressField), MustRead: get(MustField) == "on"}
 	if again {
@@ -74,6 +78,9 @@ func PostedDoc(form url.Values, again bool) agentrules.Reference {
 		r.Source = get(AppField)
 	default:
 		r.Source = where
+		if r.Address != "" {
+			return Placed(r, r.Address, here)
+		}
 	}
 	if r.Address != "" && r.Kind == "" {
 		r.Title = DocTitle(r.Address)
@@ -90,6 +97,9 @@ func Undo(wasRules, rules []agentrules.Block, wasRefs, refs []agentrules.Referen
 	base := hidden("action", "save", "v", version)
 	i, kind := oneChange(wasRules, rules)
 	j, refKind := oneChange(wasRefs, refs)
+	if refKind == several && len(refs) > len(wasRefs) && slices.EqualFunc(wasRefs, refs[:len(wasRefs)], func(a, b agentrules.Reference) bool { return reflect.DeepEqual(a, b) }) {
+		refKind = more
+	}
 	switch {
 	case kind != same && refKind != same || kind == several || refKind == several:
 		return "house rules and documents", nil
@@ -103,11 +113,16 @@ func Undo(wasRules, rules []agentrules.Block, wasRefs, refs []agentrules.Referen
 		return name(rules[i].Title) + " changed", append(base, hidden("rule_title"+at, b.Title, "rule_text"+at, b.Text, "rule_roles"+at, "1", "rule_role"+at, strings.Join(b.Roles, ","))...)
 	case refKind == added:
 		return name(refs[j].Title) + " → added", append(base, hidden("ref_remove."+strconv.Itoa(j), "1")...)
+	case refKind == more:
+		for i := len(wasRefs); i < len(refs); i++ { // several at once, from the picker
+			back = append(back, hidden("ref_remove."+strconv.Itoa(i), "1")...)
+		}
+		return wording.Count(len(refs)-len(wasRefs), "document", "documents") + " → added", append(base, back...)
 	case refKind == removed:
 		return name(wasRefs[j].Title) + " → removed", d.AgainDoc(wasRefs[j])
 	case refKind == changed:
 		r, at := wasRefs[j], "."+strconv.Itoa(j)
-		back = append(base, hidden("ref_title"+at, r.Title, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","),
+		back = append(base, hidden("ref_title"+at, r.Title, "ref_address"+at, r.Address, "ref_must"+at, onOff(r.MustRead), "ref_roles"+at, "1", "ref_role"+at, strings.Join(r.Roles, ","),
 			"ref_opts"+at, "1", "ref_version"+at, r.Version, "ref_files"+at, strings.Join(r.Files, "\n"))...)
 		return name(refs[j].Title) + " changed", back
 	}
@@ -120,6 +135,7 @@ const (
 	removed
 	changed
 	several
+	more // several, at the end
 )
 
 // oneChange is the one thing that differs between two lists, and where: in

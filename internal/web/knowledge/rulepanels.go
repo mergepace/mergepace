@@ -433,22 +433,18 @@ func Basics(p *ui.Panel, blocks []agentrules.Block, starter bool) {
 }
 
 // Packs is the panel of the ready-made sets, each added in one press.
-func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) {
+func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) { p.Rows = d.packRows(blocks) }
+
+// packRows is a row for each ready-made set, beside blocks: the rules there
+// are. What each set checks is folded under it.
+func (d Desk) packRows(blocks []agentrules.Block) (rows []ui.Row) {
 	for _, pk := range agentrules.Packs() {
-		var names []string
+		row := ui.Row{Title: pk.Title, Line: pk.Asks}
 		all := true
 		for _, l := range pk.Lines {
-			what := strings.ToLower(FailsName(l.Block.Fails()))
-			switch {
-			case l.OffUntilPicked:
-				what = "off until you give the text to look for"
-			case !l.Block.IsPrinciple():
-				what = "only told, and the merge rule for risky files goes on"
-			}
-			names = append(names, l.Block.Title+": "+what)
+			row.Details = append(row.Details, l.Says)
 			all = all && slices.ContainsFunc(blocks, func(b agentrules.Block) bool { return b.Title == l.Block.Title })
 		}
-		row := ui.Row{Title: pk.Title, Line: strings.Join(names, ". ") + "."}
 		switch {
 		case all:
 			row.Pill = &ui.Pill{Text: "Added", Tone: ui.ToneOK}
@@ -456,8 +452,25 @@ func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) {
 			row.Action = &ui.Action{Label: "Add", Aria: "Add " + pk.Title, Post: d.Base + checkedPath, Target: "#panel",
 				Fields: hidden("action", "pack", "v", d.Checked, "pack", pk.ID)}
 		}
-		p.Rows = append(p.Rows, row)
+		rows = append(rows, row)
 	}
+	return rows
+}
+
+// First are the ready-made sets as the page offers them while a repository
+// has no rule yet; the zero value draws nothing but its place.
+type First struct {
+	Rows []ui.Row
+	// Swap puts it in the place of the one on the page.
+	Swap bool
+}
+
+// First offers the sets to someone who may add one, beside rules.
+func (d Desk) First(rules []Rule) First {
+	if !d.May || len(rules) > 0 {
+		return First{}
+	}
+	return First{Rows: d.packRows(nil)}
 }
 
 // The checklist's panels save where they always did, with every field of its

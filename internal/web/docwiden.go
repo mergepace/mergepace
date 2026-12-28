@@ -53,6 +53,8 @@ func (f agentRulesForm) newDoc() (agentrules.Reference, bool) {
 	switch {
 	case f.newRef != nil:
 		return *f.newRef, true
+	case f.changed != nil:
+		return *f.changed, true
 	case f.newAddress != "":
 		return agentrules.Reference{Source: f.newSource, Address: f.newAddress}, true
 	}
@@ -231,6 +233,10 @@ func repoWiden(s *Server, r *http.Request, repo string, d *docWiden, was []agent
 	}
 	ref := d.ref
 	_, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
+		if len(st.AgentReferences) == len(was) { // it was there, at another address
+			st.AgentReferences = was
+			return
+		}
 		if !slices.ContainsFunc(was, func(x agentrules.Reference) bool { return docconnect.SameDocument(x, ref) }) {
 			st.AgentReferences = docconnect.WithoutDocument(st.AgentReferences, ref)
 		}

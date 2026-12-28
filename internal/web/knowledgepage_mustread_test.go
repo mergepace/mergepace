@@ -17,7 +17,7 @@ import (
 func TestDocumentMustBeReadOptions(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
-	form := p.form("docs2")
+	form := p.form("z_address")
 	form.Set("where", "web")
 	form.Set("address", "https://docs.example.com/handbook")
 	p.press("/rules/agent-rules", form)

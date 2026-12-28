@@ -13,7 +13,8 @@ password in it is refused.
 
 - The page is read through Mergepace's shared client for outside services:
   addresses on a private network are refused, redirects aren't followed, and
-  a call that takes too long is given up.
+  a call that takes too long is given up. For a page that moved for good,
+  Mergepace shows the new address and a person takes it with one press.
 - The page's HTML becomes plain text with a little Markdown: headings,
   list items and paragraphs. Scripts and styles are dropped. Pages that are
   already plain text or Markdown are used as they are; images and downloads

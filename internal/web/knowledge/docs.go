@@ -1,12 +1,15 @@
 package knowledge
 
 import (
+	"cmp"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -19,6 +22,7 @@ const (
 	AddressField = "address"
 	WhenField    = "when"
 	MustField    = "must"
+	WhereAny     = "any"
 	WhereSkill   = "skill"
 	WhereApp     = "app"
 )
@@ -37,10 +41,10 @@ type Doc struct {
 	// From is the level above that lists it in words, "" for the
 	// repository's own; MustFrom the one that says agents must read it.
 	From, MustFrom string
-	// Waiting: a newer version waits for an admin. Problem: its last read
-	// failed.
-	Waiting bool
-	Problem string
+	// Waiting: a newer version waits for an admin. Problem: why its last read
+	// failed; Moved: where to, when the page moved.
+	Waiting        bool
+	Problem, Moved string
 	// Pin is the version agents get, short ("4f2a91c"), "" while none is
 	// read; Often says how big it is and how often it was sent in the last
 	// 30 days ("About 2,300 tokens. Sent with 12 tasks in the last 30
@@ -62,10 +66,10 @@ func (d Doc) Must() (must bool, from string) { return d.Ref.MustRead || d.MustFr
 
 func (d Doc) value() string {
 	switch must, _ := d.Must(); {
-	case d.Waiting:
-		return "New version"
 	case d.Problem != "":
 		return "Can't be read"
+	case d.Waiting:
+		return "New version"
 	case must:
 		return "Always read"
 	}
@@ -92,14 +96,57 @@ func DocTitle(address string) string {
 	return address
 }
 
-// Docs is the panel of the documents and skills: the list, how many from
-// above (unused) agents don't get here, and the form that
-// adds one. room is false when no more fit.
-func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool) {
+// Placed is r at address, read for what it is: a web address is a web page and
+// a repository's file is a file, whatever was said. here is the repository a
+// file with no repository in its address is in.
+func Placed(r agentrules.Reference, address, here string) agentrules.Reference {
+	old := DocTitle(r.Address)
+	r.Address = strings.TrimSpace(address)
+	switch meant := Guess(r.Address); {
+	case r.IsSkill() || inApp(r):
+	case meant.Kind == MeantPage:
+		r.Source, r.Address = "web", meant.Address
+		if page, plain := strings.CutPrefix(meant.Address, "http://"); plain {
+			r.Address = "https://" + page // the only way pages are read
+		}
+	case meant.Kind == MeantFile:
+		r.Source, r.Address = "git", InRepo(meant.Address, here)
+	case r.Source == WhereAny:
+		r.Source = "git" // its check says what an address looks like
+	}
+	if !r.IsSkill() && (r.Title == "" || r.Title == old) {
+		r.Title = DocTitle(r.Address)
+	}
+	return r
+}
+
+// inApp reports whether r is a page of an app the workspace connected.
+func inApp(r agentrules.Reference) bool {
+	src, ok := sources.Default.Lookup(r.Source)
+	return ok && r.Source != "git" && r.Source != "web" && src.Check(r.Address) == nil
+}
+
+// InRepo is a file's address with here, the repository it is in when it names
+// none.
+func InRepo(address, here string) string {
+	if here == "" || strings.Contains(address, ":") || strings.HasSuffix(address, ".wiki") {
+		return address
+	}
+	return here + ":" + address
+}
+
+// Docs is the list in the panel of the documents and skills, those that can't
+// be read first, and how many from above (unused) agents don't get here.
+func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
+	docs = slices.Clone(docs)
+	slices.SortStableFunc(docs, func(a, b Doc) int { return cmp.Compare(onOff(a.Problem == ""), onOff(b.Problem == "")) })
 	for _, x := range docs {
 		row := ui.Row{Title: x.Ref.Title, Line: x.Place, Value: x.value()}
 		if x.From != "" {
 			row.Line = "From " + x.From + ". " + x.Place
+		}
+		if x.Problem != "" {
+			row.Tone, row.Details = ui.ToneWarn, []string{x.Problem}
 		}
 		if x.ID != "" {
 			row.Action = &ui.Action{Label: "Open", Aria: "Open " + x.Ref.Title, Href: d.At.Open(x.ID), Get: d.At.Panel(x.ID), Target: "#panel"}
@@ -109,22 +156,17 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool
 	if unused > 0 {
 		p.Rows = append(p.Rows, ui.Row{Title: wording.Count(unused, "document from above isn't", "documents from above aren't") + " for this repository", Line: "Agents don't get them here.", Value: "Not used"})
 	}
-	if !d.May {
-		return
-	}
-	if !room {
-		p.Cost = strconv.Itoa(agentrules.MaxReferences) + " documents and skills is the most. Remove one to add another."
-		return
-	}
-	names := map[string]string{"git": "In a repository", "web": "A web page"}
-	where := ui.Choices{Name: WhereField, Label: "Where is it?"}
+}
+
+// Address is the form that adds a document by its address: a page, a file or
+// a skill the picker can't list.
+func (d Desk) Address(p *ui.Panel, from []Source) {
+	where := ui.Choices{Name: WhereField, Label: "What is it?", Items: []ui.Choice{{Value: WhereAny, Title: "A page or a file", Line: "Mergepace sees which from its address."}}}
 	var apps []Source
 	for _, s := range from {
-		if names[s.Name] == "" {
+		if s.Name != "git" && s.Name != "web" {
 			apps = append(apps, s)
-			continue
 		}
-		where.Items = append(where.Items, ui.Choice{Value: s.Name, Title: names[s.Name]})
 	}
 	where.Items = append(where.Items, ui.Choice{Value: WhereSkill, Title: "It is a skill", Line: "A folder with a SKILL.md, in a repository."})
 	switch len(apps) {
@@ -142,7 +184,10 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool
 		where.Items = append(where.Items, ui.Choice{Value: WhereApp, Title: "In another app", Line: wording.OrList(titles) + "."})
 		p.Fields = append(p.Fields, which)
 	}
-	now := d.was(WhereField, where.Items[0].Value)
+	now := d.was(WhereField, WhereAny)
+	if now == "git" || now == "web" {
+		now = WhereAny
+	}
 	for i := range where.Items {
 		where.Items[i].On = where.Items[i].Value == now
 	}
@@ -180,7 +225,12 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 		return
 	}
 	at := "." + strconv.Itoa(x.At)
-	p.Fields = []ui.PanelField{{Name: "ref_title" + at, Label: "Its name", Value: d.was("ref_title"+at, x.Ref.Title), First: true}}
+	p.Fields = []ui.PanelField{{Name: "ref_title" + at, Label: "Its name", Value: d.was("ref_title"+at, x.Ref.Title), First: true},
+		{Name: "ref_address" + at, Label: "Its address", Value: d.was("ref_address"+at, x.Ref.Address), First: true, Wrong: p.Problem != ""}}
+	if x.Moved != "" && p.Problem == "" {
+		p.Main = &ui.Action{Label: "Use the new address", Post: d.Base + toldPath, Target: "#panel", Primary: true,
+			Fields: hidden("action", "save", "v", d.Told, "ref_address"+at, x.Moved)}
+	}
 	if above == "" { // one set above has no control here
 		p.Groups = append(p.Groups, mustRead("ref_must"+at, d.was("ref_must"+at, onOff(must)) == "on"))
 	}

@@ -844,6 +844,9 @@ type liveData struct {
 	// RepoAsk is the Needs you item for a required license or security
 	// file that waits for an answer (needsperson.go).
 	RepoAsk *repoAskNeed
+	// FilesOffer is the suggestion to have an agent add the files every
+	// repository should have (filesOffer).
+	FilesOffer *uiRow
 	// RunsAs is the Needs you item about a reviewer launcher set to run as
 	// an account, which makes approvals count (#3661), for admins until one
 	// of them opens it; nil when there is none.
@@ -907,8 +910,8 @@ type liveData struct {
 	// for a viewer who may change the repository's rules; never saved:
 	// liveForViewer adds them.
 	Refused []refusedNeed
-	// Unread are the must-read texts that can't be read
-	// (mustReadUnreadNeedsFor, #1228), for a viewer who may change the
+	// Unread are the documents that can't be read
+	// (unreadNeedsFor, #1228), for a viewer who may change the
 	// repository's rules; never saved: liveForViewer adds them.
 	Unread []unreadRef
 	// Proposals are the improvement proposals waiting for an admin
@@ -1446,6 +1449,8 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
 		d.RepoAsk = n
 		d.Waiting += len(n.Rows)
+	} else if !count {
+		d.FilesOffer = filesOffer(ctx, s, r, d.Repo)
 	}
 	if n := s.apiLimitNeedFor(ctx, d.Repo); n != nil {
 		if limitShown(ctx, s, r, d.Repo) {
@@ -1490,7 +1495,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.Refused = n
 		d.Waiting += len(n)
 	}
-	if n := mustReadUnreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+	if n := unreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
 		d.Unread = n
 		d.Waiting += len(n)
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/principles"
@@ -135,7 +136,7 @@ func TestKnowledgeSections(t *testing.T) {
 		t.Fatalf("sections %v, want %v", got, want)
 	}
 	wantIn(t, "page", page, "What do agents read before every task?", `<a href="/r/acme/app/knowledge" aria-current="page">Knowledge</a>`)
-	for id, want := range map[string]string{"r3": "5 basics", "addrule": "Add a house rule", "docs2": "None", "code": "What Mergepace worked out", "files": "Not checked yet"} {
+	for id, want := range map[string]string{"r3": "5 basics", "addrule": "", "docs2": "None", "code": "What Mergepace worked out", "files": "Not checked yet"} {
 		if row := knowledgeRow(page, id); !strings.Contains(row, want) {
 			t.Errorf("row %s says %q, want %q", id, row, want)
 		}
@@ -357,7 +358,7 @@ func TestAgentsTextIsShown(t *testing.T) {
 func TestDocumentMustBeRead(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
-	form := p.form("docs2")
+	form := p.form("z_address")
 	if form.Get("must") != "off" {
 		t.Fatalf("the default is %q", form.Get("must"))
 	}
@@ -585,13 +586,23 @@ func TestKnowledgeWithoutSettings(t *testing.T) {
 // The files' panel lists what was found, and the one under it makes the task.
 func TestKnowledgeFiles(t *testing.T) {
 	t.Parallel()
-	site, _, c, list := filesSite(t)
+	site, app, c, list := filesSite(t)
 	page := knowledgeOf(t, c, site)
 	if row := knowledgeRow(page, "files"); !strings.Contains(row, "missing") {
 		t.Fatalf("row %q", row)
 	}
 	_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/files", nil)
-	wantIn(t, "files", body, "Missing", "How much do they matter?", "Have an agent add them")
+	inOrder(t, body, `href="/r/acme/app/knowledge?open=z_addfiles"`, "Have an agent add them", "Missing", "How much do they matter?")
+	if n := strings.Count(body, "Have an agent add them"); n != 1 {
+		t.Errorf("offered %d times", n)
+	}
+	if n := strings.Count(body, `class="primary`) + strings.Count(body, `button primary`); n != 1 {
+		t.Errorf("%d filled buttons\n%s", n, body)
+	}
+	today := liveNow(t, app, c, site)
+	if n := strings.Count(today, "4 files are missing"); n != 1 {
+		t.Errorf("Today offers it %d times", n)
+	}
 	_, _, body = panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/z_addfiles", nil)
 	form := panelForm(body)
 	form.Set("license", "WTFPL")
@@ -602,6 +613,45 @@ func TestKnowledgeFiles(t *testing.T) {
 	wantIn(t, "made", body, "Saved: a task for the files.", "See the task", `data-panel="z_addfiles"`)
 	if got := openFilesTasks(t, list); len(got) != 1 {
 		t.Fatalf("%d tasks", len(got))
+	}
+	if today = liveNow(t, app, c, site); strings.Contains(today, "files are missing") {
+		t.Error("Today still offers it while an agent adds them")
+	}
+}
+
+// With no agent to start, the files' panels say what is needed first, and
+// Today doesn't offer it.
+func TestKnowledgeFilesNeedAnAgent(t *testing.T) {
+	t.Parallel()
+	site, app, c, _ := filesSite(t)
+	app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{}}
+	for _, id := range []string{"files", "z_addfiles"} {
+		_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/"+id, nil)
+		wantIn(t, id, body, "An agent can add the missing files. No agent is connected.", "Connect an agent</a>")
+		if strings.Contains(body, `action="/r/acme/app/setup/repo-files"`) || strings.Contains(body, "Have an agent add them</a>") {
+			t.Errorf("%s: offered with no agent", id)
+		}
+	}
+	if today := liveNow(t, app, c, site); strings.Contains(today, "files are missing") {
+		t.Error("Today offers it with no agent")
+	}
+}
+
+// The ready-made sets come first while there is no rule: one press adds one,
+// they go, and Undo brings them back.
+func TestKnowledgeReadyMadeFirst(t *testing.T) {
+	t.Parallel()
+	srv, _, _, c := signedInMergeSite(t)
+	const title = "Start with ready-made rules"
+	page := knowledgeOf(t, c, srv.URL)
+	inOrder(t, page, "What should agents know?", title, "Security basics", "Tests with code", `id="section-`)
+	at := strings.Index(page, `value="tests"`)
+	v := regexp.MustCompile(`name="v" value="([^"]*)"`).FindStringSubmatch(page[strings.LastIndex(page[:at], "<form"):])
+	form := url.Values{"action": {"pack"}, "pack": {"tests"}, "v": {v[1]}}
+	_, _, body := panelHX(t, c, srv.URL, http.MethodPost, "/r/acme/app/rules/principles", form)
+	wantIn(t, "added", body, "Saved: added Tests with code (1 rule).", `<div id="knowledge-first" hx-swap-oob="true"></div>`)
+	if strings.Contains(knowledgeOf(t, c, srv.URL), title) {
+		t.Error("still offered beside a rule")
 	}
 }
 
@@ -633,4 +683,183 @@ func TestKnowledgeDecisions(t *testing.T) {
 	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Launch.Store = &fakeLaunchers{}
 	wantIn(t, "no database", press("", url.Values{"text": {"x"}}), "DATABASE_URL")
+}
+
+// pickSite is Knowledge of acme/app whose files are paths, not read yet.
+func pickSite(t *testing.T, paths ...string) (*panelSite, *pickerFake) {
+	t.Helper()
+	p := newPanelSite(t)
+	fake := &pickerFake{head: "h1", paths: paths}
+	p.app.pickerHost = fake
+	return p, fake
+}
+
+func (p *panelSite) files(q url.Values) string {
+	p.t.Helper()
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/files?"+q.Encode(), nil)
+	if code != http.StatusOK || !strings.Contains(body, `id="docpick-list"`) {
+		p.t.Fatalf("files %v: %d\n%s", q, code, body)
+	}
+	return body
+}
+
+// Documents and skills are picked from the repository's files: the panel never
+// waits for the code host, a search keeps what is ticked, and several are
+// added in one save with one Undo.
+func TestPickDocuments(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "README.md", "docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", "docs/e.md", "docs/f.md", "docs/g.md", "docs/h.md", "skills/release/SKILL.md", "main.go")
+	body := p.open("docs2")
+	wantIn(t, "not read yet", body, "Reading the files of acme/app.", `hx-trigger="load"`, "Paste an address")
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Fatalf("the panel read the code host %d times", trees)
+	}
+	list := p.files(url.Values{"in": {"acme/app"}, "read": {"1"}})
+	wantIn(t, "list", list, "Showing 8 of 11. Search to find the others.", `value="folder acme/app:docs"`, `value="document acme/app:docs/a.md"`)
+	wantNotIn(t, "list", list, "hx-get", "main.go", "SKILL.md")
+	body = p.open("docs2")
+	wantIn(t, "kept", body, `value="document acme/app:docs/a.md"`)
+	wantNotIn(t, "kept", body, "Reading the files")
+	if _, _, trees, _ := fake.counts(); trees != 1 {
+		t.Fatalf("read %d times, want once", trees)
+	}
+	list = p.files(url.Values{"in": {"acme/app"}, "find": {"release"}, "pick": {"document acme/app:docs/a.md"}})
+	wantIn(t, "search", list, "1 found.", `value="document acme/app:docs/a.md" checked`, `value="skill acme/app:skills/release"`, `name="when.acme/app:skills/release"`)
+
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"document acme/app:docs/a.md", "skill acme/app:skills/release"}}
+	refused := p.press("/rules/agent-rules", form)
+	wantIn(t, "a skill with no when", refused, "Say when agents use release.", `data-panel="docs2"`, `value="document acme/app:docs/a.md" checked`)
+	form.Set("when.acme/app:skills/release", "Before a release")
+	saved := p.press("/rules/agent-rules", form)
+	wantIn(t, "added", saved, "Saved: 2 documents → added", ">Undo</button>", "8 more fit.", "Added")
+	st := agentSaved(t, p.app)
+	if len(st.AgentReferences) != 2 || !st.AgentReferences[1].IsSkill() || st.AgentReferences[1].When != "Before a release" || st.AgentReferences[0].AddedBy == "" {
+		t.Fatalf("saved %+v", st.AgentReferences)
+	}
+	path, undo := panelButton(t, saved, "Undo")
+	p.press(path, undo)
+	if st = agentSaved(t, p.app); len(st.AgentReferences) != 0 {
+		t.Fatalf("Undo left %+v", st.AgentReferences)
+	}
+	form = url.Values{"action": {"add_docs"}, "v": {"an older one"}, "pick": {"document acme/app:docs/b.md"}}
+	wantIn(t, "somebody saved first", p.press("/rules/agent-rules", form), panelStale, `value="document acme/app:docs/b.md" checked`)
+	form.Del("pick")
+	wantIn(t, "nothing ticked", p.press("/rules/agent-rules", form), "Tick a document first.")
+}
+
+// Another repository's files are offered to who can read it; one they can't
+// answers as one that isn't there.
+func TestPickFromAnotherRepository(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "docs/a.md")
+	var said []string
+	for _, repo := range []string{"acme/secret", "acme/none", "other/app", "not a repository"} {
+		list := p.files(url.Values{"in": {repo}, "read": {"1"}})
+		wantIn(t, repo, list, "There's no repository "+repo+" that you can read.")
+		said = append(said, strings.ReplaceAll(list, repo, "X"))
+	}
+	if said[0] != said[1] {
+		t.Errorf("one they can't read answers\n%s\none that isn't there\n%s", said[0], said[1])
+	}
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Errorf("read %d file lists", trees)
+	}
+}
+
+// A list cut short says so, and one that can't be read leaves the address.
+func TestPickWithoutTheWholeList(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "docs/a.md")
+	fake.truncated = true
+	wantIn(t, "cut", p.files(url.Values{"read": {"1"}}), "Not every file is listed. Paste its address.", "2 found.")
+	p, fake = pickSite(t)
+	fake.fail = true
+	list := p.files(url.Values{"read": {"1"}})
+	wantIn(t, "down", list, "Mergepace can't read the files of acme/app just now. Paste an address instead.")
+	wantNotIn(t, "down", list, "hx-get")
+}
+
+// One box adds everything: a link and a file go on to their address, a
+// sentence is asked about once, and then goes on as a rule or a decision with
+// what was typed.
+func TestKnowledgeBox(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.Launch.Store = &decisionsFake{}
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "page", page, "What should agents know?", "Browse files and pages")
+	if n := strings.Count(page[strings.Index(page, `id="knowledge"`):], `class="primary"`); n != 1 {
+		t.Errorf("%d filled buttons, want 1", n)
+	}
+	add := func(text, as string) string {
+		_, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/add?"+url.Values{"text": {text}, "as": {as}}.Encode(), nil)
+		return body
+	}
+	wantIn(t, "page", add("docs.example.com/x", ""), `data-panel="z_address"`, `value="https://docs.example.com/x"`, `value="any" checked`)
+	wantIn(t, "file", add("docs/a.md", ""), `data-panel="z_address"`, `value="acme/app:docs/a.md"`, `value="any" checked`)
+	said := "See https://x.y before a release"
+	wantIn(t, "sentence", add(said, ""), `data-panel="addrule"`, said+"</textarea>", "A rule for every change", "A decision we made")
+	wantIn(t, "decision", add(said, "decision"), `data-panel="dec"`, said+"</textarea>", "Record it")
+	wantIn(t, "recorded", p.press("/decisions", url.Values{"text": {said}, "issue": {"0"}}), `data-panel="dec"`, said)
+	rule := p.raw(http.MethodGet, "/knowledge/add?as=rule&text="+url.QueryEscape("Never put a password in the code."), nil)
+	wantIn(t, "rule", rule, `data-panel="addrule"`, "Mergepace can check this by itself", "When the check fails")
+
+	// Somebody else saves first: it is asked again, with nothing typed lost.
+	form := rawForm(panelForm(rule))
+	form.Set("when_fails", "send_back")
+	p.rules(reviewerPrinciple("p1", "Clean code", agentrules.Warn))
+	body := p.raw(http.MethodPost, "/rules/principles", form)
+	wantIn(t, "stale", html.UnescapeString(body), panelStale, "Never put a password in the code.", `value="send_back" checked`)
+	p.press("/rules/principles", rawForm(panelForm(body)))
+	if st := agentSaved(t, p.app); len(st.AgentRules) != 2 || st.AgentRules[1].Fails() != agentrules.SendBack {
+		t.Fatalf("saved %+v", st.AgentRules)
+	}
+	// Without script the same address leads to the page with the panel open.
+	resp, err := p.c.Get(p.srv.URL + "/r/acme/app/knowledge/add?text=" + url.QueryEscape("https://docs.example.com/h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	code, page := get(t, p.c, p.srv.URL+resp.Header.Get("Location"))
+	if code != http.StatusOK {
+		t.Fatalf("without script: %d", code)
+	}
+	wantIn(t, "without script", html.UnescapeString(page), "<h1>Knowledge</h1>", `data-panel="z_address"`, `value="https://docs.example.com/h"`)
+}
+
+// What the repository has already is offered from the kept file list, to who
+// may add, until enough is listed or someone says Not now.
+func TestKnowledgeFound(t *testing.T) {
+	t.Parallel()
+	p, fake := pickSite(t, "ARCHITECTURE.md", "SECURITY.md", "skills/release/SKILL.md", "README.md")
+	const head = "Already in acme/app"
+	wantNotIn(t, "not read yet", knowledgeOf(t, p.c, p.srv.URL), head)
+	if _, _, trees, _ := fake.counts(); trees != 0 {
+		t.Fatalf("the page read the code host %d times", trees)
+	}
+	p.files(url.Values{"read": {"1"}})
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "found", page, head, `value="document acme/app:ARCHITECTURE.md" checked`, `value="document acme/app:SECURITY.md" checked`, `value="skill acme/app:skills/release">`)
+	if st := agentSaved(t, p.app); len(st.AgentReferences) != 0 {
+		t.Fatalf("added by itself: %+v", st.AgentReferences)
+	}
+	body := p.press("/rules/agent-rules", url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"document acme/app:ARCHITECTURE.md"}})
+	wantIn(t, "added", body, "→ added", `id="knowledge-found" hx-swap-oob="true"`, "Already in acme/app")
+	page = knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "the rest", page, head, "SECURITY.md")
+	wantNotIn(t, "the rest", page, "document acme/app:ARCHITECTURE.md")
+
+	p.setPerm("write")
+	wantNotIn(t, "a member", knowledgeOf(t, p.c, p.srv.URL), head, "What should agents know?")
+	if code, _, _ := p.hx(http.MethodPost, "/r/acme/app/knowledge/not-now", nil); code != http.StatusForbidden {
+		t.Fatalf("a member hid it: %d", code)
+	}
+	p.setPerm("admin")
+	if code, _, body := p.hx(http.MethodPost, "/r/acme/app/knowledge/not-now", nil); code != http.StatusOK || strings.Contains(body, head) || !strings.Contains(body, `id="knowledge-found"`) {
+		t.Fatalf("Not now: %d %s", code, body)
+	}
+	wantNotIn(t, "after Not now", knowledgeOf(t, p.c, p.srv.URL), head)
+	if _, _, trees, _ := fake.counts(); trees != 1 {
+		t.Fatalf("read the code host %d times", trees)
+	}
 }
