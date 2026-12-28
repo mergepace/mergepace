@@ -141,6 +141,9 @@ type Queued struct {
 	// request of the repository's own (not a fork's) that says it closes
 	// it, whoever opened it (#1084). Not in the JSON answer.
 	PR int `json:"-"`
+	// Place is what else sets its place in the list, kept because a saved
+	// queue loses the task's own marks (Turn). Not in the JSON answer.
+	Place Place `json:"-"`
 }
 
 // MaxQueue is the most queued tasks Queue lists.
@@ -377,7 +380,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 			}
 			continue
 		}
-		t := Queued{Task: task}
+		t := Queued{Task: task, Place: placeOf(task, cfg.Tasks.Focus)}
 		t.Paths = slices.Clone(task.Paths) // the cached list stays as read
 		if h := hc.holdOf(t.Task); h.class != heldNone {
 			t.WaitsFor = h.waits
