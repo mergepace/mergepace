@@ -208,7 +208,7 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		word("Open")
 		if s.Setup != nil {
 			st, known := s.frameSetupState(ctx, sp.repo)
-			yoursettings.Setup(known, st.Done, st.Todo, st.Req, st.PutOff).Put(row)
+			yoursettings.Setup(known, st.Count).Put(row)
 		}
 	case "data":
 		word("Download")

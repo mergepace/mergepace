@@ -33,7 +33,7 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 		row(setupcheck.KeyAlerts, setupcheck.Optional, "Tell me on GitHub"),
 	}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, "Setup", "Two things left", "checks this again when something here changes",
+	inOrder(t, body, "Setup", `Three needed steps, and <a href="#setup-other">one other check to look at</a>`, "checks this again when something here changes",
 		"Who may merge", "Require Mergepace&#39;s check", "Allow it first", "Review on GitHub ↗",
 		"Other checks", "Waiting for you", "Run your tests on pull requests", "GitHub reaches Mergepace", "Try again in a minute.",
 		"already done", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace in Settings. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
@@ -54,8 +54,8 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 	if n := strings.Count(body, "button primary") + strings.Count(body, `<button type="submit" class="primary">`); n != 1 {
 		t.Fatalf("%d filled buttons, want 1", n)
 	}
-	// The row behind carries the count of problems.
-	if !strings.Contains(between(body, `id="feature-setup"`, `</a>`), ">2 left<") {
+	// The row behind carries the same count.
+	if !strings.Contains(between(body, `id="feature-setup"`, `</a>`), ">4 left<") {
 		t.Fatal("no count")
 	}
 }
@@ -69,7 +69,7 @@ func TestSetupOtherChecksWithAStepLeft(t *testing.T) {
 		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"),
 		row(setupcheck.KeyRequired, setupcheck.Problem, "Require Mergepace's check")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, "One thing left", "Other checks", "Nothing else is waiting for you: only the steps above.")
+	inOrder(t, body, "Three needed steps left", "Other checks", "Nothing else is waiting for you: only the steps above.")
 	if strings.Contains(body, "Nothing is waiting for you") {
 		t.Fatalf("says nothing waits with a step left:\n%s", body)
 	}
@@ -79,7 +79,8 @@ func TestSetupNothingToDo(t *testing.T) {
 	t.Parallel()
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
-	body := setupBody(t, f, "admin")
+	browser, site, _ := doneApp(t, "admin", append(requiredDone(), f.rows[0]), true, true)
+	_, body := get(t, browser, site+"/settings?repo=acme/app&open=setup")
 	for _, want := range []string{"All set", "Nothing is waiting for you. If something breaks, it shows up here and on Today."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -122,7 +123,8 @@ func TestSetupReadOnlyLine(t *testing.T) {
 	}
 }
 
-// Setup is no tab: Settings' row says how much is left, and leads to it.
+// Setup is no tab: Settings' row says how much is left, and leads to it: the
+// two checks here, Who works here and Write a first task.
 func TestSetupRowSaysWhatIsLeft(t *testing.T) {
 	t.Parallel()
 
@@ -131,8 +133,8 @@ func TestSetupRowSaysWhatIsLeft(t *testing.T) {
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{p, p, row(setupcheck.KeyInstalled, setupcheck.Done, "x")}}
 	browser, _ := signIn(t, site, "good")
 	_, body := get(t, browser, site.URL+"/settings?repo=acme/app")
-	if at := between(body, `id="feature-setup"`, `</a>`); !strings.Contains(at, `href="/settings?repo=acme/app&amp;open=setup"`) || !strings.Contains(at, ">2 left<") {
-		t.Fatalf("Settings doesn't say 2 steps are left\n%s", at)
+	if at := between(body, `id="feature-setup"`, `</a>`); !strings.Contains(at, `href="/settings?repo=acme/app&amp;open=setup"`) || !strings.Contains(at, ">4 left<") {
+		t.Fatalf("Settings doesn't say 4 steps are left\n%s", at)
 	}
 }
 
@@ -198,7 +200,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 	// Any other problem on that row is still a step.
 	for _, problem := range []string{"unpinned", "other_app", "ready"} {
 		d = setupRows("https://github.com", "acme/app", "", []setupcheck.Row{requireRow(problem), rows[1]}, setupCan{Edit: true, Require: true}, nil)
-		if len(d.Todo) != 1 || d.Headline != "One thing left" {
+		if len(d.Todo) != 1 {
 			t.Fatalf("%s: %q %+v", problem, d.Headline, d.Todo)
 		}
 	}
@@ -206,7 +208,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 	f := &refreshingSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: rows}}
 	srv, app, _, c := setupSite(t, f)
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	for _, want := range []string{"All set", `aria-valuetext="2 of 6 needed · 2 optional · 1 blocked by your plan"`, `<span class="hint">2 of 6 needed · 2 optional · 1 blocked by your plan</span>`, `/organizations/acme/settings/billing" rel="noopener noreferrer">GitHub Team for this organization ↗</a>`} {
+	for _, want := range []string{"Two needed steps left", `aria-valuetext="2 of 6 needed steps done · 2 still being read · 1 blocked by your plan"`, `<span class="hint">2 of 6 needed steps done · 2 still being read · 1 blocked by your plan</span>`, `/organizations/acme/settings/billing" rel="noopener noreferrer">GitHub Team for this organization ↗</a>`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
@@ -219,7 +221,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 			t.Fatalf("page has %q\n%s", bad, body)
 		}
 	}
-	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 0 {
+	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 2 { // Who works here, Write a first task
 		t.Fatalf("badge counts the plan step: %d", n)
 	}
 	// No filled button on the page links off-site.
@@ -295,7 +297,7 @@ func TestSetupSaysConflictFixesAddStarts(t *testing.T) {
 	}
 	// It sits below the checks with the other lines, not at the top.
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, "Nothing is waiting for you", `id="setup-conflicts"`)
+	inOrder(t, body, "Nothing else is waiting for you", `id="setup-conflicts"`)
 }
 
 // #2768: the Setup tab is the one checklist: Get started's steps first,
@@ -305,7 +307,7 @@ func TestSetupIsTheOneChecklist(t *testing.T) {
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents?open=z_team"`, "Nothing is waiting for you")
+	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents?open=z_team"`, "Nothing else is waiting for you")
 	if strings.Contains(body, "Get started, step") {
 		t.Fatalf("the steps are shown twice\n%s", body)
 	}
@@ -371,6 +373,7 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 	t.Parallel()
 
 	site, app := connectorApp(t, "admin")
+	app.firstLabels.noteDone("acme/app")
 	plan := setupcheck.Row{Key: putOffRequired, State: setupcheck.Problem, Problem: string(setupcheck.RequirePlan), Title: "Require"}
 	unknown := setupcheck.Row{Key: setupcheck.KeyEvents, State: setupcheck.Unknown, Title: "GitHub reaches Mergepace", Detail: "Couldn't be read."}
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
@@ -382,7 +385,7 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 	_, over := get(t, browser, site.URL+"/r/acme/app/live")
 	_, agents := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	for name, w := range map[string][2]string{
-		"Setup page": {setup, "One thing left"}, "Settings' row": {setup, ">1 left<"},
+		"Setup page": {setup, "One other check to look at"}, "Settings' row": {setup, ">1 left<"},
 		"Today": {over, "Finish setup"},
 	} {
 		if !strings.Contains(w[0], w[1]) {
@@ -409,11 +412,9 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 	}
 
 	// Done: 0 everywhere.
-	site, app = connectorApp(t, "admin")
-	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "x")}}
-	browser, _ = signIn(t, site, "good")
-	_, setup = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
-	_, over = get(t, browser, site.URL+"/r/acme/app/today")
+	browser, done, _ := doneApp(t, "admin", requiredDone(), true, true)
+	_, setup = get(t, browser, done+"/settings?repo=acme/app&open=setup")
+	_, over = get(t, browser, done+"/r/acme/app/today")
 	if !strings.Contains(setup, "All set") || strings.Contains(setup, "Setup (") || strings.Contains(over, "Finish setup") {
 		t.Error("a finished repository still shows Setup steps left")
 	}
@@ -576,11 +577,13 @@ func TestSetupOneStepCount(t *testing.T) {
 		{Done: true}, {Done: true}, {},
 		{Optional: true}, {Optional: true, Done: true}, {Note: true},
 	}}
-	if got, want := d.StepsLine(), "2 of 3 needed · 2 optional · 1 blocked by your plan"; got != want || d.AllDone() {
+	d.Count = setupCountOf(d.Flow, nil)
+	if got, want := d.StepsLine(), "2 of 3 needed steps done · 1 optional left · 1 blocked by your plan"; got != want || d.AllDone() {
 		t.Fatalf("steps line %q (all done %v), want %q and not done", got, d.AllDone(), want)
 	}
 	d.Flow[2].Done = true
-	if got, want := d.StepsLine(), "3 of 3 needed · 2 optional · 1 blocked by your plan"; got != want || !d.AllDone() {
+	d.Count = setupCountOf(d.Flow, nil)
+	if got, want := d.StepsLine(), "3 of 3 needed steps done · 1 optional left · 1 blocked by your plan"; got != want || !d.AllDone() {
 		t.Fatalf("steps line %q (all done %v), want %q and done", got, d.AllDone(), want)
 	}
 	if text := d.DoneCard().Text; !strings.Contains(text, d.StepsLine()) || strings.Contains(text, "All 6") {
@@ -591,34 +594,36 @@ func TestSetupOneStepCount(t *testing.T) {
 	}
 }
 
-// Once every needed step is done the heading says what is left by its kind,
-// never "things left" under "Setup is done"; the other checks part is the
+// The heading says what is left by its kind; the other checks part is the
 // link to them, with the number their own section shows.
-func TestSetupHeadingWhenDone(t *testing.T) {
+func TestSetupHeading(t *testing.T) {
 	t.Parallel()
-	optional := func(st setupcheck.State) setupStep {
-		return setupStep{Optional: true, Row: &setupRow{Row: row(setupcheck.KeyUsageReport, st, "Usage reports")}}
-	}
-	open, done := optional(setupcheck.Problem), optional(setupcheck.Done)
+	needed, open, done := setupStep{}, setupStep{Optional: true}, setupStep{Optional: true, Done: true}
+	reading := setupStep{Unread: true}
 	broken := setupRow{Row: row(setupcheck.KeyTests, setupcheck.Problem, "Run your tests on pull requests")}
-	reading := setupRow{Row: row(setupcheck.KeyEvents, setupcheck.Unknown, "GitHub reaches Mergepace")}
+	unread := setupRow{Row: row(setupcheck.KeyEvents, setupcheck.Unknown, "GitHub reaches Mergepace")}
+	server := setupRow{Row: row(setupcheck.KeyProxy, setupcheck.Problem, "Only whoever runs the server sees it")}
 	for name, tc := range map[string]struct {
-		needed      bool
 		flow        []setupStep
 		todo        []setupRow
-		left        int
 		want, other string
 	}{
-		"one optional":             {true, []setupStep{open, done}, nil, 1, "One optional step left", ""},
-		"two optional":             {true, []setupStep{open, open}, nil, 2, "Two optional steps left", ""},
-		"nothing left":             {true, []setupStep{done}, nil, 0, "as counted", ""},
-		"a needed step left":       {false, []setupStep{open}, []setupRow{broken}, 3, "as counted", ""},
-		"optional and one check":   {true, []setupStep{open, open}, []setupRow{broken}, 3, "Two optional steps, and", "one other check to look at"},
-		"optional and two checks":  {true, []setupStep{open}, []setupRow{broken, broken}, 3, "One optional step, and", "two other checks to look at"},
-		"only a check":             {true, []setupStep{done}, []setupRow{broken}, 1, "", "One other check to look at"},
-		"a check still being read": {true, []setupStep{open}, []setupRow{reading}, 1, "One optional step left", ""},
+		"one optional":             {[]setupStep{open, done}, nil, "One optional step left", ""},
+		"two optional":             {[]setupStep{open, open}, nil, "Two optional steps left", ""},
+		"nothing left":             {[]setupStep{done}, nil, "as counted", ""},
+		"a needed step left":       {[]setupStep{needed}, nil, "One needed step left", ""},
+		"a step the plan blocks":   {[]setupStep{{Note: true}}, nil, "as counted", ""},
+		"needed and optional":      {[]setupStep{needed, needed, open}, nil, "Two needed steps and one optional step left", ""},
+		"all three":                {[]setupStep{needed, open}, []setupRow{broken}, "One needed step, one optional step, and", "one other check to look at"},
+		"optional and one check":   {[]setupStep{open, open}, []setupRow{broken}, "Two optional steps, and", "one other check to look at"},
+		"optional and two checks":  {[]setupStep{open}, []setupRow{broken, broken}, "One optional step, and", "two other checks to look at"},
+		"only a check":             {[]setupStep{done}, []setupRow{broken}, "", "One other check to look at"},
+		"a check still being read": {[]setupStep{open}, []setupRow{unread}, "One optional step left", ""},
+		"a step still being read":  {[]setupStep{reading}, nil, stillChecking, ""},
+		"the server's own check":   {[]setupStep{done}, []setupRow{server}, "as counted", ""},
 	} {
-		d := &setupData{Flow: append([]setupStep{{Done: tc.needed}}, tc.flow...), Todo: tc.todo, Other: len(tc.todo), Left: tc.left, Headline: "as counted"}
+		d := &setupData{Flow: append([]setupStep{{Done: true}}, tc.flow...), Todo: tc.todo, Headline: "as counted"}
+		d.Count = setupCountOf(d.Flow, d.Todo)
 		if got, other := d.Heading(), d.HeadingOther(); got != tc.want || other != tc.other {
 			t.Errorf("%s: %q and %q, want %q and %q", name, got, other, tc.want, tc.other)
 		}
@@ -647,7 +652,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 		return setup, w.Body.String(), today
 	}
 
-	const optional = `Optional: <a href="/settings?repo=acme/app&amp;open=setup">1 Setup step</a> you can do when you like.`
+	const optional = `Optional, when you like: <a href="/settings?repo=acme/app&amp;open=setup#setup-step-7">Usage reports</a>.`
 	setup, team, today := pages(append(requiredDone(), usage))
 	has(t, setup, "One optional step left")
 	has(t, today, optional)
@@ -655,8 +660,8 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 
 	broken := row(setupcheck.KeyReferences, setupcheck.Problem, "Agent rules name a file that is gone")
 	setup, team, today = pages(append(requiredDone(), usage, broken))
-	// The second is the choice of rules, which that section counts too.
-	has(t, setup, `One optional step, and <a href="#setup-other">two other checks to look at</a>`, "Other checks · 2 to look at")
+	// The choice of rules is optional: nothing to look at.
+	has(t, setup, `One optional step, and <a href="#setup-other">one other check to look at</a>`, "Other checks · 1 to look at")
 	has(t, today, broken.Title)
 	has(t, team, `<a href="/settings?repo=acme/app&amp;open=setup">1 Setup step left</a>`)
 	if strings.Contains(setup, "things left") || strings.Contains(team, "Everything it needs") {

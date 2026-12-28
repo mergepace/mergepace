@@ -109,7 +109,7 @@
   {{with $n.OnIt}}<details class="ui-fold" id="needs-on-it"><summary>Mergepace is on it: {{plural (len .) "thing" "things"}}</summary>{{template "rows" .}}</details>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
-  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="{{setupAt $.Repo}}">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  {{if and (not $.SetupReq) $.Over.SetupOptional}}<p class="muted suggestion">{{$.Over.SetupOptional.Line}}</p>{{end}}
   </details>{{end}}
 </section>
 {{end}}

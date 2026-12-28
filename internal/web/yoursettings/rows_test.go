@@ -20,10 +20,9 @@ func TestRowsSayWhatIsInForce(t *testing.T) {
 		"Confirm it":          yoursettings.Email(emailchoice.Saved{Choice: emailchoice.Needs, Pending: "a@example.com"}, false),
 		"1 place":             yoursettings.SignedIn("octo", 1),
 		"":                    yoursettings.SignedIn("octo", -1),
-		"Checking":            yoursettings.Setup(false, false, 0, 0, false),
-		"Done":                yoursettings.Setup(true, true, 1, 0, false),
-		"2 left":              yoursettings.Setup(true, false, 3, 2, true),
-		"1 left":              yoursettings.Setup(true, false, 0, 0, false),
+		"Checking":            yoursettings.Setup(false, yoursettings.SetupLeft{}),
+		"Done":                yoursettings.Setup(true, yoursettings.SetupLeft{Need: 6, NeedDone: 6, Optional: 1}),
+		"3 left":              yoursettings.Setup(true, yoursettings.SetupLeft{Need: 6, NeedDone: 4, Checks: 1}),
 		"None yet":            yoursettings.Changed(nil, now, true),
 		"None this week":      yoursettings.Changed([]time.Time{now.Add(-200 * time.Hour)}, now, true),
 		"2 this week":         yoursettings.Changed(week, now, true),
@@ -33,10 +32,15 @@ func TestRowsSayWhatIsInForce(t *testing.T) {
 			t.Errorf("%+v, want %q", got, want)
 		}
 	}
-	if got := yoursettings.Setup(true, true, 1, 0, false).Line; got != "Every needed step is done. 1 optional step is left." {
-		t.Errorf("line %q", got)
-	}
-	if got := yoursettings.Setup(true, false, 3, 2, true).Line; got != "2 steps are left. 1 optional step is left. One is put off." {
-		t.Errorf("line %q", got)
+	for want, c := range map[string]yoursettings.SetupLeft{
+		"Mergepace is checking what is left.":                                                  {},
+		"Every needed step is done.":                                                           {Need: 6, NeedDone: 6},
+		"Every needed step is done. 1 other check needs you. 1 optional step is left.":         {Need: 6, NeedDone: 6, Checks: 1, Optional: 1},
+		"2 needed steps are left. 1 step is still being read. 1 step is blocked by your plan.": {Need: 6, NeedDone: 3, Reading: 1, Blocked: 1},
+		"1 step is still being read.":                                                          {Need: 6, NeedDone: 5, Reading: 1},
+	} {
+		if got := yoursettings.Setup(true, c).Line; got != want {
+			t.Errorf("%+v: line %q, want %q", c, got, want)
+		}
 	}
 }

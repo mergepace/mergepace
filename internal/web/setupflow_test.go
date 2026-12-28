@@ -167,19 +167,19 @@ func TestSetupFlowPage(t *testing.T) {
 		}
 		parts = append(parts, `id="setup-step-`+string(rune('1'+i))+`"`, title)
 	}
-	// Two: the tests, and the warning that only the starter rules apply.
-	parts = append(parts, "Other checks · 2 to look at", "Run your tests on pull requests", starterRow)
+	// The tests; that only the starter rules apply is an optional line.
+	parts = append(parts, "Other checks · 1 to look at", "Run your tests on pull requests", starterRow)
 	inOrder(t, body, parts...)
 	if n := strings.Count(body, `class="ui-pill">Optional</span>`); n != 1 {
 		t.Errorf("%d steps say Optional, want 1", n)
 	}
 	// Step 1 is done, so it is with what is done; step 2's check couldn't be
-	// read, so it is to do.
+	// read, so it is neither done nor to do.
 	if strings.Contains(body, `id="setup-step-1"`) || !strings.Contains(between(body, `id="done"`, `</section>`), "Mergepace is installed") {
 		t.Error("the done step didn't leave the list for what is done")
 	}
 	two := between(body, `id="setup-step-2"`, `id="setup-step-3"`)
-	if !strings.Contains(two, ">To do<") || strings.Contains(two, "✓ Done") {
+	if !strings.Contains(two, ">Still reading<") || strings.Contains(two, "✓ Done") {
 		t.Errorf("an unread check is shown as done:\n%s", two)
 	}
 	// No step is waiting on a button here (the label's card has none for
@@ -191,7 +191,7 @@ func TestSetupFlowPage(t *testing.T) {
 	if strings.Contains(two, "button primary") {
 		t.Errorf("a done or unread step holds the filled button")
 	}
-	if !strings.Contains(body, " of 7 needed · 2 optional") { // one count: needed steps, then the optional ones (#5644)
+	if !strings.Contains(body, " of 7 needed steps done · 3 still being read") { // one count: needed steps, then the optional ones (#5644)
 		t.Errorf("no count of steps done\n%s", body)
 	}
 }

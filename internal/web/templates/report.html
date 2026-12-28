@@ -214,7 +214,7 @@
   {{if .MoreLines}}<ul class="more" aria-label="More numbers">
   {{range .MoreLines}}<li data-more="{{.Key}}"><strong>{{.Label}}:</strong> {{.Value}}{{with .Of}} <span class="hint">{{.}}</span>{{end}}{{if .SetupButton}}{{if $.Stats.MoreSetupAt}} <a class="btn" href="{{$.Stats.MoreSetupAt}}">Set up usage reports</a>{{end}}{{end}}<details><summary class="hint">Why</summary><p class="hint">{{.Why}}</p></details></li>{{end}}
   </ul>{{end}}{{end}}
-  <p class="hint">Each number comes from one place. Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}}{{with .Rep}}{{if .PullsOpened}} Pull requests from agents: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
+  <p class="hint">Each number comes from one place. Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}} Merged counts every change an agent worked on, whoever opened it.{{with .Rep}}{{if .PullsOpened}} Opened from an agent's branch or account: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
 </section>
 {{end}}
 

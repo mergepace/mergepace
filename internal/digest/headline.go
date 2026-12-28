@@ -42,9 +42,7 @@ func greenPercent(x float64) string {
 	return strconv.FormatFloat(math.Floor(x*1000)/10, 'f', 1, 64) + "%"
 }
 
-func perDay(p stats.HeadlinePeriod) string {
-	return strconv.FormatFloat(p.MergedPerDay, 'f', -1, 64) + " a day"
-}
+func perDay(p stats.HeadlinePeriod) string { return stats.PerDayWords(p.MergedPerDay) }
 
 func headlineChange(c stats.HeadlineChange) string {
 	switch c.Verdict {
@@ -77,6 +75,9 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 	}
 	merged := HeadlineRow{Key: HeadlineMerged, Label: "Merged a day", Value: perDay(h.This), Last: perDay(h.Before), Change: headlineChange(h.Merged)}
 	merged.Sub = strconv.Itoa(h.This.Merged) + " merged"
+	if n := h.This.Closed; n > 0 {
+		merged.Sub += ", " + strconv.Itoa(n) + " closed without merging"
+	}
 	rows := []HeadlineRow{merged,
 		row(HeadlineReady, "Ready to merged", h.Ready, func(p stats.HeadlinePeriod) (string, string) {
 			if p.Merged == 0 {
@@ -94,7 +95,7 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 			if p.Runs == 0 {
 				return headlineDash, ""
 			}
-			return percent(float64(p.RunsWasted) / float64(p.Runs)), strconv.Itoa(p.RunsWasted) + " of " + strconv.Itoa(p.Runs) + " runs"
+			return stats.WastedShare(p.RunsWasted, p.Runs), strconv.Itoa(p.RunsWasted) + " of " + strconv.Itoa(p.Runs) + " runs did nothing"
 		}),
 		row(HeadlineMain, "Main green", h.MainGreen, func(p stats.HeadlinePeriod) (string, string) {
 			sub := strconv.Itoa(p.MainBreaks) + " breaks"
