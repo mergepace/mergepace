@@ -13,6 +13,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -88,7 +89,7 @@ type Result struct {
 	Undo string
 	// UndoBy undoes it in its place: a form of the handler that saved it.
 	UndoBy *ui.Action
-	// Post is where "Use it" goes, when a handler of its own asked; ""
+	// Post is where the yes goes, when a handler of its own asked; ""
 	// is the panel's own address.
 	Post string
 	// Ask are the "Looser:" lines to say yes to first, and Confirm the key
@@ -97,8 +98,8 @@ type Result struct {
 	Ask      []string
 	Confirm  string
 	AskTitle string
-	// UseLabel is the yes button's words; "" is "Use it".
-	UseLabel string
+	// Say is the question in plain words; the zero one is looser.Unnamed.
+	Say looser.Question
 	Problem  string
 	// Note is said when the press changed nothing.
 	Note string
@@ -431,7 +432,7 @@ func (b *builder) follow() *ui.Action {
 	return a
 }
 
-// ask is the "Looser:" question: Use it sends the same form again with the
+// ask is the "Looser:" question: the yes sends the same form again with the
 // key of the lines shown, so lines that changed meanwhile are asked again.
 func (b *builder) ask() *ui.Looser {
 	var fields []ui.Field
@@ -445,9 +446,10 @@ func (b *builder) ask() *ui.Looser {
 	}
 	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
 	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
-	return &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask,
-		Use:  &ui.Action{Label: cmp.Or(b.l.Result.UseLabel, "Use it"), Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
-		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
+	q := &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask,
+		Use:  &ui.Action{Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
+		Keep: &ui.Action{Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
+	return q.In(cmp.Or(b.l.Result.Say, looser.Unnamed))
 }
 
 // postedText is what a form says for a question; now when it says nothing.
