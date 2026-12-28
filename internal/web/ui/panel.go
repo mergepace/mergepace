@@ -68,10 +68,14 @@ type PanelField struct {
 	// number (each a box to tick).
 	Options []PanelOption
 	Multi   bool
+	// Buttons draws the boxes to tick as a row of buttons (the days).
+	Buttons bool
 	// First puts it before the questions.
 	First bool
-	// Wrong marks the value as the one Problem is about.
+	// Wrong marks the value as one Problem is about. Why says what to give
+	// instead, beside it.
 	Wrong bool
+	Why   string
 }
 
 // PanelOption is one entry of a PanelField's list.

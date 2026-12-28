@@ -272,145 +272,14 @@ func mustDef(s Setting) Def {
 	return d
 }
 
-// noun is a setting's name inside a sentence.
+// noun is a setting's name inside a sentence: its one name (Def.Name), in
+// quotes, since many are a few words of their own ("Quiet folders first").
 func noun(s Setting) string {
-	switch s {
-	case Label:
-		return "task label"
-	case Agents:
-		return "agents at the same time"
-	case ReviewParallel:
-		return "reviewers at once"
-	case MaxOpenTasks:
-		return "open tasks"
-	case MaxWaiting:
-		return "waiting workers"
-	case MaxOpenPerFolder:
-		return "open pull requests per folder"
-	case StartBudget:
-		return "agent starts a day"
-	case StartsPaused:
-		return "starting agents paused"
-	case AimHours:
-		return "aim to merge within"
-	case ClaimMinutes:
-		return "task time"
-	case Instructions:
-		return "what agents are told with each task"
-	case BranchName:
-		return "branch name"
-	case BranchTypes:
-		return "branch types"
-	case RepoFiles:
-		return "repository files"
-	case Merge:
-		return "merge rules"
-	case RiskyFiles:
-		return "risky files"
-	case RiskyFoundOff:
-		return "found files not treated as risky"
-	case OneAtATime:
-		return "one pull request at a time"
-	case FoldersFirst:
-		return "folders with nothing open first"
-	case SkillsOnly:
-		return "only these skills"
-	case RerunFailedOnMain:
-		return "run main's failed jobs again once"
-	case SuggestionsApply:
-		return "apply suggestions"
-	case SuggestionsRanges:
-		return "how far each number may move"
-	case Reviewers:
-		return "trusted reviewer accounts"
-	case AgentDetection:
-		return "agent accounts and branch prefixes"
-	case Mode:
-		return "mode"
-	case MaxPerHour:
-		return "merges per hour"
-	case StopAfterBreak:
-		return "stop after a bad merge"
-	case FreshBase:
-		return "wait for a fresh base before merging"
-	case ApprovalCarriesOver:
-		return "an approval counts after main is merged in"
-	case AutoRevert:
-		return "undo a merge that breaks main by itself"
-	case Train:
-		return "merge train"
-	case TrainSize:
-		return "most pull requests in a train"
-	case TrainsAtOnce:
-		return "trains at once"
-	case TrustedStatuses:
-		return "trusted CI statuses"
-	case Planner:
-		return "planner agent"
-	case PlannerSkipLimit:
-		return "planner skip limit"
-	case PRChecklist:
-		return "pull request checklist"
-	case Improver:
-		return "improver agent"
-	case QA:
-		return "QA tester"
-	case QAURL:
-		return "QA tester's app address"
-	case Security:
-		return "security check after merging"
-	case Triage:
-		return "triage agent"
-	case Ideas:
-		return "improvement ideas"
-	case UsageBudgets:
-		return "usage budgets"
-	case RunMinutes:
-		return "most minutes per run"
-	case RunUsage:
-		return "most usage per run"
-	case RunReviews:
-		return "most reviews per run"
-	case RunTasks:
-		return "most tasks per run"
-	case ReviewRounds:
-		return "most review rounds"
-	case QuietHours:
-		return "quiet hours"
-	case BiggestTask:
-		return "biggest task"
-	case PlanLimit:
-		return "plan limit"
-	case UseLeftover:
-		return "use what's left before the reset"
-	case RecoveryMode:
-		return "when work gets stuck"
-	case RecoveryHelper:
-		return "who works out stuck work"
-	case RecoveryAfter:
-		return "recover after"
-	case RecoveryActions:
-		return "most recovery actions a day"
-	case RecoveryChecks:
-		return "most recovery checks a month"
-	case AppErrorsAct:
-		return "errors from your app"
-	case AppErrorsHelperSees:
-		return "what the helper may see of an error"
-	case AppErrorsTasksIn:
-		return "where error tasks go"
-	case PlannerTasks:
-		return "who writes the planner's tasks"
-	case MustReadNotReceived:
-		return "when a must-read wasn't received"
-	case Kinds:
-		return "kinds of work"
-	case AboutCode:
-		return "what agents know about your code"
-	case SaveWork:
-		return "save work as it goes"
+	d, ok := Lookup(s)
+	if !ok {
+		return "“" + string(s) + "”"
 	}
-	return strings.ToLower(string(s))
+	return "“" + d.Name + "”"
 }
 
 // from is where a value comes from, after "from".
@@ -842,7 +711,7 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		bl, al := riskyList(b), riskyList(a)
 		if gone := missingFolded(bl, al); len(gone) > 0 {
 			said.risky = append(said.risky, gone...)
-			c.looserLine(fmt.Sprintf("Looser: risky files: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), listFrom(b), codeList(gone)))
+			c.looserLine(fmt.Sprintf("Looser: “Risky files”: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), listFrom(b), codeList(gone)))
 		}
 		if added := missingFolded(al, bl); len(added) > 0 {
 			c.other = append(c.other, fmt.Sprintf("Risky files: %s added (from %s): %s.", wording.Count(len(added), "pattern", "patterns"), listFrom(a), codeList(added)))
@@ -862,14 +731,11 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		// requests may change a file at once.
 		bl, al := asList(b.Value), asList(a.Value)
 		if gone := missingExact(bl, al); len(gone) > 0 {
-			them := "them"
-			if len(gone) == 1 {
-				them = "it"
-			}
-			c.looserLine(fmt.Sprintf("Looser: one pull request at a time: %s no longer on the list, so several pull requests may change %s at once (from %s): %s.", count(len(gone), "file", "files"), them, listFrom(b), codeList(gone)))
+			them := wording.Plural(len(gone), "it", "them")
+			c.looserLine(fmt.Sprintf("Looser: “One change at a time”: %s no longer on the list, so several pull requests may change %s at once (from %s): %s.", count(len(gone), "file", "files"), them, listFrom(b), codeList(gone)))
 		}
 		if added := missingExact(al, bl); len(added) > 0 {
-			c.other = append(c.other, fmt.Sprintf("One pull request at a time: %s added (from %s): %s.", wording.Count(len(added), "file", "files"), listFrom(a), codeList(added)))
+			c.other = append(c.other, fmt.Sprintf("One change at a time: %s added (from %s): %s.", wording.Count(len(added), "file", "files"), listFrom(a), codeList(added)))
 		}
 		return
 	case Reviewers:
@@ -891,14 +757,11 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		al, _ := a.Value.([]config.TrustedStatus)
 		bp, ap := statusPairs(bl), statusPairs(al)
 		if added := missingExact(ap, bp); len(added) > 0 {
-			counts := "they count"
-			if len(added) == 1 {
-				counts = "it counts"
-			}
-			c.looserLine(fmt.Sprintf("Looser: trusted CI statuses: %s added, so %s as passed even from an account that made commits in the pull request (from %s): %s.", count(len(added), "status", "statuses"), counts, listFrom(a), codeList(added)))
+			counts := wording.Plural(len(added), "it counts", "they count")
+			c.looserLine(fmt.Sprintf("Looser: “Test statuses you trust”: %s added, so %s as passed even from an account that made commits in the pull request (from %s): %s.", count(len(added), "status", "statuses"), counts, listFrom(a), codeList(added)))
 		}
 		if gone := missingExact(bp, ap); len(gone) > 0 {
-			c.other = append(c.other, fmt.Sprintf("Trusted CI statuses: %s no longer trusted (from %s): %s.", wording.Count(len(gone), "status", "statuses"), listFrom(b), codeList(gone)))
+			c.other = append(c.other, fmt.Sprintf("Test statuses you trust: %s no longer trusted (from %s): %s.", wording.Count(len(gone), "status", "statuses"), listFrom(b), codeList(gone)))
 		}
 		return
 	case AgentDetection:
@@ -906,10 +769,10 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		ad, _ := a.Value.(Detection)
 		if gone := detectionMissing(bd, ad); len(gone) > 0 {
 			said.agents = append(said.agents, gone...)
-			c.looserLine(fmt.Sprintf("Looser: agent accounts and branch prefixes: %s no longer on the list, so their pull requests no longer count as agents' (from %s): %s.", count(len(gone), "entry", "entries"), listFrom(b), codeList(gone)))
+			c.looserLine(fmt.Sprintf("Looser: “Which changes come from agents”: %s no longer on the list, so their pull requests no longer count as agents' (from %s): %s.", count(len(gone), "entry", "entries"), listFrom(b), codeList(gone)))
 		}
 		if added := detectionMissing(ad, bd); len(added) > 0 {
-			c.other = append(c.other, fmt.Sprintf("Agent accounts and branch prefixes: %s added (from %s): %s.", wording.Count(len(added), "entry", "entries"), listFrom(a), codeList(added)))
+			c.other = append(c.other, fmt.Sprintf("Which changes come from agents: %s added (from %s): %s.", wording.Count(len(added), "entry", "entries"), listFrom(a), codeList(added)))
 		}
 		return
 	}
@@ -978,14 +841,14 @@ func rulesLines(c *change, b, a Resolved) {
 	br, bok := rulesOf(b)
 	ar, aok := rulesOf(a)
 	if !bok || !aok {
-		c.looserLine(fmt.Sprintf("Looser: rules for agents: the rules in force can't be compared, so fewer may be sent (was %s, now %s).", sourceText(b), sourceText(a)))
+		c.looserLine(fmt.Sprintf("Looser: house rules: the rules in force can't be compared, so fewer may be sent (was %s, now %s).", sourceText(b), sourceText(a)))
 		return
 	}
 	for _, g := range rulesMissing(br, ar) {
 		c.looserLine(settings.RulesNotSentLine(g.from, g.titles))
 	}
 	for _, g := range rulesMissing(ar, br) {
-		c.other = append(c.other, fmt.Sprintf("Rules for agents: %s added (from %s): %s.", wording.Count(len(g.titles), "rule", "rules"), g.from, titleList(g.titles)))
+		c.other = append(c.other, fmt.Sprintf("House rules: %s added (from %s): %s.", wording.Count(len(g.titles), "rule", "rules"), g.from, titleList(g.titles)))
 	}
 }
 
@@ -995,7 +858,7 @@ func referencesLines(c *change, b, a Resolved) {
 	br, bok := referencesOf(b)
 	ar, aok := referencesOf(a)
 	if !bok || !aok {
-		c.looserLine(fmt.Sprintf("Looser: references: the references in force can't be compared, so fewer may be sent (was %s, now %s).", sourceText(b), sourceText(a)))
+		c.looserLine(fmt.Sprintf("Looser: documents and skills: those in force can't be compared, so fewer may be sent (was %s, now %s).", sourceText(b), sourceText(a)))
 		return
 	}
 	for _, g := range referencesMissing(br, ar) {
@@ -1005,7 +868,7 @@ func referencesLines(c *change, b, a Resolved) {
 		c.looserLine(line)
 	}
 	for _, g := range referencesMissing(ar, br) {
-		c.other = append(c.other, fmt.Sprintf("References: %s added (from %s): %s.", wording.Count(len(g.titles), "reference", "references"), g.from, titleList(g.titles)))
+		c.other = append(c.other, fmt.Sprintf("Documents and skills: %s added (from %s): %s.", wording.Count(len(g.titles), "reference", "references"), g.from, titleList(g.titles)))
 	}
 }
 
@@ -1288,10 +1151,10 @@ func mergeLines(c *change, before, after Effective, aReviewers func(Ref) string,
 	}
 	switch {
 	case len(a) == 0:
-		c.other = append(c.other, "Merge rules: none apply any more, so nothing merges.")
+		c.other = append(c.other, "How careful: no rules apply any more, so nothing merges.")
 		return
 	case len(b) == 0:
-		c.looserLine(fmt.Sprintf("Looser: merge rules: none applied before, so nothing merged; now the rules from %s decide.", setsFrom(a)))
+		c.looserLine(fmt.Sprintf("Looser: “How careful”: none applied before, so nothing merged; now the rules from %s decide.", setsFrom(a)))
 		return
 	}
 	looser := false
@@ -1313,7 +1176,7 @@ func mergeLines(c *change, before, after Effective, aReviewers func(Ref) string,
 		}
 	}
 	if bf, af := setsFrom(b), setsFrom(a); !looser && bf != af {
-		c.other = append(c.other, fmt.Sprintf("Merge rules: was from %s, now from %s.", bf, af))
+		c.other = append(c.other, fmt.Sprintf("How careful: was from %s, now from %s.", bf, af))
 	}
 }
 
@@ -1332,7 +1195,7 @@ func compareSets(b, a MergeSet, bFrom, aFrom, aReviewers string, said listsSaid)
 	}
 	cl := mergerule.ChangesLinesFrom(b.Policy, a.Policy, o)
 	if cl == nil {
-		return []string{fmt.Sprintf("Looser: merge rules: the rules from %s can't be compared with the rules from %s, so they may let pull requests merge that were held back.", aFrom, bFrom)}
+		return []string{fmt.Sprintf("Looser: “How careful”: the rules from %s can't be compared with the rules from %s, so they may let pull requests merge that were held back.", aFrom, bFrom)}
 	}
 	// A trusted reviewer line the reviewer list's own line already said
 	// (with the level that set the list) isn't said again with the level
@@ -1355,10 +1218,10 @@ func compareSets(b, a MergeSet, bFrom, aFrom, aReviewers string, said listsSaid)
 		}
 	}
 	if gone := withoutFolded(missingFolded(b.RiskyFiles, a.RiskyFiles), said.risky); len(gone) > 0 {
-		out = append(out, fmt.Sprintf("Looser: risky files: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), bFrom, codeList(gone)))
+		out = append(out, fmt.Sprintf("Looser: “Risky files”: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), bFrom, codeList(gone)))
 	}
 	if gone := withoutFolded(detectionMissing(b.Agents, a.Agents), said.agents); len(gone) > 0 {
-		out = append(out, fmt.Sprintf("Looser: agent accounts and branch prefixes: %s no longer on the list, so their pull requests no longer count as agents' (from %s): %s.", count(len(gone), "entry", "entries"), bFrom, codeList(gone)))
+		out = append(out, fmt.Sprintf("Looser: “Which changes come from agents”: %s no longer on the list, so their pull requests no longer count as agents' (from %s): %s.", count(len(gone), "entry", "entries"), bFrom, codeList(gone)))
 	}
 	return out
 }

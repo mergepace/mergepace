@@ -297,7 +297,14 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	for i, l := range p.Lines {
 		lines[i] = strings.TrimPrefix(l, "Looser: ") // the component's title says it
 	}
-	return uiLooserAsk("change-looser", use, keep, lines...)
+	ask := uiLooserAsk("change-looser", use, keep, lines...)
+	if p.Fix != nil {
+		use.Label, use.Primary, ask.Fix = saveAnyway, false, p.Fix
+		if len(lines) == 1 {
+			ask.Title = "Nothing is saved yet:"
+		}
+	}
+	return ask
 }
 
 // counts is how many open pull requests could merge and would wait.

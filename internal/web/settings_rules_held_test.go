@@ -82,13 +82,13 @@ func TestHeldAllowed(t *testing.T) {
 		c    store.Change
 		want string
 	}{
-		"looser":           {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 4}}, "This repository may only make agents at the same time stricter (from the workspace)"},
+		"looser":           {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 4}}, "This repository may only make agents at once stricter (from the workspace)"},
 		"stricter":         {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 1}}, ""},
 		"follow the floor": {store.Change{Setting: levels.Agents, Op: store.UseParent}, ""},
 		"locked":           {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by the workspace"},
 		"follow the lock":  {store.Change{Setting: levels.Label, Op: store.UseParent}, ""},
 		"open":             {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: 90}, ""},
-		"invalid":          {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: -1}, "must be a whole number of minutes from 10 to 1440"},
+		"invalid":          {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: -1}, "A claim lasts 10 to 1440 minutes."},
 	} {
 		err := heldAllowed(chain, server, []store.Change{tc.c})
 		switch {

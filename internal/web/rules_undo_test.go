@@ -172,7 +172,7 @@ func TestUndoFailClosed(t *testing.T) {
 		{"merge rules, said already", merge, have, strict, loose, false, nil},
 		{"merge rules looser, nothing said", merge, nil, strict, loose, false, looseLines},
 		{"merge rules stricter", merge, nil, loose, strict, false, nil},
-		{"setting looser, nothing said", perHour, nil, 2, 5, false, []string{"Looser: Merges per hour goes back to 5 (now 2)."}},
+		{"setting looser, nothing said", perHour, nil, 2, 5, false, []string{"Looser: Merges an hour goes back to 5 (now 2)."}},
 		{"setting looser, said already", perHour, have, 2, 5, false, nil},
 		{"setting stricter", perHour, nil, 5, 2, false, nil},
 	} {

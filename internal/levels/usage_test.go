@@ -275,7 +275,7 @@ func TestBudgetThatCantBeUsedIsRefused(t *testing.T) {
 	// level Resolve refuses and gives no Effective.
 	bad := settings.Budgets{{Amount: 1, Window: "x"}}
 	c := Chain{Repo: level(repoRef, one(UsageBudgets, set(bad)))}
-	if _, err := Resolve(c, plainServer()); err == nil || !strings.Contains(err.Error(), "Usage budgets") {
+	if _, err := Resolve(c, plainServer()); err == nil || !strings.Contains(err.Error(), "Budget at") {
 		t.Errorf("error %v", err)
 	}
 	c = Chain{Org: level(orgRef, one(UsageBudgets, set("nope")))}
@@ -480,7 +480,7 @@ func TestUsagePreviewLooserAndStricter(t *testing.T) {
 func TestUsagePreviewWords(t *testing.T) {
 	t.Parallel()
 	p := usagePreview(t, RunMinutes, 120, 180)
-	if !slices.Contains(p.Lines, "Looser: most minutes per run was 120 minutes (from this repository), now 180 minutes (from this repository).") {
+	if !slices.Contains(p.Lines, "Looser: “Longest run” was 120 minutes (from this repository), now 180 minutes (from this repository).") {
 		t.Errorf("lines %q", p.Lines)
 	}
 	p = usagePreview(t, UsageBudgets, settings.Budgets{rolling5()}, settings.Budgets{})

@@ -72,40 +72,29 @@ func howMuchNumberOf(s levels.Setting) (howMuchNumber, bool) {
 	return howMuchNumber{}, false
 }
 
-// howMuchTitle is a How much row's title and hint, as the repository's
-// card names it.
-func howMuchTitle(s levels.Setting) (title, hint string, ok bool) {
+// howMuchHint is a How much row's hint; false for any other setting.
+func howMuchHint(s levels.Setting) (hint string, ok bool) {
 	switch s {
 	case levels.Agents:
-		return "Agents at once", "Fewest and Most agents working at the same time.", true
+		return "Fewest and Most agents working at the same time.", true
 	case levels.UsageBudgets:
-		return "Usage budget", "Budgets add up: a repository's own budget applies as well as this one.", true
+		return "Budgets add up: a repository's own budget applies as well as this one.", true
 	case levels.StartBudget:
-		return "Agent starts a day", "For each repository here, not shared by all of them.", true
+		return "For each repository here, not shared by all of them.", true
 	case levels.ReviewParallel:
-		return "Reviewers at once", "For each repository here.", true
-	case levels.MaxPerHour:
-		d, _ := limitDefByKey(limitMerges)
-		return d.Name, "", true
-	case levels.RunMinutes:
-		return "Longest run", "", true
-	case levels.ReviewRounds:
-		return "Review rounds", "", true
-	case levels.QuietHours:
-		return "Quiet hours", "", true
+		return "For each repository here.", true
 	case levels.BiggestTask:
-		return "Biggest task", "A bigger task is shown as too big, so it can be split.", true
+		return "A bigger task is shown as too big, so it can be split.", true
 	case levels.PlanLimit:
-		return "Plan limits", "New starts wait when an agent's plan reports this much used.", true
+		return "New starts wait when an agent's plan reports this much used.", true
 	case levels.UseLeftover:
-		return "Use what's left before the reset", "In the last hour before a budget resets, spreading is ignored for new work.", true
-	case levels.ClaimMinutes:
-		d, _ := limitDefByKey(limitClaim)
-		return d.Name, "", true
+		return "In the last hour before a budget resets, spreading is ignored for new work.", true
+	case levels.MaxPerHour, levels.RunMinutes, levels.ReviewRounds, levels.QuietHours, levels.ClaimMinutes:
+		return "", true
 	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return recoveryRowTitle(s)
+		return recoveryHint(s)
 	}
-	return "", "", false
+	return "", false
 }
 
 // agentsText is an agents range in words: "Most 8 · fewest 1".

@@ -156,6 +156,152 @@ func (c Clock) Picked(q settings.QuietHours) (p Pick, ok bool) {
 	return f.Pick, ok
 }
 
+// Only are the UTC hours to keep quiet so that work starts only in what was
+// picked on this clock, or what is wrong with the pick. Where the clock isn't
+// a whole number of hours from UTC an hour only partly picked is quiet: work
+// never starts outside what was asked for.
+func (c Clock) Only(p Pick) (q settings.QuietHours, problem string) {
+	if _, problem := c.UTC(p); problem != "" {
+		return nil, problem
+	}
+	hours := (p.End - p.Start + 24) % 24
+	if hours == 0 {
+		p.Start, hours = 0, 24
+	}
+	picked := make([]bool, weekMinutes/step)
+	for i, day := range settings.Weekdays {
+		if !slices.Contains(p.Days, day) {
+			continue
+		}
+		from := i*dayMinutes + p.Start*60
+		for m := from; m < from+hours*60; m += step {
+			picked[inWeek(m-c.ahead())/step] = true
+		}
+	}
+	q = settings.QuietHours{}
+	for h := range weekMinutes / 60 {
+		if slices.Contains(picked[h*60/step:(h+1)*60/step], false) {
+			d := settings.Weekdays[h/24]
+			q[d] = append(q[d], h%24)
+		}
+	}
+	return q, ""
+}
+
+// PickedOnly is the pick Only gives q for on this clock, so a form can show
+// what is saved. ok is false when no one pick does: work starts at any hour,
+// at none, or at hours that differ from day to day.
+func (c Clock) PickedOnly(q settings.QuietHours) (p Pick, ok bool) {
+	if Same(q, nil) {
+		return Pick{}, false
+	}
+	quiet, free := c.week(q)
+	for start := range 24 {
+		for hours := 1; hours <= 24; hours++ {
+			p := Pick{Start: start, End: (start + hours) % 24}
+			for i, day := range settings.Weekdays {
+				if from := (i*24 + start) * 60; !anyQuiet(quiet, from, from+hours*60) {
+					p.Days = append(p.Days, day)
+				}
+			}
+			// Each day leaves its hours, or one less where the two clocks don't
+			// share whole hours.
+			if n := len(p.Days); free > n*hours || free < n*(hours-1) || n == 0 {
+				continue
+			}
+			if again, problem := c.Only(p); problem == "" && Same(again, q) {
+				return p, true
+			}
+		}
+	}
+	return Pick{}, false
+}
+
+// week is, for each step of the week on this clock where an hour of UTC
+// starts, whether q is quiet then, and how many hours of the week aren't.
+func (c Clock) week(q settings.QuietHours) (quiet []bool, free int) {
+	quiet, ahead := make([]bool, weekMinutes/step), c.ahead()
+	for h := range weekMinutes / 60 {
+		on := q.Quiet(settings.Weekdays[h/24], h%24)
+		if quiet[inWeek(h*60+ahead)/step] = on; !on {
+			free++
+		}
+	}
+	return quiet, free
+}
+
+// anyQuiet reports whether an hour of UTC that lies whole between two minutes
+// of the week on the clock is quiet (week).
+func anyQuiet(quiet []bool, from, to int) bool {
+	for m := from; m+60 <= to; m += step {
+		if quiet[inWeek(m)/step] {
+			return true
+		}
+	}
+	return false
+}
+
+// Place is a time zone to pick: its name and how far it is from universal
+// time ("Europe/Paris (UTC+1)").
+type Place struct{ Name, Text string }
+
+// places are the zones offered: one or two for each time people work in.
+var places = []string{"Pacific/Honolulu", "America/Anchorage", "America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/Mexico_City",
+	"America/New_York", "America/Toronto", "America/Bogota", "America/Halifax", "America/St_Johns", "America/Sao_Paulo", "America/Argentina/Buenos_Aires", "UTC", "Europe/London", "Africa/Lagos",
+	"Europe/Paris", "Europe/Berlin", "Africa/Cairo", "Africa/Johannesburg", "Europe/Helsinki", "Europe/Istanbul", "Africa/Nairobi", "Asia/Riyadh", "Asia/Tehran", "Asia/Dubai", "Asia/Karachi", "Asia/Kolkata",
+	"Asia/Kathmandu", "Asia/Dhaka", "Asia/Bangkok", "Asia/Jakarta", "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul", "Australia/Adelaide", "Australia/Brisbane", "Australia/Sydney", "Pacific/Auckland"}
+
+// Places are the time zones to pick from at the moment At, west to east, with
+// this clock's own among them.
+func (c Clock) Places() []Place {
+	names := places
+	if own := c.Zone.String(); !slices.Contains(names, own) {
+		names = append(slices.Clone(names), own)
+	}
+	type at struct {
+		Place
+		ahead int
+	}
+	var list []at
+	for _, name := range names {
+		zone, ok := ZoneNamed(name)
+		if !ok {
+			continue
+		}
+		there := Clock{Zone: zone, At: c.At}.ahead()
+		list = append(list, at{Place{name, placeText(name, there)}, there})
+	}
+	slices.SortStableFunc(list, func(a, b at) int { return a.ahead - b.ahead })
+	out := make([]Place, len(list))
+	for i, p := range list {
+		out[i] = p.Place
+	}
+	return out
+}
+
+func placeText(name string, ahead int) string {
+	if name == time.UTC.String() {
+		return "Universal time (UTC)"
+	}
+	return strings.ReplaceAll(name, "_", " ") + " (" + offset(ahead) + ")"
+}
+
+// offset is how far ahead of universal time a clock is: "UTC+5:30".
+func offset(minutes int) string {
+	if minutes == 0 {
+		return "UTC"
+	}
+	sign := "+"
+	if minutes < 0 {
+		sign, minutes = "−", -minutes
+	}
+	text := fmt.Sprintf("UTC%s%d", sign, minutes/60)
+	if m := minutes % 60; m != 0 {
+		text += fmt.Sprintf(":%02d", m)
+	}
+	return text
+}
+
 // Same reports whether a and b are quiet in the same hours, however each
 // lists them.
 func Same(a, b settings.QuietHours) bool {

@@ -73,8 +73,8 @@ page behind; the shade behind a panel is darker than the page; and a phone's
 five tabs fit.
 
 `find.mjs` (`TestFindBrowser`, `internal/web/findbox_test.go`) uses Find, the
-box in the app bar's menu, at 390 and 1280 px, in light and dark: what it lists
-empty, typed and with nothing found; the arrows, Enter and Escape; 44 px
+box in the app bar, at 390 and 1280 px, in light and dark: what it lists
+empty, typed and with nothing found; Ctrl K, the arrows, Enter and Escape; 44 px
 targets and the accessibility scan; a server that doesn't answer; and the page
 it is without script.
 

@@ -95,9 +95,9 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 		`<a class="skip" href="#main">Skip to content</a>`,
 		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
-		`aria-label="acme/app. Find, or change repository"`,
+		`aria-label="acme/app. Change repository"`,
 		`aria-expanded="false"`,
-		`Find anything`,
+		`aria-label="Find a setting, task or person"`,
 		`href="/r/acme/other"`,
 		`aria-current="page"><span class="menu-name">✓ app</span></a>`,
 		`<a href="/">All repositories</a>`,
@@ -192,7 +192,7 @@ func TestRepositoryMenuWithPassword(t *testing.T) {
 	c := noFollow()
 	typePassword(t, c, srv, "pw", "")
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	has(t, body, `aria-label="acme/app. Find, or change repository"`, `Find anything`)
+	has(t, body, `aria-label="acme/app. Change repository"`, `aria-label="Find a setting, task or person"`)
 }
 
 // Pages ask GitHub for the app's name once, not on every visit.
@@ -250,21 +250,24 @@ func TestSessionEndedBox(t *testing.T) {
 	has(t, string(js), `htmx:responseError`, `session-alert`, `Escape`, `aria-expanded`)
 }
 
-// The top bar stays one row: below 900px Help and Report a problem are in the
-// account menu (#2772), and the repository button can shrink to its name.
+// The top bar stays one row: the repository button can shrink to its name,
+// and Help and Report a problem are in the account menu (#2772), at the same
+// place on every page (#1586).
 func TestTopBarStaysOneRow(t *testing.T) {
 	t.Parallel()
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/needs")
-	has(t, body,
-		`<li role="none" class="narrow-only"><a role="menuitem" href="/docs/how-to/get-told-on-github">Help</a></li>`,
-		`class="help-link wide-only"`)
-	_, body = get(t, c, site.URL+"/r/acme/app/today")
-	has(t, body,
-		`<li role="none"><a role="menuitem" href="/docs/concepts#tasks">Help</a></li>`,
-		`<span class="repo-name"><span class="repo-owner">acme/</span>app</span>`)
+	for path, help := range map[string]string{"/needs": "/docs/how-to/get-told-on-github", "/settings": "/docs/how-to/settings", "/r/acme/app/today": "/docs/concepts#tasks", "/r/acme/app/merging": ""} {
+		_, body := get(t, c, site.URL+path)
+		bar, menu, ok := strings.Cut(body[:strings.Index(body, "</header>")], `<ul role="menu" aria-label="Account">`)
+		if !ok || strings.Contains(bar, ">Help</a>") || strings.Contains(bar, ">Report a problem</a>") {
+			t.Errorf("%s: Help isn't only in the account menu:\n%s", path, bar)
+		}
+		has(t, menu, `<li role="none"><a role="menuitem" href="`+help, `">Help</a></li>`)
+	}
+	_, body := get(t, c, site.URL+"/r/acme/app/today")
+	has(t, body, `<span class="repo-name"><span class="repo-owner">acme/</span>app</span>`)
 
 	css, err := os.ReadFile("static/app.css")
 	if err != nil {
@@ -272,31 +275,7 @@ func TestTopBarStaysOneRow(t *testing.T) {
 	}
 	has(t, string(css),
 		`flex-wrap: nowrap; }`,
-		`@media (max-width: 899px) { .top .wide-only { display: none; } }`,
-		`@media (min-width: 900px) { .narrow-only { display: none; } }`,
 		`text-overflow: ellipsis`)
-}
-
-// The hide rule must beat `.help-link { display: inline-flex }`, which comes
-// later in the file: `.top .wide-only` (two classes) does; a bare `.wide-only`
-// (one class) lost to it and the links never hid.
-func TestWideOnlyRuleBeatsHelpLink(t *testing.T) {
-	t.Parallel()
-
-	css, err := os.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(css)
-	if !strings.Contains(s, ".help-link { display: inline-flex;") {
-		t.Fatal(".help-link no longer sets display: update this test")
-	}
-	for _, line := range strings.Split(s, "\n") {
-		if strings.Contains(line, ".wide-only") && strings.Contains(line, "display: none") &&
-			!strings.Contains(line, ".top .wide-only") {
-			t.Fatalf("hide rule is too weak against .help-link: %s", line)
-		}
-	}
 }
 
 // Keyboard: the new menu items are plain links in the account menu's list, so
@@ -327,8 +306,7 @@ func TestHelpStaysInBarWithoutAccountMenu(t *testing.T) {
 
 	srv := appServer(t, "")
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	lacks(t, body, "wide-only")
-	has(t, body, `class="help-link"`)
+	has(t, body, `class="help-link"`, ">Help</a>")
 }
 
 // No reloads (#2978): the header's links and the repository's tabs are
@@ -620,7 +598,7 @@ func TestHeaderTabsInTopBar(t *testing.T) {
 		`<a href="/r/acme/app/agents" aria-current="page">Agents</a>`,
 		`<a href="/r/acme/app/today" >Today</a>`,
 		`<a role="menuitem" href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`)
-	lacks(t, top, `class="help-link wide-only"`)
+	lacks(t, top, `class="help-link" href="/docs`)
 	has(t, body[strings.Index(body, "</header>"):], `<h1>Agents</h1>`)
 	lacks(t, body[strings.Index(body, "</header>"):], `<h1>acme/app</h1>`)
 }
@@ -756,29 +734,38 @@ func TestThemeContrast(t *testing.T) {
 	has(t, css, `--pill-line: color-mix(in srgb, currentColor 60%, transparent)`)
 }
 
-// #5678: the switcher's search is a combobox over its list, and every
-// match has an id, so Down, Up and Enter (app.js) can point at one.
-func TestSwitcherSearchMarkupForKeys(t *testing.T) {
+// Find is a box of its own in the bar (#1590), beside the button that changes
+// repository: it says what it finds and its key. Its input is a combobox over
+// the answers, which app.js moves through (#5678).
+func TestFindIsABoxInTheBar(t *testing.T) {
 	t.Parallel()
 
 	srv := appServer(t, "mergepace-x")
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/merging", "/", "/find"} {
+		_, page := get(t, srv.Client(), srv.URL+path)
+		box := between(page, `find-button"`, `id="find-failed"`)
+		has(t, box, `aria-controls="find-menu"`, `aria-keyshortcuts="Control+K"`, `aria-label="Find a setting, task or person"`,
+			`Find <span class="find-what">a setting, task or person</span>`, `<kbd class="find-key" aria-hidden="true" data-key="Ctrl K"></kbd>`,
+			`id="find-box" role="combobox"`, `aria-controls="find-results"`, `aria-activedescendant=""`, `hx-get="/find"`,
+			`<form action="/find" method="get"`, `id="find-said" class="sr-only" role="status"`)
+		if n := strings.Count(page, `id="find-box"`); n != 1 {
+			t.Errorf("%s has %d boxes, want 1", path, n)
+		}
+		lacks(t, between(page, `id="repo-menu"`, "Not in the list?"), "Find", `type="search"`)
+	}
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	has(t, repo,
-		`id="repo-find" role="combobox"`,
-		`aria-controls="repo-menu"`,
-		`aria-activedescendant=""`,
-		`id="repo-opt-0"`,
-		`id="repo-opt-0-0"`,
-		`id="repo-opt-0-1"`)
+	has(t, repo, `id="repo-opt-0"`, `id="repo-opt-0-0"`, `id="repo-opt-0-1"`, `name="in" value="acme/app"`)
+
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, string(css), `@media (max-width: 1099px) { .find-words, .find-key { display: none; }`) // a magnifying glass on a phone
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant", "data-kept"} {
-		if !strings.Contains(string(js), want) {
-			t.Errorf("app.js lacks %s", want)
-		}
-	}
+	has(t, string(js), "ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant", `toLowerCase() !== "k"`, "e.metaKey", "e.ctrlKey", "isContentEditable")
 }
 
 // #5827: the switcher lists the organizations made with New organization

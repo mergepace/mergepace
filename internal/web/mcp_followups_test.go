@@ -185,7 +185,7 @@ func TestPlannerFollowUpsThroughTheConnector(t *testing.T) {
 // GET /api/v1/starts/{start_id} gives a planner start the same follow-ups
 // as the connector, only on Everything and only for a planner start; no
 // other role, no other planner level gets them (#2498). task_label is the
-// repository's own task label, only when planner_follow_up_tasks is on.
+// repository's own “Task label”, only when planner_follow_up_tasks is on.
 func TestPlannerFollowUpsThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	site, app, db, _ := startInfoApp(t)
@@ -244,7 +244,7 @@ func TestPlannerFollowUpsThroughTheAPI(t *testing.T) {
 	if got.Data.TaskLabel != "" {
 		t.Fatalf("task label given while planner_follow_up_tasks is off: %s", body)
 	}
-	// With planner_follow_up_tasks on: the repository's own task label.
+	// With planner_follow_up_tasks on: the repository's own “Task label”.
 	mu.Lock()
 	tasks = true
 	mu.Unlock()

@@ -203,12 +203,12 @@ const (
 	// number out of range counts as settings.MinReviewParallel.
 	ReviewParallel Setting = "review_parallel"
 	// MaxOpenTasks is "Most open tasks" per repository
-	// (Settings.MaxOpenTasks) and MaxWaiting "Most waiting workers" per
+	// (Settings.MaxOpenTasks) and MaxWaiting "Most agents waiting" per
 	// repository (Settings.MaxWaiting). Lower is stricter; a number out of
 	// range is refused, never read as looser.
 	MaxOpenTasks Setting = "max_open_tasks"
 	MaxWaiting   Setting = "max_waiting"
-	// MaxOpenPerFolder is "Most open pull requests per folder"
+	// MaxOpenPerFolder is "Open changes per folder"
 	// (Settings.MaxOpenPerFolder, pace.max_open_per_folder; #6451): how many
 	// open agent pull requests plus claims one folder may have before
 	// next_task hands out no more tasks there. Lower is stricter; a number
@@ -302,6 +302,9 @@ type Def struct {
 	// StricterWay is the stricter direction in words; empty when the setting
 	// has none, and then it can only be open or locked.
 	StricterWay string
+	// must says what the setting takes in one sentence, where its name and
+	// allowed don't read as one (Must).
+	must string
 	// zero is a value of the setting's Go type.
 	zero any
 	// ok, if set, checks a value of the right type further.
@@ -428,7 +431,7 @@ var defs = append([]Def{
 	{Setting: Label, Name: "Task label", Today: "Settings.Label", zero: "",
 		allowed: "text",
 		strict:  func(v any) error { return viaSettings(func(st *settings.Settings) { st.Label = v.(string) }) }},
-	{Setting: Agents, Name: "Agents at the same time", Today: "Settings.MinAgents, Settings.MaxAgents",
+	{Setting: Agents, Name: "Agents at once", Today: "Settings.MinAgents, Settings.MaxAgents",
 		allowed:     "the fewest and the most agents at the same time, both whole numbers, with the most no lower than the fewest",
 		StricterWay: "the most can only go down", zero: AgentRange{},
 		ok: func(v any) bool {
@@ -465,8 +468,8 @@ var defs = append([]Def{
 		refuse:  true,
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }},
 	lowerWins(MaxOpenTasks, "Most open tasks", "Settings.MaxOpenTasks", settings.MinMaxOpenTasks, settings.MaxMaxOpenTasks),
-	lowerWins(MaxWaiting, "Most waiting workers", "Settings.MaxWaiting", settings.MinMaxWaiting, settings.MaxMaxWaiting),
-	lowerWins(MaxOpenPerFolder, "Most open pull requests per folder", "Settings.MaxOpenPerFolder (pace.max_open_per_folder)", settings.MinMaxOpenPerFolder, settings.MaxMaxOpenPerFolder),
+	lowerWins(MaxWaiting, "Most agents waiting", "Settings.MaxWaiting", settings.MinMaxWaiting, settings.MaxMaxWaiting),
+	lowerWins(MaxOpenPerFolder, "Open changes per folder", "Settings.MaxOpenPerFolder (pace.max_open_per_folder)", settings.MinMaxOpenPerFolder, settings.MaxMaxOpenPerFolder),
 	{Setting: AimHours, Name: "Aim to merge within", Today: "Settings.TargetMergeHours", zero: float64(0),
 		allowed: fmt.Sprintf("a number of hours from %g to %d", settings.MinMergeHours, settings.MaxMergeHours),
 		ok: func(v any) bool {
@@ -475,14 +478,15 @@ var defs = append([]Def{
 		}},
 	{Setting: ClaimMinutes, Name: "Take a task back after", Today: "Settings.ClaimMinutes", zero: 0,
 		allowed: fmt.Sprintf("a whole number of minutes from %d to %d", settings.MinClaimMinutes, settings.MaxClaimMinutes),
+		must:    fmt.Sprintf("A claim lasts %d to %d minutes.", settings.MinClaimMinutes, settings.MaxClaimMinutes),
 		ok: func(v any) bool {
 			m := v.(int)
 			return m >= settings.MinClaimMinutes && m <= settings.MaxClaimMinutes
 		}},
-	{Setting: Instructions, Name: "What agents are told with each task", Today: "Settings.Instructions", zero: "",
+	{Setting: Instructions, Name: "What builders are told", Today: "Settings.Instructions", zero: "",
 		allowed: "text without hidden characters",
 		strict:  func(v any) error { return viaSettings(func(st *settings.Settings) { st.Instructions = v.(string) }) }},
-	{Setting: Merge, Name: "Merge rules", Today: "Settings.Merge without Reviewers, the brake (MaxPerHour, StopAfterBreak, FreshBase), ApprovalCarriesOver and AutoRevert",
+	{Setting: Merge, Name: "How careful", Today: "Settings.Merge without Reviewers, the brake (MaxPerHour, StopAfterBreak, FreshBase), ApprovalCarriesOver and AutoRevert",
 		allowed:     "the merge rules, as saved on the Merging page",
 		StricterWay: "decided with every stricter set above; the strictest decision wins", zero: mergerule.Policy{},
 		strict: func(v any) error { return v.(mergerule.Policy).Validate() }},
@@ -490,7 +494,7 @@ var defs = append([]Def{
 		allowed:     "a list of file patterns",
 		StricterWay: "more patterns: repositories can only add", zero: []string(nil),
 		combine: func(floor, v any) any { return addFolded(floor.([]string), v.([]string)) }},
-	{Setting: RiskyFoundOff, Name: "Found files not treated as risky", Today: "Settings.RiskyFoundOff",
+	{Setting: RiskyFoundOff, Name: "Found files that are not risky", Today: "Settings.RiskyFoundOff",
 		allowed:     "a short list of the files Mergepace found, written as shown",
 		StricterWay: "fewer files: repositories can only turn fewer off", zero: []string(nil),
 		ok: func(v any) bool { return settings.ValidFoundOff(v.([]string)) },
@@ -501,12 +505,12 @@ var defs = append([]Def{
 		// A "stricter" level that turns nothing off lets nothing be turned
 		// off below it.
 		unsetFloor: []string{}},
-	{Setting: Reviewers, Name: "Trusted reviewer accounts", Today: "Merge.Reviewers",
+	{Setting: Reviewers, Name: "Reviewers you trust", Today: "Merge.Reviewers",
 		allowed:     "a list of GitHub accounts",
 		StricterWay: "fewer accounts: repositories can only remove", zero: []string(nil),
 		combine:    func(floor, v any) any { return intersect(floor.([]string), v.([]string)) },
 		unsetFloor: []string{}},
-	{Setting: AgentDetection, Name: "Which pull requests come from agents", Today: "Agents.BranchPrefixes, Agents.Authors",
+	{Setting: AgentDetection, Name: "Which changes come from agents", Today: "Agents.BranchPrefixes, Agents.Authors",
 		allowed:     "a list of branch prefixes and a list of accounts",
 		StricterWay: "more prefixes and accounts: repositories can only add", zero: Detection{},
 		combine: func(floor, v any) any { return addDetection(floor.(Detection), v.(Detection)) },
@@ -515,7 +519,7 @@ var defs = append([]Def{
 			d := v.(Detection)
 			return viaSettings(func(st *settings.Settings) { st.AgentBranchPrefixes, st.AgentAuthors = d.BranchPrefixes, d.Authors })
 		}},
-	{Setting: Mode, Name: "Mode", Today: "Settings.Mode",
+	{Setting: Mode, Name: "Who merges", Today: "Settings.Mode",
 		allowed:     "watch_only, hand_out_work or full",
 		StricterWay: "Watch only, then Hand out work, then Full: repositories can only move towards Watch only", zero: "",
 		ok: func(v any) bool { return slices.Contains(settings.Modes, v.(string)) },
@@ -523,7 +527,7 @@ var defs = append([]Def{
 		// (fail closed), never as not set.
 		fix:     func(v any) any { return settings.CleanMode(v.(string)) },
 		combine: func(floor, v any) any { return settings.StricterMode(floor.(string), v.(string)) }},
-	{Setting: MaxPerHour, Name: "Merges per hour", Today: "Settings.Merge.MaxPerHour",
+	{Setting: MaxPerHour, Name: "Merges an hour", Today: "Settings.Merge.MaxPerHour",
 		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: fmt.Sprintf("a whole number from 1 to %d", mergerule.MaxMaxPerHour),
 		ok:      func(v any) bool { n := v.(int); return n >= 1 && n <= mergerule.MaxMaxPerHour },
@@ -536,7 +540,7 @@ var defs = append([]Def{
 		// 1"), and Level.Validate refuses it.
 		fix:     func(any) any { return 1 },
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }},
-	{Setting: StopAfterBreak, Name: "Stop after a bad merge", Today: "Settings.Merge.StopAfterBreak",
+	{Setting: StopAfterBreak, Name: "A merge breaks main", Today: "Settings.Merge.StopAfterBreak",
 		allowed:     "until_person, until_green or off",
 		StricterWay: "until a person resumes, then until main is green, then don't stop: repositories can only move towards until a person resumes", zero: "",
 		ok: func(v any) bool { return stopRank(v.(string)) >= 0 },
@@ -549,14 +553,14 @@ var defs = append([]Def{
 			}
 			return v
 		}},
-	{Setting: FreshBase, Name: "Wait for a fresh base before merging", Today: "Settings.Merge.FreshBase",
+	{Setting: FreshBase, Name: "Test again after main moved", Today: "Settings.Merge.FreshBase",
 		allowed:     "true or false",
 		StricterWay: "on: repositories can only turn it on", zero: false,
 		// Not set is on (mergerule.Policy.FreshBaseOn). A value that isn't
 		// true or false is refused: dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
-	{Setting: ApprovalCarriesOver, Name: "An approval counts after main is merged in", Today: "Settings.Merge.ApprovalCarriesOver",
+	{Setting: ApprovalCarriesOver, Name: "After main is merged in", Today: "Settings.Merge.ApprovalCarriesOver",
 		allowed:     "true or false",
 		StricterWay: "off: repositories can only turn it off", zero: false,
 		// Not set is off (mergerule.Policy.CarryOn). A value that isn't
@@ -572,7 +576,7 @@ var defs = append([]Def{
 		// it as off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
-	{Setting: Train, Name: "Merge train", Today: "Settings.Train (merge.train)",
+	{Setting: Train, Name: "Merge changes together", Today: "Settings.Train (merge.train)",
 		allowed:     "auto or off",
 		StricterWay: "off, then auto: repositories can only turn it off", zero: "",
 		ok: func(v any) bool { return slices.Contains(trainLevels, v.(string)) },
@@ -580,14 +584,14 @@ var defs = append([]Def{
 		// config.Config.TrainOn reads it), never as not set.
 		fix:     func(v any) any { return cleanTrain(v.(string)) },
 		combine: func(floor, v any) any { return lowerRank(trainLevels, floor.(string), v.(string)) }},
-	{Setting: TrainSize, Name: "Most pull requests in a train", Today: "Settings.TrainSize (merge.train_size)", zero: 0,
+	{Setting: TrainSize, Name: "Most changes together", Today: "Settings.TrainSize (merge.train_size)", zero: 0,
 		allowed: fmt.Sprintf("a whole number from %d to %d", config.MinTrainSize, config.MaxTrainSize),
 		ok:      func(v any) bool { return config.TrainSizeError(v.(int)) == nil && v.(int) != 0 },
 		// 0 is "not set" in Settings.TrainSize: a level leaves the setting
 		// out instead. A number out of range is refused, as config counts
 		// the train off with it, never the level above's number.
 		refuse: true},
-	{Setting: TrainsAtOnce, Name: "Trains at once", Today: "Settings.TrainsAtOnce (merge.trains_at_once)",
+	{Setting: TrainsAtOnce, Name: "Groups tested at once", Today: "Settings.TrainsAtOnce (merge.trains_at_once)",
 		allowed:     fmt.Sprintf("auto or a whole number from 1 to %d", config.MaxTrainsAtOnce),
 		StricterWay: "fewer: repositories can only run fewer at once", zero: "",
 		ok: func(v any) bool { return slices.Contains(config.TrainsAtOnceValues, v.(string)) },
@@ -595,7 +599,7 @@ var defs = append([]Def{
 		// not set.
 		fix:     func(v any) any { return cleanTrainsAtOnce(v.(string)) },
 		combine: func(floor, v any) any { return lowerRank(config.TrainsAtOnceValues, floor.(string), v.(string)) }},
-	{Setting: TrustedStatuses, Name: "Trusted CI statuses", Today: "Settings.TrustedStatuses (ci.trusted_statuses)",
+	{Setting: TrustedStatuses, Name: "Test statuses you trust", Today: "Settings.TrustedStatuses (ci.trusted_statuses)",
 		allowed:     fmt.Sprintf("a list of at most %d statuses, each with its name and the account that posts it", config.MaxTrustedStatuses),
 		StricterWay: "fewer statuses: repositories can only remove", zero: []config.TrustedStatus(nil),
 		ok:  func(v any) bool { return config.TrustedStatusesError(v.([]config.TrustedStatus)) == nil },
@@ -608,7 +612,7 @@ var defs = append([]Def{
 		// A "stricter" level that trusts no status lets none be trusted
 		// below it.
 		unsetFloor: []config.TrustedStatus{}},
-	{Setting: PRChecklist, Name: "Pull request checklist", Today: "Settings.PRChecklist (pr_checklist)",
+	{Setting: PRChecklist, Name: "What comes with a change", Today: "Settings.PRChecklist (pr_checklist)",
 		allowed: fmt.Sprintf("the checklist's lines (enabled, tests, docs, change_note: true or false) and its file pattern lists (code_files, test_files, docs_files, change_note_files: at most %d patterns each)", prchecks.MaxPatterns),
 		zero:    prchecks.Settings{},
 		ok:      func(v any) bool { return v.(prchecks.Settings).Problem() == nil },
@@ -623,8 +627,8 @@ var defs = append([]Def{
 		}},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.PlannerLevel reads it), never as not set.
-	rankedDef(Planner, "Planner agent", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: repositories can only move towards off", config.PlannerLevels, config.CleanPlanner),
-	{Setting: PlannerSkipLimit, Name: "Planner skip limit", Today: "Settings.PlannerSkipLimit",
+	rankedDef(Planner, "Planner", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: repositories can only move towards off", config.PlannerLevels, config.CleanPlanner),
+	{Setting: PlannerSkipLimit, Name: "Skips before a task rests", Today: "Settings.PlannerSkipLimit",
 		StricterWay: "fewer skips: repositories can only lower it, and can't turn it off while a level above has it on", zero: 0,
 		allowed: fmt.Sprintf("a whole number of skips in 24 hours from %d (off) to %d", config.MinPlannerSkipLimit, config.MaxPlannerSkipLimit),
 		ok: func(v any) bool {
@@ -637,7 +641,7 @@ var defs = append([]Def{
 		unsetFloor: config.DefaultPlannerSkipLimit},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.ImproverLevel reads it), never as not set.
-	rankedDef(Improver, "Improver agent", "Settings.Improver", "off, daily or every_6h", "off, then once a day, then every 6 hours: repositories can only move towards off", config.ImproverLevels, config.CleanImprover),
+	rankedDef(Improver, "Improver", "Settings.Improver", "off, daily or every_6h", "off, then once a day, then every 6 hours: repositories can only move towards off", config.ImproverLevels, config.CleanImprover),
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.QALevel reads it), never as not set.
 	rankedDef(QA, "QA tester", "qa in the server's .mergepace.yml", "off, after_deploy or daily", "off, then after a deploy, then once a day: repositories can only move towards off", config.QALevels, config.CleanQA),
@@ -650,10 +654,10 @@ var defs = append([]Def{
 	rankedDef(Security, "Security check after merging", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: repositories can only move towards off", config.SecurityLevels, config.CleanSecurity),
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.TriageLevel reads it), never as not set.
-	rankedDef(Triage, "Triage agent", "triage in the server's .mergepace.yml", "off or on", "off, then on: repositories can only turn it off", config.TriageLevels, config.CleanTriage),
+	rankedDef(Triage, "Issue sorter", "triage in the server's .mergepace.yml", "off or on", "off, then on: repositories can only turn it off", config.TriageLevels, config.CleanTriage),
 	// A value Mergepace can't read counts as ask, the strictest (as
 	// config.Config.IdeasLevel reads it), never as not set.
-	rankedDef(Ideas, "Improvement ideas", "Settings.Ideas", "ask or decide", "ask, then decide: repositories can only move towards ask", config.IdeasLevels, config.CleanIdeas),
+	rankedDef(Ideas, "Who accepts ideas", "Settings.Ideas", "ask or decide", "ask, then decide: repositories can only move towards ask", config.IdeasLevels, config.CleanIdeas),
 	{Setting: StartBudget, Name: "Agent starts a day", Today: "Settings.DailyStarts (pace.daily_starts)",
 		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: "a whole number from 1 to " + wording.Thousands(settings.MaxDailyStarts),
@@ -665,25 +669,25 @@ var defs = append([]Def{
 		fix:     func(any) any { return 1 },
 		refuse:  true,
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }},
-	{Setting: StartsPaused, Name: "Starting agents paused", Today: "Settings.StartsPaused",
+	{Setting: StartsPaused, Name: "Pause new starts only", Today: "Settings.StartsPaused",
 		allowed:     "true or false",
 		StricterWay: "paused: repositories can only pause", zero: false,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) },
 		anyOn:   true},
-	{Setting: RepoFiles, Name: "Repository files", Today: "repo_files in the server's .mergepace.yml",
+	{Setting: RepoFiles, Name: "Files every repository should have", Today: "repo_files in the server's .mergepace.yml",
 		allowed:     "a list of repository file kinds, each set to required, recommended or off",
 		StricterWay: "required, then recommended, then off: repositories can only move towards required",
 		zero:        map[string]string(nil),
 		ok:          repoFilesOK, why: repoFilesWhy, fix: repoFilesFix, refuse: true,
 		layer: repoFilesLayer, combine: repoFilesCombine},
-	{Setting: OneAtATime, Name: "One pull request at a time", Today: "routing.one_at_a_time in the server's .mergepace.yml",
+	{Setting: OneAtATime, Name: "One change at a time", Today: "routing.one_at_a_time in the server's .mergepace.yml",
 		StricterWay: "more files: repositories can only add", zero: []string(nil),
 		allowed: fmt.Sprintf("a list of at most %d files or globs", config.MaxOneAtATime),
 		ok:      func(v any) bool { return config.OneAtATimeError(v.([]string)) == nil },
 		why:     func(v any) error { return config.OneAtATimeError(v.([]string)) },
 		refuse:  true,
 		combine: func(floor, v any) any { return addExact(floor.([]string), v.([]string)) }},
-	{Setting: FoldersFirst, Name: "Folders with nothing open first", Today: "routing.folders_first in the server's .mergepace.yml",
+	{Setting: FoldersFirst, Name: "Quiet folders first", Today: "routing.folders_first in the server's .mergepace.yml",
 		allowed:     "true or false",
 		StricterWay: "on: repositories can only turn it on", zero: false,
 		// Not set is on (config.Config.FoldersFirstOn). A value that isn't
@@ -734,7 +738,7 @@ var defs = append([]Def{
 // aboutCodeDef is AboutCode's Def: on or off, off the stricter. A value of
 // another type is refused rather than dropped for a looser one from above.
 func aboutCodeDef() Def {
-	d := rankedDef(AboutCode, "What agents know about your code", "prompts.about_code in the server's .mergepace.yml", "on or off",
+	d := rankedDef(AboutCode, "What Mergepace worked out", "prompts.about_code in the server's .mergepace.yml", "on or off",
 		"off, then on: repositories can only turn it off", config.AboutCodeChoices, config.CleanAboutCode)
 	d.refuse = true
 	return d
@@ -790,6 +794,15 @@ func stopRank(v string) int {
 
 // Defs lists every setting, in the order of the design's table.
 func Defs() []Def { return append([]Def(nil), defs...) }
+
+// Must says what the setting takes, for a person who gave it something else:
+// "Reviewers at once must be a whole number from 1 to 20."
+func (d Def) Must() string {
+	if d.must != "" {
+		return d.must
+	}
+	return d.Name + " must be " + d.allowed + "."
+}
 
 // Lookup finds a setting's description.
 func Lookup(s Setting) (Def, bool) {
@@ -877,15 +890,15 @@ func (l Level) Validate() error {
 		}
 		if e.IsSet() && d.why != nil && reflect.TypeOf(e.Value) == d.Type() {
 			if err := d.why(e.Value); err != nil {
-				return fmt.Errorf("The value of %s at %s can't be saved: %s", s, where(l.Ref), err.Error())
+				return fmt.Errorf("%s can't be saved: %s", d.Name, err.Error())
 			}
 		}
 		if e.IsSet() && !d.valid(e.Value) {
-			return fmt.Errorf("The value of %s at %s must be %s. Set it again.", s, where(l.Ref), d.allowed)
+			return errors.New(d.Must())
 		}
 		if e.IsSet() && d.strict != nil {
 			if err := d.strict(e.Value); err != nil {
-				return fmt.Errorf("The value of %s at %s can't be saved: %s Set it again.", s, where(l.Ref), err.Error())
+				return fmt.Errorf("%s can't be saved: %s Set it again.", d.Name, err.Error())
 			}
 		}
 	}

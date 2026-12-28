@@ -1062,6 +1062,9 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			if r.Home == "" {
 				r.Home = "/admin"
 			}
+			if strings.HasSuffix(it.Link, notify.OperatorOrgsPath) {
+				r.Label = "See the workspaces"
+			}
 		case notify.KindReportAnswer:
 			// Names no repository: its button opens the person's report.
 			r.Home, r.Label = it.Link, "Read the answer"

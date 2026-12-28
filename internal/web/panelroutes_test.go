@@ -71,7 +71,8 @@ func (p *panelSite) open(id string) string {
 
 var (
 	panelFormRe  = regexp.MustCompile(`(?s)<form class="mp-panel-form".*?</form>`)
-	panelInputRe = regexp.MustCompile(`<input type="(hidden|radio|text|number)" name="([^"]+)" value="([^"]*)"([^>]*)>`)
+	panelInputRe = regexp.MustCompile(`<input type="(hidden|radio|checkbox|text|number)" name="([^"]+)" value="([^"]*)"([^>]*)>`)
+	panelListRe  = regexp.MustCompile(`(?s)<select name="([^"]+)"([^>]*)>.*?<option value="([^"]*)" selected>`)
 	panelAreaRe  = regexp.MustCompile(`(?s)<textarea name="([^"]+)"([^>]*)>(.*?)</textarea>`)
 	panelUndoRe  = regexp.MustCompile(`name="undo" value="([^"]*)"`)
 	looserFormRe = regexp.MustCompile(`(?s)<div class="ui-looser".*?</form>`)
@@ -82,12 +83,16 @@ func panelForm(panel string) url.Values {
 	form := url.Values{}
 	block := panelFormRe.FindString(panel)
 	for _, m := range panelInputRe.FindAllStringSubmatch(block, -1) {
-		if strings.Contains(m[4], "disabled") || m[1] == "radio" && !strings.Contains(m[4], "checked") {
+		if strings.Contains(m[4], "disabled") || (m[1] == "radio" || m[1] == "checkbox") && !strings.Contains(m[4], "checked") {
+			continue
+		}
+		if m[1] == "checkbox" {
+			form.Add(m[2], m[3])
 			continue
 		}
 		form.Set(m[2], m[3])
 	}
-	for _, m := range panelAreaRe.FindAllStringSubmatch(block, -1) {
+	for _, m := range slices.Concat(panelAreaRe.FindAllStringSubmatch(block, -1), panelListRe.FindAllStringSubmatch(block, -1)) {
 		if !strings.Contains(m[2], "disabled") {
 			form.Set(m[1], m[3])
 		}

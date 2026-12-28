@@ -125,7 +125,7 @@ func TestMovePreviewTrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: merge train was "off" (from workspace fabrikam), now "auto" (from workspace contoso).`
+	want := `Looser: “Merge changes together” was "off" (from workspace fabrikam), now "auto" (from workspace contoso).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}

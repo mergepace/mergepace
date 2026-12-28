@@ -158,6 +158,8 @@ const (
 	// PageCISecrets is where the repository's CI secrets are added (the
 	// agent's own key for a CI launcher).
 	PageCISecrets Page = "ci_secrets"
+	// PageAccess is where a person is given access to the repository.
+	PageAccess Page = "access"
 )
 
 // Pages is a Permissions (or a host's web pages, for a server without an

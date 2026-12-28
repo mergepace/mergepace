@@ -45,6 +45,13 @@ Today shows a card with who paused, when it ends, and how many pull
 requests and tasks wait. The other tabs show "Paused by <person> since
 <time>. Nothing merges or starts."
 
+**Needs you** has one line for the whole pause, such as "Paused: 14 changes
+wait", with **Resume** for an admin. It counts as one on the bell, on Home, in
+the repository menu and in the digest. A pull request that waits for something
+else too, such as changes someone asked for, keeps its own line. The menu and
+Home say **Paused** for the repository, unless tests fail on main: that comes
+first.
+
 ## Resume, or change when it ends
 
 Only the repository's admins can resume or change when a pause ends: they
@@ -97,7 +104,9 @@ pause one launcher.
 
 While starts are paused, **Pause new starts only** says **Yes** (**Agents › Agents at once**, under
 **Changed less often**). An admin picks **No** there to turn starts back on (or calls
-`POST /api/v1/launchers/resume-all`).
+`POST /api/v1/launchers/resume-all`). The menu and Home say **Starts paused**,
+and **Needs you** has one line for the changes that wait for a reviewer, with
+**Resume starts** for an admin.
 
 Things a pause does not stop:
 

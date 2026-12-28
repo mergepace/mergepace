@@ -423,6 +423,52 @@ func issueRef(task string) bool {
 	return true
 }
 
+// groupPaused makes one item of everything in out that waits only for f's
+// pause, where the first of them stood: 14 approved pull requests in a
+// paused repository are one thing to do. Those are the items whose whole fix
+// is to resume; one with another way out ("Or fix it yourself") keeps its own.
+func groupPaused(out []Item, f Facts, ago func(time.Time) string) []Item {
+	resume := resumeFix(f.Paused)
+	first, oldest, newWork := -1, time.Time{}, false
+	var pulls, kept []Item
+	for _, it := range out {
+		if resume == "" || it.Fix != resume {
+			kept = append(kept, it)
+			continue
+		}
+		if first < 0 {
+			first = len(kept)
+		}
+		if oldest.IsZero() || it.Since.Before(oldest) {
+			oldest = it.Since
+		}
+		if strings.HasPrefix(it.Ref, "PR #") {
+			pulls = append(pulls, it)
+		} else {
+			newWork = true
+		}
+	}
+	if first < 0 {
+		return out
+	}
+	slices.SortStableFunc(pulls, func(a, b Item) int { return a.Since.Compare(b.Since) })
+	g := Item{Kind: PausedWork, Ref: f.Repo, Since: oldest, Fix: resume}
+	what := strings.TrimSuffix(pausedWords(f.Paused), ".")
+	what = strings.ToUpper(what[:1]) + what[1:]
+	if n := len(pulls); n > 0 {
+		g.Why = fmt.Sprintf("%s, so %d %s, the oldest for %s.", what, n, wording.Plural(n, "pull request waits", "pull requests wait"), ago(pulls[0].Since))
+		for _, p := range pulls {
+			g.Refs = append(g.Refs, p.Ref)
+		}
+		if newWork {
+			g.Why += " New work waits too."
+		}
+	} else {
+		g.Why = what + ", so no agent starts new work."
+	}
+	return slices.Insert(kept, first, g)
+}
+
 // pausedWords says which pause p (PauseAll or PauseStarts) holds the
 // starts, as the end of a sentence.
 func pausedWords(p string) string {

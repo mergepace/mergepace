@@ -53,9 +53,14 @@ func (n Names) Find(q string, may func(Feature) bool) []Feature {
 	for i, w := range asked {
 		asked[i] = list.meant(w)
 	}
-	worth := make([]float64, len(asked))
+	// Words no feature has say the search may be about something else: one word
+	// found in passing (a feature's line or a choice), or one found while most
+	// aren't known, is then a guess, and a guess is worse than none.
+	unknown, worth := 0, make([]float64, len(asked))
 	for i, w := range asked {
-		worth[i] = list.worth(w)
+		if worth[i] = list.worth(w); worth[i] == 0 {
+			unknown++
+		}
 	}
 	type hit struct {
 		f     Feature
@@ -66,9 +71,17 @@ func (n Names) Find(q string, may func(Feature) bool) []Feature {
 		if may != nil && !may(e.f) {
 			continue
 		}
-		score := 0.0
+		score, has, best := 0.0, 0, 0.0
 		for i, w := range asked {
-			score += worth[i] * e.match(w)
+			m := e.match(w)
+			score += worth[i] * m
+			best = max(best, m)
+			if m > 0 {
+				has++
+			}
+		}
+		if has == 1 && (best < inWords && unknown > 0 || unknown > 1 && 2*unknown > len(asked)) {
+			continue
 		}
 		score *= 1 + nameBonus*e.named(asked)
 		if e.f.Of != "" || e.f.Each {

@@ -114,6 +114,11 @@ type Row struct {
 	// before it ("Keep it" beside "Open").
 	Action *Action
 	Also   []*Action
+	// Answers are the answers to a question the row asks, in their order and
+	// before any other button; the recommended one is filled (Primary).
+	Answers []*Action
+	// Whole is all of a title that was cut short.
+	Whole string
 	// Extra is more of the row's own content under its line (a card of
 	// tabs, text to copy), HTML built by the page's own template.
 	Extra template.HTML
@@ -193,6 +198,8 @@ type Choice struct {
 type Choices struct {
 	Name, Label string
 	Items       []Choice
+	// Why says what is wrong with the choice sent, under the cards.
+	Why string
 	// Other is a value to type instead of the ones offered (another number),
 	// drawn under the cards by a panel.
 	Other *PanelField
@@ -229,8 +236,10 @@ type Looser struct {
 	// Title is the line over the lines; empty, it is "Looser:" (Heading).
 	Title string
 	Lines []string
-	Use   *Action
-	Keep  *Action
+	// Fix is the way out that the question offers first, when it has one.
+	Fix  *Action
+	Use  *Action
+	Keep *Action
 }
 
 // Heading is the line over the lines: Title, or "Looser:" when the lines

@@ -204,7 +204,7 @@ func TestHeldAllowedStartSettings(t *testing.T) {
 		"follow budget":   {store.Change{Setting: levels.StartBudget, Op: store.UseParent}, ""},
 		"budget too high": {store.Change{Setting: levels.StartBudget, Op: store.SetValue, Value: settings.MaxDailyStarts + 1}, "must be a whole number from 1 to"},
 		"reviewers":       {store.Change{Setting: levels.ReviewParallel, Op: store.SetValue, Value: 1}, "Reviewers at once is locked by the workspace"},
-		"un-pause":        {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: false}, "Starting agents paused is locked by the workspace"},
+		"un-pause":        {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: false}, "Pause new starts only is locked by the workspace"},
 		"pause":           {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: true}, ""},
 	} {
 		err := heldAllowed(chain, server, []store.Change{tc.c})

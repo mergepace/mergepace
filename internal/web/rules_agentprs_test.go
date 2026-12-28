@@ -14,9 +14,9 @@ func answerNameOf(p mergerule.Policy) string { n, _ := answerOf(p); return n }
 
 // undoPerHourLine is the "Looser:" line of undoPerHourSite's undo: the
 // words a normal save of the same value shows (#4516).
-const undoPerHourLine = "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from workspace acme)."
+const undoPerHourLine = "Looser: “Merges an hour” was 2 an hour (from this repository), now 5 an hour (from workspace acme)."
 
-// perHourOwn is the repository's own merges per hour, or nil.
+// perHourOwn is the repository's own “Merges an hour”, or nil.
 func perHourOwn(hl *histLevels) any {
 	hl.fakeLevels.mu.Lock()
 	defer hl.fakeLevels.mu.Unlock()

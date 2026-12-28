@@ -33,10 +33,6 @@ a { color: var(--accent); }
   .top .menu-wrap { position: static; }
   .top .menu, .top .menu-right { left: 16px; right: 16px; width: auto; }
 }
-/* Below 900px Help and Report a problem live in the account menu, so the bar stays one row. */
-.narrow-only { display: list-item; }
-@media (min-width: 900px) { .narrow-only { display: none; } }
-@media (max-width: 899px) { .top .wide-only { display: none; } }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; color: var(--fg); text-decoration: none; }
 .spacer { flex: 1; }
 /* The repository's tabs sit in the top bar (#4135); the picked one is tinted. Under 600px they take a row of their own and scroll inside it. */
@@ -90,9 +86,15 @@ nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page
 .menu form > .menu-find { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-size: 14px; font-weight: 600; }
 .menu form > .menu-find > input { width: 100%; margin: 0; font-weight: 400; min-height: 44px; }
 .menu-group li a { padding-top: 4px; padding-bottom: 4px; }
-/* The picker says it finds too, where there is room beside the name and the tabs. */
-.repo-find-word { margin-left: auto; padding-left: 8px; color: var(--on-pine-muted); }
-@media (min-width: 600px) and (max-width: 1099px) { .repo-find-word { display: none; } }
+/* Find in the bar: a box that says what it finds and its key; "Find" and the key where the tabs leave less room; a magnifying glass below 1100px. */
+.top > .find-wrap { flex: 0 1 auto; min-width: 44px; }
+.find-button { width: 100%; }
+.find-button svg { flex: none; }
+.find-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.find-key { flex: none; margin-left: 4px; padding: 0 6px; border: 1px solid var(--on-pine-muted); border-radius: 4px; font: inherit; font-size: 12px; line-height: 20px; color: var(--on-pine-muted); }
+.find-key::before { content: attr(data-key); } /* drawn, so the button's name still holds all of its text */
+@media (max-width: 1439px) { .find-what { display: none; } }
+@media (max-width: 1099px) { .find-words, .find-key { display: none; } .find-button { width: 44px; justify-content: center; padding: 0; } }
 .who-box { padding: 4px 10px 10px; border-bottom: 1px solid var(--line); }
 .who-name { font-size: 15px; font-weight: 600; }
 main { max-width: 1120px; margin: 0 auto; padding: 1.5rem; flex: 1 0 auto; width: 100%; box-sizing: border-box; }
@@ -329,7 +331,7 @@ body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }
 body.plain .github:hover { color: var(--ink-fg); }
-body.plain.signin .button.host { margin-top: 12px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px; font-size: 16px; } /* another code host: the same size, not the main one */
+body.plain.signin .button.host { margin-top: 20px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px; font-size: 16px; } /* another code host: the same size, not the main one */
 /* Sign in with "What happens next" beside it; under the buttons on a phone. */
 body.plain.signin main:has(.next-steps) { max-width: 860px; }
 body.plain.signin .signin-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5, 24px); }
@@ -338,6 +340,7 @@ body.plain.signin .next-steps { margin-top: 24px; }
 body.plain.signin .next-steps h2 { margin-top: 0; }
 body.plain.signin .next-steps ol { padding-left: 20px; }
 body.plain.signin .host-note { margin: 6px 0 0; }
+body.plain.signin .host-early { margin: 16px 0 0; }
 body.plain.signin form { margin: 0; }
 body.plain.signin label { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; font-weight: 600; }
 body.plain.signin input { min-height: 48px; padding: 0 12px; }
@@ -887,7 +890,8 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
   .top.appbar:has(.account-button) { flex-wrap: nowrap; }
   .appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }
   .appbar > .spacer { flex: 0 0 0; }
-  .appbar .needs-pill { white-space: nowrap; }
+  .appbar .needs-pill { white-space: nowrap; padding: 0 var(--sp-2); }
+  .top.appbar { gap: var(--sp-1); } /* the logo, the picker, Find, the pill and the account fit at 360 px */
   .phone-only { display: list-item; }
 }
 .appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--on-pine); font-weight: 600; }
@@ -1285,6 +1289,13 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-panel-field :is(input:not([type="checkbox"]), textarea, select) { width: 100%; min-height: 44px; font-size: var(--fs-md); }
 fieldset.mp-panel-field { border: 0; padding: 0; min-width: 0; }
 .mp-panel-field legend { padding: 0; }
+.mp-panel :is(.mp-panel-field, .mp-panel-ask) > .error { display: block; }
+.mp-days { display: flex; flex-wrap: wrap; }
+.mp-days > :is(legend, .error) { flex: 1 0 100%; }
+.mp-panel-field.mp-days > .mp-day { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 var(--sp-2); border: 1px solid var(--ctl); border-radius: var(--r-md); background: var(--card); cursor: pointer; }
+.mp-panel-field.mp-days > .mp-day > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mp-day:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.mp-day:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mp-panel-field label.inline { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; overflow-wrap: anywhere; }
 .mp-panel-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
 .mp-panel-rare { margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4); }

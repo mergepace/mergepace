@@ -45,9 +45,14 @@ At its top are these tabs: **Home**, **Defaults** (what every repository
 starts with), **People** and **Workspace**. A workspace with fewer than two repositories
 shows no **Defaults** tab.
 
-The **Switch** menu in the header lists the same workspaces and repositories
-from every page, the workspace you are in first. Type part of a name to find
-one.
+The repository's name in the header (**Switch**, on pages about no repository)
+lists the same workspaces and repositories from every page, the workspace you
+are in first.
+
+**Find**, beside it, finds a setting, a task, a person, a repository or a
+workspace by the words you use for it. Press it, or **Ctrl K** (**⌘ K** on a
+Mac), from any page. The arrow keys go through the answers, Enter opens one and
+Escape takes you back to where you were. On a phone it is the magnifying glass.
 
 ## Make a workspace
 

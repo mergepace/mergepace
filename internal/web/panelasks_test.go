@@ -165,7 +165,7 @@ var panelAsks = []struct {
 
 // askedElsewhere are the questions the table can't change on this test site.
 var askedElsewhere = map[string]string{
-	"sources.builtin": "needs the database's own list", "quiet_hours.start": "part of quiet_hours", "quiet_hours.end": "part of quiet_hours", "quiet_hours.days": "part of quiet_hours",
+	"sources.builtin": "needs the database's own list", "quiet_hours.start": "part of quiet_hours", "quiet_hours.end": "part of quiet_hours", "quiet_hours.days": "part of quiet_hours", "quiet_hours.zone": "part of quiet_hours",
 	"recovery.helper": "one choice here", "app_errors.helper_sees": "TestPanelKeepsTheNarrowRules", "risky_found_off": "TestPanelKeepsTheNarrowRules", "ci.trusted_statuses": "TestPanelTrustedStatusNeedsItsAccount", "kinds": "TestReviewersForSomeFiles",
 }
 

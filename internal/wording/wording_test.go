@@ -120,3 +120,28 @@ func TestShortSHA(t *testing.T) {
 		}
 	}
 }
+
+// AtWord cuts at the end of a word and never inside a character.
+func TestAtWord(t *testing.T) {
+	t.Parallel()
+	family := "👨\u200d👩\u200d👧"
+	for _, c := range []struct {
+		in   string
+		most int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"one  two\n three", 20, "one two three"},
+		{"exactly ten", 11, "exactly ten"},
+		{"move the files, then freeze", 16, "move the files…"},
+		{"move the files, then freeze", 12, "move the…"},
+		{"a " + strings.Repeat("x", 30), 10, "a xxxxxxx…"},
+		{strings.Repeat("字", 12), 10, strings.Repeat("字", 9) + "…"},
+		{strings.Repeat("e\u0301", 8), 8, strings.Repeat("e\u0301", 3) + "…"},
+		{"aaaaaa" + family + "bbbb", 10, "aaaaaa…"},
+	} {
+		if got := AtWord(c.in, c.most); got != c.want {
+			t.Errorf("%q in %d: %q, want %q", c.in, c.most, got, c.want)
+		}
+	}
+}

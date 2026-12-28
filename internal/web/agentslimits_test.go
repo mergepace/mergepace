@@ -15,7 +15,7 @@ import (
 )
 
 // limitsLevelsSite is the usage site with settings at levels on (a fake
-// store), so Longest run, Review rounds and Quiet hours can be saved.
+// store), so Longest run, Review rounds and Hours can be saved.
 func limitsLevelsSite(t *testing.T) (usageSite, *pageLevels) {
 	t.Helper()
 	return limitsLevelsSiteAs(t, "admin")
@@ -110,14 +110,14 @@ func TestMoreLimitsUndoFollowsLevelAbove(t *testing.T) {
 	}
 }
 
-// Quiet hours are picked, saved as hours per day, and more hours save at
+// Hours are picked, saved as hours per day, and more hours save at
 // once while fewer ask first; Remove and Undo put them back.
 func TestMoreLimitsQuietHoursPicked(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
 	pick := url.Values{"quiet_hours": {"set"}, "quiet_start": {"22"}, "quiet_end": {"6"}, "quiet_days": {"fri"}, "v": {u.limitsVersion()}}
 	code, b := u.postLimits(pick, true)
-	if code != http.StatusOK || !strings.Contains(b, "Saved: Quiet hours none → 22:00 to 06:00, Fri") {
+	if code != http.StatusOK || !strings.Contains(b, "Saved: Hours none → 22:00 to 06:00, Fri") {
 		t.Fatalf("pick: %d\n%s", code, b)
 	}
 	q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours)
@@ -518,7 +518,7 @@ func TestMoreLimitsWholeFormFromAnOldPageSavesNothing(t *testing.T) {
 	}
 }
 
-// Most open tasks and Most waiting workers are rows of More limits kept at
+// Most open tasks and Most agents waiting are rows of More limits kept at
 // levels: they show with their defaults, save at the repository's level,
 // refuse out-of-range numbers, ask "Looser:" when raised and honour locks
 // and "only stricter" from above.
@@ -526,7 +526,7 @@ func TestMoreLimitsOpenTasksAndWaitingWorkers(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
 	b := u.page()
-	for _, want := range []string{`name="max_open_tasks" value="1000"`, `name="max_waiting" value="100"`, "Most open tasks", "Most waiting workers"} {
+	for _, want := range []string{`name="max_open_tasks" value="1000"`, `name="max_waiting" value="100"`, "Most open tasks", "Most agents waiting"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("the fold doesn't have %q:\n%s", want, b)
 		}
@@ -540,7 +540,7 @@ func TestMoreLimitsOpenTasksAndWaitingWorkers(t *testing.T) {
 		savedAs string
 	}{
 		{"max_open_tasks", levels.MaxOpenTasks, "500", "2000", []string{"0", "10001", "many"}, "Most open tasks 1,000 tasks → 500 tasks"},
-		{"max_waiting", levels.MaxWaiting, "50", "200", []string{"0", "10001"}, "Most waiting workers 100 workers → 50 workers"},
+		{"max_waiting", levels.MaxWaiting, "50", "200", []string{"0", "10001"}, "Most agents waiting 100 workers → 50 workers"},
 	} {
 		for _, bad := range c.bad {
 			code, b := u.postLimits(url.Values{c.key: {bad}, "v": {u.limitsVersion()}}, true)

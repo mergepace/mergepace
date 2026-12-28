@@ -20,7 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// Rules for agents at levels, part 3 (#4949): the rules every agent is told
+// House rules at levels, part 3 (#4949): the rules every agent is told
 // stack the organization's and project's blocks between the server's and
 // the repository's own (docs/design/projects, "Rules for agents add up").
 

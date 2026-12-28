@@ -333,50 +333,54 @@ func TestDuration(t *testing.T) {
 	}
 }
 
-// #1517: while paused, a paused hold names which pause to resume, and the
-// pull requests the pause holds say the pause is why and point to Resume,
-// not to launchers, settings or the app's permissions.
+// #1574: while paused, everything that waits only for the pause is one item,
+// with the pull requests it holds and which pause to resume, never launchers,
+// settings or the app's permissions. What waits for something else keeps its
+// own item.
 func TestFindWhilePaused(t *testing.T) {
+	t.Parallel()
 	hold := HeldReason{Why: "Everything is paused in acme/app by octo.", Since: at(time.Hour), Code: string(dispatch.HoldPaused)}
-	mergeable := PR{Number: 15, HeadPushed: at(2 * time.Hour), Tests: TestsPassing, TestsSince: at(2 * time.Hour), Needs: NeedsNothing,
-		MergeAllowed: true, AllowedSince: at(time.Hour)}
+	mergeable := func(n int, since time.Duration) PR {
+		return PR{Number: n, HeadPushed: at(5 * time.Hour), Tests: TestsPassing, TestsSince: at(5 * time.Hour), Needs: NeedsNothing,
+			MergeAllowed: true, AllowedSince: at(since)}
+	}
+	asked := PR{Number: 7, HeadPushed: at(5 * time.Hour), ChangesAsked: at(4 * time.Hour), Tests: TestsPassing, TestsSince: at(5 * time.Hour)}
+	refused := mergeable(8, time.Hour)
+	refused.MergeFailed = at(time.Hour)
 	for _, c := range []struct {
-		paused, fix, reviewWhy string
-		mergeHeld              bool
+		name, paused string
+		prs          []PR
+		held         []HeldReason
+		want         Item
+		own          []string // the refs that keep their own item
 	}{
-		{PauseAll, ResumeFix, "everything is paused.", true},
-		{PauseStarts, ResumeStartsFix, "starting agents is paused.", false},
+		{"everything", PauseAll, []PR{notStarted(time.Hour), mergeable(15, 2*time.Hour), mergeable(16, 3*time.Hour), asked, refused}, []HeldReason{hold},
+			Item{Refs: []string{"PR #16", "PR #15", "PR #12"}, Fix: ResumeFix,
+				Why: "Everything is paused, so 3 pull requests wait, the oldest for 3 h. New work waits too."}, []string{"PR #7", "PR #8"}},
+		{"only starts", PauseStarts, []PR{notStarted(time.Hour), mergeable(15, 2*time.Hour)}, nil,
+			Item{Refs: []string{"PR #12"}, Fix: ResumeStartsFix, Why: "Starting agents is paused, so 1 pull request waits, the oldest for 1 h."}, []string{"PR #15"}},
+		{"no pull request", PauseAll, nil, []HeldReason{hold}, Item{Fix: ResumeFix, Why: "Everything is paused, so no agent starts new work."}, nil},
 	} {
-		got := Find(Facts{Now: now, Host: "Forge", Repo: "acme/app", Events: recent, LastAsked: now, Starting: true, Paused: c.paused,
-			PRs: []PR{notStarted(time.Hour), mergeable}, Held: []HeldReason{hold}})
-		byKind := map[string]Item{}
+		got := Find(Facts{Now: now, Host: "Forge", Repo: "acme/app", Events: recent, LastAsked: now, Starting: true, Paused: c.paused, PRs: c.prs, Held: c.held})
+		var own []string
+		n := 0
 		for _, it := range got {
-			byKind[it.Kind] = it
-		}
-		if h := byKind[Held]; h.Fix != c.fix {
-			t.Errorf("%s: held fix %q, want %q", c.paused, h.Fix, c.fix)
-		}
-		r := byKind[ReviewNotStarted]
-		if r.Fix != c.fix || r.Why != "Tests passed on PR #12 1 h ago, and no reviewer has been started for it: "+c.reviewWhy {
-			t.Errorf("%s: review_not_started %+v", c.paused, r)
-		}
-		m := byKind[ApprovedNotMerged]
-		switch {
-		case c.mergeHeld && (m.Fix != ResumeFix || !strings.Contains(m.Why, "everything is paused")):
-			t.Errorf("%s: approved_not_merged %+v", c.paused, m)
-		case !c.mergeHeld && m.Fix != fixFor(ApprovedNotMerged, "Forge"):
-			// Only starts are paused: merges go on, so the usual fix.
-			t.Errorf("%s: approved_not_merged %+v", c.paused, m)
-		}
-		for _, it := range got {
-			for _, bad := range []string{"Agents page", "permissions", "dispatcher's log"} {
-				if it.Kind != ApprovedNotMerged || c.mergeHeld {
-					if strings.Contains(it.Fix, bad) {
-						t.Errorf("%s: %s fix mentions %q: %q", c.paused, it.Kind, bad, it.Fix)
-					}
-				}
+			if it.Kind != PausedWork {
+				own = append(own, it.Ref)
+				continue
+			}
+			n++
+			if it.Ref != "acme/app" || it.Fix != c.want.Fix || it.Why != c.want.Why || !slices.Equal(it.Refs, c.want.Refs) {
+				t.Errorf("%s: %+v, want %+v", c.name, it, c.want)
 			}
 		}
+		slices.Sort(own)
+		if n != 1 || !slices.Equal(own, c.own) {
+			t.Errorf("%s: %d paused items and own items %q, want 1 and %q", c.name, n, own, c.own)
+		}
+	}
+	if got := Find(Facts{Now: now, Host: "Forge", Repo: "acme/app", Events: recent, LastAsked: now, Starting: true, Paused: PauseAll}); len(got) != 0 {
+		t.Errorf("a pause that holds nothing: %+v", got)
 	}
 }
 

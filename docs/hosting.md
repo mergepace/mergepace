@@ -930,6 +930,10 @@ hosts:
 - **`secret_env`** is the *name* of the environment variable that holds the
   OAuth app's secret. Never write the secret in the file: Mergepace refuses
   to start if you do.
+- **`early: true`** says that a host isn't open to everyone yet, for kinds that
+  sign in with an OAuth app (`gitlab`). The Sign in page then has no button for
+  it, only a line under the buttons for people who signed in with it before.
+  Not set, nothing changes.
 
 **The code host `GITHUB_API_URL` points at must be listed** (github.com when
 it isn't set), as a `github` host. If it isn't, Mergepace refuses to start and
@@ -1678,7 +1682,7 @@ account**). Only a person signed in on the
 
   | Cap | Default | What counts |
   |---|---|---|
-  | `new_orgs_per_day` | 10 on the hosted server (`MERGEPACE_HOSTED`), no cap otherwise | organizations that start using the server in one UTC day. A new organization is one with no repository recorded yet (one whose places were all freed still counts as known). Once the day's places are taken, a new organization is refused with "The beta is full today, try tomorrow." and gets nothing: its GitHub events are not handled and no agent is started for it. Organizations already in are never refused by it. The day starts at 00:00 UTC. Not allowed under `orgs:`; change it in the server's `.mergepace.yml` and restart the server |
+  | `new_orgs_per_day` | 10 on the hosted server (`MERGEPACE_HOSTED`), no cap otherwise | organizations that start using the server in one UTC day. A new organization is one with no repository recorded yet (one whose places were all freed still counts as known). Once the day's places are taken, a new organization is refused with "No more new workspaces today. Try again tomorrow." (and where to write when it can't wait, if `MERGEPACE_SUPPORT_URL` is set) and gets nothing: its GitHub events are not handled and no agent is started for it. Organizations already in are never refused by it. The server's operators who have signed in get one notification a day once the places are taken. The day starts at 00:00 UTC. Not allowed under `orgs:`; change it in the server's `.mergepace.yml` and restart the server |
   | `orgs_per_account` | 5 on the hosted server (`MERGEPACE_HOSTED`), no cap otherwise | organizations one person may make. Their next one is refused with "You have made 5 organizations, the most this server allows each person. Delete one you no longer use, or ask whoever runs this server for more."; deleting one makes room. The organizations Mergepace made itself for each GitHub organization or account don't count. Not allowed under `orgs:` |
 
   Most servers never need to change them. To change them, set them in the

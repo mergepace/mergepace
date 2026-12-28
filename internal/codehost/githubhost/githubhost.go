@@ -160,6 +160,8 @@ func (w Web) PageLink(p codehost.Page, repo string) (codehost.Link, bool) {
 		return codehost.Link{Text: "See what GitHub sent", URL: web + "/settings/apps"}, true
 	case codehost.PageCISecrets:
 		return codehost.Link{Text: "Open the Actions secrets on GitHub", URL: gh + "/settings/secrets/actions"}, true
+	case codehost.PageAccess:
+		return codehost.Link{Text: "Add someone on GitHub", URL: gh + "/settings/access"}, true
 	}
 	return codehost.Link{}, false
 }

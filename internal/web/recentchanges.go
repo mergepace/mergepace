@@ -10,14 +10,17 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -25,8 +28,12 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// recentChangesShown is how many changes the section lists.
-const recentChangesShown = 5
+// recentChangesShown is how many changes the section shows at first, and
+// recentChangesKept how many it holds with those under "See more".
+const (
+	recentChangesShown = 5
+	recentChangesKept  = 30
+)
 
 // recentChangesWait bounds the read, so the page never waits on it long.
 const recentChangesWait = 3 * time.Second
@@ -89,7 +96,7 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
 	var list []store.RecentChange
 	if err == nil {
-		list, err = rc.RecentChanges(ctx, levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}, recentChangesShown)
+		list, err = rc.RecentChanges(ctx, levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}, recentChangesKept)
 	}
 	if err != nil {
 		s.Log.Warn("rules: couldn't read recent changes", "repo", repo, "err", err)
@@ -113,11 +120,12 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 // eventChanges are the changes Recent changes lists from their
 // SettingChanged events rather than the settings history: waivers given
 // with Let it merge (#3741: which principle and which commit,
-// letMergeChange) and security findings dismissed (#5352: the finding's
-// severity and ID, never its text). Neither is a saved setting, so
-// neither has Restore: a newer commit is checked again by itself, and a
-// dismissed finding is gone.
-var eventChanges = []string{letMergeName, securityDismissedName}
+// letMergeChange), security findings dismissed (#5352: the finding's
+// severity and ID, never its text), and decisions recorded and struck
+// (#1586). None is a saved setting, so none has Restore: a newer commit is
+// checked again by itself, a dismissed finding is gone, and a decision is
+// struck or recorded on Knowledge.
+var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName}
 
 // withEventChanges adds to list the eventChanges of repo and its
 // connections' new addresses (addressChangeOf, #843): who, when and what,
@@ -174,11 +182,11 @@ func addressChangeOf(e events.Event) recentChange {
 	return line
 }
 
-// newestChanges is list newest first, cut to recentChangesShown.
+// newestChanges is list newest first, cut to recentChangesKept.
 func newestChanges(list []recentChange) []recentChange {
 	sort.SliceStable(list, func(i, j int) bool { return list[i].At.After(list[j].At) })
-	if len(list) > recentChangesShown {
-		list = list[:recentChangesShown]
+	if len(list) > recentChangesKept {
+		list = list[:recentChangesKept]
 	}
 	return list
 }
@@ -523,6 +531,9 @@ func recentChangeText(c store.RecentChange) string {
 		}
 		return t
 	}
+	if t := namedChanges(c.Before, c.After); t != "" {
+		return t
+	}
 	if c.Setting == levels.Mode || c.Setting == levels.StopAfterBreak || c.Setting == levels.Train {
 		return levelChangeText(c.Setting, c.Before) + " → " + levelChangeText(c.Setting, c.After)
 	}
@@ -536,6 +547,60 @@ func recentChangeText(c store.RecentChange) string {
 		return "changed"
 	}
 	return b + " → " + a
+}
+
+// namedChanges is a change of the house rules, or of the documents and
+// skills, by their titles: "added “No raw SQL”, removed “Old style”". ""
+// for any other setting, or when nothing it can name moved.
+func namedChanges(before, after any) string {
+	was, now := titled(before), titled(after)
+	var parts []string
+	say := func(word string, of, not []titledText) {
+		var names []string
+		for _, x := range of {
+			if x.title != "" && !slices.ContainsFunc(not, func(y titledText) bool { return x.title == y.title }) {
+				names = append(names, "“"+clipUndoText(x.title)+"”")
+			}
+		}
+		if more := len(names) - 2; more > 0 {
+			names = append(names[:2:2], strconv.Itoa(more)+" more")
+		}
+		if len(names) > 0 {
+			parts = append(parts, word+" "+strings.Join(names, ", "))
+		}
+	}
+	say("added", now, was)
+	say("removed", was, now)
+	var changed []titledText
+	for _, x := range now {
+		if i := slices.IndexFunc(was, func(y titledText) bool { return x.title == y.title }); i >= 0 && was[i].rest != x.rest {
+			changed = append(changed, x)
+		}
+	}
+	say("changed", changed, nil)
+	return strings.Join(parts, "; ")
+}
+
+// titledText is a rule or a document: its title, and the rest of it to tell
+// a change by.
+type titledText struct{ title, rest string }
+
+func titled(v any) (out []titledText) {
+	add := func(title string, v any) {
+		b, _ := json.Marshal(v)
+		out = append(out, titledText{strings.Join(strings.Fields(title), " "), string(b)})
+	}
+	switch list := v.(type) {
+	case []agentrules.Block:
+		for _, x := range list {
+			add(x.Title, x)
+		}
+	case []agentrules.Reference:
+		for _, x := range list {
+			add(cmp.Or(x.Title, x.Name), x)
+		}
+	}
+	return out
 }
 
 // recentValueText is a value in words; ok is false when it doesn't fit on

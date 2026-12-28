@@ -175,6 +175,10 @@ func (s *Server) changeLevelAllowed(ctx context.Context, w http.ResponseWriter, 
 		writeProblem(w, p.code, p.detail, p.ext)
 		return
 	}
+	var alone aloneSave
+	if d.Setting == levels.Merge {
+		alone = aloneLevel(ctx, s, r, c, ck.change, false)
+	}
 	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
 		if retry {
 			w.Header().Set("Retry-After", "60")
@@ -193,7 +197,7 @@ func (s *Server) changeLevelAllowed(ctx context.Context, w http.ResponseWriter, 
 	if done == "" {
 		done = "Saved."
 	}
-	out.Message = strings.Join(append([]string{done}, ck.notes...), " ")
+	out.Message = strings.Join(slices.DeleteFunc(append(append([]string{done}, ck.notes...), alone.Line, alone.Note), func(l string) bool { return l == "" }), " ")
 	out.Looser = ck.allLooser()
 	writeJSON(w, http.StatusOK, out)
 }

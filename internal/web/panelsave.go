@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -72,6 +73,9 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		}
 		switch {
 		case isHX(r):
+			if zone, ok := quiethours.ZoneNamed(r.PostForm.Get("quiet_hours.zone")); ok && res.Saved != "" {
+				r = r.WithContext(context.WithValue(r.Context(), hoursZoneKey{}, zone))
+			}
 			renderPanel(s, w, r, sp, f, res)
 		case res.Saved == "" && (code == http.StatusForbidden || code == http.StatusServiceUnavailable):
 			http.Error(w, res.Problem, code)
@@ -90,6 +94,10 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 	}
 }
 
+// hoursZoneKey holds the time zone hours were just saved in, so the panel
+// shows them as they were set, not on the browser's clock.
+type hoursZoneKey struct{}
+
 // panelSave is one press on f's panel, over the values in force.
 type panelSave struct {
 	*panelValues
@@ -100,6 +108,11 @@ type panelSave struct {
 	// also are the lines about what goes with a value given up and the panel
 	// doesn't show (panels.AlsoGoes).
 	also []string
+	// alone is what a save says first where nobody else can approve, and
+	// first that this is the first run's press, which asks it whatever the
+	// rules are now.
+	alone aloneSave
+	first bool
 }
 
 func refusedPanel(code int, problem string) (panels.Result, int) {
@@ -145,12 +158,14 @@ func (p *panelSave) run() (panels.Result, int) {
 	if set := levels.Setting(form.Get("lock_of")); set != "" {
 		return p.below(set)
 	}
-	changes, problem, wrong := panels.Changes(p.f, p, form)
-	switch {
-	case problem != "":
-		res, code := refusedPanel(http.StatusUnprocessableEntity, problem)
-		res.Posted, res.Wrong = form, wrong
-		return res, code
+	changes, wrongs := panels.Changes(p.f, p, form)
+	for _, ch := range changes {
+		if why := p.refusedValue(ch); why != "" {
+			wrongs = append(wrongs, panels.Wrong{Key: ch.Key, Text: why})
+		}
+	}
+	if len(wrongs) > 0 {
+		return panels.Result{Problem: "Nothing was saved. What to fix is marked below.", Wrongs: wrongs, Posted: form}, http.StatusUnprocessableEntity
 	}
 	job, why, code := p.jobFor(form, changes)
 	if code != 0 {
@@ -190,10 +205,32 @@ func (p *panelSave) run() (panels.Result, int) {
 		said += ". " + connName(job.was) + " runs it"
 	}
 	res, code := p.save(changes, said)
+	if code == http.StatusUnprocessableEntity && res.Posted == nil {
+		res.Posted = form // what was typed stays
+	}
 	if res.Saved != "" && form.Get(panels.TurnField) == "off" {
 		res.Note = p.jobStays()
 	}
+	if res.Saved != "" && p.alone.Note != "" {
+		res.Note = strings.TrimSpace(res.Note + " " + p.alone.Note)
+	}
 	return res, code
+}
+
+// refusedValue says why a change's new value can't be its setting's at all,
+// whoever sets it: out of its range. "" when it can.
+func (p *panelSave) refusedValue(ch panels.Change) string {
+	if _, gone := ch.Value.(panels.Unset); gone || ch.Setting == "" {
+		return ""
+	}
+	ref := levels.Ref{Kind: levels.Repo, Name: p.sp.repo}
+	if p.c != nil {
+		ref = p.c.ref
+	}
+	if err := (levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{ch.Setting: {Value: ch.Value}}}).Validate(); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // below answers the press about set that isn't a question of the panel:
@@ -247,7 +284,29 @@ func (p *panelSave) save(changes []panels.Change, said string) (panels.Result, i
 		}
 		cks, lines = append(cks, more...), addLines(lines, l)
 	}
+	if p.alone = p.aloneAfter(cks, kept); p.alone.Line != "" {
+		p.also, lines = append(p.also, p.alone.Line), append(lines, p.alone.Line)
+	}
 	return p.commit(cks, kept, lines, asked, said)
+}
+
+// aloneAfter is what to say about the merge rules cks and kept leave in force
+// where nobody else can approve; nothing when they don't touch the rules,
+// except on the first run.
+func (p *panelSave) aloneAfter(cks []*checkedChange, kept []panels.Change) aloneSave {
+	for _, ck := range cks {
+		if ck.change.Setting == levels.Merge {
+			return aloneLevel(p.ctx, p.s, p.r, p.c, ck.change, p.first)
+		}
+	}
+	if p.sp.repo == "" || !p.first && !slices.ContainsFunc(kept, func(ch panels.Change) bool { return ch.Setting == levels.Merge }) {
+		return aloneSave{}
+	}
+	rules, _ := p.Value(string(levels.Merge)).V.(mergerule.Policy)
+	if next, problem := p.edited(p.st, kept); problem == "" && slices.ContainsFunc(kept, func(ch panels.Change) bool { return ch.Setting == levels.Merge }) {
+		rules = next.Apply(p.base).Merge
+	}
+	return aloneIn(p.ctx, p.s, p.sp.repo, rules, p.first)
 }
 
 // commit asks about lines first, for exactly what asked says, then saves cks
@@ -271,6 +330,9 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			res := panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}
 			if !slices.ContainsFunc(lines, func(l string) bool { return !slices.Contains(p.also, l) }) {
 				res.AskTitle = "Nothing is saved yet:"
+			}
+			if p.alone.Line != "" {
+				res.UseLabel, res.Fix = saveAnyway, p.alone.Fix
 			}
 			return res, http.StatusOK
 		}

@@ -138,7 +138,7 @@ func TestProposalApplyStricterSetting(t *testing.T) {
 	body := live()
 	waiting, _, _ := strings.Cut(body[strings.Index(body, `id="waiting"`):], "</section>")
 	for _, want := range []string{
-		"Proposed: “Fewer merges an hour”", "Set Merges per hour to 2 an hour.",
+		"Proposed: “Fewer merges an hour”", "Set Merges an hour to 2 an hour.",
 		"Why, as the improver wrote it: Seen <b>3 times</b> https://evil.example",
 		`action="` + applyPath(p.ID) + `"`, `action="` + skipPath(p.ID) + `"`, ">Apply</button>", ">Skip</button>",
 	} {
@@ -150,7 +150,7 @@ func TestProposalApplyStricterSetting(t *testing.T) {
 		t.Errorf("the why acts as a link, or an admin is told to ask one:\n%s", waiting)
 	}
 	code, out := press(applyPath(p.ID), nil)
-	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges per hour: 30 an hour → 2 an hour") ||
+	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 2 an hour") ||
 		!strings.Contains(out, `action="/r/acme/app/rules/undo"`) || !strings.Contains(out, `name="setting" value="merge.max_per_hour"`) {
 		t.Fatalf("apply answered %d:\n%s", code, out)
 	}
@@ -177,7 +177,7 @@ func TestProposalLooserAsksFirst(t *testing.T) {
 	app, press, _, mem, fl := proposalsSite(t, "admin")
 	p := propose(t, app, "More merges an hour", proposals.Change{Kind: proposals.KindSetting, Setting: levels.MaxPerHour, Value: 60})
 	if !p.Looser {
-		t.Fatalf("raising merges per hour isn't marked looser: %+v", p)
+		t.Fatalf("raising merges an hour isn't marked looser: %+v", p)
 	}
 	for _, confirm := range []string{"", "not-the-lines"} {
 		code, out := press(applyPath(p.ID), url.Values{"confirm": {confirm}})
@@ -198,7 +198,7 @@ func TestProposalLooserAsksFirst(t *testing.T) {
 		t.Fatalf("no confirmation to send back:\n%s", out)
 	}
 	code, out := press(applyPath(p.ID), url.Values{"confirm": {m[1]}})
-	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges per hour: 30 an hour → 60 an hour") {
+	if code != http.StatusOK || !strings.Contains(out, "Saved: Merges an hour: 30 an hour → 60 an hour") {
 		t.Fatalf("Use it answered %d:\n%s", code, out)
 	}
 	if got := settingSaves(fl, levels.MaxPerHour); len(got) != 1 || got[0] != 60 {

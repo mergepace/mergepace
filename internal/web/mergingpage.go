@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -245,6 +246,99 @@ func linesInForce(ctx context.Context, s *Server, repo string, p mergerule.Polic
 func nobodyElse(ctx context.Context, s *Server, repo string, p mergerule.Policy) (nobody, known bool) {
 	n, ok := s.approversForRules(ctx, repo, p.Reviewers)
 	return ok && n == 0, ok
+}
+
+// aloneSave is what to say before rules are saved that need a person for every
+// change, where nobody but whoever opens one can approve it.
+type aloneSave struct {
+	// Line is asked before the save, with Fix, the way out; "" asks nothing.
+	Line string
+	Fix  *ui.Action
+	// Note is said after it: who can approve can't be read.
+	Note string
+}
+
+// aloneIn is aloneSave for repo and the rules next. Rules there that already
+// need a person for everything ask nothing, unless always.
+func aloneIn(ctx context.Context, s *Server, repo string, next mergerule.Policy, always bool) aloneSave {
+	if !merging.NeedsPeople(next) {
+		return aloneSave{}
+	}
+	now, err := s.policyChecked(ctx, repo)
+	if settingsStop(err) {
+		return aloneSave{Note: merging.WhoUnread(hostName)}
+	}
+	if merging.NeedsPeople(now) && !always {
+		return aloneSave{}
+	}
+	switch nobody, known := nobodyElse(ctx, s, repo, now); {
+	case !known:
+		return aloneSave{Note: merging.WhoUnread(hostName)}
+	case nobody:
+		return aloneSave{Line: merging.NobodyElse(next), Fix: addSomeone(s, repo)}
+	}
+	return aloneSave{}
+}
+
+// saveAnyway is the yes to aloneSave's line.
+const saveAnyway = "Save anyway"
+
+// aloneLive is how many of a workspace's repositories aloneBelow asks the code
+// host about; the others count with what is kept.
+const aloneLive = 10
+
+// aloneBelow is aloneSave for a workspace's rules next: the repositories that
+// follow them, of those the person can see.
+func aloneBelow(ctx context.Context, s *Server, r *http.Request, c *levelCall, next mergerule.Policy) aloneSave {
+	if !merging.NeedsPeople(next) {
+		return aloneSave{}
+	}
+	var alone, unread []string
+	for i, repo := range s.orgPageRepos(ctx, r, c) {
+		look := ctx
+		if i >= aloneLive {
+			look = withKeptHost(ctx)
+		}
+		lv, err := s.readLevels(look, repo, s.readRepoID(look, repo))
+		if err != nil || lv == nil || lv.eff.Get(levels.Merge).From.Kind == levels.Repo {
+			continue // not in use yet, or with rules of its own
+		}
+		switch a := aloneIn(look, s, repo, next, false); {
+		case a.Line != "":
+			alone = append(alone, repo)
+		case a.Note != "":
+			unread = append(unread, repo)
+		}
+	}
+	var out aloneSave
+	if len(alone) > 0 {
+		out.Line, out.Fix = merging.NobodyElse(next, alone...), addSomeone(s, alone[0])
+	}
+	if len(unread) > 0 {
+		out.Note = merging.WhoUnread(hostName, unread...)
+	}
+	return out
+}
+
+// aloneLevel is aloneSave for change, a change of the merge rules at c's level.
+func aloneLevel(ctx context.Context, s *Server, r *http.Request, c *levelCall, change store.Change, always bool) aloneSave {
+	d, _ := levels.Lookup(levels.Merge)
+	after, ok := chainWith(c, d, change)
+	server, _ := s.serverLevel()
+	eff, err := levels.Resolve(after, server)
+	if !ok || err != nil {
+		return aloneSave{}
+	}
+	next, _ := eff.Get(levels.Merge).Value.(mergerule.Policy)
+	if c.ref.Kind == levels.Repo {
+		return aloneIn(ctx, s, c.repo, next, always)
+	}
+	return aloneBelow(ctx, s, r, c, next)
+}
+
+// addSomeone leads to where a person gets access to repo.
+func addSomeone(s *Server, repo string) *ui.Action {
+	return &ui.Action{Label: "Add someone", Aria: "Add someone to " + repo + " on " + hostName, Href: s.hostPage(codehost.PageAccess, repo, s.repoURL(repo)), Primary: true}
 }
 
 // shortLines are the rows whose rules can't be met or read now; ask is true

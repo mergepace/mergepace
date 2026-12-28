@@ -277,7 +277,7 @@ func clockOf(r *http.Request, at time.Time) quiethours.Clock {
 }
 
 // quietDef is quiet hours as limitDef-shaped: a key and a name, no number.
-var quietDef = limitDef{Key: limitQuiet, Name: "Quiet hours", Level: levels.QuietHours}
+var quietDef = limitDef{Key: limitQuiet, Name: "Hours", Level: levels.QuietHours}
 
 // quietDay is one weekday of the picker.
 type quietDay struct {

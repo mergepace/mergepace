@@ -134,7 +134,7 @@ func TestNewOrganizationOverTheCap(t *testing.T) {
 	if code != http.StatusTooManyRequests {
 		t.Errorf("over the cap: %d", code)
 	}
-	wantIn(t, "cap", page, orglimits.BetaFullText, `value="Late"`)
+	wantIn(t, "cap", page, orglimits.NewOrgsFullText, `value="Late"`)
 	if code, _ := o.get("/w/late"); code != http.StatusNotFound {
 		t.Errorf("/w/late: %d, want 404", code)
 	}

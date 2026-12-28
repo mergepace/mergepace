@@ -233,7 +233,7 @@ func TestReferencesNotSentLine(t *testing.T) {
 		t.Fatalf("no titles: %q", got)
 	}
 	got := ReferencesNotSentLine("this repository", []string{"Handbook"})
-	if want := `Looser: references: 1 reference is no longer sent to agents (from this repository): "Handbook".`; got != want {
+	if want := `Looser: documents and skills: 1 reference is no longer sent to agents (from this repository): "Handbook".`; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

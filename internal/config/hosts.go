@@ -57,6 +57,10 @@ type HostEntry struct {
 	// SecretEnv is the name of the environment variable that holds the
 	// OAuth app's secret. The secret itself is never written in the file.
 	SecretEnv string `yaml:"secret_env"`
+	// Early says this host isn't open to everyone yet, for kinds that sign
+	// in with OAuth: the Sign in page shows no button for it, only a link
+	// for people who signed in with it before. Not set, nothing changes.
+	Early bool `yaml:"early"`
 }
 
 // Host is a listed host, ready to use.
@@ -87,8 +91,8 @@ func (e *HostEntry) UnmarshalYAML(n *yaml.Node) error {
 		switch {
 		case secretKeys[k.Value]:
 			return fmt.Errorf("line %d: hosts: never write a secret in the file (%q). Put it in an environment variable and name the variable: secret_env: NAME", k.Line, k.Value)
-		case k.Value != "kind" && k.Value != "url" && k.Value != "app_id" && k.Value != "secret_env":
-			return fmt.Errorf("line %d: hosts: %q isn't a host setting. Use kind, url, app_id or secret_env", k.Line, k.Value)
+		case k.Value != "kind" && k.Value != "url" && k.Value != "app_id" && k.Value != "secret_env" && k.Value != "early":
+			return fmt.Errorf("line %d: hosts: %q isn't a host setting. Use kind, url, app_id, secret_env or early", k.Line, k.Value)
 		}
 	}
 	type plain HostEntry
@@ -149,8 +153,8 @@ func (e HostEntry) normalize(i int) (Host, error) {
 		if !secretEnvName(e.SecretEnv) {
 			return Host{}, fmt.Errorf("%s (%s) needs secret_env: the name of the environment variable that holds the OAuth app's secret", where, k.Name)
 		}
-	} else if e.AppID != "" || e.SecretEnv != "" {
-		return Host{}, fmt.Errorf("%s (%s): app_id and secret_env don't apply to this kind. Remove them", where, k.Name)
+	} else if e.AppID != "" || e.SecretEnv != "" || e.Early {
+		return Host{}, fmt.Errorf("%s (%s): app_id, secret_env and early don't apply to this kind. Remove them", where, k.Name)
 	}
 	return Host{ID: strings.ToLower(u.Hostname()), HostEntry: e}, nil
 }

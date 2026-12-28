@@ -157,13 +157,13 @@ func TestRepoDiffers(t *testing.T) {
 	fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
 	fl.put(apiRepo, levels.ClaimMinutes, levels.Entry{Value: 60})
 	u.app.LevelsChanged()
-	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/agents?open=limits">How long a task is held</a> · <a href="/r/acme/app/agents?open=limits">Review rounds</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/agents?open=limits">Take a task back after</a> · <a href="/r/acme/app/agents?open=limits">Review rounds</a>` {
 		t.Errorf("Team: %q", got)
 	}
 	// Held by the workspace: its own value doesn't apply, so it changes nothing.
 	fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
 	u.app.LevelsChanged()
-	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/agents?open=limits">How long a task is held</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/agents?open=limits">Take a task back after</a>` {
 		t.Errorf("Team, one held: %q", got)
 	}
 
@@ -171,7 +171,7 @@ func TestRepoDiffers(t *testing.T) {
 	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	app.LevelsChanged()
 	_, merging := get(t, noFollow(), srv.URL+"/r/acme/app/merging")
-	if got := line(merging, "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">When a merge breaks main</a>` {
+	if got := line(merging, "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">A merge breaks main</a>` {
 		t.Errorf("Merging: %q", got)
 	}
 }

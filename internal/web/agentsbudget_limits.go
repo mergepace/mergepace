@@ -64,52 +64,56 @@ type limitDef struct {
 	Hint string
 }
 
+// unitOf is a limit in words, by format; oneOrMany the same for a count of
+// things. looserTo and looserMany are their "Looser:" lines.
+func unitOf(format string) func(int) string {
+	return func(n int) string { return fmt.Sprintf(format, n) }
+}
+
+func oneOrMany(one, many string) func(int) string {
+	return func(n int) string { return plural(n, one, many) }
+}
+
+func looserTo(format string) func(from, to int) string {
+	return func(from, to int) string { return fmt.Sprintf(format, to, from) }
+}
+
+func looserMany(format, one, many string) func(from, to int) string {
+	return func(from, to int) string { return fmt.Sprintf(format, plural(to, one, many), from) }
+}
+
 // limitDefs are the editable limits, in the order the fold shows them.
 var limitDefs = []limitDef{
 	{Key: limitMerges, Name: "Merges an hour", Min: 1, Max: mergerule.MaxMaxPerHour,
-		Unit: func(n int) string { return strconv.Itoa(n) + " an hour" },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %d merges an hour, instead of %d.", to, from)
-		}},
+		Unit:   unitOf("%d an hour"),
+		Looser: looserTo("Looser: up to %d merges an hour, instead of %d.")},
 	{Key: limitPlanner, Name: "Planner starts a day", Hint: plannerDailyHint(), Min: config.MinPlannerDaily, Max: config.MaxPlannerDaily,
-		Unit: func(n int) string { return strconv.Itoa(n) + " a day" },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %d planner starts a day, instead of %d.", to, from)
-		}},
+		Unit:   unitOf("%d a day"),
+		Looser: looserTo("Looser: up to %d planner starts a day, instead of %d.")},
 	{Key: limitImprove, Name: "Improver starts a day", Min: config.MinImproverDaily, Max: config.MaxImproverDaily,
-		Unit: func(n int) string { return strconv.Itoa(n) + " a day" },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %d improver starts a day, instead of %d.", to, from)
-		}},
-	{Key: limitClaim, Name: "How long a task is held", Min: settings.MinClaimMinutes, Max: settings.MaxClaimMinutes,
-		Unit: func(n int) string { return strconv.Itoa(n) + " minutes without news" },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: a quiet agent keeps its task %d minutes, instead of %d.", to, from)
-		}},
+		Unit:   unitOf("%d a day"),
+		Looser: looserTo("Looser: up to %d improver starts a day, instead of %d.")},
+	{Key: limitClaim, Name: "Take a task back after", Min: settings.MinClaimMinutes, Max: settings.MaxClaimMinutes,
+		Unit:   unitOf("%d minutes without news"),
+		Looser: looserTo("Looser: a quiet agent keeps its task %d minutes, instead of %d.")},
 	// Kept at levels (agentslimits.go): their "Looser:" lines come from the
 	// levels' checks.
 	{Key: limitRun, Name: "Longest run", Min: settings.MinRunMinutes, Max: settings.MaxRunMinutes, Level: levels.RunMinutes,
-		Unit: func(n int) string { return strconv.Itoa(n) + " minutes" }},
+		Unit: unitOf("%d minutes")},
 	{Key: limitRounds, Name: "Review rounds", Min: 1, Max: settings.MaxReviewRounds, Level: levels.ReviewRounds,
-		Unit: func(n int) string { return plural(n, "round", "rounds") }},
+		Unit: oneOrMany("round", "rounds")},
 	{Key: limitOpenTasks, Name: "Most open tasks", Min: settings.MinMaxOpenTasks, Max: settings.MaxMaxOpenTasks, Level: levels.MaxOpenTasks,
-		Hint: "How many open tasks Mergepace's own task list may hold for this repository.",
-		Unit: func(n int) string { return plural(n, "task", "tasks") },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %s open, instead of %d.", plural(to, "task", "tasks"), from)
-		}},
-	{Key: limitWaiting, Name: "Most waiting workers", Min: settings.MinMaxWaiting, Max: settings.MaxMaxWaiting, Level: levels.MaxWaiting,
-		Hint: "How many workers may wait for this repository's work at once.",
-		Unit: func(n int) string { return plural(n, "worker", "workers") },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %s waiting, instead of %d.", plural(to, "worker", "workers"), from)
-		}},
-	{Key: limitFolder, Name: "Most open pull requests per folder", Min: settings.MinMaxOpenPerFolder, Max: settings.MaxMaxOpenPerFolder, Level: levels.MaxOpenPerFolder,
-		Hint: folderLimitHint,
-		Unit: func(n int) string { return plural(n, "pull request", "pull requests") },
-		Looser: func(from, to int) string {
-			return fmt.Sprintf("Looser: up to %s open in one folder, instead of %d.", plural(to, "pull request", "pull requests"), from)
-		}},
+		Hint:   "How many open tasks Mergepace's own task list may hold for this repository.",
+		Unit:   oneOrMany("task", "tasks"),
+		Looser: looserMany("Looser: up to %s open, instead of %d.", "task", "tasks")},
+	{Key: limitWaiting, Name: "Most agents waiting", Min: settings.MinMaxWaiting, Max: settings.MaxMaxWaiting, Level: levels.MaxWaiting,
+		Hint:   "How many workers may wait for this repository's work at once.",
+		Unit:   oneOrMany("worker", "workers"),
+		Looser: looserMany("Looser: up to %s waiting, instead of %d.", "worker", "workers")},
+	{Key: limitFolder, Name: "Open changes per folder", Min: settings.MinMaxOpenPerFolder, Max: settings.MaxMaxOpenPerFolder, Level: levels.MaxOpenPerFolder,
+		Hint:   folderLimitHint,
+		Unit:   oneOrMany("pull request", "pull requests"),
+		Looser: looserMany("Looser: up to %s open in one folder, instead of %d.", "pull request", "pull requests")},
 }
 
 func limitDefByKey(key string) (limitDef, bool) {

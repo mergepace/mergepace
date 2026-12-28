@@ -57,7 +57,7 @@ func (w *Webhook) Name() string { return Name }
 // zone, and the signing secret Mergepace makes and shows once.
 func (w *Webhook) Spec() integration.Spec {
 	return integration.Spec{
-		Name: Name, Title: "Daily digest", Area: integration.AreaNotifier, Docs: "docs/digest.md",
+		Name: Name, Title: "A daily message to a chat tool", Area: integration.AreaNotifier, Docs: "docs/digest.md",
 		Options: []integration.Option{
 			{Key: OptionURL, Label: "Send to", Kind: integration.OptionURL, Validate: CheckURL,
 				Help: "The https:// address that gets the digest, e.g. a chat tool's incoming webhook."},

@@ -33,12 +33,14 @@ func orgRank(going string) int {
 		return 0
 	case goingSetup:
 		return 1
-	case goingIdle:
+	case goingPaused, goingNoStarts:
 		return 2
-	case goingOK:
+	case goingIdle:
 		return 3
+	case goingOK:
+		return 4
 	}
-	return 4
+	return 5
 }
 
 // storedReport is repo's newest finished report over days, from memory:

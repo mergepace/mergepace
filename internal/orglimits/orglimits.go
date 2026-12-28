@@ -48,8 +48,9 @@ const HostedNewOrgsPerDay = 10
 // the hosted server when org_limits doesn't set one.
 const HostedOrgsPerAccount = 5
 
-// BetaFullText is what a refused new organization is told.
-const BetaFullText = "The beta is full today, try tomorrow."
+// NewOrgsFullText is what a refused new organization is told; with a
+// support address, FullError adds where to write.
+const NewOrgsFullText = "No more new workspaces today. Try again tomorrow."
 
 // Kinds are the caps, in file order.
 var Kinds = []Kind{Repositories, Keys, Launchers, WaitingSlots, CallsPerMinute}
@@ -71,6 +72,7 @@ type Limits struct {
 	orgs map[string]map[Kind]int
 	// newOrgs is the most new organizations a UTC day; 0 is no cap.
 	newOrgs int
+	support string // the server's support address, "" for none
 	// perAccount is the most organizations one person may make; 0 is no
 	// cap.
 	perAccount int
@@ -140,6 +142,16 @@ func (l Limits) WithOrgsPerAccount(n int) Limits {
 	return l
 }
 
+// WithSupport is l with the server's support address, for the refusal of a
+// new organization to name.
+func (l Limits) WithSupport(address string) Limits {
+	l.support = address
+	return l
+}
+
+// Support is the server's support address; "" for none.
+func (l Limits) Support() string { return l.support }
+
 // caps are the values c sets.
 func caps(c config.OrgCaps) map[Kind]int {
 	m := map[Kind]int{}
@@ -181,13 +193,17 @@ type FullError struct {
 	Org  string
 	Kind Kind
 	Cap  int
+	// Support is the server's support address (Limits.Support): an https://
+	// page or a mailto: address, or "" for none. Only the refusal of a new
+	// organization names it.
+	Support string
 }
 
 func (e *FullError) Error() string {
 	n := Thousands(e.Cap)
 	switch e.Kind {
 	case NewOrgsPerDay:
-		return BetaFullText
+		return NewOrgsFullText + writeTo(e.Support)
 	case OrgsPerAccount:
 		return fmt.Sprintf("You have made %s organizations, the most this server allows each person. Delete one you no longer use, or ask whoever runs this server for more.", n)
 	case Repositories:
@@ -198,6 +214,20 @@ func (e *FullError) Error() string {
 		return fmt.Sprintf("%s already has %s launchers, the most this server allows. Remove launchers you no longer use on Agents › Connections, then try again.", e.Org, n)
 	}
 	return fmt.Sprintf("%s already has %s %s, the most this server allows. Ask whoever runs this server for more.", e.Org, n, strings.ReplaceAll(string(e.Kind), "_", " "))
+}
+
+// writeTo says where to write when it can't wait, with a leading space; ""
+// without a support address.
+func writeTo(support string) string {
+	support = strings.TrimSpace(support)
+	switch {
+	case support == "":
+		return ""
+	case len(support) > len("mailto:") && strings.EqualFold(support[:len("mailto:")], "mailto:"):
+		to, _, _ := strings.Cut(support[len("mailto:"):], "?")
+		return " If it can't wait, write to " + to + "."
+	}
+	return " If it can't wait, ask at " + support
 }
 
 // Thousands writes n with a comma between each group of three digits

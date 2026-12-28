@@ -14,7 +14,10 @@ When the planner wrote the question with options, for example
 
 the item shows one button per option, with its number from the question
 and its full text, for example "(2) drop it". The one the planner
-recommends comes first, marked **Recommended**. A note that only repeats the
+recommends comes first, filled and marked **Recommended**; the others follow
+in their order. When the planner recommends none, none is filled. On **Needs
+you** a long question is cut at a whole word, and **The whole question** opens
+all of it on the same card. A note that only repeats the
 recommendation at the end of an option, such as "(my recommendation)", isn't
 shown and isn't posted; other text in brackets stays.
 

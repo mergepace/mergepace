@@ -45,7 +45,7 @@ func TestLockPreviewUnlock(t *testing.T) {
 	c := LockChange{Setting: Agents, At: fabrikamRef, Was: Locked, Now: Open, Value: AgentRange{Fewest: 1, Most: 3}, Below: designBelow()}
 	p := LockPreview(c)
 	linesEqual(t, p,
-		"Looser: repository fabrikam/repo-b's own value of agents at the same time applies again (2 to 4); it is looser than the locked value (1 to 3).",
+		"Looser: repository fabrikam/repo-b's own value of “Agents at once” applies again (2 to 4); it is looser than the locked value (1 to 3).",
 		"Unlocking lets 2 repositories use their own value again: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
 	if !p.Looser {
 		t.Error("Looser = false with a Looser: line")
@@ -64,7 +64,7 @@ func TestLockPreviewUnlock(t *testing.T) {
 	c.More = 2
 	p = LockPreview(c)
 	linesEqual(t, p,
-		"Looser: repository fabrikam/repo-b's own value of agents at the same time can't be read, so it counts as looser than the locked value.",
+		"Looser: repository fabrikam/repo-b's own value of “Agents at once” can't be read, so it counts as looser than the locked value.",
 		"Looser: 2 more repositories not listed here may be looser than the locked value.",
 		"Unlocking lets 3 repositories use their own value again: repository fabrikam/repo-b (can't be read), and 2 more.")
 	if !p.Looser {
@@ -83,7 +83,7 @@ func TestLockPreviewUnlockMergeRules(t *testing.T) {
 	c := LockChange{Setting: Merge, At: fabrikamRef, Was: Locked, Now: Open, Value: people1,
 		Below: []Held{{Level: repoBRef, Value: agent}, {Level: Ref{Kind: Repo, ID: "github.com:9"}, Value: never}}}
 	linesEqual(t, LockPreview(c),
-		"Looser: repository fabrikam/repo-b's own value of merge rules applies again; it is looser than the locked value.",
+		"Looser: repository fabrikam/repo-b's own value of “How careful” applies again; it is looser than the locked value.",
 		"Unlocking lets 2 repositories use their own value again: repository fabrikam/repo-b, a repository Mergepace knows only by its ID (github.com:9).")
 }
 
@@ -91,7 +91,7 @@ func TestLockPreviewStricterAndSame(t *testing.T) {
 	t.Parallel()
 	c := LockChange{Setting: Agents, At: fabrikamRef, Was: Open, Now: Stricter, Value: AgentRange{Fewest: 1, Most: 3}, Below: designBelow()}
 	linesEqual(t, LockPreview(c),
-		"Repositories can then change agents at the same time only to make it stricter (the most can only go down).",
+		"Repositories can then change “Agents at once” only to make it stricter (the most can only go down).",
 		"2 repositories set their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4). Where one is looser, workspace fabrikam's value decides.")
 	c.Was = Stricter
 	linesEqual(t, LockPreview(c), "Nothing changes: the lock is already only to make it stricter.")
@@ -264,21 +264,21 @@ func TestLockPreviewAgentRules(t *testing.T) {
 	below := []Held{{Level: repoARef, Value: blocks("Repo A rule")}, {Level: repoBRef, Value: blocks("Repo rule")}}
 	c := LockChange{Setting: AgentRules, At: fabrikamRef, Was: Open, Now: Locked, Value: blocks("Org rule"), Below: below}
 	p := LockPreview(c)
-	linesEqual(t, p, "Repositories can then only remove their own rules for agents, not add any.",
+	linesEqual(t, p, "Repositories can then only remove their own house rules, not add any.",
 		"2 repositories set their own, and they keep being sent: repository fabrikam/repo-a, repository fabrikam/repo-b.")
 	if p.Looser {
 		t.Error("a lock is never looser")
 	}
 	c.Below = nil
-	linesEqual(t, LockPreview(c), "Repositories can then only remove their own rules for agents, not add any.")
+	linesEqual(t, LockPreview(c), "Repositories can then only remove their own house rules, not add any.")
 	c.Was, c.Now, c.Below = Locked, Open, below
 	p = LockPreview(c)
-	linesEqual(t, p, "Nothing gets looser.", "Repositories can then add rules for agents again.")
+	linesEqual(t, p, "Nothing gets looser.", "Repositories can then add house rules again.")
 	if p.Looser {
 		t.Error("unlocking rules sent all along is not looser")
 	}
 	c.Setting, c.Value, c.Below = References, nil, nil
-	linesEqual(t, LockPreview(c), "Nothing gets looser.", "Repositories can then add references again.")
+	linesEqual(t, LockPreview(c), "Nothing gets looser.", "Repositories can then add documents and skills again.")
 }
 
 func TestLooserThanAgentRules(t *testing.T) {

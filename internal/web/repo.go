@@ -786,7 +786,8 @@ type liveData struct {
 	// request now" on a stuck agent pull request (an admin, on a server
 	// that starts agents; the press asks GitHub again, #5721).
 	CanStartBuilder bool
-	// CanResume: the viewer may press "Resume merging" on the stop's line
+	// CanResume: the viewer may press "Resume merging" on the stop's line,
+	// and Resume on the row of a pause
 	// (an admin, as on Rules; the change itself asks GitHub again).
 	// Resumed: the page right after that press, once the stop ended.
 	CanResume, Resumed bool
@@ -1363,7 +1364,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		// (they are read again in the background), the saved stop isn't.
 		d.Brake = nil
 	}
-	if d.Brake != nil && d.Brake.Rules && s.Settings != nil {
+	if s.Settings != nil && (d.Brake != nil && d.Brake.Rules || slices.ContainsFunc(d.Stuck, func(l stuckLine) bool { return l.Kind == stuck.PausedWork })) {
 		ok, err := s.editAccess(ctx, r, d.Repo, false)
 		d.CanResume = err == nil && ok
 	}

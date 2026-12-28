@@ -85,7 +85,7 @@ func TestTryLooserLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`Looser: apply suggestions was "Safe ones by itself" (from workspace fabrikam), now "Try changes and keep what helps" (from workspace fabrikam).`,
+		`Looser: “Apply suggestions” was "Safe ones by itself" (from workspace fabrikam), now "Try changes and keep what helps" (from workspace fabrikam).`,
 		"Looser: Mergepace may try reviewers at once from 2 to 4, and keep it when it helps.",
 		"Looser: Mergepace may try the most open pull requests per folder from 1 to 4, and keep it when it helps.",
 	}

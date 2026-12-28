@@ -109,9 +109,16 @@ func TestNewOrgsPerDayDefaults(t *testing.T) {
 	if n := Default().NewOrgsPerDay(); n != 0 {
 		t.Errorf("Default: %d", n)
 	}
-	want := "The beta is full today, try tomorrow."
-	if got := (&FullError{Org: "acme", Kind: NewOrgsPerDay, Cap: 10}).Error(); got != want {
-		t.Errorf("refusal: %q", got)
+	const refused = "No more new workspaces today. Try again tomorrow."
+	for support, want := range map[string]string{
+		"":                                  refused,
+		"mailto:help@example.com":           refused + " If it can't wait, write to help@example.com.",
+		"MAILTO:help@example.com?subject=x": refused + " If it can't wait, write to help@example.com.",
+		"https://example.com/help":          refused + " If it can't wait, ask at https://example.com/help",
+	} {
+		if got := (&FullError{Org: "acme", Kind: NewOrgsPerDay, Cap: 10, Support: support}).Error(); got != want {
+			t.Errorf("refusal with support %q: %q", support, got)
+		}
 	}
 }
 

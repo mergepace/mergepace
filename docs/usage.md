@@ -221,10 +221,13 @@ reached" below.
 
 **Hours**, also under **How much**, sets when agents may start new tasks. **Agents
 may start** offers **Any time**, **Only on work days** (Monday to Friday),
-**Only at night** (from 18:00 to 08:00) and **Not in the hours below**, with
-**No starts from**, **No starts until** and **On these days**. A night such as
-22:00 to 06:00 runs into the next morning, and the same hour twice is the whole
-day. More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
+**Only at night** (from 18:00 to 08:00) and **Only in these hours**, with
+**From**, **Until**, a button for each day and the **Time zone** the hours are
+in. It starts at your browser's zone and you can pick another. The hours are
+kept as moments of the week, so someone elsewhere sees the same hours on their
+own clock. A night such as 22:00 to 06:00 runs into the next morning, and the
+same hour twice is the whole day. Hours you set before that no one answer says,
+such as no new work by day on work days, show in words and stay as they are. More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
 Hours locked above can't be changed here, and where a level above allows only
 stricter ones, yours add to them.
 
@@ -276,7 +279,7 @@ Starts also wait once the repository's **Agent starts a day** are used up (the l
 
 **Agent starts a day** and **Reviewers at once** are kept with the other settings for each repository and workspace. A value a repository saved before they moved there is kept: Mergepace moves it to the repository's own settings the first time it reads them, once, and the setting's history says "Moved from this repository's saved settings." A value set there since, or "use the level above's", is never written over, and neither is a lock or an "only stricter" value from the workspace or server.
 
-**Reviewers at once** is the most reviewers working at the same time, and **Most reviews per run** is how many pull requests one reviewer looks at before it stops (5 unless changed). Mergepace starts one reviewer for every few waiting pull requests, not one each: with 7 waiting and 5 reviews per run, two reviewers start, even if **Reviewers at once** is 4. A pull request that waits for a reviewer that is already working says so on the repository's page: "2 reviewers at work in acme/app review up to 5 pull requests each: #12 waits for one of them." Nothing for you to do: it is reviewed when one of them gets to it, or a new reviewer starts once more pull requests wait. If Mergepace can't read **Most reviews per run**, it starts one reviewer for each waiting pull request, up to **Reviewers at once**.
+**Reviewers at once** is the most reviewers working at the same time, and **Reviews in one run** is how many pull requests one reviewer looks at before it stops (5 unless changed). Mergepace starts one reviewer for every few waiting pull requests, not one each: with 7 waiting and 5 reviews per run, two reviewers start, even if **Reviewers at once** is 4. A pull request that waits for a reviewer that is already working says so on the repository's page: "2 reviewers at work in acme/app review up to 5 pull requests each: #12 waits for one of them." Nothing for you to do: it is reviewed when one of them gets to it, or a new reviewer starts once more pull requests wait. If Mergepace can't read **Reviews in one run**, it starts one reviewer for each waiting pull request, up to **Reviewers at once**.
 
 ### When a budget is reached
 

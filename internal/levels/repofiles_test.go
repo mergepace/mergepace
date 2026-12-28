@@ -146,7 +146,7 @@ func TestRepoFilesRefusedOnSave(t *testing.T) {
 	} {
 		l := level(orgRef, one(RepoFiles, set(v)))
 		err := l.Validate()
-		if err == nil || !strings.Contains(err.Error(), "repo_files") || !strings.Contains(err.Error(), "required, recommended or off") {
+		if err == nil || !strings.Contains(err.Error(), "Files every repository should have") || !strings.Contains(err.Error(), "required, recommended or off") {
 			t.Errorf("%s: %v, want a plain refusal", name, err)
 		}
 	}

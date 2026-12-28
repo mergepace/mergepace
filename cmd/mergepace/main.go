@@ -42,6 +42,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	"github.com/mergepace/mergepace/internal/web/help"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -340,7 +341,7 @@ func runServe(args []string) error {
 	}
 	// Caps per organization (org_limits), from the server's file only: the
 	// database counts keys and launchers against them (#1539).
-	store.UseOrgLimits(orglimits.ForServer(cfg.OrgLimits, hosted))
+	store.UseOrgLimits(orglimits.ForServer(cfg.OrgLimits, hosted).WithSupport(os.Getenv(help.SupportEnv)))
 	gh, err := github.FromEnv()
 	if err != nil {
 		return err

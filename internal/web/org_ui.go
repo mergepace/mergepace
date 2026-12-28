@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
@@ -16,7 +17,7 @@ import (
 type menuLabel struct{ Text, Tone string }
 
 // menuStatus is the label on the right of repo in the repository menu: "Tests
-// failing", "N need you" or "All good". The number is needs', the one list of
+// failing", "Paused", "N need you" or "All good". The number is needs', the one list of
 // what needs the person, less what is about the server and no repository, so
 // it is the number the repository's row on Home has. A menu never reads the
 // code host, so there is no label (the zero menuLabel) for a repository All
@@ -28,6 +29,9 @@ func (s *Server) menuStatus(repo string, needs *needslist.List) menuLabel {
 	}
 	if k.row.red {
 		return menuLabel{"Tests failing", toneRed}
+	}
+	if word := s.pausedWord(context.Background(), repo); word != "" {
+		return menuLabel{word, toneAmber}
 	}
 	if needs == nil {
 		return menuLabel{}
@@ -45,6 +49,23 @@ func (s *Server) menuStatus(repo string, needs *needslist.List) menuLabel {
 		return menuLabel{"1 needs you", toneAmber}
 	}
 	return menuLabel{strconv.Itoa(n) + " need you", toneAmber}
+}
+
+// pausedWord is repo's state while it is paused: everything, or only starting
+// agents; "" while it isn't, or can't be told. It reads only what is held in
+// memory (settingsShown), and says nothing for Watch only, where no agent
+// starts for another reason.
+func (s *Server) pausedWord(ctx context.Context, repo string) string {
+	st, ok := s.settingsShown(ctx, repo)
+	switch {
+	case !ok:
+		return ""
+	case st.PausedAt(s.Now()) != nil:
+		return goingPaused
+	case st.StartsPaused && st.ModeNow() != settings.ModeWatch:
+		return goingNoStarts
+	}
+	return ""
 }
 
 // menuNeeds is the list the menu's numbers come from: the one the app bar's
@@ -126,6 +147,11 @@ func (g orgGroup) Short() []uiRow {
 		switch n := orgNeedsOf(r); {
 		case r.red:
 			row.Pill = &uiPill{Text: "Tests failing on main", Tone: toneBad}
+		case r.Going == goingPaused || r.Going == goingNoStarts:
+			row.Pill = &uiPill{Text: r.Going, Tone: pillTone(r.Tone)}
+			if n > 0 {
+				row.Line += " · " + strconv.Itoa(n) + " need you"
+			}
 		case n == 1:
 			row.Pill = &uiPill{Text: "1 needs you", Tone: toneWarn}
 		case n > 1:

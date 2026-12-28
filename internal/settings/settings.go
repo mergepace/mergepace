@@ -975,7 +975,7 @@ func ReferencesNotSentLine(where string, titles []string) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Looser: references: %s %s no longer sent to agents (from %s): %s.",
+	return fmt.Sprintf("Looser: documents and skills: %s %s no longer sent to agents (from %s): %s.",
 		wording.Count(n, "reference", "references"), wording.Plural(n, "is", "are"), where,
 		wording.AndMore([]string{fmt.Sprintf("%q", titles[0])}, n-1))
 }
@@ -991,7 +991,7 @@ func RulesNotSentLine(where string, titles []string) string {
 		return ""
 	}
 	first := wording.AndMore([]string{fmt.Sprintf("%q", titles[0])}, n-1)
-	return fmt.Sprintf("Looser: rules for agents: %s %s no longer sent to agents as %s (from %s): %s.",
+	return fmt.Sprintf("Looser: house rules: %s %s no longer sent to agents as %s (from %s): %s.",
 		wording.Count(n, "rule", "rules"), wording.Plural(n, "is", "are"),
 		wording.Plural(n, "it was", "they were"), where, first)
 }

@@ -32,7 +32,7 @@ func TestMode(t *testing.T) {
 	}
 }
 
-// The brake on merging (trust design, section 3): merges per hour, lower
+// The brake on merging (trust design, section 3): merges an hour, lower
 // is stricter; stop after a bad merge, until_person › until_green › off. A
 // value Mergepace can't use counts as the strictest, never as not set.
 func TestBrake(t *testing.T) {
@@ -225,7 +225,7 @@ func TestStartsPausedWins(t *testing.T) {
 	}
 }
 
-// Most open tasks and Most waiting workers (#6042): the server's default
+// Most open tasks and Most agents waiting (#6042): the server's default
 // when nothing sets them, the lowest wins under "only stricter" (a lower
 // level can't raise them), and a value out of range is refused, never read
 // as looser.

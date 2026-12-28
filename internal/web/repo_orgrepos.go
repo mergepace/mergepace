@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -125,6 +126,71 @@ type takenRepos struct {
 	named  map[string]time.Time // by the same names: when nameOwner asks again
 	loaded bool
 	tried  time.Time
+	// fullOn is the UTC day whose operators this copy told that no more new
+	// workspaces fit (tellNewOrgsFull).
+	fullOn string
+}
+
+// tellNewOrgsFull tells the server's operators, once a UTC day, that the
+// day's cap on new organizations is reached. refused is the cap somebody
+// was just turned away by; 0 asks the database whether the repository just
+// taken on was of the last organization to fit. A failure is logged and the
+// next one tries again: it changes nothing for who asked.
+func (s *Server) tellNewOrgsFull(ctx context.Context, refused int, now time.Time) {
+	people, _ := s.Launch.Store.(operatorNow)
+	most := refused
+	if most == 0 {
+		most = s.orgCaps().NewOrgsPerDay()
+	}
+	if people == nil || s.Notify == nil || most <= 0 || len(s.ServerAdmins) == 0 {
+		return
+	}
+	t, day := &s.removedRepos().taken, now.UTC().Format(time.DateOnly)
+	t.mu.Lock()
+	told := t.fullOn == day
+	t.mu.Unlock()
+	if told {
+		return
+	}
+	fail := func(err error) {
+		s.Log.Warn("couldn't tell the operators that no more new workspaces fit today", "err", err)
+	}
+	if refused == 0 {
+		db := s.orgListStore()
+		if db == nil {
+			return
+		}
+		if n, err := db.NewOrgsOn(ctx, now); err != nil || n < most {
+			if err != nil {
+				fail(err)
+			}
+			return
+		}
+	}
+	ids, err := people.OperatorPeople(ctx, s.ServerAdmins, now)
+	if err != nil {
+		fail(err)
+		return
+	}
+	base := ""
+	if s.Auth != nil {
+		base = s.Auth.PublicURL()
+	}
+	if _, err := notify.DeliverToOperators(ctx, s.Notify, notify.NewOrgsFullDraft(most, now, base), ids, 0, now); err != nil {
+		fail(err)
+		return
+	}
+	t.mu.Lock()
+	t.fullOn = day
+	t.mu.Unlock()
+}
+
+// newOrgsFull tells the operators when full is the refusal of a new
+// organization for the day.
+func (s *Server) newOrgsFull(ctx context.Context, full *orglimits.FullError, now time.Time) {
+	if full.Kind == orglimits.NewOrgsPerDay {
+		s.tellNewOrgsFull(ctx, full.Cap, now)
+	}
 }
 
 // knownTaken says whether this copy knows key holds a place: fresh when
@@ -193,6 +259,7 @@ func (s *Server) checkOrgRepo(ctx context.Context, repo string) (int, string) {
 	var full *orglimits.FullError
 	switch {
 	case errors.As(err, &full):
+		s.newOrgsFull(ctx, full, now)
 		return http.StatusForbidden, full.Error()
 	case err != nil:
 		s.Log.Warn("counting the organization's repositories", "repo", repo, "err", err)
@@ -342,6 +409,7 @@ func (s *Server) orgRepoTake(ctx context.Context, repo string, delivered bool, o
 	var full *orglimits.FullError
 	switch {
 	case errors.As(err, &full):
+		s.newOrgsFull(ctx, full, now)
 		return http.StatusForbidden, full.Error()
 	case err != nil:
 		s.Log.Warn("counting the organization's repositories", "repo", repo, "err", err)
@@ -351,6 +419,9 @@ func (s *Server) orgRepoTake(ctx context.Context, repo string, delivered bool, o
 		return http.StatusServiceUnavailable, orgReposUnread(repo)
 	case taken:
 		s.noteTaken(key, now)
+		if !known {
+			s.tellNewOrgsFull(ctx, 0, now)
+		}
 	}
 	return 0, ""
 }

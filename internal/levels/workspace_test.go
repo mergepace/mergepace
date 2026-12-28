@@ -174,7 +174,7 @@ func TestRepoSaveHeld(t *testing.T) {
 	}{
 		{"locked", Label, "other", "Task label is set by the workspace, so this repository can't change it. Only workspace admins can change it."},
 		{"locked, removed", Label, nil, "can't change it"},
-		{"looser", Agents, AgentRange{Fewest: 1, Most: 5}, "Agents at the same time is set by the workspace, and this repository may only make it stricter: the most can only go down."},
+		{"looser", Agents, AgentRange{Fewest: 1, Most: 5}, "Agents at once is set by the workspace, and this repository may only make it stricter: the most can only go down."},
 		{"stricter", Agents, AgentRange{Fewest: 1, Most: 2}, ""},
 		{"same", Agents, AgentRange{Fewest: 1, Most: 3}, ""},
 		{"stricter, removed", Agents, nil, ""},
@@ -216,7 +216,7 @@ func TestValidateWorkspaceValues(t *testing.T) {
 		{"lock without value", Level{Ref: repoRef, Settings: one(Label, fromWS(nil, nil, Locked))}, "without a value"},
 		{"stricter without a stricter way", Level{Ref: repoRef, Settings: one(Label, fromWS(nil, "x", Stricter))}, "no stricter direction"},
 		{"unknown lock", Level{Ref: repoRef, Settings: one(Label, fromWS(nil, "x", "half"))}, "must be open, locked or stricter"},
-		{"wrong type", Level{Ref: repoRef, Settings: one(ClaimMinutes, fromWS(nil, "x", Locked))}, "must be"},
+		{"wrong type", Level{Ref: repoRef, Settings: one(ClaimMinutes, fromWS(nil, "x", Locked))}, "A claim lasts"},
 	} {
 		if err := tc.l.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: Validate = %v, want it to say %q", tc.name, err, tc.want)

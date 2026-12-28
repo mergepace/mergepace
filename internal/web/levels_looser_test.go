@@ -40,7 +40,7 @@ func TestLevelsAPILooserLinesRepo(t *testing.T) {
 	t.Parallel()
 	h, fl := repoLevelsSite(t)
 	const url = "/api/v1/levels/settings/mode?repo=acme/app"
-	const looser = `Looser: mode was "Watch only" (from this repository), now "Full" (from this repository).`
+	const looser = `Looser: “Who merges” was "Watch only" (from this repository), now "Full" (from this repository).`
 
 	// Full (the server's) → Watch only: stricter, no lines.
 	code, out, _ := levelsCall(t, h, http.MethodPut, url, putBody(t, settings.ModeWatch, 0))
@@ -59,7 +59,7 @@ func TestLevelsAPILooserLinesRepo(t *testing.T) {
 	if got := looserOf(out); len(got) != 1 || got[0] != looser {
 		t.Errorf("Watch only → Full: looser %q, want %q", got, looser)
 	}
-	if sum, want := lastSummary(t, fl), "Mode: changed for repository acme/app. "+looser; sum != want {
+	if sum, want := lastSummary(t, fl), "Who merges: changed for repository acme/app. "+looser; sum != want {
 		t.Errorf("Watch only → Full: audit line %q, want %q", sum, want)
 	}
 
@@ -76,7 +76,7 @@ func TestLevelsAPILooserLinesRepo(t *testing.T) {
 	if code != http.StatusOK || out["looser"] != nil || out["value"] != settings.ModeWatch {
 		t.Fatalf("restore Watch only: %d %v", code, out)
 	}
-	if sum := lastSummary(t, fl); sum != "Mode: restored the version before for repository acme/app." {
+	if sum := lastSummary(t, fl); sum != "Who merges: restored the version before for repository acme/app." {
 		t.Errorf("restore Watch only: audit line %q", sum)
 	}
 
@@ -91,7 +91,7 @@ func TestLevelsAPILooserLinesRepo(t *testing.T) {
 	if got := looserOf(out); len(got) != 1 || got[0] != looser {
 		t.Errorf("restore Full: looser %q, want %q", got, looser)
 	}
-	if sum, want := lastSummary(t, fl), "Mode: restored the version before for repository acme/app. "+looser; sum != want {
+	if sum, want := lastSummary(t, fl), "Who merges: restored the version before for repository acme/app. "+looser; sum != want {
 		t.Errorf("restore Full: audit line %q, want %q", sum, want)
 	}
 
@@ -103,7 +103,7 @@ func TestLevelsAPILooserLinesRepo(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("DELETE: %d %v", code, out)
 	}
-	want := `Looser: mode was "Watch only" (from this repository), now "Full" (from this server's settings).`
+	want := `Looser: “Who merges” was "Watch only" (from this repository), now "Full" (from this server's settings).`
 	if got := looserOf(out); len(got) != 1 || got[0] != want {
 		t.Errorf("DELETE: looser %q, want %q", got, want)
 	}
@@ -124,7 +124,7 @@ func TestLevelsAPILooserLinesAbove(t *testing.T) {
 		t.Fatalf("org 2 an hour: %d %v", code, out)
 	}
 	code, out, _ := levelsCall(t, h, http.MethodPut, orgURL, putBody(t, 5, 1), signedIn)
-	want := "Looser: merges per hour was 2 an hour (from workspace acme), now 5 an hour (from workspace acme)."
+	want := "Looser: “Merges an hour” was 2 an hour (from workspace acme), now 5 an hour (from workspace acme)."
 	if code != http.StatusOK || len(looserOf(out)) != 1 || looserOf(out)[0] != want {
 		t.Errorf("org 2 → 5 an hour: %d %q, want %q", code, looserOf(out), want)
 	}
