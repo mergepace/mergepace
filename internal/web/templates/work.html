@@ -4,7 +4,7 @@
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
 {{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on <a href="/r/{{$.Repo}}/tasks?open=mylist">Mergepace's own list</a>.</p>
 {{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
-{{with .Notice}}<p class="card" role="status">{{.}}</p>{{end}}
+{{if .Notice}}<p class="card" role="status">{{.Notice}}{{if not .Editing}}{{with .MissingLine}} {{.}}{{end}}{{end}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}
 {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read its list just now. Reload the page in a minute.</p>{{end}}
 {{if and .CanWrite .Adding}}<section class="mp-section" id="add-task" aria-labelledby="add-task-title"><h2 id="add-task-title">Add a task</h2>{{template "taskfields" (.FormFor $.Repo "add" "" .Add)}}</section>{{end}}
@@ -40,22 +40,22 @@
       <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{.Other}}</textarea>
     </details>
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
+    {{with .MissingLine}}<p class="hint">{{.}}</p>{{end}}
   </fieldset>
   {{else}}
   <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
     <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
     {{if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
-    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}</p>
+    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
+    {{with .MissingLine}}<span class="hint">{{.}}</span>{{end}}</p>
   {{end}}
   <p><label for="{{$id}}-done">Done when <span class="muted">(optional)</span></label>
     <textarea id="{{$id}}-done" name="done_when" rows="3"{{if .Starts "done_when"}} autofocus data-focus{{end}}{{with $f.ErrFor "done_when"}} aria-invalid="true" aria-describedby="{{$id}}-done-err"{{end}}>{{$f.DoneWhen}}</textarea>
     {{with $f.ErrFor "done_when"}}<span class="error" id="{{$id}}-done-err" role="alert">{{.}}</span>{{end}}</p>
   <p><label for="{{$id}}-priority">Priority</label>
     <select id="{{$id}}-priority" name="priority"{{if .Starts "priority"}} autofocus data-focus{{end}}{{with $f.ErrFor "priority"}} aria-invalid="true" aria-describedby="{{$id}}-priority-err"{{end}}>
-      <option value="0"{{if eq $f.Priority 0}} selected{{end}}>0: normal</option>
-      <option value="1"{{if eq $f.Priority 1}} selected{{end}}>1</option>
-      <option value="2"{{if eq $f.Priority 2}} selected{{end}}>2</option>
-      <option value="3"{{if eq $f.Priority 3}} selected{{end}}>3: urgent</option>
+      {{range .Priorities}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>
+      {{end}}
     </select>
     {{with $f.ErrFor "priority"}}<span class="error" id="{{$id}}-priority-err" role="alert">{{.}}</span>{{end}}</p>
   {{if eq .Kind "add"}}

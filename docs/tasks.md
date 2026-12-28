@@ -74,21 +74,28 @@ a title, the files it may change (tick the repository's folders; a ticked
 folder means everything in it, and none ticked means any file; other files,
 such as `api/users.go`, are typed under **Type them instead**, one per line,
 and are all there is when Mergepace can't read the folders just now), what done
-means and a priority (0 to 3, 0 unless you pick another). Your own ID and a
-link are under **Your own ID and a link**. A new task shows in Up next at once.
+means and a priority (**Normal** unless you pick **Above normal**, **High** or
+**Urgent**). Your own ID and a link are under **Your own ID and a link**. A new
+task shows in Up next at once. A folder or file the default branch doesn't have
+is fine, as the task may add it: the page only says "Not in the repository
+yet", in case it is a typing mistake.
 
 Each card's **⋯** menu has what you may do to it, with the same checks as
 everywhere else:
 
-- **Edit**, **Move up** (one priority higher, up to 3) and **Remove** (which
-  asks first) on the tasks of Mergepace's list;
+- **Edit**, **Move up** and **Remove** (which asks first) on the tasks of
+  Mergepace's list. **Move up** puts the task right above the card over it,
+  with that card's priority when it is the higher one. When the card over it
+  must stay first (Mergepace's own fix, a label your settings put first, or a
+  task someone set to be next), there is no **Move up**, and the card says why;
 - **Allow** on a task held for a person, and on a pull request that waits for
   its task to be allowed;
 - **Hand out again** on a task set aside after too many review rounds, or
   given back twice with no pull request.
 
-The limits are the API's (below); a field that breaks one says why next to
-it, and nothing is saved. Everyone else who can open the repository sees the
+A card shows its priority when it isn't Normal. The limits are the API's
+(below); every field that breaks one says why next to it, all at once, what you
+typed stays, and nothing is saved. Everyone else who can open the repository sees the
 board without the menus. Each change shows in the repository's activity under
 your GitHub login. While the list is off, the page says so and links to
 **Work › Where tasks come from**. Done tasks are kept 90 days, and each
@@ -120,8 +127,8 @@ curl -X DELETE "$MERGEPACE_URL/api/v1/tasks" -H "Authorization: Bearer $MERGEPAC
 
 - **The ref** is your own ID, such as `LIN-482` or `docs`: a letter, then up
   to 39 letters, digits, `-` or `_`, and optionally `-` and a number. Leave it
-  out (or send another form) and Mergepace makes one, such as `mp-7f3c1a`, and
-  gives it back. Refs starting with `#` are GitHub issues and are refused.
+  out and Mergepace makes one, such as `mp-7f3c1a`, and gives it back. Any other
+  form is refused, and so are refs starting with `#`: those are GitHub issues.
 - **Sending a ref again** (`POST`) replaces the open task with what you send.
   A done task is never opened again: the answer says `ignored`. `PATCH`
   changes only the fields you send and keeps the task's place in the list.

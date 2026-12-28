@@ -153,7 +153,7 @@ func TestBuiltinRefRules(t *testing.T) {
 		}
 	}
 	made := []string{"mp-7f3c1a", "mp-abcdef", "mp-010203", "mp-040506"}
-	for i, ref := range []string{"", "1abc", "has space", strings.Repeat("a", 41)} {
+	for i, ref := range []string{"", " ", "", ""} {
 		res, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: ref, Title: "t"})
 		if err != nil || res.Ref != made[i] {
 			t.Errorf("ref %q: got %+v %v, want %s", ref, res, err, made[i])
@@ -169,8 +169,11 @@ func TestBuiltinRefRules(t *testing.T) {
 		strings.Repeat("é", 51):  TaskInvalid,
 		"LIN-482":                TaskConflict, // another source's form
 		"lin-482":                "",           // not the other source's form
-		strings.Repeat("é", 50):  "",           // not the built-in form: a ref is made
-		"ABC-123-456-7890123456": "",           // the form allows it
+		strings.Repeat("é", 50):  TaskInvalid,  // not the built-in form
+		"1abc":                   TaskInvalid,
+		"bad id!!":               TaskInvalid,
+		strings.Repeat("a", 41):  TaskInvalid,
+		"ABC-123-456-7890123456": "", // the form allows it
 	} {
 		b.Rand = bytes.NewReader([]byte{0, 0, byte(len(ref)), 9, 9, 9})
 		_, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: ref, Title: "t"})
@@ -931,5 +934,106 @@ func TestBuiltinNoteAndReopen(t *testing.T) {
 	pending, _ := log.Pending()
 	if last := pending[len(pending)-1]; last.Kind != events.TaskChanged || last.Task != "ABC-1" {
 		t.Errorf("recorded %+v", last)
+	}
+}
+
+// MoveAbove puts a task right above another in the order agents get them,
+// whatever their priorities and ages, and CanGoAbove says what can't be
+// moved past.
+func TestBuiltinMoveAbove(t *testing.T) {
+	t.Parallel()
+	const own = config.SourceBuiltin
+	turn := Turn{focus: []string{"next"}, first: []string{"#5"}}
+	later, sooner := builtinT0, builtinT0.Add(-time.Hour)
+	mine := Queued{Task: Task{Ref: "ENG-1", SourceName: own, Order: later}}
+	for name, over := range map[string]Queued{
+		"older":           {Task: Task{Ref: "ENG-2", SourceName: own, Order: sooner}},
+		"higher priority": {Task: Task{Ref: "ENG-2", SourceName: own, Order: sooner, Priority: 2}},
+		"urgent":          {Task: Task{Ref: "ENG-2", SourceName: own, Order: later, Priority: UrgentPriority}},
+		"urgent, labeled": {Task: Task{Ref: "#9", SourceName: "github", Order: sooner, Priority: UrgentPriority}, Place: Place{Label: "next"}},
+		"an issue":        {Task: Task{Ref: "#7", SourceName: "github", Order: sooner}},
+		"no date known":   {Task: Task{Ref: "#7", SourceName: "github", Priority: 1}},
+	} {
+		m := &memTasks{}
+		b, _, _ := newBuiltin(m)
+		if _, err := b.Put(context.Background(), "acme/app", "octo", TaskInput{Ref: "ENG-1", Title: "Mine", Paths: []string{"web/**"}, CreatedAt: later}); err != nil {
+			t.Fatal(err)
+		}
+		if !turn.Before(over, mine) {
+			t.Fatalf("%s: it isn't above to start with", name)
+		}
+		if ok, why := turn.CanGoAbove(mine, over); !ok || why != "" {
+			t.Errorf("%s: can't move: %q", name, why)
+			continue
+		}
+		if err := b.MoveAbove(context.Background(), "acme/app", "octo", "ENG-1", over.Task); err != nil {
+			t.Fatal(err)
+		}
+		got := m.tasks[m.key("acme/app", "ENG-1")]
+		if !turn.Before(Queued{Task: Task{Ref: "ENG-1", SourceName: own, Order: got.Order, Priority: got.Priority}}, over) {
+			t.Errorf("%s: still below after the move: %+v", name, got)
+		}
+		if got.Title != "Mine" || len(got.Paths) != 1 || got.By != "octo" {
+			t.Errorf("%s: the move changed more: %+v", name, got)
+		}
+	}
+	for want, over := range map[string]Queued{
+		"Mergepace's own fix goes first":           {Task: Task{Ref: "mergepace:fix-main", SourceName: "mergepace"}},
+		"#5 goes first: someone set it to be next": {Task: Task{Ref: "#5", SourceName: "github", Order: sooner}},
+		"#6 goes first: it has the label next":     {Task: Task{Ref: "#6", SourceName: "github", Order: sooner}, Place: Place{Label: "next"}},
+		"#7 goes first: it is about a flaky test":  {Task: Task{Ref: "#7", SourceName: "github", Order: sooner}, Place: Place{Quarantined: true}},
+	} {
+		if ok, why := turn.CanGoAbove(mine, over); ok || why != want {
+			t.Errorf("over %s: %v %q, want %q", over.Ref, ok, why, want)
+		}
+	}
+	if ok, why := turn.CanGoAbove(Queued{Task: mine.Task, Place: Place{Late: true}}, Queued{Task: Task{Ref: "ENG-2", SourceName: own, Order: sooner}}); ok || why != "it goes after all other work" {
+		t.Errorf("a task that goes last: %v %q", ok, why)
+	}
+}
+
+// The queue keeps what sets a task's place, which a saved copy of it would
+// lose otherwise.
+func TestPlaceOfKeepsWhatOrders(t *testing.T) {
+	t.Parallel()
+	task := Task{Ref: "#6", SourceName: "github", labels: []string{"bug", "Next"}, quarantined: true, late: true}
+	p := placeOf(task, []string{"soon", "next"})
+	if p != (Place{Label: "next", Quarantined: true, Late: true}) {
+		t.Fatalf("place %+v", p)
+	}
+	back := Queued{Task: Task{Ref: "#6"}, Place: p}.task()
+	if !back.late || !back.quarantined || focusRank(back, []string{"soon", "next"}) != 1 {
+		t.Fatalf("read back: %+v", back)
+	}
+	if p := placeOf(Task{Ref: "#7", labels: []string{"bug"}}, []string{"next"}); p != (Place{}) {
+		t.Fatalf("a plain task: %+v", p)
+	}
+}
+
+// Every priority has its word.
+func TestPriorityWord(t *testing.T) {
+	t.Parallel()
+	for p, want := range map[int]string{0: "Normal", 1: "Above normal", 2: "High", 3: "Urgent", -1: "Normal", 9: "Urgent"} {
+		if got := PriorityWord(p); got != want {
+			t.Errorf("%d: %q, want %q", p, got, want)
+		}
+	}
+}
+
+// A task with several mistakes is refused with all of them, in the order of
+// the form.
+func TestBuiltinSaysEveryMistake(t *testing.T) {
+	t.Parallel()
+	b, _, _ := newBuiltin(&memTasks{})
+	_, err := b.Put(context.Background(), "acme/app", "octo", TaskInput{Ref: "bad id!!", Priority: 7, URL: "ftp://x.example/", Paths: []string{"../etc"}, DoneWhen: strings.Repeat("d", BuiltinDoneWhenMax+1)})
+	var fields []string
+	for _, te := range TaskErrors(err) {
+		fields = append(fields, te.Field)
+	}
+	if got, want := strings.Join(fields, " "), strings.Join([]string{TaskFieldRef, TaskFieldTitle, TaskFieldDoneWhen, TaskFieldURL, TaskFieldPriority, TaskFieldPaths}, " "); got != want {
+		t.Fatalf("refused %q, want %q: %v", got, want, err)
+	}
+	if got := TaskErrors(errors.New("database down")); got != nil {
+		t.Fatalf("not about a task: %v", got)
 	}
 }
