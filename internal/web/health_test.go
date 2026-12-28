@@ -359,3 +359,131 @@ func TestHealthzDeepLateJob(t *testing.T) {
 		t.Errorf("/readyz failed for a late job: %d", w.Code)
 	}
 }
+
+// /healthz/app says whether the app is up, and nothing else (#1567): an hour
+// without webhooks, a late job and a burst of server errors fail
+// /healthz/deep, never this one.
+func TestHealthzAppLooksOnlyAtTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for name, set := range map[string]func(s *Server){
+		"an hour without webhooks": func(*Server) {},
+		"a late job": func(s *Server) {
+			s.noteWebhook()
+			SetLateJobs(s, func(context.Context, time.Time) []jobwatch.Late {
+				return []jobwatch.Late{{Name: "token report", Quiet: 40 * time.Hour}}
+			})
+		},
+		"a burst of server errors": func(s *Server) {
+			s.noteWebhook()
+			for range errSpike {
+				s.errs.add(now)
+			}
+		},
+	} {
+		s := deepServer(&now, time.Hour, true)
+		s.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+		s.DatabasePing = func(context.Context) error { return nil }
+		set(s)
+		if code, body := getDeep(s); code != http.StatusServiceUnavailable {
+			t.Errorf("%s: /healthz/deep got %d %q, want 503", name, code, body)
+		}
+		if code, body := getApp(s); code != http.StatusOK || !strings.HasPrefix(body, "ok ") {
+			t.Errorf("%s: /healthz/app got %d %q, want 200", name, code, body)
+		}
+	}
+}
+
+// A database that is lost after the start fails /healthz/app, though /ready
+// keeps the start's answer, and it passes again once the database is back.
+// The line shows nothing of the error; one answer is reused for deepReuse.
+func TestHealthzAppDatabase(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	s := &Server{Now: func() time.Time { return now }, DatabaseReady: func() bool { return true }}
+	var lost error
+	pings := 0
+	s.DatabasePing = func(context.Context) error { pings++; return lost }
+	want := func(step string, code int, says string, asked int) {
+		t.Helper()
+		got, body := getApp(s)
+		if got != code || !strings.HasPrefix(body, says) || pings != asked {
+			t.Errorf("%s: got %d %q after %d pings, want %d %q after %d", step, got, body, pings, code, says, asked)
+		}
+	}
+	want("up", http.StatusOK, "ok ", 1)
+	lost = errors.New("dial tcp 10.0.0.5:5432: connection refused, password=hunter2")
+	want("lost, the last answer still in use", http.StatusOK, "ok ", 1)
+	now = now.Add(deepReuse)
+	want("lost", http.StatusServiceUnavailable, databaseLost, 2)
+	if _, body := getApp(s); body != databaseLost {
+		t.Errorf("said %q, want only %q", body, databaseLost)
+	}
+	lost = nil
+	now = now.Add(deepReuse)
+	want("back", http.StatusOK, "ok ", 3)
+}
+
+// Without a database /healthz/app answers 200, as /ready does; and while a
+// database that can't be pinged isn't reached yet, 503.
+func TestHealthzAppWithoutADatabase(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{Now: time.Now}
+	if code, body := getApp(s); code != http.StatusOK {
+		t.Errorf("no database: got %d %q, want 200", code, body)
+	}
+	s = &Server{Now: time.Now, DatabaseReady: func() bool { return false }}
+	if code, body := getApp(s); code != http.StatusServiceUnavailable {
+		t.Errorf("not reached yet: got %d %q, want 503", code, body)
+	}
+}
+
+// /healthz/app needs no sign-in, and its 503s aren't counted as server
+// errors, or they would keep /healthz/deep failing after the database is
+// back.
+func TestHealthzAppRoute(t *testing.T) {
+	t.Parallel()
+
+	app, err := New(&github.Client{BaseURL: "http://127.0.0.1:0"}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	app.Now = func() time.Time { return now }
+	app.UIToken = "s3cret"
+	var up atomic.Bool
+	app.DatabasePing = func(context.Context) error {
+		if up.Load() {
+			return nil
+		}
+		return errors.New("down")
+	}
+	h := app.Handler()
+	get := func() int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz/app", nil))
+		return w.Code
+	}
+	for range errSpike + 5 {
+		if code := get(); code != http.StatusServiceUnavailable {
+			t.Fatalf("database down: got %d, want 503", code)
+		}
+	}
+	if n := app.errs.total(now); n != 0 {
+		t.Errorf("counted %d server errors, want 0", n)
+	}
+	up.Store(true)
+	now = now.Add(deepReuse)
+	if code := get(); code != http.StatusOK {
+		t.Errorf("database back: got %d, want 200 without a sign-in", code)
+	}
+}
+
+func getApp(s *Server) (int, string) {
+	w := httptest.NewRecorder()
+	s.healthzApp(w, httptest.NewRequest(http.MethodGet, "/healthz/app", nil))
+	return w.Code, strings.TrimSpace(w.Body.String())
+}

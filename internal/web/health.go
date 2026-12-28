@@ -37,22 +37,33 @@ const (
 	// webhookQuiet is how long without a webhook /healthz/deep allows
 	// while the GitHub App is installed somewhere.
 	webhookQuiet = 30 * time.Minute
-	// deepReuse is how long one /healthz/deep answer is reused, so a
-	// public address can't make the server ping its database or list
-	// installations on every request.
+	// deepReuse is how long one /healthz/deep or /healthz/app answer is
+	// reused, so a public address can't make the server ping its database
+	// or list installations on every request.
 	deepReuse = 15 * time.Second
 	// deepTimeout bounds the database ping and the installations listing.
 	deepTimeout = 10 * time.Second
 )
 
-// health is what /healthz/deep keeps in this server copy's memory: when
-// the last signed webhook arrived, and the last answer.
-type health struct {
+// databaseLost is what a health address says when the database doesn't
+// answer.
+const databaseLost = "database not reached: check DATABASE_URL and that the database is running"
+
+// healthAnswer is one health address's last answer, kept in this server
+// copy's memory.
+type healthAnswer struct {
 	checking sync.Mutex // held while one check runs, so only one runs at a time
 	mu       sync.Mutex
-	lastHook time.Time // the last signed webhook, or when the clock started
 	checked  time.Time // when problem was worked out
 	problem  string    // "" when healthy
+}
+
+// health is what /healthz/deep and /healthz/app keep in this server copy's
+// memory: when the last signed webhook arrived, and the last answers.
+type health struct {
+	deep, app healthAnswer
+	mu        sync.Mutex
+	lastHook  time.Time // the last signed webhook, or when the clock started
 	// startWaiting names the start step /readyz waits on (SetStartWaiting).
 	startWaiting func() string
 	// lateJobs lists the background jobs that stopped finishing
@@ -164,7 +175,7 @@ func (s *Server) sinceWebhook(now time.Time) time.Duration {
 	return now.Sub(s.health.lastHook)
 }
 
-// healthzDeep is the address for an outside uptime checker: 200 only when
+// healthzDeep is the address for a private alert from outside: 200 only when
 // the database answers, fewer than errSpike server errors came in the last
 // errWindow (errcount.go), no background job has gone without finishing for
 // 3 times its pace (jobwatch; it names the job, never a repository) and, while the GitHub App is installed somewhere
@@ -177,7 +188,21 @@ func (s *Server) sinceWebhook(now time.Time) time.Duration {
 // neither, so a host's probes never fail when webhooks are quiet or
 // errors spike.
 func (s *Server) healthzDeep(w http.ResponseWriter, r *http.Request) {
-	problem := s.deepAnswer(r.Context())
+	s.sayHealth(w, s.health.deep.get(r.Context(), s.Now, s.deepProblem))
+}
+
+// healthzApp is the address a public status page watches (#1567): 200 when
+// this server copy runs and its database answers now (or it has none), else
+// 503 with one line. A quiet webhook, a late job or a burst of errors is for
+// the private alert on /healthz/deep: none of them means the app is down.
+func (s *Server) healthzApp(w http.ResponseWriter, r *http.Request) {
+	s.sayHealth(w, s.health.app.get(r.Context(), s.Now, func(ctx context.Context, _ time.Time) string {
+		return s.databaseProblem(ctx)
+	}))
+}
+
+// sayHealth answers a health address: ok and the commit, or 503 with problem.
+func (s *Server) sayHealth(w http.ResponseWriter, problem string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if problem != "" {
 		http.Error(w, problem, http.StatusServiceUnavailable)
@@ -186,46 +211,55 @@ func (s *Server) healthzDeep(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok", s.commit())
 }
 
-// deepAnswer gives /healthz/deep's answer, reusing the last one for
-// deepReuse. Only one check runs at a time: requests that arrive while it
-// runs wait for it and get its answer. The check doesn't stop when the
-// asking request goes away, so a visitor who hangs up at once can't get a
-// failed check kept and served to everyone else.
-func (s *Server) deepAnswer(ctx context.Context) string {
-	if problem, ok := s.deepCached(s.Now()); ok {
+// get gives the address's answer, reusing the last one for deepReuse. Only
+// one check runs at a time: requests that arrive while it runs wait for it
+// and get its answer. The check doesn't stop when the asking request goes
+// away, so a visitor who hangs up at once can't get a failed check kept and
+// served to everyone else.
+func (a *healthAnswer) get(ctx context.Context, clock func() time.Time, check func(ctx context.Context, now time.Time) string) string {
+	if problem, ok := a.cached(clock()); ok {
 		return problem
 	}
-	s.health.checking.Lock()
-	defer s.health.checking.Unlock()
-	now := s.Now()
-	if problem, ok := s.deepCached(now); ok {
+	a.checking.Lock()
+	defer a.checking.Unlock()
+	now := clock()
+	if problem, ok := a.cached(now); ok {
 		return problem // worked out while this request waited
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deepTimeout)
 	defer cancel()
-	problem := s.deepProblem(ctx, now)
-	s.health.mu.Lock()
-	s.health.checked, s.health.problem = now, problem
-	s.health.mu.Unlock()
+	problem := check(ctx, now)
+	a.mu.Lock()
+	a.checked, a.problem = now, problem
+	a.mu.Unlock()
 	return problem
 }
 
-// deepCached gives the last /healthz/deep answer while it may be reused.
-func (s *Server) deepCached(now time.Time) (string, bool) {
-	s.health.mu.Lock()
-	defer s.health.mu.Unlock()
-	fresh := !s.health.checked.IsZero() && now.Sub(s.health.checked) < deepReuse && !now.Before(s.health.checked)
-	return s.health.problem, fresh
+// cached gives the last answer while it may be reused.
+func (a *healthAnswer) cached(now time.Time) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	fresh := !a.checked.IsZero() && now.Sub(a.checked) < deepReuse && !now.Before(a.checked)
+	return a.problem, fresh
+}
+
+// databaseProblem asks the database now, and says when it doesn't answer
+// ("": it does, or there is none).
+func (s *Server) databaseProblem(ctx context.Context) string {
+	if s.DatabasePing != nil {
+		if s.DatabasePing(ctx) != nil {
+			return databaseLost
+		}
+	} else if s.DatabaseReady != nil && !s.DatabaseReady() {
+		return databaseLost
+	}
+	return ""
 }
 
 // deepProblem says what is wrong for /healthz/deep, or "" when nothing is.
 func (s *Server) deepProblem(ctx context.Context, now time.Time) string {
-	if s.DatabasePing != nil {
-		if err := s.DatabasePing(ctx); err != nil {
-			return "database not reached: check DATABASE_URL and that the database is running"
-		}
-	} else if s.DatabaseReady != nil && !s.DatabaseReady() {
-		return "database not reached: check DATABASE_URL and that the database is running"
+	if problem := s.databaseProblem(ctx); problem != "" {
+		return problem
 	}
 	if problem := s.errSpikeProblem(now); problem != "" {
 		return problem
