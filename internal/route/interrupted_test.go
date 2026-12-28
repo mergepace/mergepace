@@ -112,6 +112,11 @@ func TestInterruptedIsSavedHeldAndFirst(t *testing.T) {
 		t.Fatalf("stop %+v", s)
 	}
 	r2 := stopsRouter(t, stopsFake(), m, g, &at)
+	// Its run is named, so the builder that takes the task over isn't held
+	// for the one that stopped (#1474).
+	if q, err := r2.Queue(context.Background(), "acme/app"); err != nil || !slices.Equal(q.StoppedRuns, []string{"s-7f3c01a9b2"}) {
+		t.Fatalf("stopped runs %v %v, want s-7f3c01a9b2", q.StoppedRuns, err)
+	}
 	// Another task needing one of its files is refused it.
 	ctx := WithHolder(context.Background(), "account:2")
 	got, err := r2.Claim(ctx, "acme/app", "octo/b2", "#22", []string{"c/extra.go"})

@@ -10,7 +10,8 @@
 // defaults and tier presets are new for every call and know only the three
 // tiers, that it says how to check, install and sign in and how to check the
 // sign-in, and that its
-// collector is new for every run. An adapter's test calls
+// collector is new for every run. For one that can go on with a session
+// (agent.Resumer) it checks that Resume only adds to the command. An adapter's test calls
 // it once:
 //
 //	agenttest.Run(t, agent.Claude{}) // from package agent_test
@@ -61,6 +62,9 @@ func Run(t *testing.T, a agent.Adapter) {
 			}
 			if tail := argv[n-2-len(extra) : n-2]; len(extra) > 0 && !slices.Equal(tail, extra) {
 				t.Errorf("Command(%q, %q) = %q: the extra arguments must come just before \"--\", unchanged", extra, task, argv)
+			}
+			if r, ok := a.(agent.Resumer); ok {
+				checkResume(t, r, argv)
 			}
 			if slices.Contains(argv[:n-2], task) && len(task) > 0 {
 				t.Errorf("Command(%q, %q) = %q: the task appears before \"--\"", extra, task, argv)
@@ -309,4 +313,26 @@ func sharedIf(ok bool) sameness {
 		return shared
 	}
 	return differ
+}
+
+// checkResume checks that r's Resume of argv keeps every argument of argv,
+// in its order, with the same program first and the task last after "--",
+// adds something before them, and changes nothing in argv.
+func checkResume(t *testing.T, r agent.Resumer, argv []string) {
+	t.Helper()
+	before := slices.Clone(argv)
+	got := r.Resume(argv)
+	if !slices.Equal(argv, before) {
+		t.Errorf("Resume changed the command: %q, was %q", argv, before)
+	}
+	rest := argv
+	for _, a := range got {
+		if len(rest) > 0 && a == rest[0] {
+			rest = rest[1:]
+		}
+	}
+	n := len(got)
+	if len(rest) > 0 || n <= len(argv) || got[0] != argv[0] || !slices.Equal(got[n-2:], argv[len(argv)-2:]) {
+		t.Errorf("Resume(%q) = %q: want the same command with only the arguments that go on with the session added", argv, got)
+	}
 }

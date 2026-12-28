@@ -195,6 +195,10 @@ type Queue struct {
 	// held for a live start (starthold.go): next_task passes them over for
 	// any other agent, so they aren't there for one more start (#6034).
 	StartHeld map[string]int
+	// StoppedRuns are the start IDs of the runs that stopped before their
+	// task was done, for the tasks Ready counts (interrupted.go): their
+	// work waits for another agent (docs/design/resume/README.md, section 5).
+	StoppedRuns []string
 	// FileWaits counts, per claim or pull request and the Paths entry of
 	// theirs that clashes, the tasks whose only wait is that clash (they
 	// wait for nothing else), most tasks first, at most MaxFileWaits.
@@ -416,6 +420,9 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 					q.StartHeld[tier]++
 				}
 				q.Ready++
+				if stop := ws.interrupted[strings.ToLower(ref)]; stop.Start != "" {
+					q.StoppedRuns = append(q.StoppedRuns, stop.Start)
+				}
 				written = append(written, task.Order)
 			} else {
 				q.Waits.Files++

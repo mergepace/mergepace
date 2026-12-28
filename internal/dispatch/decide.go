@@ -266,6 +266,11 @@ type RepoFacts struct {
 	// StartHeld is how many of FreeTiers' tasks, by tier, are held for a
 	// start on its way: next_task hands them to no other agent (#6034).
 	StartHeld map[Tier]int
+	// StoppedRuns are the start IDs of the runs that stopped before their
+	// task was done (out of credits, a time limit, a crash), for the free
+	// tasks they left: such a builder does no work any more, so it never
+	// holds back the one that takes its task over (stopped).
+	StoppedRuns []string
 	// FirstConnection is, per tier, the connection the first free task of
 	// that tier goes to first, and the kind of work that names it
 	// (FirstConnections; docs/design/kinds/builders.md, "These agents

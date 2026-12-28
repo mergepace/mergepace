@@ -782,6 +782,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.StartHeld[dispatch.ParseTier(tier)] += n
 	}
 
+	f.StoppedRuns = queue.StoppedRuns
+
 	if f.LastMerge, err = s.lastMerge(ctx, repo); err != nil {
 		return dispatch.RepoFacts{}, err
 	}

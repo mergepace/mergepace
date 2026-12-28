@@ -48,7 +48,7 @@ It works for repositories on GitHub, on a server with a database (Mergepace reme
 
 ## The next run goes on from it
 
-When Mergepace hands the task out again, the answer has a `resume_note` ([what it says](guide/reference/agent-tools-and-api.md#tasks-and-claims)): it names the last saved branch when that holds edits newer than what the run pushed, the files changed, and the files the save left out. The next agent starts from that branch, reads the difference and goes on, on the task's own branch: it never pushes to the saved one, and gets a saved branch of its own. If the stopped run wakes up later, its first call to Mergepace tells it to stop, so two runs never work on the same task.
+When Mergepace hands the task out again, the answer has a `resume_note` ([what it says](guide/reference/agent-tools-and-api.md#tasks-and-claims)): it names the last saved branch when that holds edits newer than what the run pushed, the files changed, and the files the save left out. The next agent starts from that branch, reads the difference and goes on, on the task's own branch: it never pushes to the saved one, and gets a saved branch of its own. On the computer where the run stopped, [`mergepace work`](worker.md#an-interrupted-run-goes-on-where-it-was) goes on in that run's own folder and session when it can, and uses the note when it can't. If the stopped run wakes up later, its first call to Mergepace tells it to stop, so two runs never work on the same task.
 
 ## With Claude Code
 

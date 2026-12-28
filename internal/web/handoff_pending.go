@@ -291,6 +291,10 @@ type resumePart struct {
 	// ResumeNote is the note, "" for a task no earlier run left unfinished.
 	// Mergepace's own words come first, then a marked block of outside text.
 	ResumeNote string `json:"resume_note,omitempty"`
+	// ResumeStart is the start ID of the run that stopped last on the task,
+	// "" when it isn't known: a worker that still has that run's folder goes
+	// on in it (cmd/mergepace, work_resume.go; #1474).
+	ResumeStart string `json:"resume_start,omitempty"`
 }
 
 // resumeLine starts the instructions of an answer with a resume note.
@@ -320,8 +324,15 @@ type resumeHost interface {
 func (s *Server) resumeOf(ctx context.Context, repo string, res route.Result, saved savedPart) resumePart {
 	owner, name, ok := strings.Cut(repo, "/")
 	host, can := s.changeHostOf().(resumeHost)
-	if res.Status != route.Assigned || res.Past == nil || !ok || !can || sourceElsewhere(s.Router, repo) != nil {
+	if res.Status != route.Assigned || res.Past == nil {
 		return resumePart{}
+	}
+	var part resumePart
+	if res.Past.Stop != nil {
+		part.ResumeStart = res.Past.Stop.Start
+	}
+	if !ok || !can || sourceElsewhere(s.Router, repo) != nil {
+		return part
 	}
 	ctx, cancel := context.WithTimeout(ctx, resumeWait)
 	defer cancel()
@@ -334,7 +345,8 @@ func (s *Server) resumeOf(ctx context.Context, repo string, res route.Result, sa
 		past.Saved = list
 	}
 	n := interrupted.Resume(ctx, &resumeReads{s: s, host: host, repo: repo, owner: owner, name: name}, past)
-	return resumePart{prompts.ResumeText(n, s.handoutBranch(repo, res))}
+	part.ResumeNote = prompts.ResumeText(n, s.handoutBranch(repo, res))
+	return part
 }
 
 // resumeReads is interrupted.Host for one repository.
