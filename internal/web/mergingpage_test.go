@@ -231,6 +231,115 @@ func TestMergingSwitches(t *testing.T) {
 	}
 }
 
+// landsOn says whether acme/app's settings in force name a landing label, and
+// which.
+func landsOn(t *testing.T, p *panelSite) string {
+	t.Helper()
+	cfg, err := p.app.repoConfigSaved(t.Context(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg.Merging.LandLabel
+}
+
+// Landing pull requests that have no task is one switch under Who merges, off
+// by default: turning it on says what gets looser first, then the one yes
+// makes the label where it is missing and saves; Undo and Turn off end it.
+func TestLandSwitch(t *testing.T) {
+	t.Parallel()
+	const at, line = "/r/acme/app/panel/z_land", "When your pull request is ready, add the label `land`."
+	labels := func(p *panelSite) []string { p.h.mu.Lock(); defer p.h.mu.Unlock(); return slices.Clone(p.h.made) }
+	turnOn := func(p *panelSite) string {
+		had := len(labels(p))
+		_, _, body := p.hx(http.MethodPost, at, panelForm(p.open("z_land")))
+		has(t, body, "Looser: Mergepace will merge a pull request with the label land although no agent claimed a task")
+		if landsOn(t, p) != "" || len(labels(p)) != had {
+			t.Fatal("saved, or the label made, before the yes")
+		}
+		_, _, body = p.hx(http.MethodPost, at, panelUseIt(body))
+		return body
+	}
+
+	p := newPanelSite(t)
+	if has(t, p.open("who"), "Land pull requests that have no task", "/panel/z_land"); len(labels(p)) > 0 {
+		t.Fatal("the label is there already")
+	}
+	body := p.open("z_land")
+	has(t, body, ">Turn on</button>", line, `data-copy="land-line"`, "someone with write access")
+	lacks(t, body, "nothing lands")
+	body = turnOn(p)
+	if has(t, body, "Saved", ">Turn off</button>", line); landsOn(t, p) != "land" || !slices.Equal(labels(p), []string{"land"}) {
+		t.Fatalf("lands by %q, labels %q", landsOn(t, p), labels(p))
+	}
+	undo := panelUndoRe.FindStringSubmatch(body)
+	if undo == nil {
+		t.Fatalf("no Undo:\n%s", body)
+	}
+	if p.hx(http.MethodPost, at, url.Values{"undo": {undo[1]}}); landsOn(t, p) != "" {
+		t.Error("Undo left it on")
+	}
+	// The label is there now, so it isn't made again.
+	turnOn(p)
+	if landsOn(t, p) != "land" || len(labels(p)) != 1 {
+		t.Fatalf("lands by %q, labels %q", landsOn(t, p), labels(p))
+	}
+
+	// A code host that won't let Mergepace make it: nothing is saved, and it
+	// says what to do.
+	p = newPanelSite(t)
+	p.h.noLabels = true
+	has(t, turnOn(p), "Nothing was saved: Mergepace may not make the label land on "+hostName, "Labels, then New label")
+	if landsOn(t, p) != "" {
+		t.Error("saved without its label")
+	}
+
+	// Only admins may.
+	p = newPanelSite(t)
+	p.setPerm("write")
+	lacks(t, p.open("z_land"), ">Turn on</button>")
+	p.hx(http.MethodPost, at, url.Values{"merging.land": {"on"}, "was.merging.land": {"off"}})
+	if landsOn(t, p) != "" || len(labels(p)) > 0 {
+		t.Error("somebody who isn't an admin turned it on")
+	}
+}
+
+// While Mergepace doesn't merge here, the switch says that nothing lands, with
+// the button that leads to the choice.
+func TestLandSwitchSaysNothingMerges(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	for mode, says := range map[string]string{settings.ModeWatch: "Mergepace only watches here, so nothing lands until you pick Mergepace.", settings.ModeHandOut: "People merge here, so nothing lands until you pick Mergepace."} {
+		p.hl.set(&p.hl.repo, levelsRepo, levels.Mode, levels.Entry{Value: mode})
+		p.app.LevelsChanged()
+		has(t, p.open("z_land"), says, `aria-label="Change Who merges"`, "/r/acme/app/merging?open=who")
+	}
+	p = newPanelSite(t)
+	p.save("z_merges", url.Values{"mergepace_merges": {"off"}})
+	has(t, p.open("z_land"), "Agents press the button here, so nothing lands", "/r/acme/app/merging?open=z_merges")
+}
+
+// Under a lock from above the switch can't change, and a label the server's
+// file names is the one that shows, and the one used.
+func TestLandSwitchFollowsTheServer(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.Settings.Base.Merging.LandLabel = "ship-it"
+	has(t, p.open("z_land"), "add the label `ship-it`", ">Turn off</button>")
+	p.save("z_land", url.Values{"merging.land": {"off"}})
+	if landsOn(t, p) != "" {
+		t.Fatal("a repository can't turn the server's off")
+	}
+	if p.save("z_land", url.Values{"merging.land": {"on"}}); landsOn(t, p) != "ship-it" {
+		t.Fatalf("on again lands by %q", landsOn(t, p))
+	}
+	fast, _ := mergerule.Preset("tests_pass")
+	p.hl.set(&p.hl.org, levelsOrg, levels.Merge, levels.Entry{Value: fast, Lock: levels.Locked})
+	p.app.LevelsChanged()
+	body := p.open("z_land")
+	has(t, body, "locked above this repository")
+	lacks(t, body, ">Turn off</button>", ">Save</button>", ">Turn on</button>")
+}
+
 // Nothing saved changes nothing: the settings in force are the server's.
 func TestUnsetSwitchesChangeNothing(t *testing.T) {
 	t.Parallel()

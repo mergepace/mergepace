@@ -281,6 +281,9 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			return res, code
 		}
 	}
+	if problem, code := p.makeLandLabel(kept); code != 0 {
+		return refusedPanel(code, problem)
+	}
 	if p.job != nil {
 		if res, code := p.setJob(p.job); code != 0 {
 			return res, code

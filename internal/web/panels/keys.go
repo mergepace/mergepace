@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -66,6 +67,8 @@ func KeyText(key string, st settings.Settings, base config.Config) (text string,
 		return yes(c.BranchUpdatesOn()), true
 	case "mergepace_merges":
 		return yes(c.Merging.Enabled), true
+	case "merging.land":
+		return yes(c.Merging.LandLabel != ""), true
 	case "merging.standalone_folders":
 		return strings.Join(c.Merging.StandaloneFolders, "\n"), true
 	case "merging.linked_folders":
@@ -188,6 +191,20 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 		default:
 			return pickOne
 		}
+	case "merging.land":
+		label := base.Merging.LandLabel
+		switch {
+		case text != on && text != off:
+			return pickOne
+		case text == on && label == "":
+			label = landing.Label
+		case text == off && label != "":
+			label = ""
+		default: // like the server
+			st.LandLabel = nil
+			return ""
+		}
+		st.LandLabel = &label
 	case "merging.standalone_folders":
 		list := mergerule.CleanStandaloneFolders(Entries(text))
 		if err := mergerule.StandaloneFoldersError(list); err != nil {

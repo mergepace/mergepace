@@ -1550,11 +1550,24 @@ commit twice changes nothing.
 
 ### Land a pull request without a task
 
-Mergepace merges only pull requests for a task an agent claimed. Name a
-label in `merging.land_label` in the server's `.mergepace.yml`, for example
-`land`, and it also merges a pull request that has that label, with no task
-and on any branch. It is off by default, and turning it on, or naming another
-label, is looser: only an admin can, after the "Looser:" line.
+Mergepace merges only pull requests for a task an agent claimed. Turn on
+**Land pull requests that have no task** (Merging › Who merges) and it also
+merges a pull request that has the label `land`, with no task and on any
+branch. It is off by default, and turning it on is looser: only an admin can,
+after the "Looser:" line. The same yes makes the label on GitHub if it isn't
+there. If Mergepace may not make labels, nothing is saved and the panel says
+how to make it yourself.
+
+The panel has the one line for your agents, with a **Copy** button: "When your
+pull request is ready, add the label `land`." It also says when nothing would
+land yet, because Mergepace doesn't merge here, with the button to change that.
+An agent's pull request that is held because it has no task says to add the
+label, or where to turn this on.
+
+A server can turn it on for every repository, or use another label, with
+`merging.land_label` in its `.mergepace.yml`; a repository can turn it off
+again. While the merge rules are locked above a repository, it can't change
+this either.
 
 The label only lets Mergepace press the button. The pull request counts as an
 agent's in the merge rules, so reviews, tests, risky files, a pause, the mode

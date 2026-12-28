@@ -1,7 +1,9 @@
 package web
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +16,8 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/github"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -348,6 +352,8 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		for _, x := range noTestsUnused(s.noTestsRisky(look, repo, facts.Policy), facts.Policy.NeedsNoTests) {
 			p.Rows = append(p.Rows, ui.Row{Title: x.Title, Line: x.Unused})
 		}
+	case "z_land":
+		landPanel(kept, s, v, facts, p)
 	case "enforce":
 		enforcePanel(s, r, repo, facts.Enforce, v.locked(ctx, r), p)
 		if s.checksOn() && facts.Enforce.Value == merging.EnforceOf("", true, "").Value && !live {
@@ -595,6 +601,8 @@ func (v *panelValues) switchValue(key string) (panels.Value, bool) {
 	a, _ := v.s.statusIssue.getAlerts(v.sp.repo)
 	saved, server, file := false, false, false
 	switch key {
+	case "merging.land":
+		return v.landValue(), true
 	case "ci.rerun_stopped_on_pulls":
 		saved, server, file = bool(v.st.RerunStopped), v.base.CI.RerunStoppedOnPulls, a.RerunStoppedOnPulls
 	case "ci.rerun_reported_flaky_on_pulls":
@@ -616,6 +624,76 @@ func (v *panelValues) switchValue(key string) (panels.Value, bool) {
 		out.Locked = "It needs " + hostName + " issues as a place tasks come from. Turn that on in Work first."
 	}
 	return out, true
+}
+
+// landValue is whether pull requests with no task may land here by their label
+// (merging.land_label, #1564): the repository's own choice over the server's,
+// or why it can't change here.
+func (v *panelValues) landValue() panels.Value {
+	cfg := v.st.Apply(v.base)
+	h := v.s.mergeHoldOf(v.ctx, v.sp.repo)
+	_, elsewhere, _ := actsElsewhere(v.s, v.sp.repo)
+	out := panels.Value{Changed: v.st.LandLabel != nil, Text: onOffValue(!elsewhere && h.landLabel(cfg.Merging.LandLabel, v.base.Merging.LandLabel) != "")}
+	switch {
+	case elsewhere:
+		out.Locked = "It works for repositories on " + hostName + " only, for now."
+	case h.unread || h.lock != nil || h.stricter:
+		out.Locked = "The merge rules are locked above this repository, or can't be read just now, so this can't change here."
+	}
+	out.Version = shortHash(out.Text)
+	return out
+}
+
+// landPanel adds to the switch that lands pull requests with no task the line
+// for agents, and why nothing would merge now, with where that changes.
+func landPanel(ctx context.Context, s *Server, v *panelValues, facts merging.Facts, p *ui.Panel) {
+	repo := v.sp.repo
+	label := cmp.Or(v.st.Apply(v.base).Merging.LandLabel, v.base.Merging.LandLabel, landlabel.Label)
+	p.Cost = "The label counts when someone with write access, or an agent you listed, puts it on. Tests, reviews and pauses hold these pull requests like any other."
+	line, _ := s.partial("merging", "land-line", landlabel.AgentLine(label))
+	p.Body += line
+	change := func(id, name, value, why string) {
+		at := v.sp.at(featurelist.Feature{Page: featurelist.Merging})
+		p.Rows = append(p.Rows, ui.Row{Title: name, Value: value, Note: &uiNotice{Tone: toneWarn, Text: why},
+			Action: &ui.Action{Label: "Change it", Aria: "Change " + name, Href: at.Open(id), Get: at.Panel(id), Target: "#panel"}})
+	}
+	switch mode, known := s.modeShown(ctx, repo); {
+	case !known:
+	case mode == settings.ModeWatch:
+		change("who", "Who merges", "Nobody, only watch", "Mergepace only watches here, so nothing lands until you pick Mergepace.")
+	case mode != settings.ModeFull:
+		change("who", "Who merges", "People", "People merge here, so nothing lands until you pick Mergepace.")
+	case facts.Known && !facts.Merges:
+		change("z_merges", "Mergepace presses the button", "No", "Agents press the button here, so nothing lands until Mergepace does.")
+	}
+}
+
+// makeLandLabel makes the landing label on the code host when kept, about to
+// be saved, turns landing on and the label isn't there yet. code is 0 when it
+// is there, or nothing asks for it.
+func (p *panelSave) makeLandLabel(kept []panels.Change) (problem string, code int) {
+	if !slices.ContainsFunc(kept, func(ch panels.Change) bool { return ch.Key == "merging.land" && panels.On(ch.Text) }) {
+		return "", 0
+	}
+	next, problem := p.edited(p.st, kept)
+	label := next.Apply(p.base).Merging.LandLabel
+	if problem != "" || label == "" {
+		return cmp.Or(problem, "the label "+landlabel.Label+" is the one for tasks that wait for an answer here. Name another one for those first."), http.StatusUnprocessableEntity
+	}
+	owner, name, _ := strings.Cut(p.sp.repo, "/")
+	_, found, err := p.s.GitHub.GetLabel(p.ctx, owner, name, label)
+	if err == nil && !found {
+		err = p.s.GitHub.CreateLabel(p.ctx, owner, name, label, taskLabelColor, landlabel.Description)
+	}
+	var refused *github.Error
+	switch {
+	case err == nil:
+		return "", 0
+	case errors.As(err, &refused) && (refused.Status == http.StatusForbidden || refused.Status == http.StatusNotFound):
+		return "Mergepace may not make the label " + label + " on " + hostName + ". Make it there yourself (Issues, then Labels, then New label), then turn this on again.", http.StatusUnprocessableEntity
+	}
+	p.s.Log.Warn("landing: making its label", "repo", p.sp.repo, "err", err)
+	return "Couldn't reach " + hostName + " just now. Try again in a minute.", http.StatusUnprocessableEntity
 }
 
 // switchesOf are the choices of st that write to the repository, over base.
