@@ -731,10 +731,7 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		// requests may change a file at once.
 		bl, al := asList(b.Value), asList(a.Value)
 		if gone := missingExact(bl, al); len(gone) > 0 {
-			them := "them"
-			if len(gone) == 1 {
-				them = "it"
-			}
+			them := wording.Plural(len(gone), "it", "them")
 			c.looserLine(fmt.Sprintf("Looser: “One change at a time”: %s no longer on the list, so several pull requests may change %s at once (from %s): %s.", count(len(gone), "file", "files"), them, listFrom(b), codeList(gone)))
 		}
 		if added := missingExact(al, bl); len(added) > 0 {
@@ -760,10 +757,7 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		al, _ := a.Value.([]config.TrustedStatus)
 		bp, ap := statusPairs(bl), statusPairs(al)
 		if added := missingExact(ap, bp); len(added) > 0 {
-			counts := "they count"
-			if len(added) == 1 {
-				counts = "it counts"
-			}
+			counts := wording.Plural(len(added), "it counts", "they count")
 			c.looserLine(fmt.Sprintf("Looser: “Test statuses you trust”: %s added, so %s as passed even from an account that made commits in the pull request (from %s): %s.", count(len(added), "status", "statuses"), counts, listFrom(a), codeList(added)))
 		}
 		if gone := missingExact(bp, ap); len(gone) > 0 {

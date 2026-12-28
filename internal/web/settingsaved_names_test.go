@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -110,7 +109,7 @@ func TestDigestToAChatToolHasItsOwnName(t *testing.T) {
 	if strings.Contains(card, "The next one goes") || strings.Contains(strings.ToLower(card), "daily digest") {
 		t.Errorf("nothing is sent yet, and the email's name isn't its:\n%s", card)
 	}
-	if code, body := pressDigest(t, c, srv, srv.URL, url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {"08:00"}, "option:time_zone": {"Europe/Paris"}}); code != http.StatusOK || len(db.rows) != 1 {
+	if code, body := pressDigest(t, c, srv, srv.URL, digestOptions(recv, "08:00", "Europe/Paris")); code != http.StatusOK || len(db.rows) != 1 {
 		t.Fatalf("save: %d\n%s", code, body)
 	}
 	_, page = get(t, c, srv.URL+"/settings?repo=acme/app&open=told")

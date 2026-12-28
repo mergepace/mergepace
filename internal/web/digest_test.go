@@ -130,7 +130,12 @@ func digestSite(t *testing.T) (srv *httptest.Server, app *Server, db *fakeConnec
 	return srv, app, db, c, h, recv
 }
 
-// pressDigest posts the Rules tab's digest form.
+// digestOptions is Save on the digest's card: sent to recv at at, in zone.
+func digestOptions(recv *digestReceiver, at, zone string) url.Values {
+	return url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {at}, "option:time_zone": {zone}}
+}
+
+// pressDigest posts the digest's form.
 func pressDigest(t *testing.T, c *http.Client, srv *httptest.Server, origin string, v url.Values) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/digest/settings", strings.NewReader(v.Encode()))

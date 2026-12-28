@@ -292,16 +292,8 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			a.keepPosted(f)
 		})
 	}
-	grant, ed := s.settingsAccess(ctx, r, c)
-	switch {
-	case !ed.OK && ed.Failed:
-		problem(http.StatusServiceUnavailable, "Nothing was saved. "+ed.Why)
-		return
-	case !ed.OK:
-		problem(http.StatusForbidden, "Nothing was saved. "+ed.Why)
-		return
-	case grant:
-		problem(http.StatusForbidden, "Nothing was saved: changing house rules needs "+codeHostRoleWho(c)+".")
+	if code, why := houseRulesRefusal(ctx, s, r, c, "changing"); code != 0 {
+		problem(code, "Nothing was saved"+why)
 		return
 	}
 	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction {
@@ -526,4 +518,20 @@ func levelNotConnected(ctx context.Context, s *Server, c *levelCall, listed []st
 		href = docsSettingsLink(orgPageOf("", c.target.Owner))
 	}
 	return docconnect.NotConnectedLines(sources.Default.All(), levelOffered(ctx, s, c), "workspace", listed, href)
+}
+
+// houseRulesRefusal is why the person on r may not do that (changing, moving)
+// to the house rules at c's level, to go after "Nothing was saved"; code 0:
+// they may.
+func houseRulesRefusal(ctx context.Context, s *Server, r *http.Request, c *levelCall, doing string) (code int, why string) {
+	grant, ed := s.settingsAccess(ctx, r, c)
+	switch {
+	case !ed.OK && ed.Failed:
+		return http.StatusServiceUnavailable, ". " + ed.Why
+	case !ed.OK:
+		return http.StatusForbidden, ". " + ed.Why
+	case grant:
+		return http.StatusForbidden, ": " + doing + " house rules needs " + codeHostRoleWho(c) + "."
+	}
+	return 0, ""
 }

@@ -24,7 +24,7 @@ import (
 func TestSendDigest(t *testing.T) {
 	t.Parallel()
 	srv, app, db, c, _, recv := digestSite(t)
-	if code, body := pressDigest(t, c, srv, srv.URL, url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {"20:30"}, "option:time_zone": {"America/Toronto"}}); code != http.StatusOK || len(db.rows) != 1 {
+	if code, body := pressDigest(t, c, srv, srv.URL, digestOptions(recv, "20:30", "America/Toronto")); code != http.StatusOK || len(db.rows) != 1 {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	toronto, _ := time.LoadLocation("America/Toronto")
@@ -179,7 +179,7 @@ func TestSendDigestWeekly(t *testing.T) {
 	clk := newClock(time.Now()).set(app) // moved per send while a background host read may read it
 	save := func(weekly string) {
 		t.Helper()
-		v := url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {"08:00"}, "option:time_zone": {"UTC"}}
+		v := digestOptions(recv, "08:00", "UTC")
 		if weekly != "" {
 			v.Set("option:weekly_summary", weekly)
 		}
@@ -247,7 +247,7 @@ func TestDigestSaveRefusesBadAddress(t *testing.T) {
 		}
 	}
 	// A saved digest keeps its settings when a later save is refused.
-	if code, _ := pressDigest(t, c, srv, srv.URL, url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {"08:00"}, "option:time_zone": {"Europe/Paris"}}); code != http.StatusOK {
+	if code, _ := pressDigest(t, c, srv, srv.URL, digestOptions(recv, "08:00", "Europe/Paris")); code != http.StatusOK {
 		t.Fatalf("save: %d", code)
 	}
 	before := fmt.Sprint(db.rows)
