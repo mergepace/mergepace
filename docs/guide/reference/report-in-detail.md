@@ -18,6 +18,10 @@ own:
 | **What Mergepace learned** | The trials, the changes Mergepace made with **Undo**, **Mergepace fixed by itself** |
 | **Suggestions** | The first suggestion, **What to change** |
 
+When new numbers take a moment to work out, the page shows the last finished
+ones first and says so, such as "Numbers from 5 minutes ago · updating". The new
+ones replace them by themselves.
+
 An old link to one part (`/report#github-calls`) opens the panel it is in.
 What each part says:
 
@@ -170,7 +174,8 @@ What each part says:
   before"), and **See the part** opens the part of the Report that explains
   it. An arrow and "better" or "worse" show only when the change is at
   least 20% and both periods have at least 5 finished pull requests from
-  agents; under 5, the numbers read "Too few yet (N)". Without saved days
+  agents; under 5, the numbers read "Too few yet (N)", and the Report's own
+  lines "Too few yet (N of M pull requests)", of all that merged. Without saved days
   (no database, or nothing counted yet) the tiles wait and the page says so.
   - **Merged a day**: pull requests from agents merged in the period,
     divided by its days, with the count under it, and how many closed

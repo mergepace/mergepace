@@ -98,12 +98,12 @@ func TestRiskyNewAddThem(t *testing.T) {
 	app, db, press, live := riskyNewSite(t, "admin")
 	body := live()
 	newest := mergerule.Sensitive[len(mergerule.Sensitive)-1]
-	if !strings.Contains(body, "3 risky-file patterns aren't covered yet") || !strings.Contains(body, newest) ||
+	if !strings.Contains(body, "Add 3 risky-file patterns") || !strings.Contains(body, newest) ||
 		!strings.Contains(body, `action="/r/acme/app/risky-files/add"`) || !strings.Contains(body, `action="/r/acme/app/risky-files/not-these"`) {
 		t.Fatalf("Needs you doesn't show the new risky patterns with Add them and Not these:\n%s", body)
 	}
 	code, body := press(riskyNewAddPath, nil)
-	if code != http.StatusOK || strings.Contains(body, "covered yet") {
+	if code != http.StatusOK || strings.Contains(body, "risky-file pattern") {
 		t.Fatalf("Add them = %d, want the row gone:\n%s", code, body)
 	}
 	got := savedMerge(app).Rules[1].When.Touches
@@ -128,7 +128,7 @@ func TestRiskyNewNotThese(t *testing.T) {
 	n := len(mergerule.Sensitive)
 	two := []string{mergerule.Sensitive[n-3], mergerule.Sensitive[n-2]}
 	code, body := press(riskyNewHidePath, url.Values{"pattern": {two[0], two[1], "not/a/risky/one/**"}})
-	if code != http.StatusOK || !strings.Contains(body, "1 risky-file pattern isn't covered yet") {
+	if code != http.StatusOK || !strings.Contains(body, "Add 1 risky-file pattern") {
 		t.Fatalf("Not these on two = %d, want one left:\n%s", code, body)
 	}
 	db.mu.Lock()
@@ -138,10 +138,10 @@ func TestRiskyNewNotThese(t *testing.T) {
 		t.Fatalf("hidden %v by %q, want the two by octo", got, by)
 	}
 	code, body = press(riskyNewHidePath, url.Values{"pattern": {mergerule.Sensitive[n-1]}})
-	if code != http.StatusOK || strings.Contains(body, "covered yet") {
+	if code != http.StatusOK || strings.Contains(body, "risky-file pattern") {
 		t.Fatalf("Not these on the last = %d, want the row gone:\n%s", code, body)
 	}
-	if body := live(); strings.Contains(body, "covered yet") {
+	if body := live(); strings.Contains(body, "risky-file pattern") {
 		t.Errorf("the row is back:\n%s", body)
 	}
 	// The rules are as they were: Not these changes no rule.
@@ -166,7 +166,7 @@ func TestRiskyNewRefused(t *testing.T) {
 	t.Parallel()
 	app, db, press, live := riskyNewSite(t, "write")
 	body := live()
-	if !strings.Contains(body, "covered yet") || strings.Contains(body, "/risky-files/add") || !strings.Contains(body, "An admin can add them.") {
+	if !strings.Contains(body, "risky-file pattern") || strings.Contains(body, "/risky-files/add") || !strings.Contains(body, "An admin can add them.") {
 		t.Fatalf("a writer's Needs you:\n%s", body)
 	}
 	for _, path := range []string{riskyNewAddPath, riskyNewHidePath} {
@@ -203,7 +203,7 @@ func TestRiskyNewRefused(t *testing.T) {
 	if code, body := apress(riskyNewHidePath, url.Values{"pattern": {last}}); code != http.StatusOK || !strings.Contains(body, riskyNewSaveProblem) {
 		t.Fatalf("Not these with the database away = %d:\n%s", code, body)
 	}
-	if body := alive(); !strings.Contains(body, "3 risky-file patterns aren't covered yet") {
+	if body := alive(); !strings.Contains(body, "Add 3 risky-file patterns") {
 		t.Fatalf("hidden can't be read: the row doesn't show:\n%s", body)
 	}
 	adb.setFail(false)
@@ -226,7 +226,7 @@ func TestRiskyNewNoRow(t *testing.T) {
 			app.Config.Lock.Merge.Mode = config.LockLocked
 		}
 		saveLines(t, app, riskyRules(list))
-		if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(body, "covered yet") {
+		if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(body, "risky-file pattern") {
 			t.Errorf("%s: a row:\n%s", name, body)
 		}
 	}

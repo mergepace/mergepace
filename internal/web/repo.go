@@ -1342,6 +1342,33 @@ func (d liveData) noAgent() bool {
 	return d.Starters.Stuck()
 }
 
+// askedSince is since when no agent has asked for work here while a task is
+// ready for one (agentspage.AskedSince), "" otherwise. The events say when one
+// last asked, as the cards may be from before it.
+func (s *Server) askedSince(d *liveData) string {
+	if len(d.Working) > 0 || d.Status.Agents > 0 || max(d.Ready, d.Waits.Ready) == 0 {
+		return ""
+	}
+	at := d.LastAt
+	if s.Events != nil {
+		if _, last := (setupcheck.LogEvents{Log: s.Events}).LastAgent(d.Repo); last.After(at) {
+			at = last
+		}
+	}
+	return agentspage.AskedSince(at, s.Now())
+}
+
+// startersOf is whether Mergepace can start an agent in d's repository
+// (readyFor), and whether one comes by itself.
+func (s *Server) startersOf(ctx context.Context, d *liveData) agentspage.Ready {
+	r := s.readyFor(ctx, d.Repo)
+	r.ByHand = !d.Connect
+	if since := s.askedSince(d); since != "" && r.Nobody() && !r.Held() {
+		r.ByHand, r.Since = false, since
+	}
+	return r
+}
+
 // Unconnected reports whether the way on is to connect an agent.
 func (d liveData) Unconnected() bool { return d.noAgent() && !d.Starters.Held() }
 
@@ -1390,8 +1417,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		// Right after "Resume": the cards may be from before it.
 		d.dropPaused()
 	}
-	d.Starters = s.readyFor(ctx, d.Repo)
-	d.Starters.ByHand = !d.Connect
+	d.Starters = s.startersOf(ctx, d)
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
 	if d.TurnOn != nil {
 		d.needsMore(1)
@@ -2959,7 +2985,7 @@ func agentsBeforeLimit(agents string) string {
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
 	if d.Paused {
-		return "The rest waits: nothing merges or starts while this repository is paused."
+		return "Nothing merges or starts while it is paused."
 	}
 	if d.Top != nil && d.Top.Facts == factsNeeds {
 		if d.Status.Agents > 0 || d.changes(time.Time{}).Active > 0 {
@@ -3245,7 +3271,11 @@ func todayState(in todayIn) *overviewCard {
 			Text:   "Add it to one that is ready, or tell your agents to. Mergepace merges it once your rules allow it.",
 			Action: "Get the line for your agents", ActionHref: repoPath(in.Repo) + "/merging?open=z_land"}
 	case in.NoAgent:
-		return &overviewCard{Tone: "warn", Title: "No agent is connected", Text: "Connect one, and Mergepace starts it when there is work." + wait,
+		title, text := "No agent is connected", "Connect one, and Mergepace starts it when there is work."
+		if in.Ready.Since != "" {
+			title, text, wait = in.Ready.Title(), in.Ready.Line(), "" // it says that tasks wait
+		}
+		return &overviewCard{Tone: "warn", Title: title, Text: text + wait,
 			Action: "Connect an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
 		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",

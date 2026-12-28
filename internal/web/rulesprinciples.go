@@ -838,6 +838,9 @@ func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo s
 		}
 	}
 	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Say: looser.Of(looser.CheckedRule), Confirm: v.Confirm, Post: repoPath(repo) + "/rules/principles"}
+	if r.PostFormValue(undoingField) != "" {
+		res.Say = res.Say.Undo()
+	}
 	if v.Edit != nil {
 		for _, why := range []string{v.Edit.TitleError, v.Edit.TextError, v.Edit.RuleError} {
 			if why != "" {
@@ -856,7 +859,7 @@ func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo s
 	}
 	if v.Saved != "" && v.Undo != nil && v.Undo.Action != "" {
 		res.UndoBy = &uiAction{Post: res.Post, Fields: append(v.Undo.Form.fields(), uiField{Name: "action", Value: v.Undo.Action},
-			uiField{Name: "v", Value: v.Version})}
+			uiField{Name: "v", Value: v.Version}, uiField{Name: undoingField, Value: "1"})}
 	}
 	answerKnowledge(s, w, r, repo, id, code, res)
 }

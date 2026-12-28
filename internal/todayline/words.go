@@ -30,7 +30,10 @@ func Heading(in HeadIn) (title, text string, add bool) {
 	case in.Unread:
 		return "Changes on the way to main", "Mergepace couldn't read them just now. It tries again by itself.", false
 	case in.Paused:
-		return "Everything is paused", "Nothing merges and no agent starts until someone resumes it.", false
+		if in.Changes.Active > 0 {
+			return "Paused", "Nothing new starts or merges. Agents at work stop at their next step.", false
+		}
+		return "Paused", "Nothing merges or starts until someone resumes it.", false
 	case in.MainRed && in.Changes.Held > 0:
 		if in.Changes.Held == 1 {
 			return "1 change waits for the fix", "", false

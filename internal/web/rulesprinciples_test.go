@@ -110,6 +110,16 @@ func TestPrinciplesAddAndUndo(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(sec, "Looser: repo:p1") || len(ownPrinciples(t, app)) != 1 {
 		t.Fatalf("remove asks: %d\n%s", code, sec)
 	}
+	// The Undo asks "Undo it" or "Leave it", over the rule as it is saved,
+	// and one yes takes it out.
+	_, body = principlesPost(t, c, srv.URL, formFields(t, m[0], "Undo"))
+	sec = principlesSection(t, body)
+	if !strings.Contains(sec, ">Leave it</a>") || !strings.Contains(sec, `value="Tests with code"`) || len(ownPrinciples(t, app)) != 1 {
+		t.Fatalf("undo asks:\n%s", sec)
+	}
+	if code, body = principlesPost(t, c, srv.URL, formFields(t, sec, "Undo it")); code != http.StatusOK || len(ownPrinciples(t, app)) != 0 {
+		t.Fatalf("undo: %d\n%s", code, principlesSection(t, body))
+	}
 }
 
 // A reviewer-checked principle needs no rule; an incomplete form saves
@@ -389,7 +399,7 @@ func TestPrinciplesPackUndo(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(sec, "ui-looser") || len(ownPrinciples(t, app)) != 4 {
 		t.Fatalf("undo asks first (a Block merge principle goes): %d\n%s", code, sec)
 	}
-	use := formFields(t, sec, "Change the rule")
+	use := formFields(t, sec, "Undo it")
 	code, body = principlesPost(t, c, srv.URL, use)
 	sec = principlesSection(t, body)
 	if code != http.StatusOK || !strings.Contains(sec, "Saved: removed Security basics (2 rules). 1 rule was changed since, so it stays.") ||
@@ -571,7 +581,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	if sec = principlesSection(t, body); code != http.StatusConflict || !strings.Contains(sec, "Looser:") {
 		t.Fatalf("undo asks: %d\n%s", code, sec)
 	}
-	use := formFields(t, sec, "Change the rule")
+	use := formFields(t, sec, "Undo it")
 	use.Set("v", principlesVersionField.FindStringSubmatch(sec)[1])
 	if code, body = principlesPost(t, c, srv.URL, use); code != http.StatusOK || !strings.Contains(principlesSection(t, body), "Saved: “Project principle” → stop the merge") {
 		t.Fatalf("undo: %d\n%s", code, principlesSection(t, body))

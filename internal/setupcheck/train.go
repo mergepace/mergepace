@@ -56,6 +56,14 @@ func (f Train) vars() []string {
 	return with(vars(Facts{Host: f.Host, Branch: f.Branch}), "{prefix}", prefix, "{glob}", prefix+"**", "{example}", example)
 }
 
+// optionalTrain is why the train is off, as an optional step: nothing waits
+// for it, since each pull request merges on its own meanwhile.
+func optionalTrain(name string, v []string) Row {
+	row := problem(KeyTrain, name, v, name+".detail")
+	row.State = Optional
+	return row
+}
+
 // TrainRow is the train's Setup row, for a repository where a train could
 // run (the caller decides that). The rule that makes every merge need a new
 // run is named first; then CI. A fact that couldn't be read is unknown, never
@@ -64,13 +72,13 @@ func TrainRow(f Train) Row {
 	v := f.vars()
 	switch {
 	case f.UpToDate == Yes:
-		return problem(KeyTrain, ProblemTrainUpToDate, v, ProblemTrainUpToDate+".detail")
+		return optionalTrain(ProblemTrainUpToDate, v)
 	case f.CI == No:
-		return problem(KeyTrain, ProblemTrainCI, v, ProblemTrainCI+".detail")
+		return optionalTrain(ProblemTrainCI, v)
 	case f.UpToDate != No || f.CI != Yes:
 		return unknown(KeyTrain, v)
 	case f.Paused != "":
-		row := problem(KeyTrain, ProblemTrainPaused, v, ProblemTrainPaused+".detail")
+		row := optionalTrain(ProblemTrainPaused, v)
 		row.Detail = f.Paused // names checks: never read as our own placeholders
 		return row
 	}

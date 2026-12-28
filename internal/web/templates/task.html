@@ -31,7 +31,7 @@
   {{with .Words}}<p class="task-words">“{{.}}”</p>{{end}}
   {{with .Line}}<p>{{.}}</p>{{end}}
   {{template "fold" .Fold}}
-  {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
+  {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-answer" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
   {{template "notice" .Note}}
 </section>{{end}}
 {{if .Errors}}{{template "taskerror" .}}{{end}}

@@ -26,7 +26,7 @@ func pausedFacts(now time.Time, p string, n int) stuck.Facts {
 }
 
 // One pause is one thing that needs the person, in every list and number:
-// "Paused: 14 changes wait", with Resume for an admin and who can for
+// "Resume: 14 changes wait", with Resume for an admin and who can for
 // everyone else. What waits for another reason keeps its own line.
 func TestOnePauseIsOneNeed(t *testing.T) {
 	t.Parallel()
@@ -37,9 +37,9 @@ func TestOnePauseIsOneNeed(t *testing.T) {
 		title, label, who string
 		open              string
 	}{
-		{stuck.PauseAll, 14, "Paused: 14 changes wait", "Resume", "Only an admin of this repository can resume it.", "/r/acme/app/panel/pause"},
-		{stuck.PauseAll, 1, "Paused: 1 change waits", "Resume", "Only an admin of this repository can resume it.", "/r/acme/app/panel/pause"},
-		{stuck.PauseStarts, 3, "Starts paused: 3 changes wait", "Resume starts", "Only an admin of this repository can resume starts.", "/r/acme/app/panel/z_nostart"},
+		{stuck.PauseAll, 14, "Resume: 14 changes wait", "Resume", "Only an admin of this repository can resume it.", "/r/acme/app/panel/pause"},
+		{stuck.PauseAll, 1, "Resume: 1 change waits", "Resume", "Only an admin of this repository can resume it.", "/r/acme/app/panel/pause"},
+		{stuck.PauseStarts, 3, "Resume starts: 3 changes wait", "Resume starts", "Only an admin of this repository can resume starts.", "/r/acme/app/panel/z_nostart"},
 	} {
 		d := liveData{Repo: "acme/app", CanResume: true, Stuck: stuckLines(changeLinks{}, "acme/app", stuck.Find(pausedFacts(now, c.pause, c.n)))}
 		rows := d.Needs().All
@@ -48,7 +48,7 @@ func TestOnePauseIsOneNeed(t *testing.T) {
 		}
 		var row, other uiRow
 		for _, r := range rows {
-			if strings.Contains(r.Title, "aused") {
+			if strings.HasPrefix(r.Title, "Resume") {
 				row = r
 			} else {
 				other = r
@@ -65,7 +65,7 @@ func TestOnePauseIsOneNeed(t *testing.T) {
 		}
 		d.CanResume = false
 		for _, r := range d.Needs().All {
-			if r.Title == c.title && (r.Action != nil || !strings.HasPrefix(r.Line, c.who)) {
+			if r.Title == "Ask an admin to "+lowerFirst(c.title) && (r.Action != nil || !strings.HasPrefix(r.Line, c.who)) {
 				t.Errorf("%s, not an admin: %q, %+v", c.title, r.Line, r.Action)
 			}
 		}
@@ -75,7 +75,7 @@ func TestOnePauseIsOneNeed(t *testing.T) {
 	}
 	// Nothing but new work waits.
 	d := liveData{Repo: "acme/app", Stuck: []stuckLine{{Item: stuck.Item{Kind: stuck.PausedWork, Ref: "acme/app", Since: now, Fix: stuck.ResumeFix}}}}
-	if r := d.Needs().All; len(r) != 1 || r[0].Title != "Paused: new work waits" || r[0].Fold != nil {
+	if r := d.Needs().All; len(r) != 1 || r[0].Title != "Ask an admin to resume: new work waits" || r[0].Fold != nil {
 		t.Errorf("only new work: %+v", r)
 	}
 }

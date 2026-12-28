@@ -1270,7 +1270,7 @@ never treats an unknown as "nothing waits" or "all clear".
      Every copy of the server needs both values: a copy still on the old
      key alone saves secrets Mergepace has to move again.
   2. Wait until Mergepace says the rotation is finished: Today › Needs you
-     shows server admins **Rotation finished: remove the old value**, and the
+     shows server admins **Remove the old value: rotation finished**, and the
      log has the line `Rotation finished: remove MERGEPACE_TOKEN_KEY_OLD`.
      Each copy looks within a few minutes of starting and then about every
      10 minutes, a small batch at a time, and says so once a whole look finds

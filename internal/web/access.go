@@ -23,7 +23,8 @@ import (
 // the next first paint is refused unless a live check says yes in time,
 // and every action refuses. With neither the page shows only its frame and
 // "Checking you can still open this repository…" until the live check
-// answers. Every action keeps its own live check
+// answers: the frame asks for the page again at once, and that request is
+// held until the check ends (accessHold). Every action keeps its own live check
 // (canSee), and parts, htmx requests and JSON always check live. The
 // answers are in memory only: never saved, never read by another copy.
 
@@ -37,6 +38,10 @@ const (
 	accessSeenKept = 10000
 	// accessRunsMax caps the live checks running behind pages at once.
 	accessRunsMax = 64
+	// accessHold is how long the request of a page's frame (soonHeader)
+	// waits for the check to end: a little over the 5 seconds a check may
+	// take (access), so it nearly always answers with the page or the no.
+	accessHold = 6 * time.Second
 )
 
 // accessSeen is this copy's answers, by person and repository.
@@ -243,7 +248,8 @@ func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, 
 // no (or a check that didn't answer) refuses, and with none the frame is
 // drawn. An ended check's answer is never used up: it is kept in the entry
 // (noteAccess), so a background request for the same page can't take a no
-// that the next visit needs.
+// that the next visit needs. The frame's own request (soonHeader) waits up to
+// accessHold instead, so the page comes as soon as the check ends.
 //
 // The page also needs the person's list of repositories (repoListOf) and
 // their role here (permissionWithID). Back after a few minutes all three are
@@ -293,10 +299,19 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	}
 	a.mu.Unlock()
 
-	select {
-	case <-run.done:
-	case <-s.frameAfter(pageWait(frameWait)):
-	case <-r.Context().Done():
+	if framed(r) && !refused {
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(accessHold))
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+		}
+		cancel()
+	} else {
+		select {
+		case <-run.done:
+		case <-s.frameAfter(pageWait(frameWait)):
+		case <-r.Context().Done():
+		}
 	}
 	if !run.ended() {
 		return false, !refused, false
@@ -428,16 +443,25 @@ func firstPaint(r *http.Request) (string, bool) {
 	return tab, ok
 }
 
-// checkingPath is where a page's frame asks whether the check has ended.
+// framed says r is sent by a page's frame, asking for the page itself.
+func framed(r *http.Request) bool { return r.Header.Get(soonHeader) != "" }
+
+// checkingPath is where a page's frame asks whether the check has ended, once
+// its held request has run out.
 func checkingPath(repo string) string { return repoPath(repo) + "/checking" }
 
 // renderChecking draws repo's page frame with the checking line and no
-// repository data: the frame's own parts read nothing about repo.
+// repository data: the frame's own parts read nothing about repo. The frame
+// asks for the page itself (d.CheckingSoon); one drawn for that request, whose check
+// outlasted accessHold, asks every second whether it has ended instead.
 func (s *Server) renderChecking(w http.ResponseWriter, r *http.Request, repo, tab string) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := s.page(r, pageData{Title: repo, Repos: s.repoListOf(r, true).repos, Error: "checking"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	d.Repo, d.Tab, d.Checking = repo, tab, checkingPath(repo)
+	if !framed(r) {
+		d.CheckingSoon, d.Checking = true, r.URL.RequestURI()
+	}
 	s.render(w, "checking", "layout.html", d)
 }
 

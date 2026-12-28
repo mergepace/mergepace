@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The shared pieces every page is built from (#4133), so pages match the
@@ -51,6 +52,9 @@ type Action struct {
 	// full reload, #2985): "" is the form itself, swapped whole. The page
 	// that uses the action picks them to match its handler's answer.
 	Target, Swap string
+	// Beside is text shown beside the button, when Label is short for it (a
+	// question's whole answer).
+	Beside string
 	// Aria names the action for screen readers when Label alone is vague
 	// ("Undo" → "Undo: agent starts a day 200 → 1,000").
 	Aria string
@@ -124,8 +128,6 @@ type Row struct {
 	// Answers are the answers to a question the row asks, in their order and
 	// before any other button; the recommended one is filled (Primary).
 	Answers []*Action
-	// Whole is all of a title that was cut short.
-	Whole string
 	// Extra is more of the row's own content under its line (a card of
 	// tabs, text to copy), HTML built by the page's own template.
 	Extra template.HTML
@@ -168,6 +170,12 @@ type Row struct {
 	// NoRush: it only reports, so it folds with the suggestions and
 	// doesn't count as something that needs a person either.
 	NoRush bool
+	// Holds is how many tasks and pull requests wait for this one, and Since
+	// when it began (zero when not known): Needs you lists by them. Change is
+	// the pull request it is about, 0 for none.
+	Holds  int
+	Since  time.Time
+	Change int
 	// ID and Data become the row's id and its data-* attributes, for links
 	// and scripts that find a row.
 	ID   string
@@ -294,6 +302,9 @@ type SaveBar struct {
 // Undo (template "saved").
 type Saved struct {
 	What string
+	// Did replaces "Saved: " and What for a press that saves no value
+	// ("Resumed").
+	Did  string
 	Undo *Action
 }
 

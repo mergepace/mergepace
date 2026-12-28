@@ -303,7 +303,7 @@ on, agents are only accepted one at a time: switching it on again accepts
 no one. From then
 on a new name gets no tasks, claims or pull requests to review: it is
 told "This agent isn't known here yet. Ask an admin to accept it on the
-repository page." It shows under **Needs you** as **Agent not accepted yet**,
+repository page." It shows under **Needs you** as **Accept a new agent**,
 with **Accept**, until an admin accepts it (after 50, the rest are
 counted, with a link that opens **Agents seen here** for them). It's off by default, and a
 reset or a save of the other settings never turns it off.

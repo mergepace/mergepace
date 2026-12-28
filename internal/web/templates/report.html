@@ -98,7 +98,7 @@
 {{define "report-line"}}
 <div class="report-answer" id="report-line"{{if .Part}} hx-swap-oob="true"{{end}}>
   {{with .Answer}}{{template "statuscard" .}}{{else}}<p class="hint" data-line="waiting">The summary shows when the report is read.</p>{{end}}
-  <p class="hint" data-line="period">{{.Period}}{{with .FirstMerge}} · <span data-line="first-merge">{{.}}</span>{{end}}</p>
+  <p class="hint" data-line="period">{{.Period}}{{with .FirstMerge}} · <span data-line="first-merge">{{.}}</span>{{end}}{{with .Older}} · <span data-line="older">{{.}}</span>{{end}}</p>
 </div>
 {{end}}
 

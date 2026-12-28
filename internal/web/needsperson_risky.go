@@ -113,7 +113,7 @@ func (s *Server) riskyNewNeedFor(ctx context.Context, r *http.Request, repo stri
 
 // riskyNewRow is the row.
 func (d liveData) riskyNewRow(n *riskyNewNeed) uiRow {
-	r := uiRow{Title: plural(len(n.Patterns), "risky-file pattern isn't", "risky-file patterns aren't") + " covered yet",
+	r := uiRow{Title: "Add " + plural(len(n.Patterns), "risky-file pattern", "risky-file patterns"),
 		Line: "Mergepace knows more risky files than your rules list.", Pill: &uiPill{Text: "Merging", Tone: toneWarn},
 		Details: []string{"New patterns: " + strings.Join(n.Patterns, ", "),
 			"Your risky-files rule keeps the list as it was when it was saved, so these files go through your other rules. Add them and the rule follows the list as it grows: only stricter. Not these keeps your list as it is, and you're asked again only about patterns added later."}}
@@ -267,7 +267,7 @@ func (s *Server) riskyNewHide(w http.ResponseWriter, r *http.Request) {
 func riskyNewCards(*liveData) {}
 
 // The Needs you item after a finished rotation of a server secret (#4547;
-// trust design §9, "Rotation finished: remove the old value"): only for
+// trust design §9, "Remove the old value: rotation finished"): only for
 // whoever runs the server, and only the setting's name, never its value.
 const (
 	rotationTitle  = "Rotation finished: remove the old value"

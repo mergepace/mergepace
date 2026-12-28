@@ -26,7 +26,7 @@ launcher has:
   task ([../prompts.md](../prompts.md)); the repository's **Agents** page
   leads with that line and lists the roles it serves from the team answer
   in force (so nobody types roles), has a form for webhooks under it, and
-  puts workers and CI under "Other ways"; its run is held to its start's
+  has workers and CI under "Where does it run?"; its run is held to its start's
   role. New launchers serve both unless you pick one (`roles` in the API
   below); a launcher added before keeps its one role. A launcher that
   serves both needs `runs_as` (below), so Mergepace can hold each run to

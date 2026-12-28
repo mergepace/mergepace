@@ -73,7 +73,8 @@ connector, the API or the task webhook): the page you come back to after a
 press, and your other open tabs of Work and Today, show the list as it is now.
 
 People with write access to the repository add a task with **Add a task**:
-a title, the files it may change (tick the repository's folders; a ticked
+a title, **What to do** (what the agent should do and why, in your own words),
+the files it may change (tick the repository's folders; a ticked
 folder means everything in it, and none ticked means any file; other files,
 such as `api/users.go`, are typed under **Type them instead**, one per line,
 and are all there is when Mergepace can't read the folders just now), what done
@@ -101,8 +102,8 @@ A card shows its priority when it isn't Normal. The limits are the API's
 typed stays, and nothing is saved. Everyone else who can open the repository sees the
 board without the menus. Each change shows in the repository's activity under
 your GitHub login. While the list is off, the page says so and links to
-**Work › Where tasks come from**. Done tasks are kept 90 days, and each
-merge is on its task's page.
+**Work › Where tasks come from**; once it is on, **Add a task** shows at once.
+Done tasks are kept 90 days, and each merge is on its task's page.
 
 ### With the command line, the API or the connector
 

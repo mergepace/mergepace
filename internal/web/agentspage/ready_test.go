@@ -2,6 +2,7 @@ package agentspage
 
 import (
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -44,6 +45,20 @@ func TestNoAgentReady(t *testing.T) {
 		if a.Label != c.label || a.Post != c.post || c.label != "" && !a.Primary {
 			t.Errorf("%s: action %+v", name, a)
 		}
+	}
+}
+
+// The day an agent last asked is said after a day: the weekday, then the date.
+func TestAskedSince(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 28, 18, 0, 0, 0, time.UTC) // a Monday
+	for ago, want := range map[time.Duration]string{23 * time.Hour: "", 4 * 24 * time.Hour: "Thursday", 7 * 24 * time.Hour: "21 December"} {
+		if got := AskedSince(now.Add(-ago), now); got != want {
+			t.Errorf("%s ago: %q, want %q", ago, got, want)
+		}
+	}
+	if got := AskedSince(time.Time{}, now); got != "" {
+		t.Errorf("never asked: %q", got)
 	}
 }
 

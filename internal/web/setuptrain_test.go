@@ -78,9 +78,9 @@ func TestTrainRowConditions(t *testing.T) {
 		detailHas  string
 	}{
 		{"both met", "train-test/ok", setupcheck.Yes, false, true, setupcheck.Done, "", true, "mergepace/train/**"},
-		{"CI doesn't run on train branches", "train-test/noci", setupcheck.No, false, true, setupcheck.Problem, setupcheck.ProblemTrainCI, false, "on: push: branches: ['mergepace/train/**']"},
+		{"CI doesn't run on train branches", "train-test/noci", setupcheck.No, false, true, setupcheck.Optional, setupcheck.ProblemTrainCI, false, "on: push: branches: ['mergepace/train/**']"},
 		{"CI not readable", "train-test/unreadci", setupcheck.NotRead, false, true, setupcheck.Unknown, "", false, ""},
-		{"up to date required", "train-test/strict", setupcheck.Yes, true, true, setupcheck.Problem, setupcheck.ProblemTrainUpToDate, false, "Require branches to be up to date"},
+		{"up to date required", "train-test/strict", setupcheck.Yes, true, true, setupcheck.Optional, setupcheck.ProblemTrainUpToDate, false, "Require branches to be up to date"},
 		{"rule not readable", "train-test/unreadrule", setupcheck.Yes, false, false, setupcheck.Unknown, "", false, ""},
 	} {
 		c.repo = trainRepo(c.repo)

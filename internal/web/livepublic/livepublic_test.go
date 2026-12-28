@@ -285,6 +285,13 @@ func TestSteps(t *testing.T) {
 	if got := words(events.Event{Kind: events.PROpened}, events.Event{Kind: events.CIPassed}); got != "It was opened; Its tests passed" {
 		t.Error(got)
 	}
+	// A quick check passes first: the last result before the merge counts.
+	if got := words(events.Event{Kind: events.CIPassed, At: at(1)}, events.Event{Kind: events.CIFailed, At: at(2)}, events.Event{Kind: events.CIPassed, At: at(3)}, events.Event{Kind: events.PRMerged, At: at(4)}); got != "Its tests failed; It was fixed, and its tests passed; It merged" {
+		t.Error(got)
+	}
+	if got := words(events.Event{Kind: events.CIPassed, At: at(1)}, events.Event{Kind: events.CIFailed, At: at(2)}, events.Event{Kind: events.PRMerged, At: at(3)}); got != "Its tests failed; It merged" {
+		t.Error(got)
+	}
 	// Merged, undone and merged again: its newest merge ends it.
 	again := Steps([]events.Event{{Kind: events.PRMerged, At: at(3)}, {Kind: events.PROpened, At: at(1)}, {Kind: events.Approved, At: at(2)},
 		{Kind: events.Approved, At: at(5)}, {Kind: events.PRMerged, At: at(6)}})

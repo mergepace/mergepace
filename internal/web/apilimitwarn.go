@@ -54,7 +54,7 @@ func (s *Server) apiLimitNeedFor(ctx context.Context, repo string) *apiLimitNeed
 
 // apiLimitRow is the item as a row.
 func apiLimitRow(n *apiLimitNeed) uiRow {
-	return uiRow{Title: "GitHub calls are running low", Line: "Most of this hour's limit is used.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
+	return uiRow{Title: "See what uses the GitHub calls: they run low", Line: "Most of this hour's limit is used.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
 		Details: []string{n.Text}, Action: needLink("See GitHub calls", n.Href)}
 }
 

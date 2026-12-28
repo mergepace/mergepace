@@ -60,7 +60,7 @@ func TestRecoveryNeedItem(t *testing.T) {
 		t.Fatal("no item for a told check")
 	}
 	row := liveData{Repo: "acme/app"}.recoveryRow(*n)
-	if row.Title != "“"+recoveryEvilCause+"”" || row.Line != "Suggested by the test model" {
+	if row.Title != "See why #12 is stuck" || row.Line != "“"+recoveryEvilCause+"” Suggested by the test model" {
 		t.Errorf("title %q, line %q", row.Title, row.Line)
 	}
 	if row.Href != "" || row.LineHTML != "" || row.Extra != "" {
@@ -160,7 +160,7 @@ func TestRecoveryNeedUndoPause(t *testing.T) {
 	}
 	n.Admin = true
 	row := liveData{Repo: "acme/app"}.recoveryRow(*n)
-	if row.Title != "Mergepace paused connection 2" || row.Line != "Worked out by Mergepace's rules" {
+	if row.Title != "Check what Mergepace did: paused connection 2" || row.Line != "Worked out by Mergepace's rules" {
 		t.Errorf("title %q, line %q", row.Title, row.Line)
 	}
 	if len(row.Details) == 0 || row.Details[0] != "What Mergepace did: paused connection 2." {
@@ -392,7 +392,7 @@ func TestTeamFixNeedItem(t *testing.T) {
 		t.Fatalf("rows %+v, want 1", rows)
 	}
 	r := rows[0]
-	if r.Title != "Mergepace's team suggests a fix" || r.Line != "Update the branch · PR #12." || r.Href != "" || r.LineHTML != "" || r.Extra != "" {
+	if r.Title != "Answer the fix Mergepace's team suggests" || r.Line != "Update the branch · PR #12." || r.Href != "" || r.LineHTML != "" || r.Extra != "" {
 		t.Errorf("row %+v", r)
 	}
 	if !slices.Contains(r.Details, "Their reason: “"+teamEvilWhy+"”") || !slices.Contains(r.Details, "Mergepace's team suggests: update the branch · PR #12.") {
@@ -481,7 +481,7 @@ func TestTeamFixPress(t *testing.T) {
 	t.Parallel()
 	app, db, press, live := teamFixSite(t, "admin")
 	body := live()
-	if !strings.Contains(body, "Mergepace&#39;s team suggests a fix") || !strings.Contains(body, `action="/r/acme/app/team-fix"`) ||
+	if !strings.Contains(body, "Answer the fix Mergepace&#39;s team suggests") || !strings.Contains(body, `action="/r/acme/app/team-fix"`) ||
 		strings.Contains(body, `<a href="https://evil.example">`) || !strings.Contains(body, "&lt;a href=") {
 		t.Fatalf("Needs you doesn't show the suggestion, as text only, with its buttons:\n%s", body)
 	}

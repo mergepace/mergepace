@@ -47,6 +47,8 @@ func TestRowsWithoutNumbers(t *testing.T) {
 func TestRowsWithTooFewOrNoSteps(t *testing.T) {
 	t.Parallel()
 	few := Facts{Days: 7, Counted: true, Ended: 4, Merged: 3, Runs: 18, Idle: 6}
+	some := few
+	some.Listed, some.HasListed = 14, true
 	enough := few
 	enough.Ended = 5
 	known := enough
@@ -56,6 +58,7 @@ func TestRowsWithTooFewOrNoSteps(t *testing.T) {
 		f               Facts
 	}{
 		{Time, "", "Too few yet (4)", few},
+		{Time, "", "Too few yet (4 of 14 pull requests)", some},
 		{Time, "", "Not known", enough},
 		{Time, "Where the time went isn't known.", "13 min usual", known},
 		{Tokens, "6 of 18 runs did nothing.", "Too few yet (4)", few},

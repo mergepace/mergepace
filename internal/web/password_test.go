@@ -381,7 +381,7 @@ func TestGitHubSignInPage(t *testing.T) {
 	for _, want := range []string{
 		"<h1>Sign in or sign up</h1>",
 		`<link rel="icon" href="` + embeddedStatic().URL("favicon.svg") + `" type="image/svg+xml">`,
-		`<div class="brand"><img src="` + embeddedStatic().URL("favicon.svg") + `" alt="" width="24" height="24"> Mergepace</div>`,
+		`<a class="brand" href="https://mergepace.com/"><img src="` + embeddedStatic().URL("favicon.svg") + `" alt="" width="24" height="24"> Mergepace</a>`,
 		"Uses your GitHub account. Reads which repositories you can see; changes nothing.",
 		`<a class="button primary github" href="/login/github?next=` + url.QueryEscape("/connect?x=1") + `">Sign in with GitHub</a>`,
 	} {

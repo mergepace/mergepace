@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
@@ -198,7 +199,7 @@ func TestTodayChecksAccessBehindFrame(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Today = %d, want the frame\n%.1500s", code, body)
 	}
-	for _, want := range []string{checkingLine, `hx-get="/r/acme/app/checking"`, `<a href="/r/acme/app/today" aria-current="page">Today</a>`} {
+	for _, want := range []string{checkingLine, `data-page-soon="/r/acme/app/today"`, `<a href="/r/acme/app/today" aria-current="page">Today</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Today's frame doesn't show %q\n%.2500s", want, body)
 		}
@@ -207,6 +208,70 @@ func TestTodayChecksAccessBehindFrame(t *testing.T) {
 		if strings.Contains(body, not) {
 			t.Errorf("Today's frame shows %q before access is known", not)
 		}
+	}
+}
+
+// The frame's own request for the page is held while the check runs and
+// answers with the page, or the refusal, as soon as it ends: never the frame
+// again, and nothing of the repository before a yes. (A frame's wait has
+// always run out here, so only the held one can wait.)
+func TestFrameRequestHeldUntilTheCheckEnds(t *testing.T) {
+	t.Parallel()
+	for name, mode := range map[string]int32{"may open": appInstalled, "may not": appRemoved} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, c, host, _, answer := homeFastSiteRepo(t)
+			answer()
+			at := srv.URL + "/r/acme/app/today"
+			if code, body := fetch(t, c, at); code != http.StatusOK || !strings.Contains(body, checkingLine) || strings.Contains(body, savedToday) {
+				t.Fatalf("Today while the check runs = %d, want only the frame\n%.1500s", code, mainOf(body))
+			}
+			got := make(chan fetchedPage, 1)
+			held := make(chan struct{})
+			go func() {
+				req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+					WroteRequest: func(httptrace.WroteRequestInfo) { close(held) }}), http.MethodGet, at, nil)
+				req.Header.Set(soonHeader, "1")
+				resp, err := c.Do(req)
+				if err != nil {
+					got <- fetchedPage{body: err.Error()}
+					return
+				}
+				defer resp.Body.Close()
+				b, _ := io.ReadAll(resp.Body)
+				got <- fetchedPage{resp.StatusCode, string(b)}
+			}()
+			<-held
+			host.mode.Store(mode)
+			host.stopHang()
+			var p fetchedPage
+			select {
+			case p = <-got:
+			case <-t.Context().Done():
+				t.Fatal("the frame's request never answered")
+			}
+			settleBackground(t, app)
+			if strings.Contains(p.body, checkingLine) {
+				t.Errorf("the frame's request got the frame again (%d)\n%.1500s", p.code, mainOf(p.body))
+			}
+			if yes := mode == appInstalled; strings.Contains(p.body, savedToday) != yes || refusedPage(p.code, p.body) == yes {
+				t.Errorf("the frame's request = %d, may open %v\n%.1500s", p.code, yes, mainOf(p.body))
+			}
+		})
+	}
+}
+
+// A check that outlasts the held request: the frame again, still with nothing
+// of the repository, asking every second whether the check has ended.
+func TestFrameAsksAgainWhenTheHeldRequestRunsOut(t *testing.T) {
+	t.Parallel()
+	_, app, _, _, _, _ := homeFastSiteRepo(t)
+	w, r := httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/r/acme/app/today?open=pause", nil)
+	r.Header.Set(soonHeader, "1")
+	app.renderChecking(w, r, "acme/app", tabToday)
+	body := w.Body.String()
+	if !strings.Contains(body, checkingLine) || !strings.Contains(body, `hx-get="/r/acme/app/checking"`) || strings.Contains(body, "data-page-soon") || strings.Contains(body, savedToday) {
+		t.Errorf("the frame after the held request\n%.1500s", mainOf(body))
 	}
 }
 

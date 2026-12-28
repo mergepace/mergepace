@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -96,6 +97,34 @@ func TestChangesListRulesDocumentsAndDecisions(t *testing.T) {
 		"Documents and skills: added “one”, “two”, 2 more alice ·",
 		"Decision recorded: Use UTC (answers #7) bob ·",
 		"Documents and skills: removed “zero” alice ·")
+}
+
+// So are the changes only the row keeps, from the save itself, and each pause;
+// hours show the old and the new ones.
+func TestChangesListRowOnlyChangesAndPauses(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	night := settings.QuietHours{}
+	for _, day := range settings.Weekdays {
+		night[day] = []int{0, 1, 2}
+	}
+	rl := &recentLevels{list: []store.RecentChange{{Setting: levels.QuietHours, By: store.Who{Login: "alice"}, At: at.Add(-time.Hour), After: night}}}
+	site, app := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
+	for _, edit := range []func(*settings.Settings){
+		func(st *settings.Settings) { st.AgentRules = []agentrules.Block{{Title: "Tests", Text: "a"}} },
+		func(st *settings.Settings) { st.Sources = &settings.Sources{GitHub: true, Builtin: true} },
+	} {
+		if _, _, err := app.updateHeld(t.Context(), heldBy{login: "octo", id: 1}, "acme/app", edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, e := range []events.Event{{Kind: events.PausedEverything, Agent: "bob", Detail: "until 2026-12-28T14:00:00Z"}, {Kind: events.ResumedEverything}, {Kind: events.AgentPaused, Agent: "bob", Detail: "builder-1"}} {
+		e.Repo, e.At = "acme/app", at.Add(time.Duration(i)*time.Minute)
+		app.Events.Add(e)
+	}
+	_, _, raw := panelHX(t, noFollow(), site, http.MethodGet, "/r/acme/app/panel/changes", nil)
+	wantIn(t, "changes", panelText(raw), "House rules: added “Tests” octo ·", "Mergepace's own list: off → on octo ·", "Agent builder-1: paused bob ·",
+		"Pause everything: resumed, as its time came Mergepace ·", "Pause everything: paused until Mon Dec 28, 14:00 UTC bob ·", "Hours: none → 00:00 to 03:00 every day (UTC)")
 }
 
 // The digest sent to an address has a name of its own, apart from the

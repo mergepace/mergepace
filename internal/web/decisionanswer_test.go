@@ -123,7 +123,7 @@ func TestAnswerButtonsOnlyForWriteAccess(t *testing.T) {
 	t.Parallel()
 	srv, _, c, _, _, _ := answerSite(t, "write", optionsLine)
 	body := needsYou(t, c, srv)
-	inOrder(t, body, "which way?", "Recommended: (2) drop it", "(1) keep it", "See all decisions")
+	inOrder(t, body, "which way?", "Drop it (recommended)", "Keep it", "See all decisions")
 	if !strings.Contains(body, `action="/r/acme/app/questions/answer"`) || !strings.Contains(body, `name="text" value="drop it"`) {
 		t.Fatalf("no answer buttons for a writer:\n%s", body)
 	}
@@ -284,9 +284,9 @@ func TestQuestionIsAboveItsAnswers(t *testing.T) {
 	for _, perm := range []string{"write", "read"} {
 		srv, _, c, _, _, _ := answerSite(t, perm, line)
 		_, live := get(t, c, srv.URL+"/r/acme/app/live")
-		inOrder(t, live, escaped[:40], escaped, "Waiting since", "See all decisions")
+		inOrder(t, live, "Answer the question on #448", escaped, "Waiting since", "See all decisions")
 		if perm == "write" {
-			inOrder(t, live, escaped, "(2) drop it")
+			inOrder(t, live, escaped, "Drop it (recommended)")
 		}
 		if strings.Count(live, escaped) != 1 {
 			t.Errorf("%s: the question shows %d times", perm, strings.Count(live, escaped))
@@ -297,10 +297,23 @@ func TestQuestionIsAboveItsAnswers(t *testing.T) {
 		}
 	}
 	old := liveData{Repo: "acme/app"}.stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Why: "#9 has waited 3 h for an answer: Move them or <i>freeze</i> them?"}})
-	if old.Title != "Move them or <i>freeze</i> them?" {
-		t.Errorf("older card title: %q", old.Title)
+	if old.Line != "Move them or <i>freeze</i> them?" {
+		t.Errorf("older card's question: %q", old.Line)
 	}
 	if none := (liveData{Repo: "acme/app"}).stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Since: time.Now(), Why: "#9 has waited 3 h for an answer to a question."}}); !strings.HasPrefix(string(none.LineHTML), "Waiting since") {
 		t.Errorf("no question read: %q", none.LineHTML)
 	}
+}
+
+// An answer too long for a button has a short one, with the whole answer
+// beside it.
+func TestLongAnswersStandBesideShortButtons(t *testing.T) {
+	t.Parallel()
+	long := "Keep the file and warn everyone who opens it"
+	d := liveData{Repo: "acme/app"}
+	got := d.answerButtons(stuckLine{Item: stuck.Item{Ref: "#9"}, Options: []string{"Drop it", long}, Recommended: 2})
+	if len(got) != 2 || got[0].Label != "Choose 2 (recommended)" || got[0].Beside != long || got[1].Label != "Choose 1" || got[1].Beside != "Drop it" {
+		t.Fatalf("buttons %+v %+v", got[0], got[1])
+	}
+	inOrder(t, renderPart(t, "ui-answer", got[0]), ">Choose 2 (recommended)</button>", "<span>"+long+"</span>")
 }

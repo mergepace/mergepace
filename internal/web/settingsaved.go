@@ -55,7 +55,19 @@ var unsavedMoves = map[string]string{
 	letMergeName: "/knowledge#section-house-rules",
 	// A dismissed finding is gone: its line leads to the Security page.
 	securityDismissedName: "/security",
+	// The repository's own rules, documents and list are kept in its row,
+	// which has no settings history.
+	houseRulesName: "/knowledge#section-house-rules",
+	documentsName:  "/knowledge#section-documents-and-skills",
+	ownListName:    "/tasks?open=mylist",
 }
+
+// The names of the row's changes that What changed here lists (eventChanges).
+const (
+	houseRulesName = "House rules"
+	documentsName  = "Documents and skills"
+	ownListName    = "Mergepace's own list"
+)
 
 // undoPath is where a change to the setting called name is undone:
 // Recent changes (the default), or the page unsavedMoves names.
@@ -155,7 +167,25 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	if !sameSaved(settingsRest(before.Clean()), settingsRest(after.Clean())) {
 		out = append(out, settingMove{name: "other settings"})
 	}
-	return out
+	// Last, as named changes hold "; " themselves (changesOf). None counts as looser: where tasks come
+	// from lets nothing merge, and a rule taken out was asked about.
+	if w, n := bool(before.SourcesOn().Builtin), bool(after.SourcesOn().Builtin); w != n {
+		out = append(out, settingMove{name: ownListName, was: onOffWords(w), now: onOffWords(n)})
+	}
+	out = append(out, namedMoves(houseRulesName, before.AgentRules, after.AgentRules)...)
+	if !sameSaved(settings.Settings{PrincipleOverrides: before.PrincipleOverrides}, settings.Settings{PrincipleOverrides: after.PrincipleOverrides}) {
+		out = append(out, settingMove{name: houseRulesName + ": changed what happens here when a rule from above isn't met"})
+	}
+	return append(out, namedMoves(documentsName, before.AgentReferences, after.AgentReferences)...)
+}
+
+// namedMoves is a change of the house rules, or of the documents and skills,
+// as one move that names them; none when nothing changed.
+func namedMoves[T any](name string, was, now []T) []settingMove {
+	if len(was) == 0 && len(now) == 0 || sameJSON(was, now) {
+		return nil
+	}
+	return []settingMove{{name: name + ": " + cmp.Or(namedChanges(was, now), "changed")}}
 }
 
 // settingsRest is st without what a save's line never names (who saved it
@@ -172,6 +202,10 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents, st.LandLabel = nil, false, nil
 	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls = false, false, false, false
+	st.AgentRules, st.PrincipleOverrides, st.AgentReferences = nil, nil, nil
+	sources := st.SourcesOn()
+	sources.Builtin = false
+	st.Sources = &sources
 	return st
 }
 

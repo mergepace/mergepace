@@ -164,7 +164,7 @@ func (d liveData) triageRows(n *triageNeed) []uiRow {
 	for _, note := range n.Notes {
 		issue := strconv.Itoa(note.Issue)
 		link := issueURL(n.Links, d.Repo, note.Issue)
-		r := uiRow{ID: "triage-" + issue, Title: "Outside issue #" + issue + ": " + triageKindWords(note), Href: link,
+		r := uiRow{ID: "triage-" + issue, Title: "Look at outside issue #" + issue + ": " + triageKindWords(note), Href: link,
 			Line: triageNotDecision, Pill: &uiPill{Text: "Triage", Tone: toneWarn},
 			// Outside text: the template escapes each line.
 			Details: []string{"Summary: " + note.Summary}}
@@ -188,7 +188,7 @@ func (d liveData) triageRows(n *triageNeed) []uiRow {
 		out = append(out, r)
 	}
 	if n.More > 0 {
-		out = append(out, uiRow{Title: plural(n.More, "more triage note waits", "more triage notes wait"),
+		out = append(out, uiRow{Title: "Look at " + plural(n.More, "more triage note", "more triage notes"),
 			Line: "They show here once the ones above are done.", Pill: &uiPill{Text: "Triage", Tone: toneWarn},
 			Action: needLink("Open the issues", n.Web+"/"+d.Repo+"/issues")})
 	}

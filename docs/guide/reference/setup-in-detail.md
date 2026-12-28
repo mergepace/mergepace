@@ -168,7 +168,8 @@ the repositories the file lists for its groups join them, as soon as GitHub
 confirms. Nothing else to do; the step goes away by itself.
 
 If your code host has no merge queue, Setup also shows **Ready pull requests
-are tested together in a train**. It tells you what keeps Mergepace's merge
+are tested together in a train**, among the optional steps: each pull request
+merges on its own meanwhile. It tells you what keeps Mergepace's merge
 train off: your CI doesn't run on pushes to `mergepace/train/**` (the row
 says what to add), or your code host wants branches up to date before
 merging (the row says what to turn off). See
@@ -251,10 +252,10 @@ Right after you save it, Mergepace tests it once: the Agents page shows
 **Testing…**, then **Connected**, or what to fix.
 
 To have Mergepace call your own service instead, fill in the **Webhook** form
-under **Add an agent** ([the steps](../../launchers/webhook.md)).
+under **Add an agent › Another agent** ([the steps](../../launchers/webhook.md)).
 
-Other ways (a worker on your computer, or your CI) are folded under
-**Other ways**. Each platform has its own steps; the page shows them. In
+For a worker on your computer, or your CI, pick your agent, then the place
+under **Where does it run?**. Each has its own steps; the page shows them. In
 short, for a worker:
 
 1. Choose where the agent runs (your agent tool's scheduled tasks, or a

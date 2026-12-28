@@ -105,7 +105,7 @@ func agentsOpen(r *http.Request) string {
 	if st, _ := r.Context().Value(routineStateKey{}).(*routineState); st != nil {
 		return agentspage.Add
 	}
-	for _, k := range []string{"add", "how", "where", "role", "slots", "tier", "ci_agent", setUpAgainQuery} {
+	for _, k := range []string{"add", "agent", "how", "where", "role", "slots", "tier", "ci_agent", setUpAgainQuery} {
 		if q.Has(k) {
 			return agentspage.Add
 		}

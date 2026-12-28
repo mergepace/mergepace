@@ -450,7 +450,7 @@ func changesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot,
 	may := s.canEdit(ctx, r, sp.repo)
 	var more []ui.Row
 	for i, c := range rc.List {
-		row := ui.Row{Title: c.What + ": " + c.Change, LineHTML: cells(cellText(c.Who+" · "), when(c.At))}
+		row := ui.Row{Title: c.What + ": " + c.Change, Times: true, LineHTML: cells(cellText(c.Who+" · "), when(c.At))}
 		if c.Restore != "" && may {
 			row.Action = &ui.Action{Label: "Undo", Aria: "Undo: " + c.What, Post: at.Post, Target: "#panel",
 				Fields: []ui.Field{{Name: panels.UndoField, Value: url.Values{"s." + c.Setting: {strconv.FormatInt(c.Version, 10)}}.Encode()}}}

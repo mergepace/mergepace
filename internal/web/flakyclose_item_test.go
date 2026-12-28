@@ -86,7 +86,7 @@ func TestFlakyCloseItemAndButton(t *testing.T) {
 	hang.Store(true)
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
-	for _, want := range []string{"Flaky test: TestRace", "Looks fixed: close?", flakyCloseForm, `name="test" value="TestRace"`, ">Close it</button>", "passed 25 times"} {
+	for _, want := range []string{"Close a flaky test's issue: TestRace", "Looks fixed: close?", flakyCloseForm, `name="test" value="TestRace"`, ">Close it</button>", "passed 25 times"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("Needs you lacks %q:\n%s", want, body)
 		}

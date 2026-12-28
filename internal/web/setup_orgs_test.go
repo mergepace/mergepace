@@ -89,7 +89,7 @@ func TestSetupButtonsForAnAdmin(t *testing.T) {
 		t.Fatalf("put off: %+v by %q", st.PutOff, st.UpdatedBy)
 	}
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "Three needed steps left") || !strings.Contains(body, ">3 left<") {
+	if strings.Contains(body, "Not now") || strings.Contains(body, "Put off:") || !strings.Contains(body, "Still checking: three needed steps left") || !strings.Contains(body, ">3 left<") {
 		t.Fatalf("after Not now:\n%s", body)
 	}
 	pressOK(t, c, srv.URL, "show-again")

@@ -102,6 +102,8 @@ type overviewPull struct {
 	// Facts is the sentence of what is known about it, for what waits for a
 	// person ("Tests pass and the reviewer agent approved.").
 	Facts string
+	// Opened is when it was opened.
+	Opened time.Time
 	// Opener is the account that opened it. Short is set (by markShort)
 	// when fewer people can approve it than it needs; Can is how many can.
 	Opener string
@@ -220,7 +222,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		holds = s.Launch.Held(repo)
 	}
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(linksOf(s), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(linksOf(s), repo, p.Number), Opened: p.Created, Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]

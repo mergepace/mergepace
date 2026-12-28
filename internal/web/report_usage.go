@@ -461,18 +461,8 @@ func medianOf(xs []float64) float64 {
 }
 
 // emptyStartsLine is Wasted work's line for the starts whose first request
-// for a task found none in [from, to] (UTC dates; start_empty, #3079). It
-// is "" when the count can't be read (a line in the log, none on the page).
-func (s *Server) emptyStartsLine(ctx context.Context, repo string, from, to time.Time) string {
-	c, _ := s.Usage.(PreventedCounter)
-	if c == nil {
-		return ""
-	}
-	groups, err := c.PreventedCounts(ctx, repo, from, to.AddDate(0, 0, 1))
-	if err != nil {
-		s.Log.Warn("report empty starts", "repo", repo, "err", err)
-		return ""
-	}
+// for a task found none in the counts' period (start_empty, #3079).
+func emptyStartsLine(groups []stats.PreventedGroup) string {
 	es := stats.EmptyStartsOf(groups)
 	line := "Agent starts that found no task: " + strconv.Itoa(es.NewWork+es.Unknown) + "."
 	if es.Other > 0 {

@@ -54,7 +54,7 @@ func TestTestFilesAccept(t *testing.T) {
 		t.Fatalf("Needs you doesn't show the waiting test files with Accept and Ignore:\n%s", body)
 	}
 	code, body := press("/r/acme/app/test-files/accept", url.Values{"test": {"**/*.spec.js"}})
-	if code != http.StatusOK || strings.Contains(body, "New test files found") {
+	if code != http.StatusOK || strings.Contains(body, "Accept or ignore new test files") {
 		t.Fatalf("accept = %d, want the item gone:\n%s", code, body)
 	}
 	p := db.row("acme/app")
@@ -84,7 +84,7 @@ func TestTestFilesAccept(t *testing.T) {
 func TestTestFilesIgnore(t *testing.T) {
 	t.Parallel()
 	app, db, press, live := testFilesSite(t, "admin")
-	if code, body := press("/r/acme/app/test-files/ignore", url.Values{"test": {"**/*.spec.js"}}); code != http.StatusOK || strings.Contains(body, "New test files found") {
+	if code, body := press("/r/acme/app/test-files/ignore", url.Values{"test": {"**/*.spec.js"}}); code != http.StatusOK || strings.Contains(body, "Accept or ignore new test files") {
 		t.Fatalf("ignore = %d:\n%s", code, body)
 	}
 	p := db.row("acme/app")
@@ -99,7 +99,7 @@ func TestTestFilesIgnore(t *testing.T) {
 	if len(next.Waiting) != 0 {
 		t.Errorf("an ignored pattern waits again: %+v", next)
 	}
-	if body := live(); strings.Contains(body, "New test files found") {
+	if body := live(); strings.Contains(body, "Accept or ignore new test files") {
 		t.Errorf("Needs you still shows it:\n%s", body)
 	}
 }
@@ -112,7 +112,7 @@ func TestTestFilesRefused(t *testing.T) {
 	t.Parallel()
 	app, db, press, live := testFilesSite(t, "write")
 	body := live()
-	if !strings.Contains(body, "New test files found") || strings.Contains(body, "/test-files/accept") || !strings.Contains(body, "An admin can accept them.") {
+	if !strings.Contains(body, "Accept or ignore new test files") || strings.Contains(body, "/test-files/accept") || !strings.Contains(body, "An admin can accept them.") {
 		t.Fatalf("a writer's Needs you:\n%s", body)
 	}
 	if code, body := press("/r/acme/app/test-files/accept", url.Values{"test": {"**/*.spec.js"}}); code != http.StatusOK || !strings.Contains(body, testFilesRefused) {

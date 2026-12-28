@@ -1,36 +1,52 @@
 # Mergepace
 
-**The traffic layer for coding agents: run several AI coding agents on one
-codebase without them breaking each other's work.**
+**Let your coding agents merge, on your rules.**
+
+Mergepace is merge control for coding agents. Your agents open pull requests.
+Mergepace merges the ones that pass your tests and your rules. It shows you
+why, and tells you when something needs you.
+
+It works with pull requests your agents already open. An admin
+[turns on landing by label](docs/guide/how-to/land-any-pull-request.md), and
+your agents add the label `land`. Mergepace can also hand out tasks, so
+agents don't edit the same files at once.
 
 ## Why it exists
 
-Coding agents open pull requests faster than a repository can test, review
-and merge them. Work piles up, agents edit the same files at once, test runs
-are started and thrown away, and one bad merge breaks the main branch for
-everyone. Adding agents then lands *less* work, not more.
+Coding agents open pull requests faster than you can check and merge them.
+Check each one yourself, and everything waits for you. Merge without
+checking, and one bad change breaks the main branch for everyone.
 
 On a real product run by a planner agent and two builder agents for 3 days,
 [`mergepace replay`](docs/replay.md) found 148 pull requests (up to 30 open at
 once), 11 other open pull requests editing the same file on average, 43% of
 test runs thrown away, and main broken for about 4 hours.
 
-**Mergepace's goal:** more agents means more work merged, with fewer people
-watching. It decides who works on what, how many agents run, and when work
-may merge, from facts only (git, tests, reviews, who holds which files), so
-it stays cheap and predictable. A model never decides: the optional recovery
-helper only explains stuck work and suggests safe steps.
+## How it decides
+
+**Your rules decide**, from facts: tests, files, size, labels, security alerts
+and approvals. Nothing merges while tests fail or haven't run, except in
+folders you list as needing no tests.
+
+**A reviewer agent's approval counts only where your rules say so.** It is a
+second AI agent, which you connect, that reads the change first. On the
+default setting, its approval is enough for most changes. To have a person
+approve everything, pick **Only people approve**.
+
+**Mergepace itself never asks an AI model whether to merge.** Its AI helper
+explains stuck work and suggests fixes. It can't merge, approve or change your
+rules, and you can turn it off.
 
 ## What it does
 
 | | |
 |---|---|
+| **Merges by your rules** | [Merge rules](docs/merge-rules.md) decide who may merge each pull request (the agent, a reviewer agent, people or nobody) by files, size, labels, tests and security alerts. When they allow it, Mergepace merges the exact commit that passed. |
+| **Stops after a bad merge** | When a merge breaks main, new merges wait until it's green again, and a fixer agent is started. |
 | **Hands out tasks without clashes** | A task is an issue labelled `agent-ready` with a `Paths:` line. Each agent gets one whose files no other agent or open pull request is touching, and those files are held for it. `After: #31` makes a task wait for another. |
 | **Starts agents when there's work** | A new task, a pull request to review, requested changes, failing tests or a broken main: Mergepace starts the right agent through a launcher (Claude Code routines, Codex, GitHub Actions, Jules, a webhook, or a worker on your own computer). Nothing sits idle. |
 | **Sets the pace** | Decides how many agents run at once from how fast work actually merges, and slows down when the queue backs up or main is red. |
 | **Picks the right agent** | Tasks are light, standard or strong; small work goes to cheaper agents and risky files to stronger ones. |
-| **Merges by your rules** | [Merge rules](docs/merge-rules.md) decide who may merge each pull request (the agent, a reviewer agent, people or nobody) by files, size, labels, tests and security alerts. When they allow it, Mergepace merges the exact commit that passed. |
-| **Stops after a bad merge** | When a merge breaks main, new merges wait until it's green again, and a fixer agent is started. |
 | **Shows what needs you** | **Today** says whether everything is fine and what needs you; **Work** has every task from idea to merged; **Agents** says who works here and how much they may do; **Knowledge** holds your house rules, documents and decisions; **Merging** holds the merge rules; the **Report** shows whether it helps. |
 | **Counts agent usage** | Records the tokens each agent run used, per task and per merged pull request. |
 | **Works with your agents** | Any coding agent. Claude sessions can also use Mergepace as an [MCP connector](docs/connector.md). |

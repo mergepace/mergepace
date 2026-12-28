@@ -105,11 +105,11 @@ func (v *taskListView) MissingLine() string {
 
 // ownTaskRow is one task on the page.
 type ownTaskRow struct {
-	Ref, Title, URL, DoneWhen string
-	Paths                     []string
-	Priority                  int
-	Added, Changed, DoneAt    time.Time
-	By                        string
+	Ref, Title, URL, What, DoneWhen string
+	Paths                           []string
+	Priority                        int
+	Added, Changed, DoneAt          time.Time
+	By                              string
 }
 
 // PathsLine is the paths for the list, comma-separated.
@@ -117,7 +117,7 @@ func (t ownTaskRow) PathsLine() string { return strings.Join(t.Paths, ", ") }
 
 // form is t as its edit form starts.
 func (t ownTaskRow) form() taskForm {
-	return taskForm{Ref: t.Ref, Title: t.Title, URL: t.URL, Paths: strings.Join(t.Paths, "\n"), DoneWhen: t.DoneWhen, Priority: t.Priority}
+	return taskForm{Ref: t.Ref, Title: t.Title, URL: t.URL, Paths: strings.Join(t.Paths, "\n"), What: t.What, DoneWhen: t.DoneWhen, Priority: t.Priority}
 }
 
 // taskFormData is what the "taskfields" template shows: the form of Kind
@@ -178,8 +178,8 @@ func (v *taskListView) Lines(s string) []string {
 // taskForm is an add or edit form as typed, with the refusal of one of
 // its fields (a refusal of the whole form is taskListView.Problem).
 type taskForm struct {
-	Ref, Title, URL, Paths, DoneWhen string
-	Priority                         int
+	Ref, Title, URL, Paths, What, DoneWhen string
+	Priority                               int
 	// Field is the first field refused (a route.TaskField… name), and Errs
 	// what to fix in each one refused.
 	Field string
@@ -304,7 +304,7 @@ func (s *Server) readTaskList(ctx context.Context, b *route.Builtin, repo string
 }
 
 func ownTaskRowOf(t store.OwnTask) ownTaskRow {
-	return ownTaskRow{Ref: t.Ref, Title: t.Title, URL: t.URL, DoneWhen: t.DoneWhen, Paths: t.Paths, Priority: t.Priority,
+	return ownTaskRow{Ref: t.Ref, Title: t.Title, URL: t.URL, What: t.What, DoneWhen: t.DoneWhen, Paths: t.Paths, Priority: t.Priority,
 		Added: t.Order, Changed: t.Changed, DoneAt: t.DoneAt, By: t.By}
 }
 
@@ -317,6 +317,7 @@ func taskFormOf(r *http.Request) taskForm {
 		Title:    r.PostFormValue("title"),
 		URL:      r.PostFormValue("url"),
 		Paths:    pickedList(r, "paths"),
+		What:     r.PostFormValue("what"),
 		DoneWhen: r.PostFormValue("done_when"),
 	}
 	if p := strings.TrimSpace(r.PostFormValue("priority")); p != "" {
@@ -381,7 +382,7 @@ func (s *Server) taskListAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := taskFormOf(r)
-	req := taskWriteBody{Ref: f.Ref, Title: &f.Title, URL: &f.URL, DoneWhen: &f.DoneWhen, Priority: &f.Priority}
+	req := taskWriteBody{Ref: f.Ref, Title: &f.Title, URL: &f.URL, What: &f.What, DoneWhen: &f.DoneWhen, Priority: &f.Priority}
 	paths := f.paths()
 	req.Paths = &paths
 	out, err := s.putOwnTask(r.Context(), b, repo, by, req)
@@ -413,6 +414,9 @@ func (s *Server) taskListEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	paths := f.paths()
 	req := taskWriteBody{Ref: f.Ref, Title: &f.Title, URL: &f.URL, Paths: &paths, DoneWhen: &f.DoneWhen, Priority: &f.Priority}
+	if r.PostForm.Has("what") { // a form that didn't ask leaves it as it is
+		req.What = &f.What
+	}
 	if _, err := s.editOwnTask(r.Context(), b, repo, by, req); err != nil {
 		v := &taskListView{Editing: f.Ref, Edit: f}
 		code := s.taskListRefused(repo, err, &v.Edit, &v.Problem)

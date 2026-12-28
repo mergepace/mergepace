@@ -4,9 +4,10 @@ One Claude Code scheduled task (a routine on claude.ai) can serve every
 role: Mergepace starts it when there is work and tells each run what to do.
 You need to be an admin of the repository, signed in with GitHub.
 
-On the repository's **Agents** page, under **Add an agent**, pick **A
-scheduled routine** (Claude Code in the cloud; it is picked to begin with).
-Its steps show under the choices, numbered; do them in order.
+On the repository's **Agents** page, under **Add an agent**, pick
+**Claude Code**. Under **Where does it run?**, **A scheduled routine** (Claude
+Code in the cloud) is picked to begin with. Its steps show under the choices,
+numbered; do them in order.
 
 1. **The Mergepace connector.** Add the address shown on claude.ai once
    (Settings, then Connectors). Skip this if you did it for another

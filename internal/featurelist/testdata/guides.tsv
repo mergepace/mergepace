@@ -2,6 +2,7 @@
 ci-not-starting.md	broken,flaky,z_ts,help
 concepts.md	help
 getting-started.md	setup,help
+new-to-this.md	help
 troubleshooting.md	help,stuck
 what-mergepace-keeps.md	data,ws4,delme
 workspaces-and-projects.md	group,newws,ws1

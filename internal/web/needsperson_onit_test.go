@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,16 +32,16 @@ func TestNeedsLeavesOutWhatMergepaceIsOn(t *testing.T) {
 	t.Parallel()
 	d := onItFixture(time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC))
 	n := d.Needs()
-	if len(n.All) != 0 || len(n.OnIt) != 4 {
-		t.Fatalf("needs %d, on it %d, want 0 and 4", len(n.All), len(n.OnIt))
+	if len(n.All) != 0 || len(n.OnIt) != 3 {
+		t.Fatalf("needs %d, on it %d, want 0 and 3", len(n.All), len(n.OnIt))
 	}
 	for _, r := range n.OnIt {
 		if r.Pill == nil || r.Pill.Text != "On it" || r.Action != nil && r.Action.Primary {
 			t.Errorf("%q: pill %+v, action %+v", r.Title, r.Pill, r.Action)
 		}
 	}
-	if n.OnIt[2].Title != "New work waits" {
-		t.Errorf("work held by itself is called %q", n.OnIt[2].Title)
+	if !slices.ContainsFunc(n.OnIt, func(r uiRow) bool { return r.Title == "New work waits" }) {
+		t.Errorf("no work held by itself: %+v", n.OnIt)
 	}
 	if a := d.Answer(); a.Title != "Nothing needs you" {
 		t.Errorf("answer = %q", a.Title)
@@ -65,12 +66,12 @@ func TestNeedsKeepsWhatAPersonCanDo(t *testing.T) {
 	now := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct {
 		edit func(*liveData)
-		want string // in the title of the one item that counts
+		want string // on the one item that counts
 	}{
 		"the draft stays abandoned too long": {func(d *liveData) {
 			d.Stuck[0].Since = now.Add(-5 * time.Hour)
 			d.Recovery = nil
-		}, "Draft pull request abandoned"},
+		}, "Finish or close"},
 		"a task set aside": {func(d *liveData) {
 			d.Stuck[1].SetAside, d.Stuck[1].Rounds = "#40", 3
 			d.Recovery = nil
@@ -85,7 +86,7 @@ func TestNeedsKeepsWhatAPersonCanDo(t *testing.T) {
 		c.edit(&d)
 		d.agoWords(now)
 		n := d.Needs()
-		if len(n.All) != 1 || !strings.Contains(n.All[0].Title, c.want) {
+		if len(n.All) != 1 || !strings.Contains(n.All[0].Title+n.All[0].Line, c.want) {
 			t.Errorf("%s: needs %+v", name, n.All)
 		}
 	}
@@ -100,7 +101,7 @@ func TestTodayShowsWhatMergepaceIsOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := b.String()
-	for _, want := range []string{`id="needs-on-it"`, "Mergepace is on it: 4 things", "What needs you next shows up here.", "Draft pull request abandoned #7"} {
+	for _, want := range []string{`id="needs-on-it"`, "Mergepace is on it: 3 things", "What needs you next shows up here.", "Finish or close #7"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Today lacks %q", want)
 		}
@@ -124,7 +125,7 @@ func TestRandomFailuresAreNoRush(t *testing.T) {
 	if len(n.All) != 0 || len(n.OnIt) != 0 || len(n.Suggestions) != 2 {
 		t.Fatalf("needs %d, on it %d, suggestions %d; want 0, 0, 2", len(n.All), len(n.OnIt), len(n.Suggestions))
 	}
-	if got := n.Suggestions[0]; got.Title != "TestA and 2 more tests failed together" || !strings.HasPrefix(string(got.LineHTML), "Last failed ") || got.Action == nil || got.Action.Copy == "" {
+	if got := n.Suggestions[0]; got.Title != "Fix a random test failure: TestA and 2 more tests failed together" || !strings.HasPrefix(string(got.LineHTML), "Last failed ") || got.Action == nil || got.Action.Copy == "" {
 		t.Errorf("row %+v", got)
 	}
 	if a := d.Answer(); a.Title != "Nothing needs you" {

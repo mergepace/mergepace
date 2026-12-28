@@ -267,7 +267,7 @@ func TestTopBarStaysOneRow(t *testing.T) {
 		has(t, menu, `<li role="none"><a role="menuitem" href="`+help, `">Help</a></li>`)
 	}
 	_, body := get(t, c, site.URL+"/r/acme/app/today")
-	has(t, body, `<span class="repo-name"><span class="repo-owner">acme/</span>app</span>`)
+	has(t, body, `title="acme/app"><span class="repo-name">app</span>`, `aria-label="acme/app. Change repository"`)
 
 	css, err := os.ReadFile("static/app.css")
 	if err != nil {
@@ -353,14 +353,13 @@ func TestPhoneLayoutRules(t *testing.T) {
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
 	_, body := get(t, c, site.URL+"/r/acme/app/today")
-	has(t, body, `<span class="repo-owner">acme/</span>app`)
+	has(t, body, `<span class="repo-name">app</span>`)
 
 	css, err := os.ReadFile("static/app.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	has(t, string(css),
-		`.repo-button .repo-owner { display: none; }`,
 		`.top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }`,
 		`@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }`,
 		`.page-head h1 { min-width: 0; overflow-wrap: anywhere;`,

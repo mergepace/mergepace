@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/route"
@@ -26,8 +25,8 @@ func questionRow(line string) (uiRow, stuckLine) {
 }
 
 // A question's title ends at a whole word, in a language without spaces too,
-// and the page, the email, the digest and the comment show the same one; the
-// whole question is on the same card (#1584).
+// and the email, the digest and the comment show the same one; the page says
+// what to do, with the whole question under it (#1584).
 func TestQuestionTitleIsTheSameEverywhere(t *testing.T) {
 	t.Parallel()
 	noSpaces := strings.Repeat("どのファイルを断るべきですか", 10)
@@ -37,16 +36,15 @@ func TestQuestionTitleIsTheSameEverywhere(t *testing.T) {
 		noSpaces:     string([]rune(noSpaces)[:questionTitleMax-1]) + "…",
 	} {
 		row, l := questionRow("Needs a person: " + ask + " Options: (1) keep it (2) drop it Recommended: (2)")
-		if row.Title != title || utf8.RuneCountInString(row.Title) > questionTitleMax {
-			t.Errorf("title %q, want %q", row.Title, title)
+		if row.Title != "Answer the question on #9" || !strings.Contains(string(row.LineHTML), html.EscapeString(ask)) {
+			t.Errorf("title %q, line %q, want what to do and %q", row.Title, row.LineHTML, ask)
 		}
 		_, needs := (&Server{}).digestLines("acme/app", liveData{Repo: "acme/app", Stuck: []stuckLine{l}})
 		if len(needs) != 1 || !strings.HasSuffix(needs[0].Text, " for an answer: "+title) {
 			t.Errorf("the email and the comment say %+v, want %q at the end", needs, title)
 		}
-		it := rowItem("acme/app", row)
-		if cut := ask != title; cut != (it.Fold != nil) || cut && (it.Fold.Summary != "The whole question" || !strings.Contains(string(it.Fold.Extra), html.EscapeString(ask))) {
-			t.Errorf("%q: the whole question on its card is %+v", title, it.Fold)
+		if it := rowItem("acme/app", row); it.Why != ask {
+			t.Errorf("the question on its card is %q, want %q", it.Why, ask)
 		}
 	}
 }
@@ -57,8 +55,8 @@ func TestQuestionTitleIsTheSameEverywhere(t *testing.T) {
 func TestRecommendedAnswerComesFirst(t *testing.T) {
 	t.Parallel()
 	for line, want := range map[string]string{
-		"Question: Which? Options: (1) red (2) green (3) blue Recommended: (3)": "*Recommended: (3) blue|(1) red|(2) green",
-		"Question: Which? Options: (1) red (2) green (3) blue":                  "(1) red|(2) green|(3) blue",
+		"Question: Which? Options: (1) red (2) green (3) blue Recommended: (3)": "*Blue (recommended)|Red|Green",
+		"Question: Which? Options: (1) red (2) green (3) blue":                  "Red|Green|Blue",
 	} {
 		row, _ := questionRow(line)
 		it := rowItem("acme/app", row)
@@ -96,9 +94,9 @@ func TestNeedsPageDrawsAnswersInOrder(t *testing.T) {
 		}
 		card, _, _ = strings.Cut(card, "</li>")
 		if filled == 1 {
-			inOrder(t, card, "when nobody…", "The whole question", longAsk, "Recommended: (2) green", "(1) red", "See all decisions", "Open it")
+			inOrder(t, card, "Answer the question on", longAsk, "Green (recommended)", "Red", "See all decisions", "Open it")
 		} else {
-			inOrder(t, card, "when nobody…", "The whole question", longAsk, "(1) red", "(2) green", "See all decisions", "Open it")
+			inOrder(t, card, "Answer the question on", longAsk, "Red", "Green", "See all decisions", "Open it")
 		}
 		if n := strings.Count(card, "primary"); n != filled {
 			t.Errorf("%d filled buttons, want %d:\n%s", n, filled, card)

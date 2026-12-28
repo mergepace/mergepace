@@ -8,7 +8,7 @@
 </head>
 <body class="plain signin">
 <main>
-    <div class="brand"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</div>
+    <a class="brand" href="https://mergepace.com/"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</a>
     {{if .SignedOut}}{{if .Everywhere}}{{template "notice" (.Notice "Signed out everywhere: agent apps need connecting again.")}}{{else}}{{template "notice" (.Notice "You're signed out.")}}{{end}}{{end}}
     {{if .SignedInCompany}}{{template "notice" (.Notice (printf "You're signed in with your company (%s). Repositories open with a GitHub sign-in: sign in with GitHub to see yours." .SignedInCompany))}}
     <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your workspace</a></p>{{end}}
@@ -62,7 +62,8 @@
         <li><strong>Choose how careful it is.</strong> It starts on Careful: a reviewer reads every change but docs.</li>
         <li><strong>Write a first task.</strong> Then watch it go to main.</li>
       </ol>
-      <p class="hint">About 30 minutes in all, most of it waiting for your tests.</p>
+      <p class="hint">Your agents already open pull requests? Skip connecting an agent and writing a first task: they add one label, and Mergepace merges what your rules allow.</p>
+      <p class="hint"><a href="/docs/new-to-this">New to this?</a></p>
     </aside>
     </div>
     {{if or .SignedInCompany .SignedInHost}}<form method="post" action="/logout" hx-boost="true"><button type="submit">Sign out</button></form>{{end}}

@@ -1,9 +1,8 @@
 {{/* The Work page (work.go; docs/design/lean): the page head with Add a task, where tasks come from on one line, the filters, the board of columns and task cards, and, from the address, the add or edit form and the ask before Remove. Built only from the shared parts. */}}
 {{define "content"}}{{with .TaskList}}
-{{template "mp-head" (.Head $.Repo)}}{{template "headfolds" $}}
+<div id="work-head" hx-get="/r/{{$.Repo}}/tasks" hx-trigger="mp:tasklist from:body" hx-select="#work-head" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">{{template "mp-head" (.Head $.Repo)}}{{if and .Off (not .NoDB)}}<p class="hint" role="status">To add tasks on this page too, turn on <a href="/r/{{$.Repo}}/tasks?open=mylist">Mergepace's own list</a>.</p>{{end}}</div>{{template "headfolds" $}}
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
-{{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on <a href="/r/{{$.Repo}}/tasks?open=mylist">Mergepace's own list</a>.</p>
-{{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
+{{else if and .Why (not .CanWrite) (not .Off)}}<p class="hint">{{.Why}}</p>{{end}}
 {{if .Notice}}<p class="card" role="status">{{.Notice}}{{if not .Editing}}{{with .MissingLine}} {{.}}{{end}}{{end}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}
 {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read its list just now. Reload the page in a minute.</p>{{end}}
@@ -32,6 +31,9 @@
   <p><label for="{{$id}}-title">Title</label>
     <input id="{{$id}}-title" name="title" value="{{$f.Title}}" required{{if .Starts "title"}} autofocus data-focus{{end}}{{with $f.ErrFor "title"}} aria-invalid="true" aria-describedby="{{$id}}-title-err"{{end}}>
     {{with $f.ErrFor "title"}}<span class="error" id="{{$id}}-title-err" role="alert">{{.}}</span>{{end}}</p>
+  <p><label for="{{$id}}-what">What to do <span class="muted">(optional)</span></label>
+    <textarea id="{{$id}}-what" name="what" rows="3"{{if .Starts "what"}} autofocus data-focus{{end}}{{with $f.ErrFor "what"}} aria-invalid="true" aria-describedby="{{$id}}-what-err"{{end}}>{{$f.What}}</textarea>
+    {{with $f.ErrFor "what"}}<span class="error" id="{{$id}}-what-err" role="alert">{{.}}</span>{{end}}</p>
   {{if .Picks}}
   <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out{{else}}none ticked: any file{{end}})</span></legend>
     <div class="pick-list">{{range .Picks}}<label class="inline"><input type="checkbox" name="paths_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>

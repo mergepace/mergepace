@@ -80,7 +80,7 @@ func TestDocsRenderSignedOut(t *testing.T) {
 		}
 	}
 	// What's new is in the Start group, with getting started and concepts.
-	has(t, index, `<li><a href="/docs/getting-started">Getting started</a></li><li><a href="/docs/concepts">Concepts</a></li><li><a href="/docs/whats-new">What&#39;s new</a></li>`)
+	has(t, index, `<li><a href="/docs/getting-started">Getting started</a></li><li><a href="/docs/new-to-this">New to this?</a></li><li><a href="/docs/concepts">Concepts</a></li><li><a href="/docs/whats-new">What&#39;s new</a></li>`)
 	_, ts := get(t, c, site.URL+"/docs/troubleshooting")
 	has(t, ts, `<h1 id="troubleshooting">Troubleshooting</h1>`, `aria-label="On this page"`,
 		`<p id="host-not-answering"><strong>`, `href="#an-agents-claim-ended"`)

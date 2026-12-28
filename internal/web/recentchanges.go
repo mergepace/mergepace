@@ -122,13 +122,59 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 // with Let it merge (#3741: which principle and which commit,
 // letMergeChange), security findings dismissed (#5352: the finding's
 // severity and ID, never its text), and decisions recorded and struck
-// (#1586). None is a saved setting, so none has Restore: a newer commit is
-// checked again by itself, a dismissed finding is gone, and a decision is
-// struck or recorded on Knowledge.
+// (#1586), and the repository's own rules, documents and list, which its row
+// keeps without a history. None has Restore: a newer commit is checked again
+// by itself, a dismissed finding is gone, and the others change on their page.
 var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName}
 
+// rowOnlyChanges are those that come joined, after others (settingMoves).
+var rowOnlyChanges = []string{houseRulesName, documentsName, ownListName}
+
+// changesOf are the eventChanges and rowOnlyChanges in text, a setting_changed
+// line, whose moves are joined by "; ".
+func changesOf(text string) (out []recentChange) {
+	for _, name := range eventChanges {
+		if what, ok := strings.CutPrefix(text, name+": "); ok {
+			return []recentChange{{What: name, Change: what}}
+		}
+	}
+	for part := range strings.SplitSeq(text, "; ") {
+		at := slices.IndexFunc(rowOnlyChanges, func(name string) bool { return strings.HasPrefix(part, name+": ") })
+		if at >= 0 {
+			out = append(out, recentChange{What: rowOnlyChanges[at], Change: strings.TrimPrefix(part, rowOnlyChanges[at]+": ")})
+		} else if len(out) > 0 {
+			out[len(out)-1].Change += "; " + part
+		}
+	}
+	return out
+}
+
+// pauseChangeOf is a pause, or the end of one, as a line of Recent changes.
+func pauseChangeOf(e events.Event) (recentChange, bool) {
+	line := recentChange{Who: recentWho(store.Who{Login: e.Agent}), What: "Pause everything", At: e.At}
+	switch e.Kind {
+	case eventPaused:
+		line.Change = "paused" + pauseUntilText(e.Detail)
+	case eventPauseUntil:
+		line.Change = "now paused" + pauseUntilText(e.Detail)
+	case eventResumed:
+		line.Change = "resumed"
+		if e.Agent == "" {
+			line.Who, line.Change = settingByMergepace, "resumed, as its time came"
+		}
+	case events.AgentPaused:
+		line.What, line.Change = "Agent "+e.Detail, "paused"
+	case events.AgentResumed:
+		line.What, line.Change = "Agent "+e.Detail, "resumed"
+	default:
+		return recentChange{}, false
+	}
+	return line, true
+}
+
 // withEventChanges adds to list the eventChanges of repo and its
-// connections' new addresses (addressChangeOf, #843): who, when and what,
+// connections' new addresses (addressChangeOf, #843) and its pauses
+// (pauseChangeOf): who, when and what,
 // newest first.
 func (s *Server) withEventChanges(repo string, list []recentChange) []recentChange {
 	if s.Events == nil {
@@ -141,16 +187,19 @@ func (s *Server) withEventChanges(repo string, list []recentChange) []recentChan
 			added = true
 			continue
 		}
+		if line, ok := pauseChangeOf(e); ok {
+			list = append(list, line)
+			added = true
+			continue
+		}
 		if e.Kind != events.SettingChanged {
 			continue
 		}
 		_, text := events.ParseSettingChanged(e.Detail)
-		for _, name := range eventChanges {
-			if what, ok := strings.CutPrefix(text, name+": "); ok {
-				list = append(list, recentChange{Who: e.Agent, What: name, Change: what, At: e.At})
-				added = true
-				break
-			}
+		for _, line := range changesOf(text) {
+			line.Who, line.At = e.Agent, e.At
+			list = append(list, line)
+			added = true
 		}
 	}
 	if !added {
@@ -538,7 +587,7 @@ func recentChangeText(c store.RecentChange) string {
 		return levelChangeText(c.Setting, c.Before) + " → " + levelChangeText(c.Setting, c.After)
 	}
 	words := recentValueText
-	if c.Setting == levels.UsageBudgets {
+	if c.Setting == levels.UsageBudgets || c.Setting == levels.QuietHours {
 		words = func(v any) (string, bool) { return howMuchValueText(c.Setting, v) }
 	}
 	b, bok := words(c.Before)

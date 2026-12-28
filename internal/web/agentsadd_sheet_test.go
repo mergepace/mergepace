@@ -4,12 +4,13 @@ import (
 	"context"
 	"html"
 	"net/url"
-	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
@@ -82,8 +83,9 @@ func TestSheetDefaultSteps(t *testing.T) {
 func TestAgentsSheetPage(t *testing.T) {
 	t.Parallel()
 
-	srv, _, _, c, _, _ := routineSite(t)
-	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
+	srv, app, _, c, _, _ := routineSite(t)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?agent=claude")
 	order := []string{"Make one routine", "Paste its Fire URL and token", "Save and test", "After you save, this shows Testing… and then Connected, or what to fix."}
 	at := 0
 	for _, want := range order {
@@ -93,12 +95,12 @@ func TestAgentsSheetPage(t *testing.T) {
 		}
 		at += i
 	}
-	has(t, page, `data-copy="routine-copy-2"`, "Open the routines ↗", "Starts: builders and reviewers", `aria-label="How should agents start?"`)
+	has(t, page, `data-copy="routine-copy-2"`, "Open the routines ↗", "Starts: builders and reviewers", `aria-label="Which agent?"`)
 	// The card says what the Spec's tagline says, not its title, and the
 	// panel's title is the card's name, with no step count.
 	has(t, page, `<span class="choice-title">A scheduled routine</span><span class="choice-line">Test routine in the cloud: started when there is work.</span>`, `<h3 id="routine">Test routine in the cloud</h3>`)
 	// The routine's card is the one picked to begin with.
-	if !regexp.MustCompile(`value="routine" checked`).MatchString(page) {
+	if !strings.Contains(page, `value="routine" checked`) {
 		t.Errorf("the routine's card isn't picked:\n%s", page)
 	}
 }
@@ -124,63 +126,123 @@ func TestSheetTestLineAndRows(t *testing.T) {
 	}
 }
 
-// A picked way shows alone: ?how= picks it, an unknown one falls back to
-// the first card.
-func TestAddMethodsPick(t *testing.T) {
+// The agent is picked by its name first, and where it runs only when that
+// changes the steps. Links from before the names open the same steps.
+func TestPickNamedAgent(t *testing.T) {
 	t.Parallel()
-	a := &addAgentsData{Open: true, Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{{ID: "launcher-hook", Title: "Webhook"}}}
-	d := &pageData{ConnectorURL: "https://x/mcp", TokensOn: true}
-	for how, want := range map[string]string{"": "routine", "launcher-hook": "launcher-hook", "connector": "connector", "ci": "ci", "nope": "routine"} {
-		ms, got := addMethods(d, a, url.Values{"how": {how}})
-		if got != want {
-			t.Errorf("how=%q picks %q, want %q", how, got, want)
-		}
-		on := 0
-		for _, c := range ms.Items {
-			if c.On {
-				on++
-				if c.Value != want {
-					t.Errorf("how=%q marks %q", how, c.Value)
-				}
-			}
-		}
-		if on != 1 {
-			t.Errorf("how=%q marks %d cards", how, on)
-		}
+	app, _, _ := launcherServer(t)
+	d := &pageData{Repo: "acme/app", ConnectorURL: "https://x/mcp", TokensOn: true}
+	a := &addAgentsData{Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{
+		{ID: "launcher-hook", Kind: "hook", Title: "Webhook"}, {ID: "launcher-issue_label", Kind: launcher.KindIssueLabel, Title: "Label"}}}
+	names := app.namedAgents(d, a)
+	var titles []string
+	for _, n := range names {
+		titles = append(titles, n.Title)
 	}
-	if ms, _ := addMethods(d, &addAgentsData{}, nil); ms != nil {
-		t.Error("no routine, yet there are cards")
+	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Jules, Another agent" {
+		t.Errorf("the names are %s", got)
+	}
+	for _, c := range []struct{ query, form, made, agent, how string }{
+		{query: ""}, {query: "how=nope"}, {query: "role=builder&tier=strong"},
+		{query: "agent=codex", agent: "codex", how: howSignIn},
+		{query: "agent=codex&how=ci", agent: "codex", how: howCI},
+		{query: "agent=cursor&how=ci", agent: "cursor", how: howSignIn}, // the way of the agent picked before
+		{query: "agent=copilot", agent: "copilot", how: howAssign},
+		{query: "agent=opencode", agent: "opencode", how: howComputer},
+		{query: "agent=other", agent: agentOther, how: howConnector},
+		// Links from before the names.
+		{query: "add=routine", agent: "claude", how: "routine"},
+		{query: "how=routine", agent: "claude", how: "routine"},
+		{query: "how=connector", agent: agentOther, how: howConnector},
+		{query: "where=computer", agent: agentOther, how: howComputer},
+		{query: "where=computer", made: "codex", agent: "codex", how: howComputer},
+		{query: "where=ci", agent: agentOther, how: howCI},
+		{query: "where=ci&ci_agent=opencode", agent: "opencode", how: howCI},
+		{query: "where=ci&ci_agent=any", agent: agentOther, how: howCI},
+		{query: "how=launcher-hook", agent: agentOther, how: "launcher-hook"},
+		{query: "how=launcher-issue_label", agent: "jules", how: "launcher-issue_label"},
+		// A refused Save shows its own form.
+		{query: "agent=codex", form: "launcher-hook", agent: agentOther, how: "launcher-hook"},
+	} {
+		q, _ := url.ParseQuery(c.query)
+		n, how := pickNamed(names, q, c.form, c.made)
+		got := ""
+		if n != nil {
+			got = n.Value
+		}
+		if got != c.agent || how != c.how {
+			t.Errorf("%q (form %q, made %q) picks %q the way %q, want %q, %q", c.query, c.form, c.made, got, how, c.agent, c.how)
+		}
 	}
 }
 
-// A card shows as picked only while its steps show: a marked card whose
-// steps are hidden can't be pressed to open them (#1082).
-func TestAddMethodsMarkedOnlyWithSteps(t *testing.T) {
+// Nothing is picked to begin with. A pick shows that agent's steps alone,
+// brings them into view, and asks where it runs only when that matters.
+func TestAddAgentByName(t *testing.T) {
 	t.Parallel()
 	srv, app, _, c, _, _ := routineSite(t)
 	settleBackground(t, app)
-	seen := &agents.Memory{}
-	if _, err := seen.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
-		t.Fatal(err)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	const where = `aria-label="Where does it run?"`
+	_, page := getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?role=builder&tier=strong")
+	has(t, page, `aria-label="Which agent?"`, `name="agent" value="claude"`, `name="tier" value="strong"`)
+	lacks(t, page, where, `id="agent-steps"`, `name="agent" value="claude" checked`)
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude")
+	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `tabindex="-1" data-focus>`, "Waiting for Claude Code to connect…")
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=opencode")
+	has(t, page, where, `<input type="hidden" name="agent" value="opencode">`)
+	lacks(t, page, `<h3 id="routine">`, `<select id="add-agent"`)
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot")
+	has(t, page, "assign it to Copilot", "there is nothing to connect")
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot&how=computer")
+	has(t, page, "copilot --no-ask-user --allow-tool=write --allow-tool=shell", "/{repo}.git")
+}
+
+// The guide's steps for an agent that signs in itself carry this server's
+// address, and nothing is asked about where it runs.
+func TestAddAgentSignInSteps(t *testing.T) {
+	t.Parallel()
+	app, _, _ := launcherServer(t)
+	d := &pageData{Repo: "acme/app", ConnectorURL: "https://mp.example.com/mcp"}
+	for agent, want := range map[string]string{
+		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp\ncodex mcp login mergepace",
+		"cursor": `"mergepace": { "url": "https://mp.example.com/mcp" }`,
+	} {
+		got := app.shortStepsOf(d, namedAgent{Value: agent}, howSignIn)
+		if got == nil || len(got.Steps) != 2 || !strings.Contains(got.Steps[0].Copy.Value, want) || got.Steps[1].Copy.Value != "Get your next task from Mergepace in acme/app." {
+			t.Errorf("%s: %+v", agent, got)
+		}
 	}
-	app.SeenAgents = &agents.Book{Store: seen}
-	marked := regexp.MustCompile(`name="how" value="([^"]*)" checked`)
-	for query, want := range map[string]string{"": "routine", "?add=1": "routine", "?how=routine": "routine"} {
-		_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"+query)
-		if !strings.Contains(page, `name="how" value="routine"`) {
-			t.Fatalf("%q: no cards", query)
-		}
-		got := ""
-		if m := marked.FindStringSubmatch(page); m != nil {
-			got = m[1]
-		}
-		if got != want {
-			t.Errorf("%q marks %q, want %q", query, got, want)
-		}
-		if steps := strings.Contains(page, `id="add-steps"`); steps != (want != "") {
-			t.Errorf("%q: steps show %v with %q marked", query, steps, got)
+}
+
+// The last step says whether the agent has connected, from the agents
+// Mergepace saved: one with its name, or one first seen since the steps
+// were opened; an agent that was here already is no new one.
+func TestAddAgentSeen(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c, _, _ := routineSite(t)
+	settleBackground(t, app)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	mem := &agents.Memory{}
+	app.SeenAgents = &agents.Book{Store: mem}
+	opened := app.Now()
+	note := func(name string, first time.Time) {
+		t.Helper()
+		if _, err := mem.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: name, Login: "octo", Via: agents.ViaKey, FirstSeen: first, LastSeen: opened}); err != nil {
+			t.Fatal(err)
 		}
 	}
+	seen := func() string {
+		app.SeenAgents = &agents.Book{Store: mem} // a list not read yet
+		_, part := getHX(t, c, srv.URL+"/r/acme/app/agents/seen?agent=opencode&how=computer&since="+strconv.FormatInt(opened.Unix(), 10))
+		return part
+	}
+	note("octo/builder", opened.Add(-time.Hour))
+	has(t, seen(), "Waiting for OpenCode to connect…", `hx-trigger="every 8s"`)
+	note("octo/night-shift", opened.Add(time.Minute))
+	part := seen()
+	has(t, part, "octo/night-shift is connected.")
+	lacks(t, part, "hx-get")
 }
 
 // #3245: the connector step says "Connector added ✓ as <login>" once

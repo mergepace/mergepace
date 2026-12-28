@@ -26,11 +26,11 @@ func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 		{Kind: stuck.FlakyTest, Ref: "TestX", Why: "why", Copy: "task"},
 		{Kind: stuck.FlakyTest, Ref: long, Why: "why", Copy: "task"},
 	})}
-	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "A test fails at random: TestX" {
+	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "Fix a random test failure: TestX" {
 		t.Errorf("title = %q", got)
 	}
 	got := d.stuckRow(1, d.Stuck[1]).Title
-	if strings.Contains(got, long) || !strings.HasPrefix(got, "A test fails at random: aaa") {
+	if strings.Contains(got, long) || !strings.HasPrefix(got, "Fix a random test failure: aaa") {
 		t.Errorf("long title not cut: %q", got)
 	}
 }
@@ -39,7 +39,7 @@ func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 func TestFlakyTogetherRowTitle(t *testing.T) {
 	t.Parallel()
 	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}}})}
-	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "TestA and 2 more tests failed together" {
+	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "Fix a random test failure: TestA and 2 more tests failed together" {
 		t.Fatalf("title %q", got)
 	}
 }
