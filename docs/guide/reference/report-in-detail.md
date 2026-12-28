@@ -173,14 +173,16 @@ What each part says:
   agents; under 5, the numbers read "Too few yet (N)". Without saved days
   (no database, or nothing counted yet) the tiles wait and the page says so.
   - **Merged a day**: pull requests from agents merged in the period,
-    divided by its days, with the count under it. Opens the numbers.
+    divided by its days, with the count under it, and how many closed
+    without merging. It counts every change an agent worked on, whoever
+    opened it. Opens the numbers.
   - **Ready to merged**: the middle time, and the slowest 10%, from when a
     task was ready to the merge. Opens **Where the time went**.
   - **Merged first time**: the share merged with no changes asked and no
     failed commit. Opens **What to change**.
-  - **Runs wasted**: runs that did nothing, ended without saying anything,
-    or whose pull request closed unmerged, out of all runs. Opens
-    **Wasted work**.
+  - **Runs wasted**: runs that did nothing, or ended without saying
+    anything, out of all runs. A pull request that closed without merging
+    isn't one. Opens **Wasted work**.
   - **Main green**: the share of the period main's tests passed, with the
     number of breaks. Opens **Tests on main**.
   - **Biggest wait**: where waiting went most, in a sentence. Opens the
@@ -265,7 +267,8 @@ The parts, one by one:
   in and did nothing and the starts that never checked in, counted as the
   **Agents** table counts them), tasks given back, agent starts that found
   no task (the agent's first ask for work got none), test runs stopped by a
-  newer push, pull requests redone and merges that broke main (a merge
+  newer push, pull requests redone, pull requests closed without merging
+  (with the time on them) and merges that broke main (a merge
   followed by failing tests on main, with how long main failed after them;
   time several merges share is counted once, and What to change and
   Today's This week say the same numbers). This is the one time Mergepace

@@ -36,8 +36,9 @@ const HeadlineChangePct = 20
 type HeadlinePeriod struct {
 	From, To time.Time
 	// Ended is the agent pull requests that ended (merged or closed) in the
-	// period; Merged those that merged.
-	Ended, Merged int
+	// period; Merged those that merged, Closed those that closed without
+	// merging.
+	Ended, Merged, Closed int
 	// Few is true under MinEndedPulls ended pull requests: numbers 2 to 5
 	// are then "too few" and show Ended.
 	Few bool
@@ -50,8 +51,9 @@ type HeadlinePeriod struct {
 	// FirstTime is number 3: the share (0 to 1) of merged pull requests with
 	// no changes asked and no failed commit.
 	FirstTime float64
-	// RunsWasted of Runs is number 4: idle and silent runs plus the pull
-	// requests that closed without merging, of all runs.
+	// RunsWasted of Runs is number 4: the runs that did nothing, idle and
+	// silent. A pull request that closed without merging isn't one (#1576):
+	// Closed counts it.
 	RunsWasted, Runs int
 	// MainGreen is number 5: the share (0 to 1) of the period with no open
 	// red; MainBreaks the reds that began in it.
@@ -129,14 +131,14 @@ func inPeriod(t, from, to time.Time) bool { return !t.IsZero() && !t.Before(from
 func headlinePeriod(in HeadlineInput, from, to time.Time) HeadlinePeriod {
 	p := HeadlinePeriod{From: from, To: to}
 	var ready []time.Duration
-	var first, closed int
+	var first int
 	for _, r := range in.Pulls {
 		if !r.ended() || !inPeriod(r.Ended, from, to) {
 			continue
 		}
 		p.Ended++
 		if r.Outcome == OutcomeClosed {
-			closed++
+			p.Closed++
 			continue
 		}
 		p.Merged++
@@ -148,9 +150,7 @@ func headlinePeriod(in HeadlineInput, from, to time.Time) HeadlinePeriod {
 		}
 	}
 	p.Few = !EnoughData(p.Ended)
-	if days := to.Sub(from).Hours() / 24; days > 0 {
-		p.MergedPerDay = math.Round(float64(p.Merged)/days*10) / 10
-	}
+	p.MergedPerDay = PerDay(p.Merged, to.Sub(from).Hours()/24)
 	p.ReadyMedian, p.ReadySlowest = durMedian(ready), durSlowest(ready)
 	p.FirstTime = ratio(first, p.Merged)
 	for _, r := range in.Runs {
@@ -162,7 +162,6 @@ func headlinePeriod(in HeadlineInput, from, to time.Time) HeadlinePeriod {
 			p.RunsWasted++
 		}
 	}
-	p.RunsWasted = min(p.RunsWasted+closed, p.Runs)
 	p.MainGreen, p.MainBreaks = mainGreen(in.Episodes, from, to)
 	return p
 }
@@ -286,6 +285,33 @@ func biggestWait(in HeadlineInput, from, to time.Time) *BiggestWait {
 
 // TooFew words numbers 2 to 5 of a period with under MinEndedPulls ended
 // pull requests.
-func (p HeadlinePeriod) TooFew() string {
-	return "Too few yet (" + strconv.Itoa(p.Ended) + ")"
+func (p HeadlinePeriod) TooFew() string { return TooFewYet(p.Ended) }
+
+// The words below are the one way every page and the digest say these
+// numbers, so the same days never read two ways (#1576).
+
+// TooFewYet is what a number says while only ended agent pull requests
+// ended in its period, too few for EnoughData.
+func TooFewYet(ended int) string { return "Too few yet (" + strconv.Itoa(ended) + ")" }
+
+// PerDay is n over days days with one decimal, 0 for no days.
+func PerDay(n int, days float64) float64 {
+	if days <= 0 {
+		return 0
+	}
+	return math.Round(float64(n)/days*10) / 10
+}
+
+// PerDayWords is a PerDay number in words: "1.3 a day".
+func PerDayWords(perDay float64) string {
+	return strconv.FormatFloat(perDay, 'f', -1, 64) + " a day"
+}
+
+// WastedShare is the share of runs that did nothing, "33%": idle of runs,
+// "" without a run.
+func WastedShare(idle, runs int) string {
+	if runs <= 0 {
+		return ""
+	}
+	return strconv.Itoa((200*idle+runs)/(2*runs)) + "%"
 }
