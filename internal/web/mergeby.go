@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -258,6 +259,11 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 	// (agentsWork, #3331). Without the claim history (or the pull
 	// request's author) it doesn't merge, and nothing is marked tried, so
 	// it is checked again soon (holdMerge).
+	// Its landing label counts only while the settings read above still
+	// name it (#1563).
+	if !strings.EqualFold(ans.landLabel, s.landLabelOf(ctx, ans.Repo, cfg)) {
+		ans.landLabel = ""
+	}
 	claimed, err := s.agentsWork(ctx, ans)
 	if err != nil {
 		if s.mergeLogLimits().claims.allow(ans.Repo, now) {
@@ -509,7 +515,9 @@ func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
 //     tasks was claimed through Mergepace with a key its own author made
 //     (the claim's maker is the pull request's author's account, #3331):
 //     a builder that claims through Mergepace and opens its pull request
-//     on a fix/... or builder-... branch from that same account.
+//     on a fix/... or builder-... branch from that same account; or
+//   - its landing label counts (ans.landLabel, #1563) and nobody took it off
+//     since the decision, whatever its task, branch or author.
 //
 // The second reads the pull request (its author and where its branch
 // is) only when such a claim exists, so a person's pull request with no
@@ -517,6 +525,89 @@ func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
 // counts only for the first. Anything it can't read is an error, never
 // "yes": the caller fails closed.
 func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) {
+	claimed, err := s.agentsClaimed(ctx, ans)
+	if claimed && err == nil || ans.landLabel == "" {
+		return claimed, err
+	}
+	last, found, lerr := s.lastLandLabel(ctx, ans.Repo, ans.PR, ans.landLabel)
+	return lerr == nil && found && last.Added, lerr
+}
+
+// lastLandLabel is the last change of label on pull request pr of repo:
+// from the saved events and the ones kept in memory, never the code host.
+func (s *Server) lastLandLabel(ctx context.Context, repo string, pr int, label string) (landlabel.Change, bool, error) {
+	evs := s.Events.Recent(repo, maxMergeClaimEvents)
+	if s.Why != nil {
+		ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+		defer cancel()
+		saved, err := s.Why.WhyEventsForPR(ctx, repo, pr, s.Now())
+		if err != nil {
+			return landlabel.Change{}, false, err
+		}
+		evs = append(evs, saved...)
+	}
+	last, found := landlabel.Last(evs, pr, label)
+	return last, found, nil
+}
+
+// landLabelOf is the landing label in force for repo, whose settings are
+// cfg: "" while Mergepace's merging is off, and what the levels above that
+// bind the merge rules allow (mergeHold.landLabel).
+func (s *Server) landLabelOf(ctx context.Context, repo string, cfg config.Config) string {
+	if !cfg.Merging.Enabled || cfg.Merging.LandLabel == "" {
+		return ""
+	}
+	server := s.Config
+	if s.Settings != nil {
+		server = s.Settings.Base
+	}
+	return s.mergeHoldOf(ctx, repo).landLabel(cfg.Merging.LandLabel, server.Merging.LandLabel)
+}
+
+// landLabel is the landing label in force for a repository whose own is own,
+// the server's being server, with the same locks as standalone: locked, the
+// server's; "only stricter", own when the server has that label too; while
+// the levels can't be read, none (fail closed).
+func (h mergeHold) landLabel(own, server string) string {
+	switch {
+	case h.unread:
+		return ""
+	case h.lock != nil:
+		return server
+	case h.stricter && !strings.EqualFold(own, server):
+		return ""
+	}
+	return own
+}
+
+// landedPull is the landing label that lets Mergepace merge p of repo with
+// no claimed task (#1563), "" when none does: p may land by it
+// (landlabel.Candidate) and the account that put it on last has write access
+// now, or is one of agents.authors (landlabel.Counts). An error means who put
+// it on couldn't be read: it doesn't count.
+func (s *Server) landedPull(ctx context.Context, repo string, p landlabel.Pull, cfg config.Config) (string, error) {
+	if !landlabel.Candidate(cfg.Merging.LandLabel, p) {
+		return "", nil
+	}
+	label := s.landLabelOf(ctx, repo, cfg)
+	if !landlabel.Candidate(label, p) {
+		return "", nil
+	}
+	last, found, err := s.lastLandLabel(ctx, repo, p.Number, label)
+	if err != nil || !found {
+		return "", err
+	}
+	if !landlabel.Counts(last, cfg.Agents.Authors, func(login string) (writer, ok bool) {
+		writer, _, ok = s.writeAccess(ctx, repo, login)
+		return writer, ok
+	}) {
+		return "", nil
+	}
+	return label, nil
+}
+
+// agentsClaimed is agentsWork by claims alone.
+func (s *Server) agentsClaimed(ctx context.Context, ans mergeAnswer) (bool, error) {
 	if ans.byAgent {
 		return s.taskClaimed(ctx, ans.Repo, ans.tasks)
 	}
@@ -834,7 +925,18 @@ func (s *Server) agentPull(ctx context.Context, repo string, p codehost.Change, 
 	if p.FromFork {
 		return false
 	}
+	if s.landsByLabel(ctx, repo, p, cfg) {
+		return true
+	}
 	return s.claimedTasks(ctx, repo, append(pullRequestTasks(p.Head, p.Closes, p.PartOf, p.Fixes), p.ClosingRefs...))
+}
+
+// landsByLabel says whether p's landing label counts (landedPull), so a
+// pull request Mergepace merges by it waits for reviews and is brought up to
+// date as an agent's. What can't be read doesn't count.
+func (s *Server) landsByLabel(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
+	l, err := s.landedPull(ctx, repo, landlabel.Pull{Number: p.Number, Branch: p.Head, Labels: p.Labels, Fork: p.FromFork, Draft: p.Draft}, cfg)
+	return err == nil && l != ""
 }
 
 // AgentPull is agentPull for the router's board (route.Router.AgentPull), so

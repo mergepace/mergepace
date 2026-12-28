@@ -268,6 +268,11 @@ type Config struct {
 		// fresh-base rule (mergerule.Linked). None by default; more is
 		// stricter. A list that can't be read links every folder.
 		LinkedFolders []string `yaml:"linked_folders,omitempty"`
+		// LandLabel is merging.land_label (#1563): the label that lets
+		// Mergepace merge a pull request no agent claimed a task for, once
+		// the merge rules allow it (internal/landing). "" (the default) is
+		// off; a label is looser.
+		LandLabel string `yaml:"land_label,omitempty"`
 	} `yaml:"merging"`
 	// Launch tunes how Mergepace starts agents.
 	Launch struct {

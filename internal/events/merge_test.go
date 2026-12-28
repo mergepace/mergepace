@@ -24,6 +24,22 @@ func TestMergeDetailRoundTrip(t *testing.T) {
 	}
 }
 
+// A merge with the landing label on says so, and still reads as Mergepace's;
+// nobody else's merge can say it (#1563).
+func TestMergeDetailByLabel(t *testing.T) {
+	t.Parallel()
+	d := MergeDetail(Merge{Head: "abcdef0", By: MergedByMergepace(), ByLabel: true, ApprovalsKnown: true, Rule: "Docs"})
+	if d != "abcdef0 mergepace+label none Docs" {
+		t.Fatalf("detail %q", d)
+	}
+	if m := ParseMerge(d); m.By != MergedByMergepace() || !m.ByLabel {
+		t.Errorf("parsed %+v", m)
+	}
+	if d := MergeDetail(Merge{Head: "abcdef0", By: MergedByPerson(), ByLabel: true}); strings.Contains(d, "label") {
+		t.Errorf("a person's merge: %q", d)
+	}
+}
+
 // What isn't known is written as unknown and read back as not known: never
 // guessed.
 func TestMergeDetailUnknown(t *testing.T) {

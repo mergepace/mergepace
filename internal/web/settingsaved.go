@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"reflect"
 	"strconv"
@@ -142,6 +143,9 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	count("Planner starts a day", was.PlannerDaily, now.PlannerDaily)
 	count("Improver starts a day", was.ImproverDaily, now.ImproverDaily)
 	onOff("Mergepace merges the agents' pull requests", was.Merging.Enabled, now.Merging.Enabled, true)
+	if w, n := was.Merging.LandLabel, now.Merging.LandLabel; w != n {
+		out = append(out, settingMove{name: "The label that lands a pull request with no task", was: cmp.Or(w, "off"), now: cmp.Or(n, "off"), looser: len(settings.LandLooser(was, now)) > 0})
+	}
 	onOff("Only known agents", before.OnlyKnownAgents, after.OnlyKnownAgents, false)
 	// What Mergepace may write to the repository (merging.Switches).
 	onOff("Run stopped tests again on pull requests", was.CI.RerunStoppedOnPulls, now.CI.RerunStoppedOnPulls, true)
@@ -166,7 +170,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.QA, st.QAURL = "", ""
 	st.Merge, st.AgentBranchPrefixes, st.AgentAuthors = nil, nil, nil
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
-	st.MergepaceMerges, st.OnlyKnownAgents = nil, false
+	st.MergepaceMerges, st.OnlyKnownAgents, st.LandLabel = nil, false, nil
 	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls = false, false, false, false
 	return st
 }

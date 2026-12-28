@@ -529,6 +529,9 @@ type webhookPR struct {
 	} `json:"user"`
 	Body   string `json:"body"`
 	Merged bool   `json:"merged"`
+	// UpdatedAt is when it last changed: when a label was put on or taken
+	// off, on that delivery (noteLandLabel).
+	UpdatedAt json.RawMessage `json:"updated_at"`
 	// ClosedAt is when it was closed: a closed delivery acts only while it
 	// is recent (#1648).
 	ClosedAt json.RawMessage `json:"closed_at"`

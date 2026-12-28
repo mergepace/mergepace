@@ -338,6 +338,9 @@ func mergeReason(m events.Merge) string {
 	switch m.By {
 	case events.MergedByMergepace():
 		by = "Mergepace merged it"
+		if m.ByLabel {
+			by += ", with its landing label on"
+		}
 	case events.MergedByAgent():
 		by = "An agent merged it"
 	case events.MergedByPerson():

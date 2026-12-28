@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/store"
@@ -45,7 +46,7 @@ func (s *Server) sweepRepo(ctx context.Context, repo string, most int) (done int
 	known := !settingsStop(err)
 	var agents []codehost.Change
 	for _, p := range prs {
-		if !known || replay.IsAgent(p, cfg) {
+		if !known || replay.IsAgent(p, cfg) || landlabel.Candidate(cfg.Merging.LandLabel, landlabel.Pull{Branch: p.Head, Labels: p.Labels, Fork: p.FromFork, Draft: p.Draft}) {
 			agents = append(agents, p)
 		}
 	}

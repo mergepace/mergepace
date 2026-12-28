@@ -568,7 +568,8 @@ func NarrowTrustedStatuses(floor, own []TrustedStatus) []TrustedStatus {
 }
 
 // validateMergeLists checks the pull request checklist,
-// merging.standalone_folders and merging.linked_folders.
+// merging.standalone_folders, merging.linked_folders and
+// merging.land_label.
 func (c Config) validateMergeLists() error {
 	if err := c.PRChecklist.Problem(); err != nil {
 		return err
@@ -579,7 +580,43 @@ func (c Config) validateMergeLists() error {
 	if err := mergerule.LinkedFoldersError(c.Merging.LinkedFolders); err != nil {
 		return fmt.Errorf("merging.linked_folders: %w", err)
 	}
+	if err := LandLabelError(c.Merging.LandLabel, c.Tasks.QuestionLabel); err != nil {
+		return fmt.Errorf("merging.land_label: %w", err)
+	}
 	return nil
+}
+
+// LandLabelError says why label can't be merging.land_label: a label the
+// code host can't hold, or question, the label that holds a pull request
+// until someone answers. "" is fine: off.
+func LandLabelError(label, question string) error {
+	label = strings.TrimSpace(label)
+	switch {
+	case label == "":
+		return nil
+	case BadQuestionLabel(label):
+		return fmt.Errorf("must be 1 to %d characters, without commas", MaxQuestionLabel)
+	case !plaintext.Label(label):
+		return errors.New("has a hidden character; type the label again")
+	case strings.EqualFold(label, strings.TrimSpace(question)):
+		return errors.New("must differ from tasks.question_label, which holds a pull request")
+	}
+	return nil
+}
+
+// LockedLandLabel is merging.land_label for a repository whose own label is
+// own, under the server's file c (#1563), with the same lock as
+// merging.standalone_folders: own, or the server's while the server locks
+// the merge rules (lock.merge: locked). A label that can't be used is "":
+// off.
+func (c Config) LockedLandLabel(own string) string {
+	if c.Lock.Mode("merge") == LockLocked {
+		own = c.Merging.LandLabel
+	}
+	if LandLabelError(own, c.Tasks.QuestionLabel) != nil {
+		return ""
+	}
+	return strings.TrimSpace(own)
 }
 
 // LockedLinkedFolders is merging.linked_folders for a repository whose own
