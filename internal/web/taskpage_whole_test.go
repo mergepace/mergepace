@@ -27,7 +27,14 @@ func TestTaskPageShowsTheWholeTask(t *testing.T) {
 	at := tp.app.Now()
 	tp.app.Why = fakeWhy{evs: []events.Event{{At: at, Repo: "acme/app", Kind: events.TaskAdded, Agent: "octo", Task: "ENG-7", Detail: title}}}
 
-	raw := tp.pageAt("/r/acme/app/task/ENG-7")
+	page := func() string { // from cards read before the task was added
+		t.Helper()
+		settleBackground(t, tp.app)
+		seedCards(tp.app, liveData{Repo: "acme/app"})
+		return tp.pageAt("/r/acme/app/task/ENG-7")
+	}
+
+	raw := page()
 	if strings.Contains(raw, "<b>") || strings.Contains(raw, "<script>x()") || strings.Contains(raw, "<i>R&D") {
 		t.Fatalf("outside text is shown as HTML:\n%s", raw)
 	}
@@ -47,7 +54,7 @@ func TestTaskPageShowsTheWholeTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	tp.perm("read")
-	body = html.UnescapeString(tp.pageAt("/r/acme/app/task/ENG-7"))
+	body = html.UnescapeString(page())
 	if !strings.Contains(body, "Just added, just now. "+pausedNote) || strings.Contains(body, "in its turn") || strings.Contains(body, "?edit=ENG-7") || strings.Contains(body, "?remove=") {
 		t.Errorf("a paused repository's new task, for a reader:\n%s", body)
 	}
