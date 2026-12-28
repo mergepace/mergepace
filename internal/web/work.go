@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/route"
@@ -154,6 +155,8 @@ type workIn struct {
 	// readAt is when the cards were read: a task of the list changed
 	// after it isn't in the cards yet, so it shows in Up next.
 	readAt time.Time
+	// turn is the order agents get tasks in here.
+	turn route.Turn
 	// line is the merge line, built from saved facts (mergeLineFor).
 	line  mergeline.View
 	login string
@@ -211,7 +214,6 @@ func workEmpty(d liveData, show string) *uiEmpty {
 // buildWorkBoard places every task and pull request of in on the board.
 func buildWorkBoard(in workIn) workBoard {
 	d := in.d
-	d.Queue = ownQueueNow(d.Queue, in.own, in.ownAll)
 	repo := d.Repo
 	b := workBoard{Repo: repo, Show: in.show, All: in.all}
 	own := map[string]ownTaskRow{}
@@ -222,25 +224,38 @@ func buildWorkBoard(in workIn) workBoard {
 	put := func(step int, c workCard) { cols[boardColumn[step]] = append(cols[boardColumn[step]], c) }
 	opened := openedBy(d)
 	stuckTasks, _ := workStuck(d.Stuck)
-	menu := func(ref string, upNext bool) []*ui.Action {
+	menu := func(ref string, up bool) []*ui.Action {
 		t, ok := own[ref]
 		if !ok || !in.canWrite {
 			return nil
 		}
-		return workOwnMenu(repo, t, upNext)
+		return workOwnMenu(repo, t, up)
 	}
 
 	// Up next: the queue in the order agents get it, then the list's tasks
 	// changed since the cards were read.
-	inQueue := map[string]bool{}
-	for i, t := range d.Queue {
-		inQueue[t.Ref] = true
-		note, state := workQueueNote(d, t, i)
+	line := workLineUp(in)
+	for i, t := range line {
+		note, state := workQueueNote(d, t.Queued, i)
+		if t.added {
+			note, state = "Just added: an agent gets it in its turn", ui.StateNext
+		}
+		if t.Priority > 0 {
+			note = route.PriorityWord(t.Priority) + " · " + note
+		}
+		o, ok := own[t.Ref]
+		up := i > 0 && ok && in.canWrite && !d.Older
+		if up {
+			var why string
+			if up, why = in.turn.CanGoAbove(t.Queued, line[i-1].Queued); !up {
+				note += " · " + why
+			}
+		}
 		c := workCard{TaskCard: taskCard(repo, t.Ref, t.Title, note, state)}
 		if stuckTasks[t.Ref] {
 			c.State = ui.StateStop
 		}
-		c.Menu = menu(t.Ref, true)
+		c.Menu = menu(t.Ref, up)
 		switch t.WaitsFor {
 		case route.NeedsPersonWaits:
 			if d.CanAllow {
@@ -251,21 +266,7 @@ func buildWorkBoard(in workIn) workBoard {
 				c.Menu = append(c.Menu, workPost("Hand out again", repo, "/tasks/hand-out-again", "task", t.Ref))
 			}
 		}
-		o, ok := own[t.Ref]
 		c.mine = ok && in.login != "" && o.By == in.login
-		put(colUpNext, c)
-	}
-	working := map[string]bool{}
-	for _, w := range d.Working {
-		working[w.Task] = true
-	}
-	for _, t := range in.own {
-		if inQueue[t.Ref] || working[t.Ref] || t.Changed.Before(in.readAt) {
-			continue
-		}
-		c := workCard{TaskCard: taskCard(repo, t.Ref, t.Title, "Just added: an agent gets it in its turn", ui.StateNext)}
-		c.Menu = menu(t.Ref, true)
-		c.mine = in.login != "" && t.By == in.login
 		put(colUpNext, c)
 	}
 
@@ -402,17 +403,48 @@ func workFilters(b *workBoard, in workIn) {
 	}
 }
 
+// lineTask is a task of Up next: added says it isn't in the cards yet.
+type lineTask struct {
+	route.Queued
+	added bool
+}
+
+// workLineUp is Up next in the order agents get it: the queue with the
+// list's tasks as they are now (ownQueueNow), and those changed since the
+// cards were read, each in its turn.
+func workLineUp(in workIn) []lineTask {
+	queue := ownQueueNow(in.d.Queue, in.own, in.ownAll, in.turn)
+	seen := map[string]bool{}
+	for _, q := range queue {
+		seen[q.Ref] = true
+	}
+	for _, w := range in.d.Working {
+		seen[w.Task] = true
+	}
+	added := map[string]bool{}
+	for _, t := range in.own {
+		if seen[t.Ref] || t.Changed.Before(in.readAt) {
+			continue
+		}
+		added[t.Ref] = true
+		queue = inTurn(queue, route.Queued{Task: route.Task{Ref: t.Ref, Title: t.Title, Priority: t.Priority, Order: t.Added, SourceName: config.SourceBuiltin}, Place: route.Place{Late: route.IsRepoFilesRef(t.Ref)}}, in.turn)
+	}
+	out := make([]lineTask, len(queue))
+	for i, q := range queue {
+		out[i] = lineTask{q, added[q.Ref]}
+	}
+	return out
+}
+
 // workOwnMenu is the menu of a task on Mergepace's list: Edit, Move up
-// (while in Up next and not urgent yet) and Remove. Move up is the list's
-// own Save with every field as it is and the priority one higher.
-func workOwnMenu(repo string, t ownTaskRow, upNext bool) []*ui.Action {
+// (up: it can go above the one over it in Up next) and Remove.
+func workOwnMenu(repo string, t ownTaskRow, up bool) []*ui.Action {
 	ref := url.QueryEscape(t.Ref)
 	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref, Aria: "Edit " + t.Title}}
-	if upNext && t.Priority < route.UrgentPriority {
-		f := t.form()
-		up := workPost("Move up", repo, "/tasks/edit", "ref", f.Ref, "title", f.Title, "url", f.URL, "paths", f.Paths, "done_when", f.DoneWhen, "priority", strconv.Itoa(t.Priority+1))
-		up.Aria = "Move up " + t.Title
-		out = append(out, up)
+	if up {
+		move := workPost("Move up", repo, "/tasks/edit", "ref", t.Ref, "move", "up")
+		move.Aria = "Move up " + t.Title
+		out = append(out, move)
 	}
 	return append(out, &ui.Action{Label: "Remove", Href: repoPath(repo) + "/tasks?remove=" + ref + "#remove-task", Aria: "Remove " + t.Title})
 }
@@ -562,33 +594,44 @@ func workFor(d time.Duration) string {
 // kept (never waiting for a read), the viewer's buttons, and the list in
 // v. With no cards yet (a read starts) the board says "Reading…".
 func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) workBoard {
-	q := r.URL.Query()
-	show := q.Get("show")
-	if show != workShowNeeds && show != workShowMine {
-		show = ""
+	in, ok := s.workInFor(r, repo, v)
+	if !ok {
+		return workBoard{Repo: repo, Show: in.show, All: in.all, Loading: true}
 	}
-	login, _ := s.userID(r)
-	now := s.Now()
+	return buildWorkBoard(in)
+}
+
+// workInFor is what the board of repo is built from; ok is false while there
+// are no cards yet.
+func (s *Server) workInFor(r *http.Request, repo string, v *taskListView) (in workIn, ok bool) {
+	q := r.URL.Query()
+	in = workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, show: q.Get("show"), all: q.Get("all") == "1", now: s.Now()}
+	if in.show != workShowNeeds && in.show != workShowMine {
+		in.show = ""
+	}
+	in.login, _ = s.userID(r)
 	if s.Router == nil {
 		// No task router on this server: nothing is handed out, so the
 		// board has only the list's own tasks.
-		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
+		return in, true
+	}
+	if cfg, err := s.Router.ConfigOf(repo); err == nil {
+		in.turn = route.TurnOf(cfg, in.now)
 	}
 	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
-		b := workBoard{Repo: repo, Show: show, All: q.Get("all") == "1", Loading: true}
-		return b
+		return in, false
 	}
-	d := res.d
-	d.Updated = savedUpdated(res)
-	d.Limit = ""
-	s.liveForViewer(r.Context(), r, &d)
-	in := workIn{d: d, own: v.Open, ownAll: !v.More && !v.Unread, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, zone: clockOf(r, now).Zone, readAt: now.Add(-res.age)}
+	in.d = res.d
+	in.d.Updated = savedUpdated(res)
+	in.d.Limit = ""
+	s.liveForViewer(r.Context(), r, &in.d)
+	in.ownAll, in.zone, in.readAt = !v.More && !v.Unread, clockOf(r, in.now).Zone, in.now.Add(-res.age)
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}
-	in.line = mergeLineFor(r.Context(), s, d, now)
-	return buildWorkBoard(in)
+	in.line = mergeLineFor(r.Context(), s, in.d, in.now)
+	return in, true
 }
 
 // workBoardPart is GET /r/{owner}/{name}/tasks/board: the board alone,
@@ -655,6 +698,15 @@ func (d taskFormData) Starts(field string) bool {
 		return field == route.TaskFieldTitle
 	}
 	return field == d.Form.Field
+}
+
+// Priorities are the priority picks, most usual first.
+func (d taskFormData) Priorities() []principleFolder {
+	var out []principleFolder
+	for p := range route.UrgentPriority + 1 {
+		out = append(out, principleFolder{Value: strconv.Itoa(p), Name: route.PriorityWord(p), On: d.Form.Priority == p})
+	}
+	return out
 }
 
 // RemoveAsk is the ask before Remove.

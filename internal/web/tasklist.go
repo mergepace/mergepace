@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ const (
 	msgTaskListOff      = "Mergepace's list is off for this repository; turn it on on Work."
 	msgTaskListReadOnly = "Only people with write access to this repository can add, edit or remove tasks."
 	msgTaskListKeys     = "This address is for the pages. Access keys change tasks with the API (/api/v1/tasks) or the command line."
+	msgTaskListMoved    = "That task isn't waiting any more, so it can't move up. The list below is as it is now."
 	msgTaskListGone     = "That task isn't open any more: it was done or removed. The list below is as it is now."
 )
 
@@ -86,6 +88,19 @@ type taskListView struct {
 	Problem string
 	// Notice says what the last change did.
 	Notice string
+	// Missing are the paths of the task just saved, or of the one being
+	// edited, that the default branch doesn't have; fine, so only said.
+	Missing []string
+	// saved is the ref of the task the last change saved.
+	saved string
+}
+
+// MissingLine says so in one line; "" when there are none.
+func (v *taskListView) MissingLine() string {
+	if len(v.Missing) == 0 {
+		return ""
+	}
+	return "Not in the repository yet: " + strings.Join(v.Missing, ", ") + "."
 }
 
 // ownTaskRow is one task on the page.
@@ -120,6 +135,8 @@ type taskFormData struct {
 	Unread bool
 	// PlannerWorks: say "Optional: we'll work it out" (see taskListView).
 	PlannerWorks bool
+	// MissingLine says which paths the repository doesn't have yet.
+	MissingLine string
 }
 
 // FormFor is the add form (kind "add") or an edit form of ref.
@@ -129,6 +146,9 @@ func (v *taskListView) FormFor(repo, kind, ref string, f taskForm) taskFormData 
 		id += "-" + ref
 	}
 	d := taskFormData{Repo: repo, Kind: kind, Ref: ref, ID: id, Form: f, Unread: !v.FoldersOK, PlannerWorks: v.PlannerWorks}
+	if kind == "edit" {
+		d.MissingLine = v.MissingLine()
+	}
 	if v.FoldersOK {
 		pf := principleForm{AppliesTo: f.Paths}
 		pf.withFolders(v.Folders)
@@ -160,20 +180,27 @@ func (v *taskListView) Lines(s string) []string {
 type taskForm struct {
 	Ref, Title, URL, Paths, DoneWhen string
 	Priority                         int
-	// Field is the field refused (a route.TaskField… name) and FieldErr
-	// what to fix there.
-	Field, FieldErr string
+	// Field is the first field refused (a route.TaskField… name), and Errs
+	// what to fix in each one refused.
+	Field string
+	Errs  map[string]string
 	// MoreOpen: the "More" fold (ref, URL) is open, because one of its
 	// fields has a value or was refused.
 	MoreOpen bool
 }
 
 // ErrFor is the refusal of field, or "".
-func (f taskForm) ErrFor(field string) string {
-	if f.Field == field {
-		return f.FieldErr
+func (f taskForm) ErrFor(field string) string { return f.Errs[field] }
+
+// refuse adds what to fix in field.
+func (f *taskForm) refuse(field, why string) {
+	if f.Errs == nil {
+		f.Field, f.Errs = field, map[string]string{}
 	}
-	return ""
+	if f.Errs[field] == "" {
+		f.Errs[field] = why
+	}
+	f.MoreOpen = f.MoreOpen || field == route.TaskFieldRef || field == route.TaskFieldURL
 }
 
 // taskPageBy is who may write on the task page, and the name their
@@ -209,9 +236,12 @@ func (s *Server) taskListPage(w http.ResponseWriter, r *http.Request) {
 		v.Notice = "Task added."
 	case route.TaskWasUpdated:
 		v.Notice = "Task saved."
+	case "moved":
+		v.Notice = "Moved up."
 	case "removed":
 		v.Notice = "Task removed."
 	}
+	v.saved = r.URL.Query().Get("task")
 	s.renderTaskList(w, r, repo, v, http.StatusOK)
 }
 
@@ -228,6 +258,7 @@ func (s *Server) renderTaskList(w http.ResponseWriter, r *http.Request, repo str
 		v.FoldersOK = len(v.Folders) > 0
 		v.PlannerWorks = s.plannerCanStart(ctx, repo)
 	}
+	v.Missing = s.pathsNotThere(repo, v)
 	b := s.workBoardFor(r, repo, v)
 	v.Board = &b
 	v.Sources = workSources(ctx, s, r, repo)
@@ -236,6 +267,25 @@ func (s *Server) renderTaskList(w http.ResponseWriter, r *http.Request, repo str
 	}
 	d := s.page(r, pageData{Title: "Work on " + repo, Repo: repo, Tab: tabTasks, TaskList: v})
 	s.render(w, "work", "layout.html", d)
+}
+
+// pathsNotThere are the paths of the task just saved, or of the edit form,
+// that the kept tree of repo's default branch doesn't have; none when that
+// isn't known. It reads nothing from the code host.
+func (s *Server) pathsNotThere(repo string, v *taskListView) []string {
+	paths := v.Edit.paths()
+	if v.Editing == "" {
+		i := slices.IndexFunc(v.Open, func(t ownTaskRow) bool { return v.saved != "" && t.Ref == v.saved })
+		if i < 0 {
+			return nil
+		}
+		paths = v.Open[i].Paths
+	}
+	t, ok := s.trees().Cached(repo)
+	if len(paths) == 0 || !ok || !t.Complete || len(t.Files) != t.AllFiles {
+		return nil
+	}
+	return route.PathsNotThere(paths, t.Paths())
 }
 
 // readTaskList reads repo's open tasks into v. A list that can't be read
@@ -346,7 +396,7 @@ func (s *Server) taskListAdd(w http.ResponseWriter, r *http.Request) {
 		s.renderTaskList(w, r, repo, v, code)
 		return
 	}
-	s.taskListDone(w, r, repo, out.Status)
+	s.taskListDone(w, r, repo, out.Status, out.Ref)
 }
 
 // taskListEdit is POST /r/{owner}/{name}/tasks/edit: a task's Save. Every
@@ -357,6 +407,10 @@ func (s *Server) taskListEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := taskFormOf(r)
+	if r.PostFormValue("move") == "up" {
+		s.taskListMoveUp(w, r, b, repo, by, f.Ref)
+		return
+	}
 	paths := f.paths()
 	req := taskWriteBody{Ref: f.Ref, Title: &f.Title, URL: &f.URL, Paths: &paths, DoneWhen: &f.DoneWhen, Priority: &f.Priority}
 	if _, err := s.editOwnTask(r.Context(), b, repo, by, req); err != nil {
@@ -368,7 +422,44 @@ func (s *Server) taskListEdit(w http.ResponseWriter, r *http.Request) {
 		s.renderTaskList(w, r, repo, v, code)
 		return
 	}
-	s.taskListDone(w, r, repo, route.TaskWasUpdated)
+	s.taskListDone(w, r, repo, route.TaskWasUpdated, f.Ref)
+}
+
+// taskListMoveUp puts task ref right above the one over it on the board, as
+// it is now.
+func (s *Server) taskListMoveUp(w http.ResponseWriter, r *http.Request, b *route.Builtin, repo, by, ref string) {
+	v := &taskListView{CanWrite: true}
+	s.readTaskList(r.Context(), b, repo, v)
+	refuse := func(code int, why string) {
+		s.renderTaskList(w, r, repo, &taskListView{Problem: why}, code)
+	}
+	if v.Unread {
+		refuse(http.StatusServiceUnavailable, msgTasksDBDown)
+		return
+	}
+	in, _ := s.workInFor(r, repo, v)
+	line := workLineUp(in)
+	at := slices.IndexFunc(line, func(q lineTask) bool { return q.Ref == ref })
+	switch {
+	case at < 0:
+		refuse(http.StatusNotFound, msgTaskListMoved)
+		return
+	case at == 0:
+		s.taskListDone(w, r, repo, "", "") // it is first already: the page shows it
+		return
+	}
+	if ok, why := in.turn.CanGoAbove(line[at].Queued, line[at-1].Queued); !ok {
+		refuse(http.StatusConflict, "It can't move up: "+why+".")
+		return
+	}
+	if err := b.MoveAbove(r.Context(), repo, by, ref, line[at-1].Task); err != nil {
+		var f taskForm
+		v := &taskListView{}
+		code := s.taskListRefused(repo, err, &f, &v.Problem)
+		s.renderTaskList(w, r, repo, v, code)
+		return
+	}
+	s.taskListDone(w, r, repo, "moved", "")
 }
 
 // taskListRemove is POST /r/{owner}/{name}/tasks/remove: a task's Remove,
@@ -388,13 +479,17 @@ func (s *Server) taskListRemove(w http.ResponseWriter, r *http.Request) {
 		s.renderTaskList(w, r, repo, v, code)
 		return
 	}
-	s.taskListDone(w, r, repo, "removed")
+	s.taskListDone(w, r, repo, "removed", "")
 }
 
 // taskListDone sends the browser back to the list after a change (POST,
-// redirect, GET), saying what it did.
-func (s *Server) taskListDone(w http.ResponseWriter, r *http.Request, repo, did string) {
-	http.Redirect(w, r, "/r/"+repo+"/tasks?did="+did, http.StatusSeeOther)
+// redirect, GET), saying what it did, and to which task when it was saved.
+func (s *Server) taskListDone(w http.ResponseWriter, r *http.Request, repo, did, ref string) {
+	to := "/r/" + repo + "/tasks?did=" + did
+	if ref != "" {
+		to += "&task=" + url.QueryEscape(ref)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // taskListRefused puts a refused change's sentence next to its field in
@@ -406,15 +501,15 @@ func (s *Server) taskListRefused(repo string, err error, f *taskForm, problem *s
 		*problem = tr.msg
 		return tr.code
 	}
-	var te *route.TaskError
-	if errors.As(err, &te) {
-		if te.Field != "" {
-			f.Field, f.FieldErr = te.Field, te.Message
-			f.MoreOpen = te.Field == route.TaskFieldRef || te.Field == route.TaskFieldURL
-		} else {
-			*problem = te.Message
+	if all := route.TaskErrors(err); len(all) > 0 {
+		for _, te := range all {
+			if te.Field != "" {
+				f.refuse(te.Field, te.Message)
+			} else {
+				*problem = te.Message
+			}
 		}
-		switch te.Code {
+		switch all[0].Code {
 		case route.TaskConflict:
 			return http.StatusConflict
 		case route.TaskNotFound:
@@ -436,13 +531,13 @@ func (s *Server) taskListRefused(repo string, err error, f *taskForm, problem *s
 // alone: nothing is read from the git host. Tasks from other sources stay
 // as they were. When own isn't the whole list (ownAll false) nothing is
 // left out. The queue is not changed.
-func ownQueueNow(queue []route.Queued, own []ownTaskRow, ownAll bool) []route.Queued {
+func ownQueueNow(queue []route.Queued, own []ownTaskRow, ownAll bool, turn route.Turn) []route.Queued {
 	now := make(map[string]ownTaskRow, len(own))
 	for _, t := range own {
 		now[t.Ref] = t
 	}
 	out := make([]route.Queued, 0, len(queue))
-	moved := false
+	var moved []route.Queued
 	for _, q := range queue {
 		if q.SourceName == config.SourceBuiltin {
 			t, ok := now[q.Ref]
@@ -450,14 +545,28 @@ func ownQueueNow(queue []route.Queued, own []ownTaskRow, ownAll bool) []route.Qu
 			case !ok && ownAll:
 				continue
 			case ok:
-				moved = moved || q.Priority != t.Priority
-				q.Title, q.Priority = t.Title, t.Priority
+				was := q.Task
+				q.Title, q.Priority, q.Order = t.Title, t.Priority, t.Added
+				if was.Priority != q.Priority || !was.Order.Equal(q.Order) {
+					moved = append(moved, q)
+					continue
+				}
 			}
 		}
 		out = append(out, q)
 	}
-	if moved {
-		slices.SortStableFunc(out, func(a, b route.Queued) int { return b.Priority - a.Priority })
+	for _, q := range moved {
+		out = inTurn(out, q, turn)
 	}
 	return out
+}
+
+// inTurn is list with q where an agent gets it: before the first task it
+// goes before.
+func inTurn(list []route.Queued, q route.Queued, turn route.Turn) []route.Queued {
+	at := slices.IndexFunc(list, func(o route.Queued) bool { return turn.Before(q, o) })
+	if at < 0 {
+		at = len(list)
+	}
+	return slices.Insert(list, at, q)
 }

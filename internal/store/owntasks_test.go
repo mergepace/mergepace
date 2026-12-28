@@ -264,6 +264,15 @@ func TestOwnTasksEditsAtOnceKeepBoth(t *testing.T) {
 		t.Fatalf("an edit was lost: %+v", got)
 	}
 
+	// An edit that sets the place moves the task; the rest stays.
+	up := ownT0.Add(-time.Hour)
+	if err := edit(func(c *OwnTask) { c.Order = up })(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := db.OwnTaskFor(ctx, "acme/app", "ENG-1"); !got.Order.Equal(up) || got.Title != "New" {
+		t.Fatalf("after a move: %+v", got)
+	}
+
 	if _, err := db.PutOwnTask(ctx, OwnTask{Repo: "acme/app", Ref: "ENG-2"}, OwnTaskPut{Edit: func(c OwnTask) (OwnTask, error) { return c, nil }}, ownT0); !errors.Is(err, ErrOwnTaskNotFound) {
 		t.Fatalf("edit of a missing task: %v", err)
 	}
