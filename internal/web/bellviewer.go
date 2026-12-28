@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"html/template"
 	"net/http"
 	"strings"
 
@@ -111,6 +110,7 @@ func limitItem(repo string, need *apiLimitNeed) needslist.Item {
 // looserItem is an unconfirmed "Looser:" change as an item: Undo, or Keep it.
 func looserItem(n noteRow) needslist.Item {
 	it := rowItem(n.Repo, noteUIRows([]noteRow{n})[0])
+	it.Title = looserDo + it.Title
 	it.ID, it.Why = looserItemID(n.Item), "Mergepace may do more than before. Keep it, or undo it."
 	return it
 }
@@ -122,7 +122,7 @@ func looserItemID(n notify.Item) string { return needslist.ID(notify.KindSetting
 // answers, but "Why", as the item's title leads to its page. A row answered
 // in a form of Today's own is answered where its other button leads.
 func rowItem(repo string, row uiRow) needslist.Item {
-	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href, Pill: row.Pill, Details: row.Details, Looser: row.Loosens}
+	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href, Pill: row.Pill, Details: row.Details, Looser: row.Loosens, Holds: row.Holds}
 	if it.Why == "" && len(row.Details) > 0 {
 		it.Why, it.Details = row.Details[0], row.Details[1:]
 	}
@@ -145,9 +145,6 @@ func rowItem(repo string, row uiRow) needslist.Item {
 		b := use(a)
 		b.Primary = a.Primary // the recommended answer is filled on its own card
 		it.Answers = append(it.Answers, b)
-	}
-	if row.Whole != "" {
-		it.Fold = &uiFold{Summary: "The whole question", Extra: template.HTML(`<p>` + template.HTMLEscapeString(row.Whole) + `</p>`)}
 	}
 	var also []*uiAction
 	if f := row.Fold; f != nil {

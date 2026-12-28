@@ -15,8 +15,10 @@ task waits or who works on it.
 one sentence about the rest, with **Pause** and **Go away**
 under it. When the page shows what Mergepace saved, it says how old it is
 ("Updated 3 minutes ago"). Beside it are the first three things that need
-you. The first is open, with its button and a **Why** where there is one;
-press **Show** to open another. The rest are folded under "N more need you",
+you: what holds up the most tasks and pull requests first, then the oldest,
+with what holds nothing up last under **When you have time**. A pull request
+has one line. The first is open, with its button and a **Why** where there is
+one; press **Show** to open another. The rest are folded under "N more need you",
 what Mergepace is already dealing with folds under "Mergepace is on it" and
 isn't counted, and suggestions that can wait fold under "N suggestions, no
 rush".

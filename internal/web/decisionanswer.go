@@ -85,19 +85,27 @@ func (s *Server) mayAnswer(ctx context.Context, r *http.Request, repo string) bo
 	return may
 }
 
+// answerShort is the longest an option is as its own button's words; when
+// one is longer, every button is short and has its option beside it.
+const answerShort = 24
+
 // answerButtons are a question item's buttons: its options, the
 // recommended one first, filled and marked so, each posting its number and
 // text.
 func (d liveData) answerButtons(l stuckLine) []*uiAction {
 	var out []*uiAction
+	long := slices.ContainsFunc(l.Options, func(o string) bool { return len([]rune(o)) > answerShort })
 	add := func(i int) {
-		o := l.Options[i]
-		label := "(" + strconv.Itoa(i+1) + ") " + o
+		o, beside := l.Options[i], ""
+		label := upperFirst(o)
+		if long {
+			label, beside = "Choose "+strconv.Itoa(i+1), o
+		}
 		if i+1 == l.Recommended {
-			label = "Recommended: " + label
+			label += " (recommended)"
 		}
 		a := d.needPost(label, answerPath, "ref", l.Ref, "option", strconv.Itoa(i+1), "text", o)
-		a.Primary = i+1 == l.Recommended
+		a.Primary, a.Beside = i+1 == l.Recommended, beside
 		a.Aria = "Answer " + l.Ref + ": option " + strconv.Itoa(i+1) + ", " + o
 		out = append(out, a)
 	}

@@ -1193,7 +1193,7 @@ func TestRiskyNewAddThemFromAbove(t *testing.T) {
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
 	said := "Your rules come from this server. Adding them here saves the rules as this repository's own, so later changes to this server's rules no longer reach it."
-	if !strings.Contains(body, "3 risky-file patterns aren't covered yet") || !strings.Contains(body, said) || !strings.Contains(body, "Add them here") {
+	if !strings.Contains(body, "Add 3 risky-file patterns") || !strings.Contains(body, said) || !strings.Contains(body, "Add them here") {
 		t.Fatalf("Needs you doesn't say first what Add them does:\n%s", body)
 	}
 	code, _, b := postHX(t, c, srv.URL, "/r/acme/app"+riskyNewAddPath, nil)

@@ -188,7 +188,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	}
 	// The item's Remove fold ends agentRulesFold's cut, so the page is
 	// read whole from here.
-	wantIn(t, "added", page, "Skills waiting for you", "Skill debugging added for builders by octo", `value="skill_keep"`, "Looser: documents and skills:", "Skill debugging · for builders")
+	wantIn(t, "added", page, "Skills waiting for you", "Keep or remove: skill debugging added for builders by octo", `value="skill_keep"`, "Looser: documents and skills:", "Skill debugging · for builders")
 
 	code, page = o.post("/w/acme/rules", skillPost(t, page, skillKeepAction))
 	open, decided := db.reviews()
@@ -204,7 +204,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 		t.Fatalf("second add: %d\n%s", code, agentRulesFold(t, page))
 	}
 	_, page = o.get(agentRulesPanel)
-	wantIn(t, "second", page, "Skill review added for every role by octo")
+	wantIn(t, "second", page, "Keep or remove: skill review added for every role by octo")
 	rm := skillPost(t, page, skillRemoveAction)
 	sent := rm.Get("confirm")
 	rm.Set("confirm", "")
@@ -266,7 +266,7 @@ func TestLevelSkillChangedAccepted(t *testing.T) {
 	if code != http.StatusOK || len(open) != 1 || open[0].Change != store.SkillAccepted || open[0].By != "octo" {
 		t.Fatalf("accept: %d, %+v\n%s", code, open, agentRulesFold(t, page))
 	}
-	wantIn(t, "accepted", page, "Skill debugging updated to a new version for reviewers by octo")
+	wantIn(t, "accepted", page, "Keep or remove: skill debugging updated to a new version for reviewers by octo")
 }
 
 // Someone with only a role given in Mergepace can't keep or remove a
@@ -323,7 +323,7 @@ func TestTodaySkillReview(t *testing.T) {
 	// no read check here.
 	addSkill("debugging", "other/skills:debugging")
 	body := live()
-	if !strings.Contains(body, "Skill debugging added for builders by octo") || !strings.Contains(body, `action="/r/acme/app/skills/review"`) {
+	if !strings.Contains(body, "skill debugging added for builders by octo") || !strings.Contains(body, `action="/r/acme/app/skills/review"`) {
 		t.Fatalf("no item on Today:\n%s", body)
 	}
 	got, err := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app")
@@ -336,7 +336,7 @@ func TestTodaySkillReview(t *testing.T) {
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app"+skillReviewPath, v)
 		return code, html.UnescapeString(body)
 	}
-	if code, body := press(form("skill", strconv.FormatInt(id, 10), "decision", "keep")); code != http.StatusOK || strings.Contains(body, "Skill debugging added") {
+	if code, body := press(form("skill", strconv.FormatInt(id, 10), "decision", "keep")); code != http.StatusOK || strings.Contains(body, "skill debugging added") {
 		t.Fatalf("keep: %d\n%s", code, body)
 	}
 	level := levels.Ref{Kind: levels.Repo, ID: store.RepoKey("github.com", "9"), Name: "acme/app"}
@@ -355,7 +355,7 @@ func TestTodaySkillReview(t *testing.T) {
 		t.Fatalf("remove without confirming: %d\n%s", code, body)
 	}
 	rm.Set("confirm", looserKey(skillRemoveLooser("this repository", "review")))
-	if code, body := press(rm); code != http.StatusOK || strings.Contains(body, "Skill review added") {
+	if code, body := press(rm); code != http.StatusOK || strings.Contains(body, "skill review added") {
 		t.Fatalf("remove: %d\n%s", code, body)
 	}
 	st, _ := app.Settings.Get("acme/app")
@@ -385,7 +385,7 @@ func TestTodaySkillReviewWriter(t *testing.T) {
 	if err := db.AskSkillReview(context.Background(), store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: "debugging", Change: store.SkillAdded, By: "hubot", Made: app.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(body, "Skill debugging") {
+	if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(strings.ToLower(body), "skill debugging") {
 		t.Fatalf("a writer sees the item:\n%s", body)
 	}
 	got, _ := db.SkillReviews(context.Background(), store.RefLevelRepository, "acme/app")

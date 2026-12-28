@@ -195,7 +195,7 @@ func TestAgentsSeenPage(t *testing.T) {
 	}
 	b = live()
 	stuckPart := b
-	if !strings.Contains(stuckPart, "Agent not accepted yet") || !strings.Contains(stuckPart, "It gets no work until an admin accepts it") || !strings.Contains(stuckPart, "builder-x (first seen") ||
+	if !strings.Contains(stuckPart, "Accept a new agent") || !strings.Contains(stuckPart, "It gets no work until an admin accepts it") || !strings.Contains(stuckPart, "builder-x (first seen") ||
 		!strings.Contains(stuckPart, `name="agent" value="builder-x"`) || strings.Contains(stuckPart, "What needs you next shows up here.") {
 		t.Fatalf("no Accept for the waiting agent in Stuck now:\n%s", b)
 	}
@@ -655,7 +655,7 @@ func TestSeenListsCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/live")
-	if n := strings.Count(b, ">Agent not accepted yet<"); n != stuck.MaxItems || !strings.Contains(b, "5 more agents not accepted yet") ||
+	if n := strings.Count(b, ">Accept a new agent<"); n != stuck.MaxItems || !strings.Contains(b, "Accept 5 more agents") ||
 		strings.Contains(b, "New agents (first call") {
 		t.Fatalf("%d lines in Stuck now:\n%s", n, b)
 	}
@@ -1041,7 +1041,7 @@ func TestAcceptAnswersTheLiveCards(t *testing.T) {
 		t.Fatalf("the waiting agent's row is gone after a refusal:\n%s", body)
 	}
 	body = accept("builder-x")
-	if strings.Contains(body, `name="agent" value="builder-x"`) || strings.Contains(body, "Agent not accepted yet") || strings.Contains(body, "error-card") {
+	if strings.Contains(body, `name="agent" value="builder-x"`) || strings.Contains(body, "Accept a new agent") || strings.Contains(body, "error-card") {
 		t.Fatalf("Accept still offered after accepting:\n%s", body)
 	}
 	if !strings.Contains(body, `id="agents-seen"`) || !strings.Contains(body, `hx-swap-oob="true"`) || strings.Contains(body, "not accepted yet</span>") {

@@ -100,7 +100,7 @@ func tokenSuggestText(sg helperuse.Suggestion) template.HTML {
 func (d liveData) tokenRow(n tokenNeed) uiRow {
 	sg := n.List[0]
 	id := strconv.FormatInt(sg.ID, 10)
-	r := uiRow{ID: "token-report", Title: "Token report: " + tokenTitle(sg), Line: "Suggested by " + n.By + ". Apply it or skip it.",
+	r := uiRow{ID: "token-report", Title: "Apply or skip: " + lowerFirst(tokenTitle(sg)), Line: "Suggested by " + n.By + ". Apply it or skip it.",
 		Pill: &uiPill{Text: "Suggestion", Tone: toneWarn}}
 	r.Details = tokenNumbers(sg)
 	if more := len(n.List) - 1; more > 0 {
@@ -154,7 +154,7 @@ func finishedRuns(starts []launcher.Start, seen map[string]usageSeen, now time.T
 func (d liveData) silentRows(n tokenNeed) []uiRow {
 	var out []uiRow
 	for _, sc := range n.Silent {
-		out = append(out, uiRow{ID: "token-silent-" + sc.Connection, Title: "Token reports stopped",
+		out = append(out, uiRow{ID: "token-silent-" + sc.Connection, Title: "Get the token reports back",
 			Line:   "Connection " + sc.Connection + " has sent no report for its last " + strconv.Itoa(sc.Runs) + " runs, since " + sc.Since.UTC().Format("2 Jan") + ". The next report closes this.",
 			Pill:   &uiPill{Text: "Check", Tone: toneWarn},
 			Action: needLink("Open setup", setupAt(d.Repo)+"#setup-"+setupcheck.KeyUsageReport)})
@@ -226,7 +226,7 @@ func (d liveData) emptyRunsRow(e stats.EmptyRuns) uiRow {
 	if e.TopWhy != "" {
 		line += " Most often: " + emptyWhyWords(e.TopWhy) + " (" + strconv.Itoa(e.TopCount) + ")."
 	}
-	return uiRow{ID: "empty-runs", Title: "Many runs did nothing", Line: line + " " + emptyRunsFix(e.TopWhy) + " This closes when they are under 10%.",
+	return uiRow{ID: "empty-runs", Title: "Cut the runs that do nothing", Line: line + " " + emptyRunsFix(e.TopWhy) + " This closes when they are under 10%.",
 		Pill:   &uiPill{Text: "Check", Tone: toneWarn},
 		Action: needLink("Open Agents", repoPath(d.Repo)+"/agents")}
 }

@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/todayline"
 )
 
 // Pull requests with conflicts and open security alerts are Needs you items
@@ -89,15 +88,15 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 	if f.Found > 0 {
 		// How many and nothing else: what was found is on the page that asks
 		// again who may read it.
-		title := "A security reviewer found something"
+		title := "Read what a security reviewer found"
 		if f.Found > 1 {
-			title = "A security reviewer found " + strconv.Itoa(f.Found) + " things"
+			title = "Read the " + strconv.Itoa(f.Found) + " things a security reviewer found"
 		}
 		out = append(out, uiRow{Title: title, Line: "Only this repository's admins see it. Read it, then fix it or dismiss it.", Href: securityPath(f.Repo),
 			Pill: &uiPill{Text: "Security", Tone: toneBad}, Action: needLink("Read it", securityPath(f.Repo))})
 	}
 	if f.Alerts != "" {
-		out = append(out, uiRow{Title: words(f.Alerts, "security alert is open", "security alerts are open"),
+		out = append(out, uiRow{Title: "Fix or dismiss " + words(f.Alerts, "open security alert", "open security alerts"),
 			Line: "Fix or dismiss on " + f.Host + ".",
 			Pill: &uiPill{Text: "Security", Tone: toneWarn}, Action: needLink("Open on "+f.Host+" ↗", f.Web+"/security")})
 	}
@@ -106,7 +105,7 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 		if n, err := strconv.Atoi(count); err == nil && n < len(pulls) {
 			count = strconv.Itoa(len(pulls)) // the cards are newer than Setup's count
 		}
-		r := uiRow{Title: words(count, "pull request has a merge conflict", "pull requests have merge conflicts"), Line: "Merge the default branch into it to fix the conflict.",
+		r := uiRow{Title: "Fix the merge conflict on " + words(count, "pull request", "pull requests"), Holds: max(len(pulls), 1), Line: "Merge the default branch into it to fix the conflict.",
 			Pill: &uiPill{Text: "Conflict", Tone: toneWarn}, Action: needLink("Open on "+f.Host+" ↗", f.Web+"/pulls")}
 		if count != "1" {
 			r.Line = "Merge the default branch into each to fix the conflicts."
@@ -116,10 +115,11 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 		}
 		if count == "1" && len(pulls) == 1 {
 			p := pulls[0]
-			r.Title, r.Href, r.Action.Href = todayline.PullTitle(p.Title, p.Number), whyPRPath(f.Repo, p.Number), p.Link
-			r.Line = "#" + strconv.Itoa(p.Number) + " · " + p.State + ". Merge " + p.Base + " into its branch to fix it."
+			r.Title, r.Since, r.Change = "Fix the merge conflict on "+withTitle("#"+strconv.Itoa(p.Number), p.Title), p.Opened, p.Number
+			r.Href, r.Action.Href = whyPRPath(f.Repo, p.Number), p.Link
+			r.Line = p.State + ". Merge " + p.Base + " into its branch to fix it."
 			if f.Fixing && p.ByAgent {
-				r.Line = "#" + strconv.Itoa(p.Number) + " · " + p.State + ". Mergepace starts an agent to fix it."
+				r.Line = p.State + ". Mergepace starts an agent to fix it."
 			}
 			pulls = nil
 		}

@@ -270,7 +270,7 @@ func TestStartBuilderShownToAdminsOnly(t *testing.T) {
 			app.Launch.Store = nil
 		}
 		body := live()
-		if !strings.Contains(body, "Checks are missing #42") {
+		if !strings.Contains(body, "Run the checks on #42") {
 			t.Fatalf("%+v: Today doesn't show the stuck pull request:\n%s", c, body)
 		}
 		if got := strings.Contains(body, startBuilderLabel); got != c.want {

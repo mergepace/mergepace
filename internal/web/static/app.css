@@ -963,6 +963,13 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-need-body .ui-row-line { margin: 0 0 var(--sp-3); color: var(--body); font-size: var(--fs-md); max-width: 65ch; }
 .today-need-body .ui-row-side { justify-content: flex-start; margin: var(--sp-3) 0 0; }
 .today-need-body .ui-row-side > a:not(.button) { display: inline-flex; align-items: center; min-height: 44px; }
+.today-later { padding: var(--sp-4) 0 var(--sp-2); }
+.today-later h3, h3.today-later, .needs-later { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.needs-later { padding-top: var(--sp-4); }
+/* An answer whose button is short for it: the whole answer beside the button. */
+.ui-answer { display: flex; align-items: center; gap: var(--sp-3); flex: 1 1 100%; grid-column: 1 / -1; min-width: 0; }
+.ui-answer > .ui-act { flex: none; }
+.ui-answer > span { min-width: 0; overflow-wrap: anywhere; }
 .today-none { margin: 0; padding: var(--sp-4) 0; border-top: 2px solid var(--fg); font-size: var(--fs-lg); color: var(--body); max-width: 60ch; }
 .today-since { margin: 0; color: var(--body); }
 .today-needs:not(:has(.today-none)) .today-since { display: none; }

@@ -68,7 +68,7 @@ func TestLimitItemOutlivesTheFreshAnswer(t *testing.T) {
 	get(t, c, srv.URL+"/r/acme/app/live")
 	settleBackground(t, app)
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
-	if !strings.Contains(today, "GitHub calls are running low") {
+	if !strings.Contains(today, "See what uses the GitHub calls: they run low") {
 		t.Fatalf("Today doesn't show the item:\n%s", between(today, `id="waiting-title"`, `<div id="junction"`))
 	}
 	settleBackground(t, app)
@@ -87,7 +87,7 @@ func TestLimitItemOutlivesTheFreshAnswer(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/needs")
 	_, today = get(t, c, srv.URL+"/r/acme/app/today")
 	for where, body := range map[string]string{"the page": between(page, `id="notes-title"`, `id="email-me"`), "Today": today} {
-		if !strings.Contains(body, "GitHub calls are running low") {
+		if !strings.Contains(body, "See what uses the GitHub calls: they run low") {
 			t.Errorf("%s leaves the item out", where)
 		}
 	}

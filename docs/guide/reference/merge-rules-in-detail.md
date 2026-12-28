@@ -112,7 +112,7 @@ those.
 Mergepace's list of risky files grows over time. A **Risky files** line
 saved with a copy of the list from before it grew doesn't cover the
 patterns added since. **Today › Needs you** then shows one item, such as
-"3 risky-file patterns aren't covered yet", with the new patterns under **Details**, and the rules page marks the line the same way ("3 new risky
+"Add 3 risky-file patterns", with the new patterns under **Details**, and the rules page marks the line the same way ("3 new risky
 patterns since you saved"). For an admin, the item has two buttons:
 
 - **Add them**: the line follows the risky-files list from now on, so

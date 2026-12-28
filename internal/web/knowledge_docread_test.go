@@ -109,7 +109,7 @@ func TestDocumentAddressInPlace(t *testing.T) {
 	}
 	today := liveNow(t, p.app, p.c, p.srv.URL)
 	id := regexp.MustCompile(`/panel/(doc\.[0-9a-f]+)`).FindStringSubmatch(p.open("docs2"))[1]
-	if n := strings.Count(unescaped(today), "“Guide” can't be read"); n != 1 || !strings.Contains(today, "/r/acme/app/knowledge?open="+id) {
+	if n := strings.Count(unescaped(today), "Fix “Guide”: it can't be read"); n != 1 || !strings.Contains(today, "/r/acme/app/knowledge?open="+id) {
 		t.Errorf("Today says it %d times\n%s", n, today)
 	}
 

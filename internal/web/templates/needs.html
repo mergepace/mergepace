@@ -24,7 +24,8 @@
 {{if .Err}}{{template "notice" ($.Bad .Err)}}{{else}}
 {{if .Groups}}<h2 class="sr-only" id="notes-title">{{.Answer}}</h2>
 {{$first := .First}}{{range $i, $g := .Groups}}<section class="mp-section needs-group" aria-labelledby="needs-{{$i}}" data-needs="{{len .Items}}"><h2 id="needs-{{$i}}"{{with .Repo}} title="{{.}}"{{end}}>{{.Name}}</h2>
-<ul>{{range .Items}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul></section>
+{{with .Now}}<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}{{with .Later}}<h3 class="needs-later">{{$g.LaterTitle}}</h3>
+<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}</section>
 {{end}}{{else}}<section class="mp-section" aria-labelledby="notes-title"><h2 id="notes-title">{{.Answer}}</h2><p class="hint">Agents go on by themselves. When something waits for you, it shows here and in the bar.</p></section>
 {{end}}
 <section class="mp-section needs-told" aria-labelledby="more-title" id="notes-more">
@@ -49,7 +50,7 @@
 
 {{/* needs-item is one thing that waits (needslist.Item): why, what gets looser before the answer that loosens, the rest folded, its kind and its buttons; the first item's main button is the page's filled one. */}}
 {{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Reason}}<p>{{localTimes .}}</p>{{end}}{{template "looser" .Loosens}}{{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div>
-<div class="needs-item-side">{{template "pill" .Pill}}{{range .Answers}}{{template "ui-action" .}}{{end}}{{range .More}}{{template "ui-action" .}}{{end}}{{with .Else}}{{template "ui-action" .}}{{end}}{{with .Do}}{{template "ui-action" (primaryIf . (and $p (not $.Item.Answers)))}}{{else}}{{if and .Href (not .Else)}}<a class="button ui-act" href="{{.Href}}" aria-label="Open: {{.Title}}">Open</a>{{end}}{{end}}</div></li>{{end}}{{end}}
+<div class="needs-item-side">{{template "pill" .Pill}}{{range .Answers}}{{template "ui-answer" .}}{{end}}{{range .More}}{{template "ui-action" .}}{{end}}{{with .Else}}{{template "ui-action" .}}{{end}}{{with .Do}}{{template "ui-action" (primaryIf . (and $p (not $.Item.Answers)))}}{{else}}{{if and .Href (not .Else)}}<a class="button ui-act" href="{{.Href}}" aria-label="Open: {{.Title}}">Open</a>{{end}}{{end}}</div></li>{{end}}{{end}}
 
 {{/* "Email me" (#45, notify_email.go), in the panel "What reaches you" of Settings: Save and Send again swap only this card. */}}
 {{define "emailme"}}{{with .Notes.Email}}<section id="email-me" aria-labelledby="email-title">

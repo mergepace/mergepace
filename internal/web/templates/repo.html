@@ -102,8 +102,8 @@
 {{if or .Limited .Err}}{{else}}{{$n := .Needs}}
 <section class="today-needs-list" id="waiting" aria-labelledby="waiting-title">
   <h2 id="waiting-title" class="sr-only">Needs you</h2>
-  {{if $n.All}}<ul class="today-need-rows">{{range $n.Items}}{{template "today-need" .}}{{end}}</ul>
-  {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
+  {{if $n.All}}<ul class="today-need-rows">{{range $n.Items}}{{if .Heading}}<li class="today-later"><h3>{{.Heading}}</h3></li>{{end}}{{template "today-need" .}}{{end}}</ul>
+  {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" $n.MoreNow}}{{with $n.MoreLater}}{{with $n.MoreHeading}}<h3 class="today-later">{{.}}</h3>{{end}}{{template "rows" .}}{{end}}</details>{{end}}
   {{else if .Older}}<p class="today-none">Reading what needs you…</p>
   {{else}}<p class="today-none">What needs you next shows up here.</p>{{end}}
   {{with $n.OnIt}}<details class="ui-fold" id="needs-on-it"><summary>Mergepace is on it: {{plural (len .) "thing" "things"}}</summary>{{template "rows" .}}</details>{{end}}
@@ -118,7 +118,7 @@
 {{/* today-need is one thing that needs you (needItem): its title and, open, why, its buttons and a link. Opening one closes the others (one name); a closed one's Show opens it and never acts. The class fold keeps it as the person left it through a refresh (app.js). */}}
 {{define "today-need"}}{{with .Row}}<li class="today-need"{{range .Data}} data-{{.Name}}="{{.Value}}"{{end}}><details class="fold" name="needs"{{with .ID}} id="{{.}}"{{end}}{{if $.Open}} open{{end}}><summary><h3 class="ui-row-title">{{if .New}}<span class="ui-pill">New</span> {{end}}{{if .Times}}{{localTimes .Title}}{{else}}{{.Title}}{{end}}</h3><span class="today-need-show" aria-hidden="true">Show</span></summary>
 <div class="today-need-body">{{if .LineHTML}}<p class="ui-row-line">{{.LineHTML}}</p>{{else}}{{with .Line}}<p class="ui-row-line">{{localTimes .}}</p>{{end}}{{end}}{{with .Note}}{{template "notice" .}}{{end}}{{with .Extra}}{{.}}{{end}}
-{{if or .Action .Also .Href .Pill .Value .Stepper .Answers}}<div class="ui-row-side">{{$inc := .Include}}{{range .Answers}}{{template "ui-action" (.In $inc)}}{{end}}{{with .Action}}{{template "ui-action" (.In $inc)}}{{end}}{{range .Also}}{{template "ui-action" (.In $inc)}}{{end}}{{with .Stepper}}{{template "stepper" .}}{{end}}{{if and .Href (not $.SameLink)}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer">See it on {{hostName}} ↗{{else}}>See the details{{end}}</a>{{end}}{{with .Value}}<strong>{{.}}</strong>{{end}}{{template "pill" .Pill}}</div>{{end}}
+{{if or .Action .Also .Href .Pill .Value .Stepper .Answers}}<div class="ui-row-side">{{$inc := .Include}}{{range .Answers}}{{template "ui-answer" (.In $inc)}}{{end}}{{with .Action}}{{template "ui-action" (.In $inc)}}{{end}}{{range .Also}}{{template "ui-action" (.In $inc)}}{{end}}{{with .Stepper}}{{template "stepper" .}}{{end}}{{if and .Href (not $.SameLink)}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer">See it on {{hostName}} ↗{{else}}>See the details{{end}}</a>{{end}}{{with .Value}}<strong>{{.}}</strong>{{end}}{{template "pill" .Pill}}</div>{{end}}
 {{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div></details></li>{{end}}{{end}}
 
 {{/* livenow is the lists behind Right now's junction, folded: what works now, what comes next, and the pull requests on their way. */}}

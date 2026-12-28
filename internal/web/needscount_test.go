@@ -190,7 +190,7 @@ func TestConflictsAndAlertsAreOneCount(t *testing.T) {
 	}
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
 	list := between(today, `id="waiting-title"`, `<div id="junction"`)
-	wantAll(t, list, "3 pull requests have merge conflicts", `/acme/app/pulls`)
+	wantAll(t, list, "Fix the merge conflict on 3 pull requests", `/acme/app/pulls`)
 	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`)
 	if want != base+1 {
 		t.Fatalf("Today lists %d, had %d before, want one more", want, base)
@@ -212,7 +212,7 @@ func TestRepoFindingsRows(t *testing.T) {
 	t.Parallel()
 	f := repoFindings{Conflicts: "1", Alerts: "100+", Host: "GitHub", Web: "https://github.com/acme/app"}
 	rows := f.rows(nil)
-	if f.count() != 2 || len(rows) != 2 || rows[0].Title != "100+ security alerts are open" || rows[1].Title != "1 pull request has a merge conflict" {
+	if f.count() != 2 || len(rows) != 2 || rows[0].Title != "Fix or dismiss 100+ open security alerts" || rows[1].Title != "Fix the merge conflict on 1 pull request" {
 		t.Errorf("rows %+v", rows)
 	}
 	if rows[0].Action.Href != "https://github.com/acme/app/security" || rows[1].Action.Href != "https://github.com/acme/app/pulls" {
@@ -235,13 +235,13 @@ func TestRepoFindingsRows(t *testing.T) {
 		{true, true, "Conflicts with main. Mergepace starts an agent to fix it."},
 	} {
 		f.Fixing, clash[0].ByAgent = c.fixing, c.byAgent
-		if r := f.rows(clash[:1])[1]; r.Title != "Edit the README" || !strings.HasSuffix(r.Href, "/pr/7") || r.Action.Href != clash[0].Link || r.Line != "#7 · "+c.line {
+		if r := f.rows(clash[:1])[1]; r.Title != "Fix the merge conflict on #7 “Edit the README”" || !strings.HasSuffix(r.Href, "/pr/7") || r.Action.Href != clash[0].Link || r.Line != c.line {
 			t.Errorf("one named, %+v: %+v", c, r)
 		}
 	}
-	for count, want := range map[string]string{"2": "2 pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”",
-		"1":   "2 pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”", // the cards are newer than the count
-		"30+": "30+ pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”|The others are on GitHub."} {
+	for count, want := range map[string]string{"2": "Fix the merge conflict on 2 pull requests|#7 “Edit the README”|#9 “Edit it again”",
+		"1":   "Fix the merge conflict on 2 pull requests|#7 “Edit the README”|#9 “Edit it again”", // the cards are newer than the count
+		"30+": "Fix the merge conflict on 30+ pull requests|#7 “Edit the README”|#9 “Edit it again”|The others are on GitHub."} {
 		f.Conflicts = count
 		if r := f.rows(clash)[1]; r.Title+"|"+strings.Join(r.Details, "|") != want || r.Action.Href != "https://github.com/acme/app/pulls" {
 			t.Errorf("%s: %+v, want %q", count, r, want)

@@ -30,7 +30,7 @@ func TestHeldTasksWaitForYou(t *testing.T) {
 	waiting, _, _ := strings.Cut(body[strings.Index(body, `id="waiting"`):], "</section>")
 	for _, want := range []string{
 		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`,
-		`2 tasks wait for you to allow`,
+		`Allow 2 tasks`,
 		`#50 “CI tweak”`, "It reaches .github/workflows/ci.yml",
 		`#51 “No paths”`, heldWhyNoPaths,
 		`#52 “Odd paths”`, heldWhyFix, `Correct it on GitHub ↗`,

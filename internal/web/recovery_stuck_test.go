@@ -230,7 +230,7 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	if n == nil || n.Cause != "Nobody reviews it." || n.Helper != "the test model" || n.Person != recovery.PersonRest || counted() != 1 {
 		t.Fatalf("Needs-you item %+v, counted %d: want the earlier cause by the test model, the person sentence, nothing more counted", n, counted())
 	}
-	if row := (liveData{Repo: repo}).recoveryRow(*n); row.Title != "“Nobody reviews it.”" || !slices.Contains(row.Details, recovery.PersonRest) {
+	if row := (liveData{Repo: repo}).recoveryRow(*n); !strings.HasPrefix(row.Line, "“Nobody reviews it.”") || !slices.Contains(row.Details, recovery.PersonRest) {
 		t.Fatalf("row %q, details %q", row.Title, row.Details)
 	}
 	// Another person-only thing alone keeps it still.

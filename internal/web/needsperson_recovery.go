@@ -252,14 +252,23 @@ func recoveryActionWords(action, target string) string {
 
 // recoveryRow is the item as a shared row.
 func (d liveData) recoveryRow(n recoveryNeed) uiRow {
-	r := uiRow{ID: "recovery", Pill: &uiPill{Text: "Stuck", Tone: toneWarn}}
+	r := uiRow{ID: "recovery", Pill: &uiPill{Text: "Stuck", Tone: toneWarn}, Title: "See why work is stuck", Line: "Worked out by " + n.Helper}
+	var refs []string
+	for _, x := range n.Stuck {
+		if strings.Contains(x.Ref, "#") && !slices.Contains(refs, x.Ref) {
+			refs = append(refs, x.Ref)
+		}
+	}
+	r.Holds = max(d.needBoard().Up(refs...), 1)
+	if len(refs) == 1 {
+		r.Title = "See why " + d.named(refs[0]) + " is stuck"
+		r.Change, _ = prOf(refs[0])
+	}
 	switch {
 	case n.Cause != "":
-		r.Title, r.Line = "“"+n.Cause+"”", "Suggested by "+n.Helper
+		r.Line = "“" + n.Cause + "” Suggested by " + n.Helper
 	case n.Did != "":
-		r.Title, r.Line = "Mergepace "+n.Did, "Worked out by "+n.Helper
-	default:
-		r.Title, r.Line = "Work is still stuck", "Worked out by "+n.Helper
+		r.Title = "Check what Mergepace did: " + n.Did
 	}
 	if n.Did != "" {
 		r.Details = append(r.Details, "What Mergepace did: "+n.Did+".")
@@ -412,7 +421,7 @@ func (d liveData) teamFixButtons(f teamFix) (apply, no *uiAction) {
 
 // teamFixRow is a suggestion about something no other item is about.
 func (d liveData) teamFixRow(f teamFix, admin bool) uiRow {
-	r := uiRow{ID: "team-fix-" + strconv.FormatInt(f.ID, 10), Title: operator.Team + " suggests a fix",
+	r := uiRow{ID: "team-fix-" + strconv.FormatInt(f.ID, 10), Title: "Answer the fix " + operator.Team + " suggests", Holds: max(d.needBoard().Up(f.Target), 1),
 		Line: upperFirst(teamFixWhat(f)) + ".", Pill: &uiPill{Text: "Suggested", Tone: toneWarn},
 		Details: teamFixLines(f, admin)}
 	if admin {

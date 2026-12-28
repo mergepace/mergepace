@@ -81,7 +81,7 @@ The steps name this Mergepace server's own address (`MERGEPACE_PUBLIC_URL`, or t
 
 ### When a connection's reports stop
 
-A connection that has sent reports before, and then finishes 10 runs in a row without one, makes one item in **Needs you**: "Token reports stopped", with the date its last silent stretch began and a link to the usage step in Set up. The next report from that connection closes it. A connection that never reported makes no item (Set up's row covers it). Mergepace decides from the saved starts and reports of the last 7 days only; runs that never called in and runs too recent for their report to be here yet aren't counted.
+A connection that has sent reports before, and then finishes 10 runs in a row without one, makes one item in **Needs you**: "Get the token reports back", with the date its last silent stretch began and a link to the usage step in Set up. The next report from that connection closes it. A connection that never reported makes no item (Set up's row covers it). Mergepace decides from the saved starts and reports of the last 7 days only; runs that never called in and runs too recent for their report to be here yet aren't counted.
 
 ### A connection's size is read from its reports
 
