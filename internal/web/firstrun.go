@@ -15,6 +15,11 @@ package web
 //     looser saves at once, one that does asks on the step first.
 //  4. Tour: four cards, one per tab, then "Go to Today".
 //
+// Someone whose agents already open pull requests needs no agent here (#1565):
+// step 2's second choice opens one screen in place of 2 and 3 (stepLand). It
+// asks how careful to be, turns landing by label on (#1564), sets the mode to
+// Full, all in one save after the "Looser:" lines, and ends on Today.
+//
 // A repository new to Mergepace starts in Watch only: seeing it installed
 // saves that mode when it has no saved settings and no events
 // (startWatching, trust design section 1).
@@ -31,9 +36,11 @@ package web
 // an onboarding_step event, for the Report's time to first merge.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -47,9 +54,15 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/featurelist"
+	landlabel "github.com/mergepace/mergepace/internal/landing"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -59,6 +72,9 @@ const (
 	stepAgent   = "agent"
 	stepCareful = "careful"
 	stepTour    = "tour"
+	// stepLand stands in for the agent and How careful; it is no step of its
+	// own on the progress bar.
+	stepLand = "land"
 )
 
 // firstSteps are the steps' IDs and their names on the progress bar.
@@ -154,6 +170,9 @@ type firstRun struct {
 	// Step 2: Line to copy, the agent that connected ("" while waiting),
 	// the next screen, the guide and step 1 (another repository).
 	Copy, Agent, NextHref, Guide, PickHref string
+	// LandHref is step 2's second choice, and Land its screen.
+	LandHref string
+	Land     *firstLand
 	// Step 3.
 	Careful *firstCareful
 	// Step 4: the four cards, and what to do first.
@@ -267,6 +286,9 @@ type firstFacts struct {
 	// instead of a task taken ("given #12 to a builder").
 	gave   string
 	merged time.Time
+	// land is the label Mergepace merges a pull request with no task by, ""
+	// while it merges none so (landingNow).
+	land string
 	// seenDone: the first run was seen done for repo before, by this copy
 	// (labelTried.wasDone) or noted by any copy (Noted.FirstRunDone), so
 	// it stays done when the facts behind it have aged out of the events
@@ -312,6 +334,7 @@ func (s *Server) firstRunFacts(ctx context.Context, repo string) firstFacts {
 		// Read when done too: the tour says what it would have given.
 		f.gave = wouldHaveGiven(s.Events.KeptLonger(repo))
 	}
+	f.land = s.landingNow(ctx, repo)
 	if s.firstRunSeenDone(repo) {
 		f.seenDone = true
 		return f
@@ -489,11 +512,11 @@ func (s *Server) firstRunState(ctx context.Context, r *http.Request, repo string
 // the address asks for (?step=), shown when its repository is known.
 func (s *Server) firstRunSteps(f firstFacts, asked string) *firstRun {
 	fr := &firstRun{Repo: f.repo, Page: true, AgentDone: f.connected(), TasksOn: f.labelOK || f.taken(), Took: f.taken()}
-	fr.Done = f.repo != "" && f.taken()
+	fr.Done = f.repo != "" && (f.taken() || f.land != "")
 	switch {
 	case f.repo == "":
 		fr.Open = stepRepo
-	case asked == stepRepo || asked == stepAgent || asked == stepCareful || asked == stepTour:
+	case asked == stepRepo || asked == stepAgent || asked == stepCareful || asked == stepTour || asked == stepLand:
 		fr.Open = asked
 	case fr.Done:
 		// Done: nothing is open.
@@ -506,7 +529,7 @@ func (s *Server) firstRunSteps(f firstFacts, asked string) *firstRun {
 	labels := make([]string, len(firstSteps))
 	for i, st := range firstSteps {
 		labels[i] = st.label
-		if st.id == fr.Open {
+		if st.id == fr.Open || st.id == stepCareful && fr.Open == stepLand {
 			open = i
 		}
 	}
@@ -535,7 +558,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Line = "Any agent that can run a command works, even a script. Paste this where it starts; it asks Mergepace for the next task each time."
 		fr.Copy = "mergepace next --repo " + fr.Repo
 		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
-		fr.PickHref = firstRunHref(fr.Repo, stepRepo)
+		fr.PickHref, fr.LandHref = firstRunHref(fr.Repo, stepRepo), firstRunHref(fr.Repo, stepLand)
 		if f.agent != "" {
 			fr.Agent = shownName(f.agent)
 		}
@@ -543,6 +566,13 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Title = "How careful should it be?"
 		fr.Line = "You can change this any time in Merging."
 		fr.Careful = s.firstCarefulFor(ctx, r, fr.Repo)
+	case stepLand:
+		fr.Title = "Let Mergepace merge your agents' pull requests"
+		fr.Line = "There is no agent or key to connect. When a pull request is ready, your agent adds a label, and Mergepace merges it once your rules allow it."
+		fr.Land = firstLandFor(ctx, s, r, fr.Repo, panels.Result{})
+		if fr.Land.On {
+			fr.Title = "Mergepace merges your agents' pull requests"
+		}
 	case stepTour:
 		fr.Title = "You're set. Here's your app in four cards"
 		for _, c := range firstTour {
@@ -551,6 +581,8 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		switch {
 		case f.gave != "" && f.took == "" && !f.tookSaved:
 			fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
+		case f.land != "":
+			fr.Line = "Mergepace merges a pull request that has the label " + f.land + ", once your rules allow it."
 		case f.taken():
 			fr.Line = "Your first task is already Up next."
 		case !f.labelOK:
@@ -1007,9 +1039,9 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 	renderStart(s, w, r, mine, repo, nil)
 }
 
-// renderStart draws the first run's page for repo. answer, when set, is a pick
-// of "How careful" that saved nothing.
-func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []string, repo string, answer *mergeForm) {
+// renderStart draws the first run's page for repo; answered, when set, puts
+// what a press that saved nothing left on the screen.
+func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []string, repo string, answered func(*firstRun)) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
@@ -1017,12 +1049,8 @@ func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []strin
 	if fr.Open == stepRepo {
 		fr.Pick = firstPick(mine, repo)
 	}
-	if c := fr.Careful; c != nil && answer != nil {
-		c.Answer = answer
-		if pick := answer.Level.Pick; pick != nil {
-			showPick(c.Levels, pick.Name)
-			fr.Quiet = true // the question has the page's one filled button
-		}
+	if answered != nil {
+		answered(fr)
 	}
 	d := s.page(r, pageData{Title: "Get started", Repos: mine, First: fr})
 	d.Repo = repo
@@ -1032,12 +1060,211 @@ func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []strin
 // firstRunAnswer answers a pick of "How careful" that saved nothing (f.Level)
 // on that step.
 func firstRunAnswer(s *Server, w http.ResponseWriter, r *http.Request, repo string, f *mergeForm) {
-	step := r.Clone(r.Context())
-	step.Method, step.Body, step.ContentLength = http.MethodGet, http.NoBody, 0
-	step.Form, step.PostForm = nil, nil
-	step.URL = &url.URL{Path: "/start", RawQuery: url.Values{"repo": {repo}, "step": {stepCareful}}.Encode()}
-	step.RequestURI = step.URL.RequestURI()
-	renderStart(s, w, step, s.myReposNow(r), repo, f)
+	renderStart(s, w, stepAsked(r, repo, stepCareful), s.myReposNow(r), repo, func(fr *firstRun) {
+		c := fr.Careful
+		if c == nil {
+			return
+		}
+		c.Answer = f
+		if pick := f.Level.Pick; pick != nil {
+			showPick(c.Levels, pick.Name)
+			fr.Quiet = true // the question has the page's one filled button
+		}
+	})
+}
+
+// stepAsked is the press r as a visit to repo's screen step.
+func stepAsked(r *http.Request, repo, step string) *http.Request {
+	at := r.Clone(r.Context())
+	at.Method, at.Body, at.ContentLength = http.MethodGet, http.NoBody, 0
+	at.Form, at.PostForm = nil, nil
+	at.URL = &url.URL{Path: "/start", RawQuery: url.Values{"repo": {repo}, "step": {step}}.Encode()}
+	at.RequestURI = at.URL.RequestURI()
+	return at
+}
+
+// firstLand is the screen for someone whose agents already open pull requests:
+// how careful to be, the line for the agents, and one press that saves it all.
+type firstLand struct {
+	// Post is where the choice goes, with Fields: what the choices it doesn't
+	// ask about become, and what each was when this was shown.
+	Post   string
+	Fields []ui.Field
+	Levels *uiChoices
+	// Agents is the one line for the agents.
+	Agents string
+	// On: it is on already, so there is only the line to copy.
+	On bool
+	// Can: the person may turn it on; Note says why not.
+	Can  bool
+	Note string
+	// Now is the rules in force when none of the three is.
+	Now string
+	// Review says who approves what needs a reviewer, while no reviewer agent
+	// is connected.
+	Review string
+	// Problem is why a press saved nothing, and Looser its question.
+	Problem string
+	Looser  *ui.Looser
+}
+
+// firstLandKeys are what the screen turns on beside the choice it asks.
+var firstLandKeys = []struct{ feature, key, text string }{
+	{"who", "mode", settings.ModeFull}, {"z_merges", "mergepace_merges", "on"}, {"z_land", "merging.land", "on"},
+}
+
+// firstLandFeature is Merging's How careful with what the screen turns on, so
+// one save checks, asks about and saves all of it.
+func firstLandFeature() featurelist.Feature {
+	f, _ := featurelist.ByID("level")
+	f.Asks = slices.Clone(f.Asks)
+	for _, k := range firstLandKeys {
+		of, _ := featurelist.ByID(k.feature)
+		f.Asks = append(f.Asks, of.Asks...)
+	}
+	return f
+}
+
+// firstLandFor is the screen for repo, with what a press left (res).
+func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, res panels.Result) *firstLand {
+	v := readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)})
+	base := v.st.Apply(v.base)
+	l := &firstLand{Post: repoPath(repo) + "/start/land", Problem: res.Problem,
+		Agents: landlabel.AgentLine(cmp.Or(base.Merging.LandLabel, v.base.Merging.LandLabel, landlabel.Label))}
+	l.On = res.Problem == "" && len(res.Ask) == 0 && s.landingNow(ctx, repo) != ""
+	inForce := func(key string) (string, panels.Value) {
+		x := v.Value(key)
+		if _, isSetting := panels.SettingOf(key); isSetting {
+			return v.Codec().Text(key, x.V), x
+		}
+		return x.Text, x
+	}
+	l.Can = true
+	no := func(why string) { l.Can, l.Note = false, cmp.Or(l.Note, why) }
+	switch {
+	case v.problem != "":
+		no(v.problem)
+	case !v.base.Merging.Enabled:
+		no("Whoever runs this server has turned Mergepace merging off for every repository.")
+	case !s.firstCanEdit(ctx, r, repo):
+		no("Only the repository's admins can turn this on. Ask one of them.")
+	}
+	was := func(key string) (now string) {
+		now, x := inForce(key)
+		l.Fields = append(l.Fields, ui.Field{Name: panels.WasField + key, Value: now}, ui.Field{Name: panels.VersionField + key, Value: x.Version})
+		return now
+	}
+	for _, k := range firstLandKeys {
+		if now, x := inForce(k.key); now != k.text && x.Locked != "" {
+			no(x.Locked)
+		}
+		was(k.key)
+		l.Fields = append(l.Fields, ui.Field{Name: k.key, Value: k.text})
+	}
+	now := was(string(levels.Merge))
+	_, rules := inForce(string(levels.Merge))
+	picked := now
+	if res.Posted != nil {
+		picked = cmp.Or(res.Posted.Get(string(levels.Merge)), now)
+	}
+	var chosen string
+	l.Levels, chosen = levelChoices(picked, false, l.Can && rules.Locked == "")
+	l.Levels.Name = string(levels.Merge)
+	for i := range l.Levels.Items {
+		l.Levels.Items[i].Value = strings.TrimPrefix(l.Levels.Items[i].Value, "answer:")
+	}
+	if chosen == "" {
+		p, _ := rules.V.(mergerule.Policy)
+		on, _ := answerOf(p)
+		l.Now = levelNow(on)
+	}
+	if !l.On {
+		l.Review = firstLandReview(ctx, s, repo)
+	}
+	if len(res.Ask) > 0 {
+		use := uiPostAction("Use it", l.Post)
+		for _, name := range slices.Sorted(maps.Keys(res.Posted)) {
+			if name != panels.ConfirmField {
+				use.Fields = append(use.Fields, ui.Field{Name: name, Value: res.Posted.Get(name)})
+			}
+		}
+		use.Fields = append(use.Fields, ui.Field{Name: panels.ConfirmField, Value: res.Confirm})
+		use.Plain, use.Primary = true, true
+		keep := &uiAction{Label: "Not now", Href: firstRunHref(repo, stepLand)}
+		l.Looser = uiLooserAsk("first-land-looser", use, keep, res.Ask...)
+	}
+	return l
+}
+
+// firstLandReview says who approves a change the rules want a reviewer for
+// while no reviewer agent is connected to repo; "" once one is, or while that
+// can't be told.
+func firstLandReview(ctx context.Context, s *Server, repo string) string {
+	r := s.reviewersFact(ctx, repo)
+	if !r.Read || r.Other {
+		return ""
+	}
+	if s.Launch.Store != nil {
+		list, err := s.Launch.Store.RepoLaunchers(ctx, repo)
+		if err != nil || slices.ContainsFunc(list, func(l launcher.Launcher) bool { return slices.Contains(l.Serves(), launcher.RoleReviewer) }) {
+			return ""
+		}
+	}
+	text := "No reviewer agent is connected, so a person approves on " + hostName + " when a change needs a reviewer."
+	if n, known := s.approversForRules(ctx, repo, nil); known && n == 0 {
+		text += " " + noApproversSentence + " Pick Fast, or add a reviewer agent later."
+	}
+	return text
+}
+
+// landingNow is the label Mergepace merges a pull request of repo with no task
+// by, as its pages may say it: "" while landing is off, people or agents merge
+// there, or that can't be told.
+func (s *Server) landingNow(ctx context.Context, repo string) string {
+	if mode, known := s.modeShown(ctx, repo); !known || mode != settings.ModeFull {
+		return ""
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if settingsStop(err) {
+		return ""
+	}
+	return s.landLabelOf(ctx, repo, cfg)
+}
+
+// startLanding is POST /r/{owner}/{name}/start/land: the screen's one press.
+// It saves How careful, landing by label and the mode as one change, with every
+// check a panel's save makes, asks first about what gets looser, and ends on
+// Today.
+func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	save := &panelSave{panelValues: readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)}), f: firstLandFeature()}
+	res, code := save.run()
+	if code == http.StatusOK && len(res.Ask) == 0 {
+		http.Redirect(w, r, repoPath(repo)+"/today", http.StatusSeeOther)
+		return
+	}
+	if res.Posted == nil {
+		res.Posted = r.PostForm
+	}
+	if code != http.StatusOK && r.Header.Get("HX-Request") != "true" {
+		w.WriteHeader(code) // with script the answer is 200, as htmx drops the rest
+	}
+	renderStart(s, w, stepAsked(r, repo, stepLand), s.myReposNow(r), repo, func(fr *firstRun) {
+		if fr.Open == stepLand {
+			fr.Land = firstLandFor(ctx, s, r, repo, res)
+			fr.Quiet = fr.Land.Looser != nil // the question has the page's one filled button
+		}
+	})
 }
 
 // firstPick is step 1's choice of mine's repositories, repo picked: the
