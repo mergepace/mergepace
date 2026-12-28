@@ -19,6 +19,7 @@
     <h1>Sign in or sign up</h1>
     {{if .Plan}}{{template "notice" (.Notice .PlanLine)}}{{else if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
+    {{if .GitHubProblem}}{{template "notice" (.Bad .GitHubProblem)}}{{end}}
     <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>
     {{end}}
