@@ -535,7 +535,13 @@ func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) 
 
 // lastLandLabel is the last change of label on pull request pr of repo:
 // from the saved events and the ones kept in memory, never the code host.
+// Only this repository's own count, never those of an older one with its name
+// (#1573): while it isn't known since when it exists, that is an error.
 func (s *Server) lastLandLabel(ctx context.Context, repo string, pr int, label string) (landlabel.Change, bool, error) {
+	since, known := ownHistory(ctx, s, repo)
+	if !known {
+		return landlabel.Change{}, false, errors.New("when the repository was made isn't known yet")
+	}
 	evs := s.Events.Recent(repo, maxMergeClaimEvents)
 	if s.Why != nil {
 		ctx, cancel := context.WithTimeout(ctx, whyReadWait)
@@ -546,7 +552,7 @@ func (s *Server) lastLandLabel(ctx context.Context, repo string, pr int, label s
 		}
 		evs = append(evs, saved...)
 	}
-	last, found := landlabel.Last(evs, pr, label)
+	last, found := landlabel.Last(events.Since(evs, since), pr, label)
 	return last, found, nil
 }
 

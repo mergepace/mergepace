@@ -85,6 +85,16 @@ func TestLandsByLabel(t *testing.T) {
 		"the saved changes can't be read": {by: "lead", change: func(_ *testing.T, app *Server, _ *prHost) {
 			app.Why = fakeWhy{err: errors.New("database down")}
 		}},
+		"labelled in an older repository with its name": {by: "lead", change: func(t *testing.T, app *Server, _ *prHost) {
+			app.RepoIDs = createdAt(t, app.Now().Add(-time.Minute))
+		}},
+		"labelled since the repository was made": {by: "lead", merges: true, change: func(t *testing.T, app *Server, _ *prHost) {
+			app.RepoIDs = createdAt(t, app.Now().Add(-24*time.Hour))
+		}},
+		"nobody knows when the repository was made": {by: "lead", change: func(t *testing.T, app *Server, _ *prHost) {
+			app.RepoIDs = unknownCreated(t)
+			app.RepoIDs.Set("acme/app", "9")
+		}},
 		"off":                     {by: "lead", change: func(_ *testing.T, app *Server, _ *prHost) { app.Settings.Base.Merging.LandLabel = "" }},
 		"Mergepace merges is off": {by: "lead", change: func(_ *testing.T, app *Server, _ *prHost) { app.Settings.Base.Merging.Enabled = false }},
 		"another label":           {by: "lead", change: func(_ *testing.T, app *Server, _ *prHost) { app.Settings.Base.Merging.LandLabel = "ship" }},
