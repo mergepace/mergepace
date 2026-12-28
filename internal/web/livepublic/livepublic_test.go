@@ -237,6 +237,31 @@ func TestWeekIsKept(t *testing.T) {
 	}
 }
 
+// A row saved before the merges were known to be the repository's own (#1573)
+// is worked out again at the next read, not kept.
+func TestRowOfAnotherRepositoryIsNotKept(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	s.publish("a", 1)
+	var row map[string]any
+	b, _, _, err := s.st.PageSnap(context.Background(), "acme/app", page)
+	if err != nil || json.Unmarshal(b, &row) != nil || row["own"] != true {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	delete(row, "own")
+	b, _ = json.Marshal(row)
+	if err := s.st.SavePageSnap(context.Background(), "acme/app", page, b, s.now); err != nil {
+		t.Fatal(err)
+	}
+	s.now = s.now.Add(time.Second)
+	if s.publish("b", 1); s.weeks != 2 {
+		t.Errorf("%d counts: the old row's was kept", s.weeks)
+	}
+	if s.publish("c", 1); s.weeks != 2 {
+		t.Errorf("%d counts: its own isn't kept", s.weeks)
+	}
+}
+
 func TestSteps(t *testing.T) {
 	t.Parallel()
 	at := func(m int) time.Time { return time.Date(2026, 12, 25, 12, m, 0, 0, time.UTC) }
@@ -259,6 +284,12 @@ func TestSteps(t *testing.T) {
 	}
 	if got := words(events.Event{Kind: events.PROpened}, events.Event{Kind: events.CIPassed}); got != "It was opened; Its tests passed" {
 		t.Error(got)
+	}
+	// Merged, undone and merged again: its newest merge ends it.
+	again := Steps([]events.Event{{Kind: events.PRMerged, At: at(3)}, {Kind: events.PROpened, At: at(1)}, {Kind: events.Approved, At: at(2)},
+		{Kind: events.Approved, At: at(5)}, {Kind: events.PRMerged, At: at(6)}})
+	if len(again) != 3 || !again[1].At.Equal(at(5)) || again[2].Words != "It merged" || !again[2].At.Equal(at(6)) {
+		t.Errorf("merged twice: %+v", again)
 	}
 	if n := len(Steps(nil)); n != 0 {
 		t.Errorf("%d steps from nothing", n)

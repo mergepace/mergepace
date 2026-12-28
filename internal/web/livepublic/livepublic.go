@@ -73,6 +73,10 @@ type Row struct {
 	// can't have changed much.
 	Newest  int       `json:"newest"`
 	Counted time.Time `json:"counted"`
+	// Own: the merges and the steps are the repository's own, none from an
+	// older one that had its name (#1573). A row saved before that says no,
+	// so nothing of it is kept.
+	Own bool `json:"own"`
 }
 
 // Deps is what the page takes from the server.
@@ -191,6 +195,10 @@ type Facts struct {
 	livepage.Facts
 	// Newest is the newest merge's number, 0 for none.
 	Newest int
+	// Unread: it isn't known yet since when the repository exists, so none of
+	// its merges can be told from an older repository's with the same name.
+	// The facts then hold none, and the last ones known to be its own stay.
+	Unread bool
 	// Public asks whether the repository is public; fresh means a kept
 	// answer won't do.
 	Public func(ctx context.Context, fresh bool) Answer
@@ -226,13 +234,17 @@ func (p *Page) Publish(ctx context.Context, repo string, at time.Time, f Facts) 
 		}
 		return
 	}
-	row := Row{Public: true, Confirmed: confirmed, At: at, Newest: f.Newest, Counted: last.Counted}
-	if last.Public && last.Newest == f.Newest && at.Sub(last.Counted) < countFor {
+	own := last.Public && last.Own // else nothing of the last row is kept
+	row := Row{Public: true, Confirmed: confirmed, At: at, Newest: f.Newest, Counted: last.Counted, Own: true}
+	switch {
+	case f.Unread:
+		row.Newest, row.Counted = 0, time.Time{}
+	case own && last.Newest == f.Newest && at.Sub(last.Counted) < countFor:
 		f.MergesLast7, f.Followed = last.View.Main.Merges7Days, nil
 		for _, s := range last.View.Followed.Steps {
 			f.Followed = append(f.Followed, livepage.Step{Words: s.Words, At: s.At})
 		}
-	} else {
+	default:
 		n, werr := f.Week(ctx)
 		evs, eerr := f.Events(ctx)
 		if werr != nil || eerr != nil {
@@ -243,6 +255,10 @@ func (p *Page) Publish(ctx context.Context, repo string, at time.Time, f Facts) 
 		f.MergesLast7, f.Followed = n, Steps(evs)
 	}
 	row.View = livepage.Build(f.Facts, at)
+	if f.Unread && own {
+		row.Newest, row.Counted = last.Newest, last.Counted
+		row.View.Merges, row.View.Main.Merges7Days, row.View.Followed = last.View.Merges, last.View.Main.Merges7Days, last.View.Followed
+	}
 	if err := p.save(ctx, name, row); err != nil {
 		p.Log.Warn("live page: couldn't save its answer", "repo", name, "err", err)
 	}
@@ -265,13 +281,23 @@ func (p *Page) Hide(ctx context.Context, repo string) {
 	}
 }
 
-// Steps is a merged change from opened to merged, in at most
+// Steps is a merged change from opened to its newest merge, in at most
 // livepage.MaxSteps steps. It names nobody.
 func Steps(evs []events.Event) []livepage.Step {
 	evs = slices.Clone(evs)
 	slices.SortStableFunc(evs, func(a, b events.Event) int { return a.At.Compare(b.At) })
 	var out []livepage.Step
 	add := func(e events.Event, words string) { out = append(out, livepage.Step{Words: words, At: e.At}) }
+	// Merged, undone and merged again: the newest merge ends it.
+	merged := -1
+	for i, e := range evs {
+		if e.Kind == events.PRMerged {
+			merged = i
+		}
+	}
+	if merged >= 0 {
+		evs = evs[:merged+1]
+	}
 	approved := -1
 	for i, e := range evs {
 		if e.Kind == events.Approved {
@@ -309,8 +335,9 @@ func Steps(evs []events.Event) []livepage.Step {
 				add(e, "A reviewer agent approved it")
 			}
 		case events.PRMerged:
-			add(e, "It merged")
-			return out
+			if i == merged {
+				add(e, "It merged")
+			}
 		}
 	}
 	return out

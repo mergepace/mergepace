@@ -306,7 +306,10 @@ const (
 	liveVisits = 60
 	// liveQuietRead is how often a listed repository's cards are read again
 	// when no event does it: well inside livepage.BehindAfter.
-	liveQuietRead      = 30 * time.Minute
+	liveQuietRead = 30 * time.Minute
+	// ownHistoryWait is how long a live page's read waits for the time its
+	// repository was made; the next read has it otherwise.
+	ownHistoryWait     = 3 * time.Second
 	msgTooManyLiveAsks = "Too many visits from this address. Wait a minute, then try again."
 )
 
@@ -357,7 +360,9 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 		return
 	}
 	now := s.Now()
-	f := livepublic.Facts{Facts: d.publicFacts(now, linksOf(s))}
+	since, known := ownHistory(ctx, s, repo)
+	d.Merges = slices.DeleteFunc(slices.Clone(d.Merges), func(m mergeSeen) bool { return !known || m.At.Before(since) })
+	f := livepublic.Facts{Facts: d.publicFacts(now, linksOf(s)), Unread: !known}
 	f.Updated = at
 	if len(d.Merges) > 0 {
 		f.Newest = d.Merges[0].PR
@@ -376,15 +381,35 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 		return livepublic.Public
 	}
 	f.Week = func(ctx context.Context) (int, error) {
-		return mergesCounted(ctx, s, repo, now.Add(-7*24*time.Hour), now)
+		week := now.Add(-7 * 24 * time.Hour)
+		if since.After(week) {
+			week = since
+		}
+		return mergesCounted(ctx, s, repo, week, now)
 	}
 	f.Events = func(ctx context.Context) ([]events.Event, error) {
 		if s.Why == nil || f.Newest == 0 {
 			return nil, nil
 		}
-		return s.Why.WhyEventsForPR(ctx, repo, f.Newest, now)
+		evs, err := s.Why.WhyEventsForPR(ctx, repo, f.Newest, now)
+		return events.Since(evs, since), err
 	}
 	livePage(s).Publish(ctx, repo, at, f)
+}
+
+// ownHistory is RepoIDs.HistorySince for a read behind the pages: while the
+// repository's creation time isn't kept, it waits for the read of it that
+// HistorySince starts, at most ownHistoryWait.
+func ownHistory(ctx context.Context, s *Server, repo string) (since time.Time, known bool) {
+	if since, known = s.RepoIDs.HistorySince(repo); known {
+		return since, true
+	}
+	ctx, cancel := context.WithTimeout(ctx, ownHistoryWait)
+	defer cancel()
+	if _, err := s.RepoIDs.Current(ctx, repo); err != nil {
+		return time.Time{}, false
+	}
+	return s.RepoIDs.HistorySince(repo)
 }
 
 // mergesCounted counts repo's merges from since to now, from the saved events
