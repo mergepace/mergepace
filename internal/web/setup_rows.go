@@ -14,6 +14,10 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
+// stillChecking is Setup's heading while nothing is left but what
+// Mergepace hasn't read yet.
+const stillChecking = "Still checking this repository"
+
 // setupRows gathers the rows by section. The mockup's links and buttons are
 // added by row, the buttons only for what can allows; a row in putOff
 // leaves the list while it is a problem. Optional rows don't count in the
@@ -170,21 +174,15 @@ func setupRows(web, repo, ciDocs string, rows []setupcheck.Row, can setupCan, pu
 			d.Optional[fill].Links[0].Primary = true
 		}
 	}
-	// The headline counts what the Setup tab, Overview and Your
-	// repositories count (setupLeft): steps still being read aren't steps
-	// yet, so they never make the number (#2921).
-	d.Left = setupLeft(rows, putOff)
-	switch n := d.Left; {
-	case n == 0 && len(d.Todo) > 0:
-		d.Headline = "Still checking this repository"
-	case n == 0 && d.PutOff:
+	// What is left is counted from the steps (setupCountOf): these are the
+	// words while nothing is.
+	switch {
+	case len(d.Todo) > 0:
+		d.Headline = stillChecking
+	case d.PutOff:
 		d.Headline = "All set, with one step put off"
-	case n == 0:
-		d.Headline = "All set"
-	case n == 1:
-		d.Headline = "One thing left"
 	default:
-		d.Headline = plainCount(n) + " things left"
+		d.Headline = "All set"
 	}
 	d.Progress = fmt.Sprintf("%d of %d done", len(d.Done), d.Total)
 	return d

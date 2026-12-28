@@ -111,11 +111,11 @@ func TestSetupAgentsTakeTasksCard(t *testing.T) {
 		t.Fatalf("looser lines %q", looser)
 	}
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "One thing left", `<div class="card" id="agents-take-tasks"`, "<h4>Agents take tasks</h4>",
+	inOrder(t, body, "Three needed steps left", `<div class="card" id="agents-take-tasks"`, "<h4>Agents take tasks</h4>",
 		"Mergepace is only watching: your tasks wait", html.EscapeString(looser[0]),
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm" value="`+html.EscapeString(looserKey(looser))+`"`, `class="primary">Let agents take tasks now</button>`,
 		`action="/r/acme/app/setup/watch-first"`, `class="secondary">Just watch first</button>`)
-	if !strings.Contains(body, ">1 left<") {
+	if !strings.Contains(body, ">3 left<") {
 		t.Fatalf("the step isn't counted on the tab\n%s", body)
 	}
 
@@ -183,7 +183,7 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 		t.Fatalf("events %+v", evs)
 	}
 	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
+	inOrder(t, body, "Two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
 	if strings.Contains(body, "Let agents take tasks now") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step still offers its buttons or counts\n%s", body)
 	}
@@ -207,7 +207,7 @@ func TestSetupAgentsTakeTasksWatchFirst(t *testing.T) {
 		t.Fatalf("watch first saved %s %q by %q", st.ModeNow(), st.PutOff, st.UpdatedBy)
 	}
 	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "You chose to watch first",
+	inOrder(t, body, "Two needed steps left", `<li class="ui-row" id="agents-take-tasks"`, "You chose to watch first",
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm"`, "Let agents take tasks now")
 	if strings.Contains(body, "Just watch first") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step is still to do\n%s", body)
@@ -232,7 +232,7 @@ func TestSetupAgentsTakeTasksUnreadableMode(t *testing.T) {
 	app.SettingsReady = func() bool { return false }
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="agents-take-tasks"`, "Mergepace can&#39;t read what it may do here just now")
-	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "Agents take tasks and merge") || !strings.Contains(body, ">1 left<") {
+	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "Agents take tasks and merge") || !strings.Contains(body, ">3 left<") {
 		t.Fatalf("an unreadable mode isn't counted as Watch only\n%s", body)
 	}
 	confirm := url.Values{"confirm": {looserKey(settings.ModeLooser(settings.ModeWatch, settings.ModeHandOut))}}

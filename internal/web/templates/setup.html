@@ -22,17 +22,17 @@
 {{with .Error}}{{template "notice" ($.Bad .)}}{{end}}
 
 {{with setupSuggest $.Repo .CanEdit}}{{template "statuscard" .}}{{end}}
-{{with .StepsToDo}}<ol class="setup-flow" id="setup-flow" aria-label="{{plural (len .) "step" "steps"}} left">
+{{with .StepsToDo}}<ol class="setup-flow" id="setup-flow" aria-label="{{$.SetupPage.ListLabel}}">
 {{range .}}{{template "setupstep" .}}{{end}}
 </ol>{{end}}
 
-<details class="card" id="setup-other"{{if .Other}} open{{end}}>
-  <summary><strong>Other checks{{if .Other}} · {{.Other}} to look at{{else}} · nothing to look at{{end}}</strong></summary>
+{{$look := .Count.Checks}}<details class="card" id="setup-other"{{if $look}} open{{end}}>
+  <summary><strong>Other checks{{if $look}} · {{$look}} to look at{{else}} · nothing to look at{{end}}</strong></summary>
 <section aria-labelledby="todo">
   <h3 id="todo">Waiting for you</h3>
   {{range .Todo}}{{template "setuptodo" .}}
   {{else}}
-  {{if not (or .PutOff .Strict)}}{{if $.SetupTodo}}{{template "empty" ($.Empty "Nothing else is waiting for you: only the steps above. If something breaks, it shows up here and on Today.")}}{{else}}{{template "empty" ($.Empty "Nothing is waiting for you. If something breaks, it shows up here and on Today.")}}{{end}}{{end}}
+  {{if not (or .PutOff .Strict)}}{{if .Count.Left}}{{template "empty" ($.Empty "Nothing else is waiting for you: only the steps above. If something breaks, it shows up here and on Today.")}}{{else}}{{template "empty" ($.Empty "Nothing is waiting for you. If something breaks, it shows up here and on Today.")}}{{end}}{{end}}
   {{end}}
   {{if .PutOff}}
   <div id="setup-put-off">{{template "empty" .PutOffEmpty}}</div>

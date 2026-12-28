@@ -32,6 +32,10 @@ always counts every repository, whatever the list shows. Under the list are
 **Add a repository ↗** (when the GitHub App is installed) and **Groups and
 their limits**.
 
+Do your agents already open pull requests? You don't need to connect one:
+[Land any pull request](how-to/land-any-pull-request.md) shows the one line
+to give them.
+
 ## 1. Sign in and pick the repository
 
 Open Mergepace and press **Sign in with GitHub**. The first time makes your
@@ -65,7 +69,10 @@ your agent starts (Claude Code, Codex or a script): it asks Mergepace for
 the next task each time. The screen says **Waiting for your agent to
 connect…** and moves on by itself once the agent asks Mergepace for
 anything, no reload needed. **Other ways to connect** opens **Agents › Add an agent** (a chat app, a scheduled routine, a computer or server, your
-CI; [the steps for a routine](how-to/claude-code.md)).
+CI; [the steps for a routine](how-to/claude-code.md)). **My agents already
+open pull requests** needs no agent here: you pick how careful Mergepace
+should be, and it merges what they label
+([Land any pull request](how-to/land-any-pull-request.md)).
 
 ## 3. How careful should it be?
 

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -152,6 +153,10 @@ type overview struct {
 	// SetupNeed is the Needs-you item for what is to do once every Setup
 	// step is done (setupdone.go); nil before then: "Finish setup".
 	SetupNeed *setupNeed
+	// SetupOptional are the optional Setup steps left, by name.
+	SetupOptional *setupNames
+	// Label is the label agents look for, as Setup names it.
+	Label string
 	// MainRed is nil while main is green.
 	MainRed *overviewMainRed
 }
@@ -309,7 +314,8 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 	}
 	st := s.setupStateFor(ctx, repo)
-	o.SetupTodo, o.SetupReq, o.SetupNeed = st.Todo, st.Req, st.Need
+	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional = st.Todo, st.Req, st.Need, st.Optional
+	o.Label = s.howLabel(repo)
 	if red {
 		m := &overviewMainRed{}
 		for _, e := range s.Events.Recent(repo, events.KeepPerRepo) { // newest first
@@ -736,7 +742,7 @@ func overviewStatus(in overviewIn) overviewCard {
 	}
 	if in.NoTasks {
 		return overviewCard{Tone: "ok", Title: "No tasks yet",
-			Text: "Agents get work from open issues with the task label. Add the label to an issue on GitHub, and it shows up here within a minute.",
+			Text: "Agents take open issues labelled " + cmp.Or(in.Over.Label, "agent-ready") + ". Add that label to an issue on GitHub, and it shows up here within a minute.",
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
 	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
