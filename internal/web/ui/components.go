@@ -229,8 +229,10 @@ type Looser struct {
 	// Title is the line over the lines; empty, it is "Looser:" (Heading).
 	Title string
 	Lines []string
-	Use   *Action
-	Keep  *Action
+	// Fix is the way out that the question offers first, when it has one.
+	Fix  *Action
+	Use  *Action
+	Keep *Action
 }
 
 // Heading is the line over the lines: Title, or "Looser:" when the lines

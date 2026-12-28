@@ -62,6 +62,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -1180,18 +1181,22 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 	}
 	if !l.On {
 		l.Review = firstLandReview(ctx, s, repo)
+		if p, _ := rules.V.(mergerule.Policy); aloneIn(ctx, s, repo, p, true).Note != "" {
+			l.Review = strings.TrimSpace(l.Review + " " + merging.WhoUnread(hostName))
+		}
 	}
 	if len(res.Ask) > 0 {
-		use := uiPostAction("Use it", l.Post)
+		use := uiPostAction(cmp.Or(res.UseLabel, "Use it"), l.Post)
 		for _, name := range slices.Sorted(maps.Keys(res.Posted)) {
 			if name != panels.ConfirmField {
 				use.Fields = append(use.Fields, ui.Field{Name: name, Value: res.Posted.Get(name)})
 			}
 		}
 		use.Fields = append(use.Fields, ui.Field{Name: panels.ConfirmField, Value: res.Confirm})
-		use.Plain, use.Primary = true, true
+		use.Plain, use.Primary = true, res.Fix == nil
 		keep := &uiAction{Label: "Not now", Href: firstRunHref(repo, stepLand)}
 		l.Looser = uiLooserAsk("first-land-looser", use, keep, res.Ask...)
+		l.Looser.Title, l.Looser.Fix = res.AskTitle, res.Fix
 	}
 	return l
 }
@@ -1247,7 +1252,7 @@ func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	save := &panelSave{panelValues: readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)}), f: firstLandFeature()}
+	save := &panelSave{panelValues: readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)}), f: firstLandFeature(), first: true}
 	res, code := save.run()
 	if code == http.StatusOK && len(res.Ask) == 0 {
 		http.Redirect(w, r, repoPath(repo)+"/today", http.StatusSeeOther)

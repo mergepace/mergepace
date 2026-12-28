@@ -163,6 +163,7 @@ func TestPageLink(t *testing.T) {
 		codehost.PageIssues:       {Text: "Open issues on GitHub", URL: "https://ghe.example.com/acme/app/issues"},
 		codehost.PageAlerts:       {Text: "Open on GitHub", URL: "https://ghe.example.com/acme/app/security"},
 		codehost.PageEvents:       {Text: "See what GitHub sent", URL: "https://ghe.example.com/settings/apps"},
+		codehost.PageAccess:       {Text: "Add someone on GitHub", URL: "https://ghe.example.com/acme/app/settings/access"},
 		codehost.PageCISecrets:    {Text: "Open the Actions secrets on GitHub", URL: "https://ghe.example.com/acme/app/settings/secrets/actions"},
 	} {
 		if got, ok := h.PageLink(p, "acme/app"); !ok || got != want {
