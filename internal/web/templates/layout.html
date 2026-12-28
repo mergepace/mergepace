@@ -139,6 +139,7 @@
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}
 {{define "empty"}}{{with .}}<div class="ui-empty"><p>{{.Text}}</p>{{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}</div>{{end}}{{end}}
+{{define "page-soon-failed"}}<p class="error card error-card" role="alert" data-load-failed hidden>{{hostName}} is slow to answer, so this page couldn't be read yet. Reload it in a minute.</p>{{end}}
 {{define "skeleton"}}<ul class="ui-skeleton" aria-busy="true" aria-label="Loading">{{range list 1 2 3}}<li><span class="skel skel-line"></span><span class="skel skel-line short"></span></li>{{end}}</ul>{{end}}
 {{define "table"}}{{with .}}<div class="ui-table-wrap"{{with .Label}} tabindex="0" role="region" aria-label="{{.}}"{{end}}><table class="ui-table{{if .Stack}} stack{{end}}">{{with .Caption}}<caption>{{.}}</caption>{{end}}<thead><tr>{{range $i, $h := .Head}}<th scope="col"{{if $.IsNum $i}} class="num"{{end}}>{{$h}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range $i, $c := .}}{{if and $.RowHead (eq $i 0)}}<th scope="row"{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}>{{$c}}</th>{{else}}<td{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}{{if $.IsNum $i}} class="num"{{end}}>{{$c}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></div>{{end}}{{end}}
 {{define "notice-error"}}<div class="ui-notice bad" role="alert"><p>{{template "error" .}}</p></div>{{end}}

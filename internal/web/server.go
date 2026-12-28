@@ -1955,6 +1955,9 @@ type pageData struct {
 	// Checking is, on a repository page's frame while its access check
 	// runs, where the frame asks again (access.go); "" otherwise.
 	Checking string
+	// CheckingSoon: Checking is the page's own address, which the frame asks
+	// for at once (access.go); else it is where the frame asks every second.
+	CheckingSoon bool
 	// ModelKey is the Add a model key page's (team_modelkey.go).
 	ModelKey *modelKeyView
 	// TeamUpdated says how old the Agents page's "Needs you" is, when it is

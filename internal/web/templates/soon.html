@@ -3,7 +3,7 @@
 <div class="page-head"><h1>Reading…</h1></div>
 <div data-page-soon="{{.Checking}}">
   <p role="status" data-loading>Mergepace is asking {{hostName}} for this page. It shows here in a moment.</p>
-  <p class="error card error-card" role="alert" data-load-failed hidden>{{hostName}} is slow to answer, so this page couldn't be read yet. Reload it in a minute.</p>
+  {{template "page-soon-failed"}}
   {{template "skeleton"}}
   <noscript><p><a href="{{.Checking}}">Show the page</a></p></noscript>
 </div>
