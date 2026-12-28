@@ -560,6 +560,15 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 		if m := soFar.FindStringSubmatch(ans.Needs); m != nil {
 			p.Approvals, _ = strconv.Atoi(m[1])
 		}
+		if ans.rulesWait {
+			// A rule waits for a reviewer agent's answer, whatever the merge
+			// rules ask (#1520): that comes first. A person who must approve
+			// too is asked where the pull request's own row says so.
+			p.Needs, p.Needed, p.Approvals, p.RulesWait = stuck.NeedsReviewer, 1, 0, true
+			if p.ReviewerOn = handed[dispatch.HeadKey(fl.PR, ans.Head)]; !p.ReviewerOn {
+				unknown[fl.PR] = ans.Head
+			}
+		}
 		if p.Needs == stuck.NeedsReviewer && p.Tests == stuck.TestsPassing && !ans.Draft {
 			// A reviewer Mergepace started already approved this head: no
 			// other of its launcher is started, whatever the dispatcher's

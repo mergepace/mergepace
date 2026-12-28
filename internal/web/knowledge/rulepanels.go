@@ -27,6 +27,11 @@ type Desk struct {
 	// Tests is what Mergepace knows of the repository's test files, for the
 	// check "Code changes and no test does".
 	Tests TestsKnown
+	// Recent is the files each of the last merged pull requests changed, and
+	// Touches whether files is what a rule looks at: for how many reviews a
+	// rule asks (reviewsWords). nil Touches: not said.
+	Recent  [][]string
+	Touches func(p agentrules.Principle, files []string) bool
 	// Posted is a form that asked something or was refused, shown again as
 	// it was filled in; nil shows what is saved.
 	Posted url.Values
@@ -62,6 +67,32 @@ func (k TestsKnown) words(own []principles.Pair) string {
 	}
 	return "Mergepace looks for this repository's tests when it checks a change. When it can't tell them, a reviewer checks it."
 }
+
+// reviewsWords says what a rule p a reviewer checks costs, before it is
+// turned on: a reviewer for each change it looks at, and how many of the
+// last merged pull requests that is ("" for a rule no reviewer checks).
+func (d Desk) reviewsWords(p agentrules.Principle) string {
+	if !p.ReviewerChecked() {
+		return ""
+	}
+	out := "With “" + FailsName(agentrules.BlockMerge) + "” or “" + FailsName(agentrules.SendBack) + "”, it starts a reviewer for each change it applies to, whatever your merge rules ask"
+	if d.Touches == nil || len(d.Recent) == 0 {
+		return out + "."
+	}
+	n := 0
+	for _, files := range d.Recent {
+		if d.Touches(p, files) {
+			n++
+		}
+	}
+	if len(d.Recent) == 1 {
+		return out + ": " + strconv.Itoa(n) + " of the 1 pull request merged here so far."
+	}
+	return out + ": " + strconv.Itoa(n) + " of the last " + strconv.Itoa(len(d.Recent)) + " merged pull requests."
+}
+
+// costs adds s to what p costs.
+func costs(p *ui.Panel, s string) { p.Cost = strings.TrimSpace(p.Cost + " " + s) }
 
 // mostTestsShown bounds the test patterns a panel names.
 const mostTestsShown = 4
@@ -128,6 +159,13 @@ func Upper(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
 // failing is "When the check fails", each choice with what it really does.
 func failing(now string) ui.Choices {
 	g := ui.Choices{Name: "when_fails", Label: "When the check fails", Items: []ui.Choice{
@@ -170,7 +208,9 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	} else {
 		fails = agentrules.Warn
 		p.About = "“" + strings.TrimSpace(words) + "” No ready-made check fits these words, so a reviewer checks it when it reads a change."
-		fields = append(fields, checkFields(agentrules.Principle{CheckedBy: agentrules.ByReviewer})...)
+		by := agentrules.Principle{CheckedBy: agentrules.ByReviewer}
+		fields = append(fields, checkFields(by)...)
+		costs(p, d.reviewsWords(by))
 	}
 	p.Groups = []ui.Choices{failing(d.was("when_fails", fails))}
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + checkedPath, Fields: fields}
@@ -251,6 +291,7 @@ func (d Desk) checked(p *ui.Panel, r Rule) {
 		Fields: hidden("action", "remove", "v", d.Checked, "id", r.Key)}
 	engineers := ui.Row{ID: "feature-" + Of(CheckID, r.Key), Title: "For engineers", Line: "How it is checked, and in which folders.", Href: d.At.Open(Of(CheckID, r.Key)), Panel: d.At.Panel(Of(CheckID, r.Key))}
 	p.Rare = append(p.Rare, engineers)
+	costs(p, d.reviewsWords(r.Principle))
 	switch {
 	case !d.May:
 		return
@@ -287,6 +328,7 @@ func (d Desk) howChecked(r Rule) string {
 // inherited is a checked rule from above: here it can only be made stricter.
 func (d Desk) inherited(p *ui.Panel, r Rule) {
 	p.Now = d.howChecked(r)
+	costs(p, d.reviewsWords(r.Principle))
 	base := r.Fails()
 	if r.Above != "" {
 		base = r.Above
@@ -356,6 +398,11 @@ func (d Desk) Check(p *ui.Panel, r Rule, folders []Folder) {
 		regexpOn = d.Posted.Get("regexp") == "yes"
 	}
 	p.Groups = []ui.Choices{by}
+	// What a reviewer costs, also while Mergepace alone checks it: this is
+	// where that changes.
+	ask := r.Principle
+	ask.CheckedBy = agentrules.ByReviewer
+	costs(p, "When a reviewer checks it: "+lowerFirst(d.reviewsWords(ask)))
 	p.Fields = []ui.PanelField{what,
 		{Name: "number", Label: "Number", Value: d.was("number", number), Number: true, Min: "1"},
 		{Name: "paths", Label: "Paths, one a line", Value: d.was("paths", strings.Join(c.Paths, "\n")), Area: true},

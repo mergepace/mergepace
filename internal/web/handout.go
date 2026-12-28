@@ -77,15 +77,19 @@ type canMergeReply struct {
 }
 
 // waitsForReviewer reports whether ans is a head waiting for a reviewer
-// agent's approval: CI passed on it (or "Needs no tests" counted it:
-// testsPass), it isn't a draft, and the deciding rule needs a reviewer
-// agent that hasn't approved it yet (a head whose reviews are in and only
-// waits for its agent checks, ChecksOnly, doesn't: #154). The dispatcher's
+// agent: CI passed on it (or "Needs no tests" counted it: testsPass), it
+// isn't a draft, and the deciding rule needs a reviewer agent that hasn't
+// approved it yet (a head whose reviews are in and only waits for its agent
+// checks, ChecksOnly, doesn't: #154), or a rule the reviewer checks has no
+// answer on it, whatever the merge rules ask (rulesWait, #1520). An
+// approval given for that never counts as a person's. The dispatcher's
 // rule 3 reads it; the hand-outs and the agent plan read reviewWaits, which also
 // leaves out a head with changes asked.
 func waitsForReviewer(ans mergeAnswer) bool {
-	return !ans.Draft && ans.testsPass() &&
-		ans.Outcome.Kind == mergerule.ReviewerAgent && !ans.Allowed && ans.Needs != "" && !ans.ChecksOnly
+	if ans.Draft || !ans.testsPass() {
+		return false
+	}
+	return ans.rulesWait || ans.Outcome.Kind == mergerule.ReviewerAgent && !ans.Allowed && ans.Needs != "" && !ans.ChecksOnly
 }
 
 // reviewWaits is waitsForReviewer, and no review that counts asks for

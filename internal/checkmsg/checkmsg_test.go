@@ -326,3 +326,18 @@ func TestLinkLabel(t *testing.T) {
 		}
 	}
 }
+
+// A check held by a rule that waits for a review says whether Mergepace
+// starts the reviewer, or what to do so that one comes.
+func TestPrinciplesSayWhoStartsTheReviewer(t *testing.T) {
+	t.Parallel()
+	for starts, want := range map[bool]string{true: "Mergepace starts a reviewer", false: "Add an agent that reviews on the Agents page"} {
+		for _, waiting := range [][]string{{"Clean code"}, {"Clean code", "Docs in step"}} {
+			var c Check
+			ApplyPrinciples(&c, Principles{Holds: true, Text: "lines", Waiting: waiting, ReviewerStarts: starts})
+			if got := c.Message.Next; !strings.Contains(got, want) {
+				t.Errorf("starts %v, %d waiting: %s", starts, len(waiting), got)
+			}
+		}
+	}
+}

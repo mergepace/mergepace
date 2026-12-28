@@ -1079,7 +1079,8 @@ the check lists each one that isn't Advise, one line each, under
 - … **Clean code: waiting for review**: a principle the reviewer checks
   has no answer on this commit yet. A **Block merge** or **Send back** one
   keeps the commit from merging until a review answers it, and keeps the
-  check **In progress**; a **Warn** one only shows.
+  check **In progress**; a **Warn** one only shows. Mergepace starts a
+  reviewer to answer it ([below](#reviewer-answers)).
 
 - … **Tests with code: Mergepace can't tell the tests in these files, so a
   reviewer checks it**: the change is in a language whose tests Mergepace
@@ -1171,6 +1172,19 @@ If that can't be read, it uses what it read last; with nothing read, "Code
 without tests" fails.
 
 #### Reviewer answers
+
+When tests have passed and a **Block merge** or **Send back** principle still
+waits for a reviewer's answer, Mergepace starts a reviewer agent, one for each
+commit, whatever your merge rules ask: a person, the builder or a reviewer.
+It does so for agents' and people's pull requests, never for a draft or a
+pull request from a fork. `can_merge` hands the pull request to a reviewer
+that asks, too. Once the principles are answered it stops waiting. The
+reviewer's approval only answers the principles: it never counts as a
+person's, so a merge rule that asks for a person still needs one. A **Warn**
+or **Advise** principle starts nobody by itself. When no connection may
+review, **Needs you** says so: add an agent that reviews on the **Agents**
+page, start a reviewer yourself, or set the rule to **Warn** on
+**Knowledge**.
 
 A reviewer answers the principles it checks in its verdict comment on the
 commit, one line each after the "Review on <SHA>: Approve" (or "Request
