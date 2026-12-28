@@ -170,7 +170,7 @@ func TestAgentRulesUnusableValueRefusedBelowALock(t *testing.T) {
 		"below lock":  {Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))), Repo: level(repoRef, one(AgentRules, set("not blocks")))},
 		"lower locks": {Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))), Repo: onRepo(one(AgentRules, setLock(42, Locked)), nil)},
 	} {
-		if _, err := Resolve(c, server()); err == nil || !strings.Contains(err.Error(), "Rules for agents at") || !strings.Contains(err.Error(), "can't be used") {
+		if _, err := Resolve(c, server()); err == nil || !strings.Contains(err.Error(), "House rules at") || !strings.Contains(err.Error(), "can't be used") {
 			t.Errorf("%s: %v, want a refusal", name, err)
 		}
 	}
@@ -262,11 +262,11 @@ func TestAgentRulesValidate(t *testing.T) {
 	}{
 		{"fits", Level{Ref: orgRef, Settings: one(AgentRules, setLock(over[:2], Locked))}, ""},
 		{"over the level's limit", Level{Ref: orgRef, Settings: one(AgentRules, set(over))},
-			"Rules for agents at fabrikam would be 4,600 characters; the most is 4,000. Shorten or remove a block."},
+			"House rules at fabrikam would be 4,600 characters; the most is 4,000. Shorten or remove a block."},
 		{"over at the server", Level{Ref: serverRef, Settings: one(AgentRules, set(over))},
-			"Rules for agents at this server would be 4,600 characters; the most is 4,000. Shorten or remove a block."},
+			"House rules at this server would be 4,600 characters; the most is 4,000. Shorten or remove a block."},
 		{"too many blocks", Level{Ref: repoRef, Settings: one(AgentRules, set(blocks("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11")))},
-			"Rules for agents at fabrikam/app have 11 blocks; the most is 10. Remove a block."},
+			"House rules at fabrikam/app have 11 blocks; the most is 10. Remove a block."},
 		{"no text", Level{Ref: orgRef, Settings: one(AgentRules, set([]agentrules.Block{{Title: "Empty"}}))}, `Rule 1 ("Empty") at fabrikam has no text.`},
 		{"only stricter", Level{Ref: orgRef, Settings: one(AgentRules, setLock(over[:1], Stricter))}, "can be open or locked"},
 		{"wrong type", Level{Ref: orgRef, Settings: one(AgentRules, set("rules"))}, "must be a list of rules"},
@@ -286,7 +286,7 @@ func TestAgentRulesValidate(t *testing.T) {
 		}
 	}
 	// The limit's refusal is the design's sentence, whole.
-	if err := (Level{Ref: orgRef, Settings: one(AgentRules, set(over))}).Validate(); err == nil || err.Error() != "Rules for agents at fabrikam would be 4,600 characters; the most is 4,000. Shorten or remove a block." {
+	if err := (Level{Ref: orgRef, Settings: one(AgentRules, set(over))}).Validate(); err == nil || err.Error() != "House rules at fabrikam would be 4,600 characters; the most is 4,000. Shorten or remove a block." {
 		t.Errorf("limit: %v", err)
 	}
 }

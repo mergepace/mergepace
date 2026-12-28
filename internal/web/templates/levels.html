@@ -316,7 +316,7 @@
   <span class="hint">Nothing ticked is every role.</span>
 </fieldset>{{end}}
 {{define "agent-rules"}}<section id="agent-rules" aria-labelledby="agent-rules-title">
-<h3 id="agent-rules-title" class="sr-only">Rules for agents</h3>
+<h3 id="agent-rules-title" class="sr-only">House rules</h3>
 {{if .Note}}<p class="hint" role="status">{{.Note}}</p>{{end}}
 {{with .Problem}}{{template "notice" (uiBad .)}}{{end}}
 {{if .Stale}}<p role="alert">These rules{{if .RefsHere}} or references{{end}} changed while you were looking. The current ones are below; make your change again.</p>{{end}}

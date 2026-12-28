@@ -3,12 +3,13 @@
 Every detail is in [Changes and undo in detail](../reference/changes-in-detail.md).
 
 1. On the repository, open **Settings** in the app bar.
-2. Open **What changed here**: the last 5 changes, each with what changed, who
-   did it and when.
+2. Open **What changed here**: the newest changes of settings, house rules,
+   documents and decisions, each with who did it and when. It shows 5;
+   **See more** shows up to 30.
 
 ## Put a value back
 
-Admins press **Restore** on the newest change of a setting. If that makes
+Admins press **Undo** on the newest change of a setting. If that makes
 anything looser, the page lists the "Looser:" lines first and saves only on
 **Use it**.
 
@@ -24,7 +25,7 @@ you** item or a notification. **What happened** lists every decision
 Mergepace made about it, with the reason in plain words; **For engineers**
 holds the raw log.
 
-## Changes older than the last five
+## Older changes
 
 Open **Report › Changes merged › Everything that happened** and pick
 **Changes and actions**: every change from the last 400 days.

@@ -236,8 +236,8 @@ func TestDigestSaveRefusesBadAddress(t *testing.T) {
 	t.Parallel()
 	srv, _, db, c, _, recv := digestSite(t)
 	for name, tc := range map[string]struct{ addr, want string }{
-		"empty":   {"", "Add an address to send the digest to."},
-		"spaces":  {"   ", "Add an address to send the digest to."},
+		"empty":   {"", "Add an address to send the message to."},
+		"spaces":  {"   ", "Add an address to send the message to."},
 		"bad":     {"ftp://example.com/x", "give a full https:// address"},
 		"private": {"https://10.0.0.1/x", "private or local address"},
 	} {

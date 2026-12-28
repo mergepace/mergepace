@@ -212,7 +212,7 @@ func TestDigestSettings(t *testing.T) {
 	}
 	remove("Only the admins of acme/app", 1)
 	setOcto("")
-	remove("The daily digest is off", 0)
+	remove("The daily message is off", 0)
 	if code, _ := pressDigest(t, c, srv, srv.URL, url.Values{"action": {"other"}}); code != http.StatusBadRequest {
 		t.Errorf("an unknown action: %d", code)
 	}

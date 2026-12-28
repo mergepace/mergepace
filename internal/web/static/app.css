@@ -33,10 +33,6 @@ a { color: var(--accent); }
   .top .menu-wrap { position: static; }
   .top .menu, .top .menu-right { left: 16px; right: 16px; width: auto; }
 }
-/* Below 900px Help and Report a problem live in the account menu, so the bar stays one row. */
-.narrow-only { display: list-item; }
-@media (min-width: 900px) { .narrow-only { display: none; } }
-@media (max-width: 899px) { .top .wide-only { display: none; } }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; color: var(--fg); text-decoration: none; }
 .spacer { flex: 1; }
 /* The repository's tabs sit in the top bar (#4135); the picked one is tinted. Under 600px they take a row of their own and scroll inside it. */

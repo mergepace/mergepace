@@ -228,7 +228,7 @@ func TestWorkspaceRestore(t *testing.T) {
 	o, _ := twoRepoWorkspace(t)
 	o.pickDefault("/w/fabrikam", "limits", "claim_minutes", "60", "0")
 	page := mustGet(t, o, "/w/fabrikam/settings?open=ws4")
-	wantIn(t, "recent", page, "How long a task is held: not set → 60 minutes without news", "octo · ", `action="/w/fabrikam/rules"`)
+	wantIn(t, "recent", page, "Take a task back after: not set → 60 minutes without news", "octo · ", `action="/w/fabrikam/rules"`)
 	back := form("setting", "claim_minutes", "act", "restore", "v", "1")
 	_, page = o.post("/w/fabrikam/rules", back)
 	wantIn(t, "looser", page, `data-panel="ws4"`, "Looser: a quiet agent keeps its task 120 minutes, instead of 60.", ">Use it<", "Keep 60 minutes without news")
@@ -244,7 +244,7 @@ func TestWorkspaceRestore(t *testing.T) {
 	if len(o.fl.savesMade()) != 2 {
 		t.Fatalf("restore: %d saves\n%s", len(o.fl.savesMade()), page)
 	}
-	wantIn(t, "restored", page, "Restored: How long a task is held: 60 minutes without news → 120 minutes without news", ">Undo<")
+	wantIn(t, "restored", page, "Restored: Take a task back after: 60 minutes without news → 120 minutes without news", ">Undo<")
 	code, page := o.post("/w/fabrikam/rules", form("setting", "claim_minutes", "act", "restore", "v", "1"))
 	if code != http.StatusConflict || len(o.fl.savesMade()) != 2 || !strings.Contains(page, "Someone else changed this at 14:02. Reload to see their change, then make yours again.") {
 		t.Errorf("stale: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)

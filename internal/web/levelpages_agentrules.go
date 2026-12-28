@@ -62,7 +62,7 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 		// settings, saved through the same path (orgLock).
 		d, _ := levels.Lookup(levels.AgentRules)
 		a.Lock = &levelLock{Setting: string(d.Setting), Version: c.own.Version(d.Setting), Post: v.Post,
-			Q:     "Can repositories in " + cmpOr(c.project.Name, c.target.Owner) + " add their own rules for agents?",
+			Q:     "Can repositories in " + cmpOr(c.project.Name, c.target.Owner) + " add their own house rules?",
 			Locks: lockChoices(d, ownLock(c, d.Setting), false)}
 	}
 	ownLevel := agentrules.LevelOrganization
@@ -301,7 +301,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(http.StatusForbidden, "Nothing was saved. "+ed.Why)
 		return
 	case grant:
-		problem(http.StatusForbidden, "Nothing was saved: changing rules for agents needs "+codeHostRoleWho(c)+".")
+		problem(http.StatusForbidden, "Nothing was saved: changing house rules needs "+codeHostRoleWho(c)+".")
 		return
 	}
 	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction {

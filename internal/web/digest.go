@@ -517,7 +517,7 @@ func (s *Server) apiDigest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.accountDigest(r.Context(), nil, repos))
 }
 
-// digestSettings is the "Daily digest" card, under What reaches you in Settings.
+// digestSettings is the card "A daily message to a chat tool", under What reaches you in Settings.
 type digestSettings struct {
 	Repo      string
 	Connected bool
@@ -535,15 +535,16 @@ type digestSettings struct {
 	Made    string
 	Notice  string
 	Problem string
-	// Last is how the last send went, in words ("" before any).
-	Last string
+	// Last is how the last send went, in words ("" before any). Next is when
+	// the next one goes, which the page shows in the viewer's own time.
+	Last, Next string
 }
 
 // digestNoticeKey carries a press's outcome to the page it renders.
 type digestNoticeKey struct{}
 
-// digestCard is the "Daily digest" card for repo, under What reaches you in
-// Settings.
+// digestCard is the card "A daily message to a chat tool" for repo, under What
+// reaches you in Settings.
 func (s *Server) digestCard(r *http.Request, repo string, canEdit bool) *digestSettings {
 	if _, ok := s.connectables().Lookup(digest.Name); !ok {
 		return nil
@@ -560,18 +561,22 @@ func (s *Server) digestCard(r *http.Request, repo string, canEdit bool) *digestS
 	case s.Launch.Sealer == nil:
 		v.Off = integrationsNoKey
 	case s.Auth == nil:
-		v.Off = "The daily digest is set by an admin of the repository, signed in with GitHub. Sign-in with GitHub is off on this server; whoever runs the server can turn it on."
+		v.Off = "The daily message is set by an admin of the repository, signed in with GitHub. Sign-in with GitHub is off on this server; whoever runs the server can turn it on."
 	case connErr != nil:
 		v.Off = integrationsNoDBNow
 	default:
 		v.CanEdit = canEdit
 	}
+	if conn != nil {
+		next, _ := digestSchedule(conn).Last(s.Now().Add(24 * time.Hour))
+		v.Next = "Sent once a day. The next one goes " + whenText(next) + "."
+	}
 	if sent, ok := s.digests.getSent(repo); ok {
 		switch {
 		case sent.problem != "":
-			v.Last = "The last digest wasn't sent (" + whenText(sent.at) + "): " + sent.problem
+			v.Last = "The last message wasn't sent (" + whenText(sent.at) + "): " + sent.problem
 		case sent.quiet:
-			v.Last = "Nothing happened and nothing was stuck on " + sent.day + ", so no digest was sent."
+			v.Last = "Nothing happened and nothing was stuck on " + sent.day + ", so no message was sent."
 		default:
 			v.Last = "Last sent " + whenText(sent.at) + "."
 		}
@@ -608,7 +613,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 		}
 		// An empty address would save a digest that can't be sent.
 		if strings.TrimSpace(opts[digest.OptionURL]) == "" {
-			refused = "Add an address to send the digest to."
+			refused = "Add an address to send the message to."
 		}
 		body = map[string]any{"options": opts}
 		method, h = http.MethodPut, s.putIntegration
@@ -634,7 +639,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 	case ans.OK != nil:
 		n.Notice = ans.Message
 	case method == http.MethodDelete:
-		n.Notice = "The daily digest is off, and its signing secret is deleted."
+		n.Notice = "The daily message is off, and its signing secret is deleted."
 	default:
 		wctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		s.wakeDigest(wctx, repo) // requests mode: look at the new time now, not in hours

@@ -39,7 +39,7 @@ func TestRepositoryAgentRules(t *testing.T) {
 	over := good("acme/app", at)
 	over.AgentRules = []agentrules.Block{{Title: "A", Text: long}, {Title: "B", Text: long}, {Title: "C", Text: long}}
 	err := over.Validate()
-	if err == nil || !strings.Contains(err.Error(), "Rules for agents at acme/app would be 5,973 characters; the most is 4,000") {
+	if err == nil || !strings.Contains(err.Error(), "House rules at acme/app would be 5,973 characters; the most is 4,000") {
 		t.Fatalf("over the limit: %v", err)
 	}
 	if err := over.validSaved(); err != nil {
@@ -74,7 +74,7 @@ func TestSavedRepositoryRefusesRulesOverTheLimits(t *testing.T) {
 		if err := s.Set(good("acme/app", at)); err != nil {
 			t.Fatal(err)
 		}
-		if err := save(s, over); err == nil || !strings.Contains(err.Error(), "Rules for agents at acme/app would be 5,973 characters; the most is 4,000") {
+		if err := save(s, over); err == nil || !strings.Contains(err.Error(), "House rules at acme/app would be 5,973 characters; the most is 4,000") {
 			t.Errorf("%s over the characters: %v", name, err)
 		}
 		if err := save(s, twelve); err == nil || !strings.Contains(err.Error(), "have 12 blocks; the most is 10") {

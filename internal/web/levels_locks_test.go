@@ -83,7 +83,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	}
 	saves := fl.savesMade()
 	if len(saves) != 1 || saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Value != nil ||
-		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at the same time: locked by the workspace. Locking stops 1 repository") {
+		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at once: locked by the workspace. Locking stops 1 repository") {
 		t.Fatalf("lock saved %+v", saves)
 	}
 
@@ -109,7 +109,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	fl.put(apiRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 3}})
 	code, preview, _ = levelsCall(t, h, http.MethodPost, previewURL, lockBody(t, "open", nil), signedIn)
 	wantLines := []string{
-		"Looser: repository acme/app's own value of agents at the same time applies again (1 to 3); it is looser than the locked value (1 to 2).",
+		"Looser: repository acme/app's own value of “Agents at once” applies again (1 to 3); it is looser than the locked value (1 to 2).",
 		"Unlocking lets 1 repository use its own value again: repository acme/app (1 to 3).",
 	}
 	if code != http.StatusOK || strings.Join(previewLines(preview), "\n") != strings.Join(wantLines, "\n") || preview["looser"] != true {
@@ -154,7 +154,7 @@ func TestLevelsAPILockRefusals(t *testing.T) {
 	problemOK(t, "an unknown lock", code, out, hd, http.StatusBadRequest, levelLockBodyText)
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/levels/settings/reviewers/lock/preview?org=acme", lockBody(t, "locked", nil), signedIn)
 	problemOK(t, "nothing to lock", code, out, hd, http.StatusUnprocessableEntity,
-		"Trusted reviewer accounts isn't set anywhere yet, so there's no value to lock. Set it here first, then lock it.")
+		"Reviewers you trust isn't set anywhere yet, so there's no value to lock. Set it here first, then lock it.")
 	code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label/lock?org=acme", `{"lock": "locked", "versions": []}`, bearer("shared-token"))
 	problemOK(t, "an access key", code, out, hd, http.StatusForbidden, msgAgentsCantChangeSettings)
 	answer("octo", `{"state":"active","role":"member","user":{"login":"octo","id":1},"organization":{"login":"acme","id":50}}`, http.StatusOK)

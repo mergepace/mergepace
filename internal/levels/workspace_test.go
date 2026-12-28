@@ -174,7 +174,7 @@ func TestRepoSaveHeld(t *testing.T) {
 	}{
 		{"locked", Label, "other", "Task label is set by the workspace, so this repository can't change it. Only workspace admins can change it."},
 		{"locked, removed", Label, nil, "can't change it"},
-		{"looser", Agents, AgentRange{Fewest: 1, Most: 5}, "Agents at the same time is set by the workspace, and this repository may only make it stricter: the most can only go down."},
+		{"looser", Agents, AgentRange{Fewest: 1, Most: 5}, "Agents at once is set by the workspace, and this repository may only make it stricter: the most can only go down."},
 		{"stricter", Agents, AgentRange{Fewest: 1, Most: 2}, ""},
 		{"same", Agents, AgentRange{Fewest: 1, Most: 3}, ""},
 		{"stricter, removed", Agents, nil, ""},

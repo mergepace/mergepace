@@ -58,12 +58,12 @@ func TestRulesRecentChanges(t *testing.T) {
 		t.Fatalf("status %d", code)
 	}
 	inOrder(t, body,
-		"Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·",
+		"Agents at once: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·",
 		`Task label: not set → "ready" Mergepace ·`,
-		"What agents are told with each task: changed bob ·",
+		"What builders are told: changed bob ·",
 	)
-	if rl.got.Kind != levels.Repo || rl.got.ID != "github.com:9" || rl.max != 5 {
-		t.Errorf("read %+v, most %d: the repository's level, the last 5", rl.got, rl.max)
+	if rl.got.Kind != levels.Repo || rl.got.ID != "github.com:9" || rl.max != recentChangesKept {
+		t.Errorf("read %+v, most %d: the repository's level, the last few", rl.got, rl.max)
 	}
 	if strings.Contains(body, " Undo ") {
 		t.Error("offered Restore on changes that aren't their setting's version now")
@@ -163,7 +163,7 @@ func (r recentHist) RecentChanges(_ context.Context, _ levels.Ref, limit int) ([
 }
 
 // restoreSite is undoSite with Recent changes, the organization allowing 5
-// merges an hour and the repository's own saves of merges per hour.
+// merges an hour and the repository's own saves of merges an hour.
 func restoreSite(t *testing.T, perHour ...int) (string, *Server, *prHost, *histLevels, *http.Client) {
 	t.Helper()
 	srv, app, h, hl, c := undoSite(t)
@@ -175,7 +175,7 @@ func restoreSite(t *testing.T, perHour ...int) (string, *Server, *prHost, *histL
 	return srv.URL, app, h, hl, c
 }
 
-// savePerHour saves n as the repository's own merges per hour.
+// savePerHour saves n as the repository's own “Merges an hour”.
 func savePerHour(t *testing.T, hl *histLevels, n int) {
 	t.Helper()
 	hl.fakeLevels.mu.Lock()
@@ -204,7 +204,7 @@ func TestRulesRecentChangesRunsAs(t *testing.T) {
 	}
 	inOrder(t, body,
 		"Reviewer runs as: no one → carol carol ·",
-		"Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·")
+		"Agents at once: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·")
 }
 
 func TestRunsAsOf(t *testing.T) {
@@ -551,8 +551,8 @@ func TestRulesRecentChangesRiskyFiles(t *testing.T) {
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
 	_, body := changesPanelOf(t, url)
 	inOrder(t, body,
-		"Merge rules: Risky files and open security alerts: 2 reviewer agents → 1 reviewer agent alice ·",
-		"Merge rules: Risky files and open security alerts: 1 person approves → 2 reviewer agents, and other lines changed bob ·")
+		"How careful: Risky files and open security alerts: 2 reviewer agents → 1 reviewer agent alice ·",
+		"How careful: Risky files and open security alerts: 1 person approves → 2 reviewer agents, and other lines changed bob ·")
 }
 
 // changesPanelOf is the repository's "What changed here" panel at url, in

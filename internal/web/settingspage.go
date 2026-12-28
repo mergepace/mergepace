@@ -202,7 +202,7 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			for _, c := range rc.List {
 				at = append(at, c.At)
 			}
-			yoursettings.Changed(at, s.Now(), len(at) < recentChangesShown).Put(row)
+			yoursettings.Changed(at, s.Now(), len(at) < recentChangesKept).Put(row)
 		}
 	case "setup":
 		word("Open")
@@ -444,13 +444,21 @@ func changesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot,
 		return
 	}
 	may := s.canEdit(ctx, r, sp.repo)
-	for _, c := range rc.List {
+	var more []ui.Row
+	for i, c := range rc.List {
 		row := ui.Row{Title: c.What + ": " + c.Change, LineHTML: cells(cellText(c.Who+" · "), when(c.At))}
 		if c.Restore != "" && may {
 			row.Action = &ui.Action{Label: "Undo", Aria: "Undo: " + c.What, Post: at.Post, Target: "#panel",
 				Fields: []ui.Field{{Name: panels.UndoField, Value: url.Values{"s." + c.Setting: {strconv.FormatInt(c.Version, 10)}}.Encode()}}}
 		}
-		p.Rows = append(p.Rows, row)
+		if i < recentChangesShown {
+			p.Rows = append(p.Rows, row)
+		} else {
+			more = append(more, row)
+		}
+	}
+	if len(more) > 0 {
+		p.Body = drawn(s, p, "settingspage", "rows-more", more)
 	}
 	if !may {
 		p.Locked = onlyAdmins

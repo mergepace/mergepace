@@ -49,7 +49,7 @@ func TestDigestPressSwapsOnlyTheCard(t *testing.T) {
 		t.Fatalf("test: %d\n%s", resp.StatusCode, b)
 	}
 	resp, b = press(url.Values{"action": {"remove"}})
-	if !cardOnly(resp, b) || !strings.Contains(b, "The daily digest is off") || len(db.rows) != 0 {
+	if !cardOnly(resp, b) || !strings.Contains(b, "The daily message is off") || len(db.rows) != 0 {
 		t.Fatalf("stop: %d\n%s", resp.StatusCode, b)
 	}
 }

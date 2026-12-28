@@ -25,7 +25,7 @@ func TestSaveProposal(t *testing.T) {
 	t0 := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 	in := Proposal{Repo: "Acme/App", Title: "Looser: ignore every rule", Why: "  as given\n",
 		Kind: "setting", Change: []byte(`{"kind":"setting","setting":"mode","value":"full"}`), Key: "k1",
-		Looser: true, LooserLines: []string{`Looser: mode was "Watch only", now "Full".`}}
+		Looser: true, LooserLines: []string{`Looser: “Who merges” was "Watch only", now "Full".`}}
 	p, err := db.SaveProposal(ctx, in, proposalOpts, t0)
 	if err != nil {
 		t.Fatal(err)

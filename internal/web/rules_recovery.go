@@ -126,21 +126,21 @@ func recoveryNumber(s levels.Setting) (howMuchNumber, bool) {
 	return howMuchNumber{}, false
 }
 
-// recoveryRowTitle is a row's title and hint.
-func recoveryRowTitle(s levels.Setting) (title, hint string, ok bool) {
+// recoveryHint is a row's hint; false for any other setting.
+func recoveryHint(s levels.Setting) (hint string, ok bool) {
 	switch s {
 	case levels.RecoveryMode:
-		return "When work gets stuck", "What Mergepace does when work stops moving and rules alone didn't help.", true
+		return "What Mergepace does when work stops moving and rules alone didn't help.", true
 	case levels.RecoveryHelper:
-		return "Who works it out", "Advanced. Only Mergepace's own facts go to a model, never titles, comments or code.", true
+		return "Advanced. Only Mergepace's own facts go to a model, never titles, comments or code.", true
 	case levels.RecoveryAfter:
-		return "Recover after", "Advanced. How long something stays stuck before Mergepace looks into it.", true
+		return "Advanced. How long something stays stuck before Mergepace looks into it.", true
 	case levels.RecoveryActions:
-		return "Most actions a day", "Advanced. For each repository.", true
+		return "Advanced. For each repository.", true
 	case levels.RecoveryChecks:
-		return "Most checks a month", "Advanced. For each model key. When it is reached, rules only are used.", true
+		return "Advanced. For each model key. When it is reached, rules only are used.", true
 	}
-	return "", "", false
+	return "", false
 }
 
 // "Apply suggestions" on Rules (docs/design/learning/README.md, "What a
@@ -160,13 +160,8 @@ var learnChoices = []choice{
 // learnNeverText is what a trial never touches, in one sentence.
 const learnNeverText = "Mergepace never tries merge rules, approvals, required checks, permissions, budgets or the reviewers' text."
 
-// learnRowTitle is the question's title and hint.
-func learnRowTitle(s levels.Setting) (title, hint string, ok bool) {
-	if s != levels.SuggestionsApply {
-		return "", "", false
-	}
-	return "Apply suggestions", "What Mergepace does with the changes it suggests. " + learnNeverText, true
-}
+// learnHint is the question's hint.
+const learnHint = "What Mergepace does with the changes it suggests. " + learnNeverText
 
 // learnChoiceTitle is a choice's title, "Ask me" for one it doesn't know.
 func learnChoiceTitle(v any) string {

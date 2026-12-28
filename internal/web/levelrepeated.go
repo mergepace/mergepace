@@ -322,7 +322,7 @@ func (s *Server) levelRepeatedPost(ctx context.Context, w http.ResponseWriter, r
 		problem(http.StatusForbidden, "Nothing was moved. "+ed.Why)
 		return
 	case grant:
-		problem(http.StatusForbidden, "Nothing was moved: moving rules for agents needs "+codeHostRoleWho(c)+".")
+		problem(http.StatusForbidden, "Nothing was moved: moving house rules needs "+codeHostRoleWho(c)+".")
 		return
 	}
 	act := r.PostFormValue("act")

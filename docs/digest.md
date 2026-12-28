@@ -71,7 +71,7 @@ Report's **This week in one line**.
   it on that repository's Report for 7 days (see
   [Read the Report](guide/how-to/read-the-report.md)).
 - It is on with the digest. To turn it off, set **Weekly summary** to **off**
-  on the **Daily digest** card (option `weekly_summary`: `on` or `off`).
+  on the card **A daily message to a chat tool** (option `weekly_summary`: `on` or `off`).
 - A Monday digest is sent even when the day was quiet, as long as the week
   has numbers.
 - In the JSON it is the `week` object (`numbers`, `suggestions`, `note`), only
@@ -79,8 +79,8 @@ Report's **This week in one line**.
 
 ## See it
 
-- **One repository:** `/r/<owner>/<name>/digest`, or **See the digest now**
-  on the repository's **Daily digest** card (see "Have it sent").
+- **One repository:** `/r/<owner>/<name>/digest`, or **See what it would say now**
+  on the repository's card **A daily message to a chat tool** (see "Have it sent").
 - **All your repositories:** **Your digest**, folded under **What reaches you** in **Settings**, or
   `/account/digest` (up to 20).
 - **As JSON:** `GET /api/v1/digest?repo=<owner>/<name>` (see "API" below).

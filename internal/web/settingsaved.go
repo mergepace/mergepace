@@ -197,14 +197,9 @@ func settingLooser(d levels.Def, was, now any) (looser bool) {
 	return levels.LooserThan(d.Setting, empty(was), empty(now))
 }
 
-// settingName is a setting's name on a What happened line: the merge rules
-// read as "who may merge", the rest by their name on the pages.
-func settingName(d levels.Def) string {
-	if d.Setting == levels.Merge {
-		return "who may merge"
-	}
-	return d.Name
-}
+// settingName is a setting's name on a What happened line: its one name, as
+// its panel, the history and a workspace's page say it.
+func settingName(d levels.Def) string { return d.Name }
 
 // settingWords is a setting's value in words for a What happened line:
 // counts with their thousands marked ("1,000"), and the units the pages
@@ -259,7 +254,7 @@ func onOffWords(on bool) string {
 }
 
 // settingChangeText is moves on one line: "Agent starts a day: 200 →
-// 1,000; who may merge: Only people approve → Careful". A
+// 1,000; How careful: Only people approve → Careful". A
 // move whose words are the same before and after (rules edited within
 // "Your own rules") says what it is now; "other settings" just changed.
 func settingChangeText(moves []settingMove) string {

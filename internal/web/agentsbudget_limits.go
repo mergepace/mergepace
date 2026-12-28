@@ -81,7 +81,7 @@ var limitDefs = []limitDef{
 		Looser: func(from, to int) string {
 			return fmt.Sprintf("Looser: up to %d improver starts a day, instead of %d.", to, from)
 		}},
-	{Key: limitClaim, Name: "How long a task is held", Min: settings.MinClaimMinutes, Max: settings.MaxClaimMinutes,
+	{Key: limitClaim, Name: "Take a task back after", Min: settings.MinClaimMinutes, Max: settings.MaxClaimMinutes,
 		Unit: func(n int) string { return strconv.Itoa(n) + " minutes without news" },
 		Looser: func(from, to int) string {
 			return fmt.Sprintf("Looser: a quiet agent keeps its task %d minutes, instead of %d.", to, from)
@@ -98,13 +98,13 @@ var limitDefs = []limitDef{
 		Looser: func(from, to int) string {
 			return fmt.Sprintf("Looser: up to %s open, instead of %d.", plural(to, "task", "tasks"), from)
 		}},
-	{Key: limitWaiting, Name: "Most waiting workers", Min: settings.MinMaxWaiting, Max: settings.MaxMaxWaiting, Level: levels.MaxWaiting,
+	{Key: limitWaiting, Name: "Most agents waiting", Min: settings.MinMaxWaiting, Max: settings.MaxMaxWaiting, Level: levels.MaxWaiting,
 		Hint: "How many workers may wait for this repository's work at once.",
 		Unit: func(n int) string { return plural(n, "worker", "workers") },
 		Looser: func(from, to int) string {
 			return fmt.Sprintf("Looser: up to %s waiting, instead of %d.", plural(to, "worker", "workers"), from)
 		}},
-	{Key: limitFolder, Name: "Most open pull requests per folder", Min: settings.MinMaxOpenPerFolder, Max: settings.MaxMaxOpenPerFolder, Level: levels.MaxOpenPerFolder,
+	{Key: limitFolder, Name: "Open changes per folder", Min: settings.MinMaxOpenPerFolder, Max: settings.MaxMaxOpenPerFolder, Level: levels.MaxOpenPerFolder,
 		Hint: folderLimitHint,
 		Unit: func(n int) string { return plural(n, "pull request", "pull requests") },
 		Looser: func(from, to int) string {

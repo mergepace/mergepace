@@ -77,10 +77,10 @@ func orgAuditLines() []store.AuditLine {
 	merge, _ := levels.Lookup(levels.Merge)
 	return []store.AuditLine{
 		{AuditEntry: store.AuditEntry{ID: 4, At: auditAt, By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project deleted",
-			Summary: "Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: rules for agents: 1 rule no longer sent: Keep it quiet."},
+			Summary: "Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: house rules: 1 rule no longer sent: Keep it quiet."},
 			Also: []levels.Ref{{Kind: levels.Group, ID: apiProjectID, Name: "Mobile app"}}},
 		{AuditEntry: store.AuditEntry{ID: 3, At: auditAt.Add(-time.Hour), By: store.Who{ID: "8", Login: "bob"}, Level: apiOrg, What: "repository moved",
-			Summary: "Moving acme/app from group Mobile app to group Client X changes: Looser: usage budgets: the budget of 900 a day is removed."},
+			Summary: "Moving acme/app from group Mobile app to group Client X changes: Looser: “Budget”: the budget of 900 a day is removed."},
 			Also: []levels.Ref{{Kind: levels.Repo, ID: "github.com:9", Name: "acme/app"}}},
 		{AuditEntry: store.AuditEntry{ID: 2, At: auditAt.Add(-2 * time.Hour), By: store.Who{ID: "8", Login: "bob"}, Level: apiOrg, What: "repository moved",
 			Summary: "Moving acme/secret from group Mobile app to group Client X changes: Nothing gets looser."},
@@ -100,7 +100,7 @@ func TestLevelAuditFold(t *testing.T) {
 	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	wantIn(t, "admin", fold, "Everything changed here", "alice · ", "bob · ", "Mergepace · ", `datetime="2026-11-20T14:02:00Z"`,
-		"Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: rules for agents",
+		"Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: house rules",
 		"Moving acme/secret from group Mobile app", "Looser: repository acme/secret applies again")
 	wantNotIn(t, "admin", fold, "Show older", "shortened", "Restore")
 	if !strings.Contains(page[strings.Index(page, "Recent changes"):], `id="audit"`) {
@@ -117,7 +117,7 @@ func TestLevelAuditFold(t *testing.T) {
 	_, page = o.get(auditPage)
 	fold = auditFold(t, page)
 	wantIn(t, "member", fold, "Deleted group Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
-		"Merge rules: locked by the workspace.", "alice · ", "bob · ",
+		"How careful: locked by the workspace.", "alice · ", "bob · ",
 		"Some entries are shortened here: the admins of workspace acme see each one in full.")
 	wantNotIn(t, "member", fold, "acme/secret", "Keep it quiet", "900", "Looser:")
 }

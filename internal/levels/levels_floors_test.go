@@ -94,7 +94,7 @@ func TestFloorsRecordedForListsAndMergeRules(t *testing.T) {
 	}
 }
 
-// One pull request at a time: the nearest level's list wins while open, a
+// One change at a time: the nearest level's list wins while open, a
 // lock keeps the list above, and a list that can't be used is refused at
 // any level (fail closed), never dropped for a shorter one from above.
 func TestOneAtATimeLevels(t *testing.T) {

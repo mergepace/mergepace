@@ -34,7 +34,7 @@ func rulesConfirm(t *testing.T, page string) string {
 	return m[1]
 }
 
-// levelRulesForm is a save of Rules for agents at a level's version v, with
+// levelRulesForm is a save of House rules at a level's version v, with
 // kv's fields.
 func levelRulesForm(v string, kv ...string) url.Values {
 	return form(append([]string{"setting", "agent_rules", "action", "save", "v", v}, kv...)...)
@@ -244,7 +244,7 @@ func TestLevelAgentRulesGrantAlone(t *testing.T) {
 	wantIn(t, "grant", fold, "From the workspace (not shown)", "Only an owner of acme on GitHub can change these.")
 	wantNotIn(t, "grant", fold, "Org secret rule", "Org text.", "<form")
 	code, page = ps.page("cat", http.MethodPost, "/w/acme/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x"))
-	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing rules for agents needs an owner of acme on GitHub.") {
+	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing house rules needs an owner of acme on GitHub.") {
 		t.Errorf("cat's save: %d\n%s", code, page)
 	}
 	if code, out := ps.call("owner", http.MethodGet, "/api/v1/levels/settings/agent_rules?"+peopleOrg, ""); code != http.StatusOK || !strings.Contains(fmt.Sprint(out), "Org secret rule") || strings.Contains(fmt.Sprint(out), "Sneaky") {
@@ -263,7 +263,7 @@ func TestLevelAgentRulesLockQuestion(t *testing.T) {
 	o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}})
 	_, page = o.get(agentRulesPanel)
 	wantIn(t, "lock question", agentRulesFold(t, page), `id="agent-rules-lock"`, `name="act" value="lock"`,
-		"Can repositories in acme add their own rules for agents?", belowAnything, belowLocked, "Save the lock")
+		"Can repositories in acme add their own house rules?", belowAnything, belowLocked, "Save the lock")
 
 	f := form("setting", "agent_rules", "act", "lock", "lock", "locked", "v", "1")
 	code, page := o.post("/w/acme/rules", f)

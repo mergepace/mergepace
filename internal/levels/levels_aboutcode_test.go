@@ -8,7 +8,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-// What agents know about your code passes down the levels: nearest wins, a
+// What Mergepace worked out passes down the levels: nearest wins, a
 // lock stops changes below, a floor of off wins over on, and a value
 // Mergepace can't read counts as off.
 func TestAboutCodeLevels(t *testing.T) {
@@ -82,7 +82,7 @@ func TestAboutCodePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(p.Lines, "What agents know about your code: was on, now off.") {
+	if !slices.Contains(p.Lines, "What Mergepace worked out: was on, now off.") {
 		t.Fatalf("turning it off, in words:\n%s", strings.Join(p.Lines, "\n"))
 	}
 }

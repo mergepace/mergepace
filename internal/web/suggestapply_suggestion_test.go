@@ -50,7 +50,7 @@ func TestSuggestionsApplied(t *testing.T) {
 		t.Fatalf("setting_changed: %+v, want 2", evs)
 	}
 	for _, c := range []struct{ by, change string }{
-		{"Mergepace (suggestion file_clash)", "One pull request at a time: none → internal/web/server.go; because File: internal/web/server.go, Most pull requests at once: 4"},
+		{"Mergepace (suggestion file_clash)", "One change at a time: none → internal/web/server.go; because File: internal/web/server.go, Most pull requests at once: 4"},
 		{"Mergepace (suggestion waits_on_task)", "Handed out first: none → #44; because #45: 2 h, #46: 1 h, #47: 1 h"},
 	} {
 		i := slices.IndexFunc(evs, func(e events.Event) bool { return e.Agent == c.by })

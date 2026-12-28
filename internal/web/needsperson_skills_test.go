@@ -188,7 +188,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	}
 	// The item's Remove fold ends agentRulesFold's cut, so the page is
 	// read whole from here.
-	wantIn(t, "added", page, "Skills waiting for you", "Skill debugging added for builders by octo", `value="skill_keep"`, "Looser: references:", "Skill debugging · for builders")
+	wantIn(t, "added", page, "Skills waiting for you", "Skill debugging added for builders by octo", `value="skill_keep"`, "Looser: documents and skills:", "Skill debugging · for builders")
 
 	code, page = o.post("/w/acme/rules", skillPost(t, page, skillKeepAction))
 	open, decided := db.reviews()
@@ -283,7 +283,7 @@ func TestLevelSkillGrantAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, page := ps.page("cat", http.MethodPost, "/w/acme/rules", form("setting", "agent_rules", "action", skillKeepAction, "skill", "1"))
-	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing rules for agents needs an owner of acme on GitHub.") {
+	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing house rules needs an owner of acme on GitHub.") {
 		t.Errorf("cat's keep: %d\n%s", code, page)
 	}
 	if open, decided := db.reviews(); len(open) != 1 || len(decided) != 0 {

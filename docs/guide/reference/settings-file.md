@@ -351,7 +351,7 @@ refuses the same with what to do next.
 
 What Mergepace does when work gets stuck: see
 [How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md). Mergepace first
-tries its own rules; after **Recover after**, it works out the cause and
+tries its own rules; after the time under **Stuck means**, it works out the cause and
 tells you, or does one safe action and then tells you.
 
 | Key | Type | Default | What it does |

@@ -44,13 +44,13 @@ type LevelBudget struct {
 
 // usageDefs are the usage settings, added to defs after the others.
 var usageDefs = withWhy([]Def{
-	{Setting: UsageBudgets, Name: "Usage budgets", Today: "none: new",
+	{Setting: UsageBudgets, Name: "Budget", Today: "none: new",
 		allowed:     "a list of usage budgets, each with an amount and a period",
 		StricterWay: "budgets add up: repositories can add budgets but not remove those above",
 		zero:        settings.Budgets(nil), refuse: true, sum: true,
 		ok:     func(v any) bool { return v.(settings.Budgets).Validate() == nil },
 		strict: func(v any) error { return v.(settings.Budgets).Validate() }},
-	{Setting: RunMinutes, Name: "Most minutes per run", Today: "none: new",
+	{Setting: RunMinutes, Name: "Longest run", Today: "none: new",
 		allowed:     fmt.Sprintf("a whole number of minutes from %d to %d", settings.MinRunMinutes, settings.MaxRunMinutes),
 		StricterWay: "fewer: repositories can only lower it", zero: 0,
 		ok: func(v any) bool {
@@ -59,15 +59,15 @@ var usageDefs = withWhy([]Def{
 		},
 		fix:     func(any) any { return settings.MinRunMinutes },
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }, unsetFloor: settings.DefaultRunMinutes},
-	{Setting: RunUsage, Name: "Most usage per run", Today: "none: new",
+	{Setting: RunUsage, Name: "Most tokens in one run", Today: "none: new",
 		allowed:     "the most usage for each role, as numbers",
 		StricterWay: "less for each role: repositories can only lower it", zero: settings.RunUsage(nil), refuse: true,
 		ok:      func(v any) bool { return v.(settings.RunUsage).Validate() == nil },
 		combine: func(floor, v any) any { return lowerRunUsage(floor.(settings.RunUsage), v.(settings.RunUsage)) }},
-	fewerDef(RunReviews, "Most reviews per run", settings.MaxRunReviews, settings.DefaultRunReviews),
-	fewerDef(RunTasks, "Most tasks per run", settings.MaxRunTasks, settings.DefaultRunTasks),
-	fewerDef(ReviewRounds, "Most review rounds", settings.MaxReviewRounds, settings.DefaultReviewRounds),
-	{Setting: QuietHours, Name: "Quiet hours", Today: "none: new",
+	fewerDef(RunReviews, "Reviews in one run", settings.MaxRunReviews, settings.DefaultRunReviews),
+	fewerDef(RunTasks, "Tasks in one run", settings.MaxRunTasks, settings.DefaultRunTasks),
+	fewerDef(ReviewRounds, "Review rounds", settings.MaxReviewRounds, settings.DefaultReviewRounds),
+	{Setting: QuietHours, Name: "Hours", Today: "none: new",
 		allowed:     "the hours of each weekday when no agents start",
 		StricterWay: "more hours: repositories can only add", zero: settings.QuietHours(nil), refuse: true,
 		ok:         func(v any) bool { return v.(settings.QuietHours).Validate() == nil },
@@ -83,7 +83,7 @@ var usageDefs = withWhy([]Def{
 			b.HoldBig = b.HoldBig || f.HoldBig
 			return b
 		}},
-	{Setting: PlanLimit, Name: "Plan limits", Today: "none: new",
+	{Setting: PlanLimit, Name: "Your AI plan limit", Today: "none: new",
 		allowed:     "a percent from 1 to 100, and whether it holds all work",
 		StricterWay: "a lower percent, and holding all once a level holds all", zero: settings.PlanLimit{}, refuse: true,
 		unsetFloor: settings.PlanLimit{Percent: settings.DefaultPlanLimitPercent},
@@ -94,7 +94,7 @@ var usageDefs = withWhy([]Def{
 			p.HoldsAll = p.HoldsAll || f.HoldsAll
 			return p
 		}},
-	{Setting: UseLeftover, Name: "Use what's left before the reset", Today: "none: new",
+	{Setting: UseLeftover, Name: "Use what is left before the reset", Today: "none: new",
 		allowed:     "true or false",
 		StricterWay: "off: repositories can only turn it off", zero: false,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }, unsetFloor: false},
@@ -104,9 +104,9 @@ var usageDefs = withWhy([]Def{
 		return inRange(v.(int), settings.MinRunMinutes, settings.MaxRunMinutes, "Most minutes per run")
 	},
 	RunUsage:     func(v any) error { return v.(settings.RunUsage).Validate() },
-	RunReviews:   func(v any) error { return inRange(v.(int), 1, settings.MaxRunReviews, "Most reviews per run") },
-	RunTasks:     func(v any) error { return inRange(v.(int), 1, settings.MaxRunTasks, "Most tasks per run") },
-	ReviewRounds: func(v any) error { return inRange(v.(int), 1, settings.MaxReviewRounds, "Most review rounds") },
+	RunReviews:   func(v any) error { return inRange(v.(int), 1, settings.MaxRunReviews, "Reviews in one run") },
+	RunTasks:     func(v any) error { return inRange(v.(int), 1, settings.MaxRunTasks, "Tasks in one run") },
+	ReviewRounds: func(v any) error { return inRange(v.(int), 1, settings.MaxReviewRounds, "Review rounds") },
 	QuietHours:   func(v any) error { return v.(settings.QuietHours).Validate() },
 	BiggestTask:  func(v any) error { return v.(settings.BiggestTask).Validate() },
 	PlanLimit:    func(v any) error { return v.(settings.PlanLimit).Validate() },

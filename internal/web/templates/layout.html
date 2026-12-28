@@ -50,9 +50,9 @@
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab (not .Elsewhere)}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
-  {{$inMenu := and .Head.Who .Repo .Tab}}
-  {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
-  {{with .Head.Report}}<a class="help-link{{if $.Head.Who}} wide-only{{end}}" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
+  {{$inMenu := .Head.Who}}{{/* signed in, they are in the account menu on every page */}}
+  {{if not $inMenu}}<a class="help-link" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
+  {{with .Head.Report}}<a class="help-link" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
   <a class="help-link settings-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
   {{if .Head.Who}}
   <div class="menu-wrap">
@@ -65,8 +65,8 @@
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
-        <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
-        {{with .Head.Report}}<li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
+        <li role="none"><a role="menuitem" href="{{.Help}}">Help</a></li>
+        {{with .Head.Report}}<li role="none"><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
         <li role="none"><a role="menuitem" href="/docs/whats-new">What's new</a></li>
         <li role="none"><form method="post" action="/logout"><button type="submit" role="menuitem" class="menu-item">Sign out</button></form></li>
       </ul>

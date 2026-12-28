@@ -75,7 +75,7 @@ var placeFeatures = []Feature{
 	{ID: "delme", Name: "Delete your account", Line: "Asks first, and lists what goes.", Page: Settings, Section: "You",
 		Words: w("delete my account close erase remove gdpr privacy personal"), Routes: post("/account/delete"), Final: true, Confirm: "account",
 		About: "Your sign-ins, keys and connections go. Workspaces you own need another owner first."},
-	{ID: "changes", Name: "What changed here", Line: "Every setting that changed, who did it, and Undo.", Page: Settings, Section: ThisRepository,
+	{ID: "changes", Name: "What changed here", Line: "Settings, rules, documents and decisions: who changed them, and Undo.", Page: Settings, Section: ThisRepository,
 		Words: w("recent changes history restore who changed see undo change setting audit put back yesterday previous last thing log when turned switched settings activity edited revert"), Routes: r("rules/undo")},
 	{ID: "setup", Name: "Setup", Line: "What is done, and what is left.", Page: Settings, Section: ThisRepository,
 		Words: w("setup set up checklist install {host} app steps missing files getting started start begin configure onboarding new first wizard ready"), Routes: r("setup/{action}", "setup-suggest")},

@@ -9,8 +9,8 @@ button to press. This page is where you choose how.
 
 1. **Rules.** Mergepace's own rules name what is stuck and try their usual
    fix. Always on, free.
-2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
-   asks a helper what is wrong and what to do first, checks the answer
+2. **Recovery.** If work is stuck for longer than **Stuck means** says,
+   Mergepace asks a helper what is wrong and what to do first, checks the answer
    against its own facts, and then tells you or does one safe step, as your
    mode says. Every stuck item counts, from when it got stuck:
    main failing, a pull request waiting for a review, a quiet claim, and the

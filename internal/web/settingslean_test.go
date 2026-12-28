@@ -135,7 +135,7 @@ func TestChangesPanelUndo(t *testing.T) {
 		site, app, h, hl, c := restoreSite(t, tc.saves...)
 		_, page := get(t, c, site+"/settings?repo=acme/app&open=changes")
 		tokens := panelUndoRe.FindAllStringSubmatch(panelOf(page), -1)
-		if len(tokens) != 1 || !strings.Contains(panelOf(page), "Merges per hour") {
+		if len(tokens) != 1 || !strings.Contains(panelOf(page), "Merges an hour") {
 			t.Fatalf("want one Undo, on the newest change of a setting: %v\n%s", tokens, panelOf(page))
 		}
 		form := url.Values{"undo": {html.UnescapeString(tokens[0][1])}}

@@ -1176,7 +1176,7 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 			problem(http.StatusServiceUnavailable, p)
 			return
 		}
-		problem(http.StatusForbidden, "Nothing was saved: only the repository's admins can change rules for agents.")
+		problem(http.StatusForbidden, "Nothing was saved: only the repository's admins can change house rules.")
 		return
 	}
 	if !s.settingsReady() {

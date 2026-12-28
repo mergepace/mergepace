@@ -152,7 +152,8 @@ func TestFindOldNames(t *testing.T) {
 
 func TestFindNothing(t *testing.T) {
 	t.Parallel()
-	for _, q := range []string{"", "  ", "xyzzy", "the", "?!", "how do I", strings.Repeat("qzx ", 5000)} {
+	for _, q := range []string{"", "  ", "xyzzy", "the", "?!", "how do I", strings.Repeat("qzx ", 5000),
+		"xyzzy plugh nothing", "weather in paris tomorrow", "lorem ipsum dolor sit amet", "best pizza near me"} {
 		if got := names.Find(q, nil); len(got) != 0 {
 			t.Errorf("%.20q finds %s, want nothing", q, got[0].ID)
 		}

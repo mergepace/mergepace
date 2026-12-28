@@ -130,7 +130,7 @@ func TestLevelsAPIRefusedUnderLock(t *testing.T) {
 	fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}, Lock: levels.Stricter})
 	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 5}, 0), signedIn)
 	problemOK(t, "looser agents", code, out, hd, http.StatusConflict,
-		"This repository may only make agents at the same time stricter (from the workspace): the most can only go down. Pick a stricter value.")
+		"This repository may only make agents at once stricter (from the workspace): the most can only go down. Pick a stricter value.")
 	if code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 1}, 0), signedIn); code != http.StatusOK {
 		t.Fatalf("stricter agents: %d %v", code, out)
 	}
@@ -222,7 +222,7 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 		t.Errorf("hand-written: want lines that may be looser under the floor and lines looser than before, got %v", l)
 	}
 	saves := fl.savesMade()
-	if sum := saves[len(saves)-1].changes[0].Summary; !strings.HasPrefix(sum, "Merge rules: changed for repository acme/app. Looser: ") || !strings.Contains(sum, "(may be looser).") {
+	if sum := saves[len(saves)-1].changes[0].Summary; !strings.HasPrefix(sum, "How careful: changed for repository acme/app. Looser: ") || !strings.Contains(sum, "(may be looser).") {
 		t.Errorf("summary for history and the audit log: %q", sum)
 	}
 }
@@ -483,7 +483,7 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		}
 	}
 
-	// Merge rules: stricter answers to the three questions are saved;
+	// How careful: stricter answers to the three questions are saved;
 	// hand-written rules can't be compared exactly.
 	if code, out := grantPut(t, ps, "owner", org, levels.Merge, answersRules(mergerule.MergeOnlyDocs)); code != http.StatusOK {
 		t.Fatalf("owner sets merge rules: %d %v", code, out)

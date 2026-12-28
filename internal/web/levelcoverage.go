@@ -107,7 +107,7 @@ func (s *Server) levelCoverage(ctx context.Context, r *http.Request, v *levelPag
 		}
 	}
 	own, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
-	line := "Rules for agents: "
+	line := "House rules: "
 	if len(own) == 0 {
 		line += "none set here. "
 	}
