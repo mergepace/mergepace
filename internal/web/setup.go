@@ -607,7 +607,7 @@ func (s *Server) plannerSuggested(ctx context.Context, repo string) bool {
 	if !ok || cfg.PlannerLevel() != config.PlannerOff || strings.TrimSpace(cfg.Tasks.QuestionLabel) == "" {
 		return false
 	}
-	list, _ := questionsOf(s.Router).Waiting(ctx, repo)
+	list, _ := questionsOf(s).Waiting(ctx, repo)
 	now := s.Now()
 	return slices.ContainsFunc(list, func(q route.Question) bool { return now.Sub(q.At) > plannerSuggestAfter })
 }

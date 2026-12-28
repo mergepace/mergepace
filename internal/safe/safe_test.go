@@ -128,3 +128,41 @@ func TestSetLogIsSafeWhileGuardsRun(t *testing.T) {
 		t.Fatalf("panic not logged to the set logger: %q", logs.String())
 	}
 }
+
+// Fresh gives a test an empty guard without waits, while steps of another
+// test still run on it, and back gives the guard what it had (#1534).
+func TestFreshWhileStepsRun(t *testing.T) {
+	t.Parallel()
+	waits := 0
+	g := &Guard{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sleep: func(context.Context, time.Duration) { waits++ }}
+	g.Step(context.Background(), "before", func() { panic("boom") })
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				g.Step(context.Background(), "another test's", func() {})
+			}
+		}
+	}()
+	back := g.Fresh()
+	if jobs := g.Jobs(); len(jobs) != 0 {
+		t.Errorf("a fresh guard remembers %v", jobs)
+	}
+	g.Step(context.Background(), "during", func() { panic("boom") })
+	if waits != 1 {
+		t.Errorf("%d waits, want only the one before Fresh", waits)
+	}
+	if n := g.Failures(); n != 1 {
+		t.Errorf("%d failures, want the one since Fresh", n)
+	}
+	back()
+	close(stop)
+	<-done
+	if jobs := g.Jobs(); len(jobs) != 1 || jobs[0].Name != "before" {
+		t.Errorf("after back: %v, want what it held before", jobs)
+	}
+}

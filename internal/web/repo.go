@@ -3110,7 +3110,7 @@ func (s *Server) settledQuestions(ctx context.Context, repo string) map[string]b
 	if s.Router == nil {
 		return out
 	}
-	list, _ := questionsOf(s.Router).Asked(ctx, repo)
+	list, _ := questionsOf(s).Asked(ctx, repo)
 	for _, q := range list {
 		if q.Settled {
 			out[q.Ref] = true

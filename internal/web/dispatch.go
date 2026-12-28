@@ -1224,7 +1224,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		plannerChanges(&f, append(s.Events.KeptLonger(repo), evs...), s.Now())
 	}
 	if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerQuestions) && !f.MainRed {
-		list, unread := questionsOf(s.Router).Waiting(ctx, repo)
+		list, unread := questionsOf(s).Waiting(ctx, repo)
 		for _, q := range list {
 			f.Questions = append(f.Questions, dispatch.PlannerQuestion{Ref: q.Ref, At: q.At})
 		}
@@ -1233,7 +1233,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// account with write access added, and the plan starts made since
 		// the oldest was added, so each label is planned once.
 		if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerQuestionsAndPlans) {
-			plans, unread := questionsOf(s.Router).Plans(ctx, repo)
+			plans, unread := questionsOf(s).Plans(ctx, repo)
 			for _, p := range plans {
 				f.Plans = append(f.Plans, dispatch.PlannerQuestion{Ref: p.Ref, At: p.At})
 			}
@@ -1255,7 +1255,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			// account with write access added, and the idea starts made
 			// since the oldest was added, so each idea gets one.
 			if f.IdeasLevel == config.IdeasDecide {
-				ideas, unread := questionsOf(s.Router).Ideas(ctx, repo)
+				ideas, unread := questionsOf(s).Ideas(ctx, repo)
 				for _, p := range ideas {
 					f.Ideas = append(f.Ideas, dispatch.PlannerQuestion{Ref: p.Ref, At: p.At})
 				}
