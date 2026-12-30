@@ -411,7 +411,7 @@ func TestForgetCarriesWithoutDatabase(t *testing.T) {
 // didn't record its base never stands in.
 func TestNewestOf(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	now := time.Now().UTC() // approvals in memory are aged by the real clock
 	ok := func(sha string, ago time.Duration, base string) Approval {
 		return Approval{SHA: sha, Agent: "rev/r1", MakerID: 7, At: now.Add(-ago), Base: base}
 	}

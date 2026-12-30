@@ -428,6 +428,31 @@ func (s *Server) openRevert(ctx context.Context, host codehost.Host, rv codehost
 	return c.Number, nil
 }
 
+// ownUndo says whether pull request pr of repo is the revert Mergepace itself
+// opened to undo a merge, by a person's press or after main broke: the event
+// recorded when it opened names it. A title or text that only looks like one
+// never counts, nor an older repository's event under the same name: while it
+// isn't known since when this repository exists, the answer is no.
+func (s *Server) ownUndo(ctx context.Context, repo string, pr int) bool {
+	if pr <= 0 {
+		return false
+	}
+	want := strconv.Itoa(pr)
+	var undone []events.Event
+	for _, list := range [][]events.Event{s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)} {
+		for _, e := range list {
+			if (e.Kind == events.MergeUndone || e.Kind == events.AutoReverted) && e.Detail == want {
+				undone = append(undone, e)
+			}
+		}
+	}
+	if len(undone) == 0 {
+		return false
+	}
+	since, known := ownHistory(ctx, s, repo)
+	return known && len(events.Since(undone, since)) > 0
+}
+
 // undoTitle is the revert's title: "Revert #N: <title>" in the host's words, or "Revert #N"
 // when the merged pull request's title can't be read.
 func (s *Server) undoTitle(ctx context.Context, repo string, n int, words codehost.Nouns) string {

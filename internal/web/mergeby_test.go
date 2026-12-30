@@ -189,3 +189,54 @@ func TestMergeAllowedOwnGates(t *testing.T) {
 		t.Fatalf("allowed: %v", got)
 	}
 }
+
+// The revert Mergepace itself opened to undo a merge names no task, and merges
+// once the rules allow it like any change. Only Mergepace's own record of
+// opening it counts, never a title, a label or an older repository's record
+// (#1616).
+func TestMergesItsOwnUndo(t *testing.T) {
+	t.Parallel()
+	undid := func(kind, revert string, ago time.Duration) func(*testing.T, *Server, *prHost) {
+		return func(_ *testing.T, app *Server, _ *prHost) {
+			app.Events.Add(events.Event{At: app.Now().Add(-ago), Repo: "acme/app", Kind: kind, PR: 41, Detail: revert})
+		}
+	}
+	and := func(set func(h *prHost)) func(*testing.T, *Server, *prHost) {
+		return func(t *testing.T, app *Server, h *prHost) {
+			undid(events.MergeUndone, "42", time.Hour)(t, app, h)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			set(h)
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(*testing.T, *Server, *prHost)
+		merges bool
+	}{
+		"a person pressed Undo":     {undid(events.MergeUndone, "42", time.Hour), true},
+		"Mergepace undid it itself": {undid(events.AutoReverted, "42", time.Hour), true},
+		"only looks like one":       {func(*testing.T, *Server, *prHost) {}, false},
+		"another one's record":      {undid(events.MergeUndone, "43", time.Hour), false},
+		"an older repository's record": {func(t *testing.T, app *Server, h *prHost) {
+			app.RepoIDs = createdAt(t, app.Now().Add(-time.Minute))
+			undid(events.MergeUndone, "42", time.Hour)(t, app, h)
+		}, false},
+		"tests failing": {and(func(h *prHost) { h.ci = "failure" }), false},
+		"no review yet": {and(func(h *prHost) { h.comments = `[]` }), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app, h := landSite(t, "")
+			app.Settings.Base.Merging.LandLabel = ""
+			h.mu.Lock()
+			h.ref, h.labels = "revert-41-main", []string{undoLabel}
+			h.mu.Unlock()
+			tc.change(t, app, h)
+			app.runCheck(context.Background(), "acme/app", 42, 0)
+			if got := len(merges(h)) == 1; got != tc.merges {
+				ans, _, _ := app.keptDecision("acme/app", 42)
+				t.Errorf("merged %v, want %v (%s %s)", got, tc.merges, ans.Why, ans.mergeHeld)
+			}
+		})
+	}
+}

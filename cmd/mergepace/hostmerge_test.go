@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostconnect"
@@ -27,6 +28,18 @@ import (
 type aloneThere struct{ otherHost }
 
 func (aloneThere) Writers(context.Context, string) ([]string, error) { return []string{"ana"}, nil }
+
+// createdThen is aloneThere that says when its repositories were created.
+type createdThen struct {
+	aloneThere
+	at time.Time
+}
+
+func (h createdThen) Repo(ctx context.Context, path string) (codehost.Repo, error) {
+	r, err := h.aloneThere.Repo(ctx, path)
+	r.Created = h.at
+	return r, err
+}
 
 // The whole server decides whether a change of a connected repository may
 // merge, from the repository's own host: GitHub here knows no repository.
@@ -154,7 +167,7 @@ func TestMergingOnAnotherHost(t *testing.T) {
 	fake.AddRepo("70", "acme/web")
 	fake.AddRun("70", codehost.Run{Branch: "main", SHA: strings.Repeat("a", 40), Status: codehost.RunFinished, Result: codehost.RunPassed, Created: clock.Now()})
 	repos := p.App.MoreSignIns.Repos
-	repos.Hosts["gitlab.com"] = aloneThere{otherHost{fake, repos.Token("gitlab.com")}}
+	repos.Hosts["gitlab.com"] = createdThen{aloneThere{otherHost{fake, repos.Token("gitlab.com")}}, clock.Now().Add(-24 * time.Hour)}
 	for i := range p.App.MoreSignIns.Hooks.Hosts { // the job that looks at the webhooks must not call the real one
 		p.App.MoreSignIns.Hooks.Hosts[i].Open = func(string) (hosthooks.Hooks, error) { return nil, errors.New("not here") }
 	}
@@ -228,6 +241,10 @@ func TestMergingOnAnotherHost(t *testing.T) {
 	if c, _ := now(6); c.State != codehost.ChangeOpen {
 		t.Error("a change that isn't the agents' work was merged")
 	}
+	// Mergepace's own undo of a merge names no task, and merges too (#1616).
+	p.App.Events.Add(events.Event{At: clock.Now(), Repo: repo, Kind: events.MergeUndone, PR: 5, Detail: "6"})
+	event(6)
+	ticksUntil(t, p, clock, "the undo Mergepace opened is merged", func() bool { c, _ := now(6); return c.State == codehost.ChangeMerged })
 	close(asked)
 	for path := range asked {
 		t.Errorf("GitHub was asked for %s", path)
