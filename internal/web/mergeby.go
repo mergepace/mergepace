@@ -516,6 +516,8 @@ func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
 //     (the claim's maker is the pull request's author's account, #3331):
 //     a builder that claims through Mergepace and opens its pull request
 //     on a fix/... or builder-... branch from that same account; or
+//   - it is the revert Mergepace itself opened to undo a merge (ownUndo,
+//     #1616), which names no task; or
 //   - its landing label counts (ans.landLabel, #1563) and nobody took it off
 //     since the decision, whatever its task, branch or author.
 //
@@ -526,7 +528,10 @@ func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
 // "yes": the caller fails closed.
 func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) {
 	claimed, err := s.agentsClaimed(ctx, ans)
-	if claimed && err == nil || ans.landLabel == "" {
+	if claimed && err == nil || s.ownUndo(ctx, ans.Repo, ans.PR) {
+		return true, nil
+	}
+	if ans.landLabel == "" {
 		return claimed, err
 	}
 	last, found, lerr := s.lastLandLabel(ctx, ans.Repo, ans.PR, ans.landLabel)
