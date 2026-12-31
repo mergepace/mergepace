@@ -116,7 +116,8 @@ type choice struct {
 	// line is one sentence or two: why it fits, with the numbers.
 	line string
 	// files are the patterns it would start with. Empty: Mergepace found none
-	// here, so the admin names them or picks every pull request.
+	// here, so an agent is asked which, or the admin picks every pull request
+	// or a label.
 	files []string
 	// builders: only builders use it, for tasks with label ("" when the admin
 	// names it).
@@ -124,9 +125,11 @@ type choice struct {
 	label    string
 }
 
-// choices are the ready-made kinds that aren't on, the ones that fit this
-// repository first (in the design's order), then the rest, then those only
-// builders use.
+// choices are the ready-made kinds that aren't on, the ones Mergepace found
+// files for first (Security, from the risky files), then the rest in the
+// design's order, then those only builders use. Mergepace names no file
+// ending or folder for the rest (owner, 2026-12-27): one of the team's agents
+// is asked.
 func choices(on []reviewkinds.Kind, tree []string, pulls Pulls) []choice {
 	var fit, rest []choice
 	offers := reviewkinds.Offers(tree)
@@ -136,11 +139,7 @@ func choices(on []reviewkinds.Kind, tree []string, pulls Pulls) []choice {
 		}
 		i := slices.IndexFunc(offers, func(o reviewkinds.Offer) bool { return same(o.Kind.Name, k.Name) })
 		if i < 0 {
-			c := choice{name: k.Name}
-			if tree != nil {
-				c.line = "Mergepace found no files for it here."
-			}
-			rest = append(rest, c)
+			rest = append(rest, choice{name: k.Name})
 			continue
 		}
 		c := choice{name: k.Name, files: offers[i].Kind.Files, line: offers[i].Reason}

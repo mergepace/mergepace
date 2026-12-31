@@ -32,6 +32,9 @@ func TestImprovingPicksByRule(t *testing.T) {
 	if got := Improving("acme/app", "setup"); got != Setup("acme/app") {
 		t.Error("rule setup didn't give the setup text")
 	}
+	if got := Improving("acme/app", "kind_files"); got != KindFiles("acme/app") || !strings.Contains(got, "kind_files") || strings.Contains(got, "{{") {
+		t.Error("rule kind_files didn't give the kind-files text")
+	}
 	for _, rule := range []string{"improver", "", "new_work"} {
 		if got := Improving("acme/app", rule); got != Improver("acme/app") {
 			t.Errorf("rule %q didn't give the usual improver text", rule)

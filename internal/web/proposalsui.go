@@ -42,6 +42,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -55,8 +56,11 @@ import (
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/repoprompt"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // proposalFormMax bounds a post of Apply, Skip or an instructions Undo:
@@ -280,6 +284,9 @@ func proposalRowOf(p proposals.Proposal) proposalRow {
 	case proposals.KindIssue:
 		row.What = "Open an issue on " + hostName + ": “" + c.IssueTitle + "”."
 		row.Text, row.TextLabel = c.IssueBody, "The issue's text"
+	case proposals.KindFiles:
+		row.What, row.Text, row.TextLabel = kindFilesWords(c)
+		row.Apply = "Accept"
 	case proposals.KindSplit:
 		sp := &splitRow{Task: c.Task, PR: c.ClosePR, Agreed: p.Agreed()}
 		for _, t := range c.NewTasks {
@@ -288,6 +295,61 @@ func proposalRowOf(p proposals.Proposal) proposalRow {
 		row.Split = sp
 	}
 	return row
+}
+
+// kindFilesWords are what Needs you says of kind_files change c: what
+// accepting it does, and the patterns as the agent sent them (outside text,
+// shown as written), each with its number of files, then those that matched
+// nothing.
+func kindFilesWords(c proposals.Change) (what, text, label string) {
+	var b strings.Builder
+	for _, f := range c.Files {
+		fmt.Fprintf(&b, "%s · %s\n", f.Pattern, wording.Count(f.Files, "file", "files"))
+	}
+	for _, d := range c.Dropped {
+		fmt.Fprintf(&b, "%s · matched no file, left out\n", d)
+	}
+	what = fmt.Sprintf("%s reads the files of %s on the default branch. Accept turns %s on with them, or gives them to it if it is on already; nothing reads them before that.", c.KindName, wording.Count(len(c.Files), "pattern", "patterns"), c.KindName)
+	return what, strings.TrimSuffix(b.String(), "\n"), "The patterns, as the agent sent them"
+}
+
+// applyKindFiles saves the files of p, a kind_files proposal, in the
+// repository's own kinds of work (reviewkindsui.Accept) through the same
+// save as a setting's, asking "Looser:" first when files are taken away, then
+// marks p applied. A ready-made kind that is off is turned on by this press,
+// the admin's; never by the proposal itself.
+func (s *Server) applyKindFiles(ctx context.Context, r *http.Request, repo string, p proposals.Proposal) (*proposalNote, int) {
+	if !s.levelsOn(ctx) {
+		return &proposalNote{Problem: strings.Replace(proposalLevelsOff, "%s", "“Kinds of work”", 1)}, http.StatusConflict
+	}
+	db := s.levelsStore()
+	if db == nil {
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	c := &levelCall{db: db}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		s.Log.Warn("proposals: reading the repository's level", "repo", repo, "err", err)
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	own, _ := c.own.Level.Settings[levels.Kinds].Value.([]reviewkinds.Kind)
+	// The kinds in force, from the levels just read: ones that can't be
+	// worked out save nothing, so a kind set above is never missed (fail
+	// closed).
+	now, err := s.valueWith(c, mustSetting(levels.Kinds), c.own.Level.Settings[levels.Kinds].Value)
+	inForce, ok := now.([]reviewkinds.Kind)
+	if err != nil || (now != nil && !ok) {
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	above := slices.DeleteFunc(slices.Clone(inForce), func(k reviewkinds.Kind) bool {
+		return slices.ContainsFunc(own, func(o reviewkinds.Kind) bool { return strings.EqualFold(o.Name, k.Name) })
+	})
+	list, _, err := reviewkindsui.Accept(own, above, p.Change.KindName, reviewkinds.FoundPatterns(p.Change.Files))
+	if err != nil {
+		return &proposalNote{Problem: "Nothing was saved: " + err.Error()}, http.StatusConflict
+	}
+	as := p
+	as.Change = proposals.Change{Kind: proposals.KindSetting, Setting: levels.Kinds, Value: list}
+	return s.applySetting(ctx, r, repo, as)
 }
 
 // roleTold is the role's agents in words: "builders".
@@ -570,6 +632,8 @@ func (s *Server) applyProposal(w http.ResponseWriter, r *http.Request) {
 		note, code = s.applyIssue(ctx, r, repo, p)
 	case proposals.KindSplit:
 		note, code = s.applySplit(ctx, r, repo, p)
+	case proposals.KindFiles:
+		note, code = s.applyKindFiles(ctx, r, repo, p)
 	default:
 		note, code = &proposalNote{Problem: proposals.ErrNotFound.Error()}, http.StatusConflict
 	}
@@ -581,12 +645,19 @@ func (s *Server) applyProposal(w http.ResponseWriter, r *http.Request) {
 // confirmed: the person confirmed its "Looser:" lines. A proposal decided
 // meanwhile (another admin) is only logged: the change is made either way.
 func (s *Server) decided(ctx context.Context, r *http.Request, repo string, p proposals.Proposal, current any, confirmed bool) {
+	s.decidedAfter(ctx, r, repo, p, current, nil, confirmed)
+}
+
+// decidedAfter is decided with after, the setting's value in force once
+// saved (proposals.Keeper.ApplyAfter); nil for a change that isn't a
+// setting's.
+func (s *Server) decidedAfter(ctx context.Context, r *http.Request, repo string, p proposals.Proposal, current, after any, confirmed bool) {
 	if p.ID == 0 {
 		return // not a kept proposal (a helper's suggestion): its own keeper marks it
 	}
 	login, id := s.userID(r)
 	by := pagePauseBy(login)
-	if _, err := s.Proposals.Apply(ctx, strings.ToLower(repo), p.ID, by, current, confirmed); err != nil {
+	if _, err := s.Proposals.ApplyAfter(ctx, strings.ToLower(repo), p.ID, by, current, after, confirmed); err != nil {
 		s.Log.Warn("proposals: marking a proposal applied", "repo", repo, "proposal", p.ID, "err", err)
 		return
 	}
@@ -604,10 +675,12 @@ func (s *Server) addProposalEvent(repo, kind, by string, accountID int64, p prop
 }
 
 // proposalLooser is every "Looser:" line of applying p's setting change
-// over current (the value in force now): those kept with it, those of the
-// value now (as proposals.Keeper.Apply works them out), then the level
-// checks' (ck). A proposal kept as looser always has one.
-func proposalLooser(p proposals.Proposal, current any, ck []string) []string {
+// over current (the value in force now), giving after (the value in force
+// once saved, the levels above included: a repository's own kinds of work
+// add to those set above): those kept with it, those of the value now (as
+// proposals.Keeper.ApplyAfter works them out), then the level checks' (ck).
+// A proposal kept as looser always has one.
+func proposalLooser(p proposals.Proposal, current, after any, ck []string) []string {
 	var lines []string
 	add := func(ls []string) {
 		for _, l := range ls {
@@ -617,7 +690,7 @@ func proposalLooser(p proposals.Proposal, current any, ck []string) []string {
 		}
 	}
 	add(p.LooserLines)
-	add(proposals.LooserLines(p.Change.Setting, current, p.Change.Value))
+	add(proposals.LooserLines(p.Change.Setting, current, after))
 	add(ck)
 	if p.Looser && len(lines) == 0 {
 		lines = []string{"Looser: this change makes a rule looser."}
@@ -656,7 +729,14 @@ func (s *Server) applySetting(ctx context.Context, r *http.Request, repo string,
 	if err != nil {
 		current = nil
 	}
-	lines := proposalLooser(p, current, ck.allLooser())
+	// The value in force once saved: compared with current, so what is set
+	// above and stays isn't counted as taken away. One that can't be worked
+	// out saves nothing (fail closed).
+	after, err := s.valueWith(c, d, p.Change.Value)
+	if err != nil {
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	lines := proposalLooser(p, current, after, ck.allLooser())
 	// the yes button sends back a key of the lines it was shown, so a change made
 	// meanwhile that changes them asks again rather than saving what
 	// wasn't shown.
@@ -674,7 +754,7 @@ func (s *Server) applySetting(ctx context.Context, r *http.Request, repo string,
 	for _, l := range lines {
 		s.Log.Info("settings change", "repo", repo, "by", s.user(r), "change", l)
 	}
-	s.decided(ctx, r, repo, p, current, len(lines) > 0)
+	s.decidedAfter(ctx, r, repo, p, current, after, len(lines) > 0)
 	if d.Setting == levels.Merge || d.Setting == levels.AgentDetection {
 		// Which rules a pull request gets changed: decide again.
 		s.forgetMerge(repo)
