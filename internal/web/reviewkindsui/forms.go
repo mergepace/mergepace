@@ -34,8 +34,8 @@ const (
 
 // What a question of theirs answers.
 const (
-	byFiles, byEvery        = "files", "every"
-	on, off, needed, advice = "on", "off", "needed", "advice"
+	byFiles, byEvery, byAsk, byLabel = "files", "every", "ask", "label"
+	on, off, needed, advice          = "on", "off", "needed", "advice"
 )
 
 // Is reports whether panel id is one of these.
@@ -63,6 +63,9 @@ type Desk struct {
 	Version string
 	// Posted is the form that asked or was refused, shown as it was filled in.
 	Posted url.Values
+	// CanAsk: one of the team's agents can be asked which files a kind reads
+	// (the dispatcher is on and a connection takes the improver role).
+	CanAsk bool
 }
 
 // Connection is one of the team's connections: its ID, as a kind keeps it,
@@ -106,17 +109,49 @@ func (d Desk) Add(p *ui.Panel) {
 		}
 	}
 	wrong := p.Problem != ""
-	p.Groups = []ui.Choices{pick, d.calls(d.Posted.Get(callsField) == byEvery, "")}
-	switch {
-	case list[at].builders && (wrong || d.Posted.Has(labelsField)):
-		// Only the admin knows the team's label for it.
-		p.Fields = []ui.PanelField{labelsAsk(d.Posted.Get(labelsField), wrong)}
-	case len(list[at].files) == 0 && !list[at].builders || d.Posted.Has(filesField) || wrong:
-		// Mergepace found no files for the one picked: only the admin knows
-		// them.
-		p.Fields = []ui.PanelField{d.filesAsk(d.Posted.Get(filesField), wrong)}
+	p.Groups = []ui.Choices{pick}
+	if c := list[at]; c.builders {
+		if wrong || d.Posted.Has(labelsField) {
+			// Only the admin knows the team's label for it.
+			p.Fields = []ui.PanelField{labelsAsk(d.Posted.Get(labelsField), wrong)}
+		}
+	} else {
+		p.Groups = append(p.Groups, d.addCalls(c, wrong))
 	}
 	p.Save = &ui.Action{Label: "Turn on", Post: d.At.Post, Fields: hidden}
+}
+
+// addCalls is Add one's question which pull requests call c (docs/design/
+// kinds/README.md, "Which files, in any language"): the files Mergepace found
+// when it found some; else ask one of the team's agents (one run, said
+// first); every pull request; or a label. Mergepace names no files itself.
+func (d Desk) addCalls(c choice, wrong bool) ui.Choices {
+	calls := d.calls(false, "")
+	every := calls.Items[1]
+	var items []ui.Choice
+	if len(c.files) > 0 || !d.CanAsk {
+		files := d.filesAsk(strings.Join(c.files, "\n"), wrong && d.Posted.Get(callsField) == byFiles)
+		if d.Posted.Has(filesField) {
+			files.Value = d.Posted.Get(filesField)
+		}
+		calls.Other = &files
+		items = append(items, calls.Items[0])
+	}
+	if d.CanAsk {
+		items = append(items, ui.Choice{Value: byAsk, Title: "Ask one of your agents which files",
+			Line: "Uses one run of your agents. It reads this repository and proposes the files; nothing reads them until you accept them under Needs you."})
+	}
+	labels := labelsAsk(d.Posted.Get(labelsField), wrong && d.Posted.Get(callsField) == byLabel)
+	items = append(items, every, ui.Choice{Value: byLabel, Title: "Pull requests with a label", Line: "Your team gives the label; no files are needed."})
+	pick := max(0, slices.IndexFunc(items, func(i ui.Choice) bool { return i.Value == d.Posted.Get(callsField) }))
+	for i := range items {
+		items[i].On = i == pick
+	}
+	if items[pick].Value == byLabel {
+		calls.Other = &labels
+	}
+	calls.Items = items
+	return calls
 }
 
 // Show fills p, the panel of a kind that is on: its two halves, each with its
@@ -314,12 +349,16 @@ type Press struct {
 	Problem string
 	// Stale: the kinds changed since the form was shown.
 	Stale bool
+	// Ask is the kind to ask one of the team's agents which files it reads:
+	// nothing is saved.
+	Ask string
 }
 
 // noFiles is said when a kind would have nothing that calls it.
 const (
-	noFiles  = "Name the files %s reads, one a line, or pick Every pull request."
+	noFiles  = "Name the files %s reads, one a line, or pick another way."
 	noLabels = "Name the label your team gives %s tasks."
+	noAsk    = "None of your agents can be asked just now: no connection takes the improver role, or this server isn't starting agents. Pick another way, or turn on the improver role for a connection on Agents."
 	bothOff  = "%s would do nothing: builders not told, and no review. Keep one of them, or press Turn off."
 )
 
@@ -365,11 +404,26 @@ func (d Desk) add(form url.Values) Press {
 			k.Labels = []string{list[i].label}
 		}
 	} else {
-		files := panels.Entries(form.Get(filesField))
-		if len(files) == 0 {
-			files = panels.Entries(form.Get(foundField + ID(k.Name)))
+		switch form.Get(callsField) {
+		case byAsk:
+			if !d.CanAsk {
+				return Press{Problem: noAsk}
+			}
+			// Nothing is turned on: one of the team's agents proposes the
+			// files, and an admin accepts them under Needs you.
+			return Press{Ask: k.Name}
+		case byLabel:
+			k.Labels = panels.Entries(form.Get(labelsField))
+			if len(k.Labels) == 0 {
+				return Press{Problem: strings.Replace(noLabels, "%s", k.Name, 1)}
+			}
+		default:
+			files := panels.Entries(form.Get(filesField))
+			if len(files) == 0 {
+				files = panels.Entries(form.Get(foundField + ID(k.Name)))
+			}
+			k.Files = patterns(files, form.Get(callsField) == byEvery)
 		}
-		k.Files = patterns(files, form.Get(callsField) == byEvery)
 	}
 	return checked(append(slices.Clone(d.Own), k), k, k.Name+" is on")
 }

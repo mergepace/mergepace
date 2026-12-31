@@ -23,6 +23,9 @@ func (r *Router) Next(ctx context.Context, repo, agent string) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if res, err = r.ownTask(ctx, repo, agent, res); err != nil {
+		return res, err
+	}
 	r.endReservation(ctx, repo, res)
 	return r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res))), nil
 }

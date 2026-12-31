@@ -598,8 +598,8 @@ live_page:
   repositories: [acme/app]
 ```
 
-- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
-- **What it never shows:** account and agent names, settings, usage, costs and keys. A task that isn't an issue in that repository shows as "A task".
+- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The JSON also has `week`: the last 7 days' first and last day, changes merged, the share of time tests passed on main and how often they broke, the share merged the first time, runs wasted out of all runs, and whether some events were lost. They are the same numbers as Today and the Report show, bad ones too, and `week` is left out until enough pull requests have finished. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
+- **What it never shows:** account and agent names, settings, usage, costs and keys (runs wasted is the one count of usage shown). A task that isn't an issue in that repository shows as "A task".
 - **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private or removed answers "not found" at once, the same as one that isn't listed. When the code host can't be asked, the page stays for up to an hour after the repository was last confirmed public. With no newer read at all, it goes after a day.
 - **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
 - Search engines are asked not to list it.

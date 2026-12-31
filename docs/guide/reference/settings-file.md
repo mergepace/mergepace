@@ -134,7 +134,7 @@ suggestions:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `live_page.repositories` | list | empty | Only in the server's file: the public repositories, as `owner/name`, with a page anyone can open at `/live/<owner>/<name>` without signing in. Empty, no repository has one. See [a live page anyone can open](../../hosting.md#a-live-page-anyone-can-open). |
+| `live_page.repositories` | list | empty | Only in the server's file: the public repositories, as `owner/name`, with a page anyone can open at `/live/<owner>/<name>` without signing in. Empty, no repository has one. Its JSON also carries the last 7 days' numbers as `week`. See [a live page anyone can open](../../hosting.md#a-live-page-anyone-can-open). |
 
 ```yaml
 live_page:

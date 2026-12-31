@@ -206,6 +206,10 @@ type Facts struct {
 	// events of the newest merge's pull request.
 	Week   func(ctx context.Context) (int, error)
 	Events func(ctx context.Context) ([]events.Event, error)
+	// Headline is the week's headline numbers from saved rows; nil for none
+	// (too few pull requests, nothing counted) and an error when they
+	// couldn't be read, which keeps the last row's.
+	Headline func(ctx context.Context) (*livepage.WeekFacts, error)
 }
 
 // Publish saves repo's public view from the facts of a read of Today's cards.
@@ -254,7 +258,17 @@ func (p *Page) Publish(ctx context.Context, repo string, at time.Time, f Facts) 
 		}
 		f.MergesLast7, f.Followed = n, Steps(evs)
 	}
+	var weekErr error
+	if f.Headline != nil {
+		f.WeekNumbers, weekErr = f.Headline(ctx)
+		if weekErr != nil {
+			p.Log.Warn("live page: couldn't read the week's numbers", "repo", name, "err", weekErr)
+		}
+	}
 	row.View = livepage.Build(f.Facts, at)
+	if weekErr != nil && own {
+		row.View.Week = last.View.Week
+	}
 	if f.Unread && own {
 		row.Newest, row.Counted = last.Newest, last.Counted
 		row.View.Merges, row.View.Main.Merges7Days, row.View.Followed = last.View.Merges, last.View.Main.Merges7Days, last.View.Followed
