@@ -641,3 +641,13 @@ func TestNeedsLineTidy(t *testing.T) {
 		t.Errorf("row = %q / %q", r.Line, r.LineHTML)
 	}
 }
+
+// What was tried is said in words, never by the action's code name.
+func TestRecoveryTriedInWords(t *testing.T) {
+	t.Parallel()
+	r := liveData{Repo: "acme/app"}.recoveryRow(recoveryNeed{Helper: "Mergepace's rules", Tried: "hand_out_again #42, recheck_merge PR #4"})
+	want := "Mergepace already tried this: hand out again #42, recheck merge PR #4. It won't try it twice."
+	if !slices.Contains(r.Details, want) {
+		t.Errorf("details %q lack %q", r.Details, want)
+	}
+}

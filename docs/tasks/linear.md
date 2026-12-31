@@ -24,7 +24,7 @@ In Linear, open Settings, then Security & access, and create a **personal API ke
 
 ## What Mergepace reads and writes in Linear
 
-- **Reads:** the open issues of the team that carry the label (a page of 100 at a time, oldest first). "Open" means any state that isn't completed or canceled. From each issue it takes the ID, title, link, description, priority and the date it was created.
+- **Reads:** the open issues of the team that carry the label (a page of 100 at a time, oldest first, up to 500). "Open" means any state that isn't completed or canceled. From each issue it takes the ID, title, link, description, priority and the date it was created.
 - **Writes:** nothing, until a pull request that names an issue merges. Then it moves that one issue to the team's first "completed" state (the one that comes first in the team's workflow, usually "Done"). An issue already completed or canceled is left alone. It never touches an issue of another team, and never creates, edits, labels, assigns or comments on one.
 
 ## Writing a task

@@ -31,7 +31,7 @@
 <p>The last one to merge: {{with .Merges}}<a href="{{(index . 0).URL}}">{{$.Followed.Title}}</a>{{else}}{{.Followed.Title}}{{end}}</p></div>
 <ol>{{range .Followed.Steps}}<li><strong>{{.Words}}</strong> <span>{{when .At}}</span></li>{{end}}</ol></section>{{end}}
 </div>
-<section class="live-end"><p>This page shows only what is already public on the code host, plus where each change is. It never shows account names, settings or costs.</p><a class="button primary" href="/login">Run this on your repository</a></section>
+<section class="live-end"><p>This page shows only what is already public in the repository, plus where each change is. It never shows account names, settings or costs.</p><a class="button primary" href="/login">Run this on your repository</a></section>
 {{end}}</main>
 <script>{{timeScript}}</script>
 </body>

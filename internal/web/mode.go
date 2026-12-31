@@ -219,12 +219,12 @@ func (s *Server) modeMerge(ans *mergeAnswer) {
 	if known && m == settings.ModeFull {
 		return
 	}
-	why, needs := peopleMergeWords(ans.Repo), "A person merges it on the code host, or an admin turns on Full on the repository's Merging page."
+	why, needs := peopleMergeWords(ans.Repo), "A person merges it on the code host, or an admin picks Mergepace under “Who merges?” on the repository's Merging page."
 	switch {
 	case !known:
 		why, needs = "Mergepace can't read this repository's mode just now, so nothing merges through it.", "Ask again in a few minutes."
 	case m == settings.ModeWatch:
-		why, needs = watchWords(ans.Repo), "A person merges it on the code host, or an admin turns Mergepace on on the repository's Merging page."
+		why, needs = watchWords(ans.Repo), "A person merges it on the code host, or an admin picks Mergepace under “Who merges?” on the repository's Merging page."
 	}
 	if !ans.Allowed && strings.TrimSpace(ans.Why) != "" {
 		why += " The rules say too: " + ans.Why
@@ -759,7 +759,7 @@ func (s *Server) setMode(ctx context.Context, repo string, by heldBy, mode, conf
 		known = known || m == mode
 	}
 	if !known {
-		return false, &modeErr{http.StatusUnprocessableEntity, "Pick Watch only, Hand out work or Full."}
+		return false, &modeErr{http.StatusUnprocessableEntity, "Pick who merges: nobody (only watch), people, or Mergepace."}
 	}
 	cur, ok := s.modeOf(repo)
 	if !ok {

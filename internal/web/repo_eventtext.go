@@ -189,9 +189,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 		}
 		return pr + ": tests " + name + " stopped after " + minutes + " min"
 	case events.CIPassed:
-		return "CI passed on " + pr + " (" + e.Detail + ")"
+		return "Tests passed on " + pr + " (" + e.Detail + ")"
 	case events.CIFailed:
-		return "CI failed on " + pr + " (" + e.Detail + ")"
+		return "Tests failed on " + pr + " (" + e.Detail + ")"
 	case events.MainRed:
 		if e.PR != 0 {
 			return "The tests on main started failing after " + pr + " merged (commit " + e.Detail + ")"

@@ -7,9 +7,9 @@ list so agents can quote it instead of asking the same question again.
 Open the repository's **Knowledge** tab and press **Decisions**. The old
 address, `/r/<owner>/<repo>/decisions`, leads there.
 
-To see the decisions of every repository of an organization at once, open
-**Decisions** under **House rules for everyone**, on the organization's
-**Defaults** page (`/w/<organization>/decisions`).
+To see the decisions of every repository of a workspace at once, open
+**Decisions** under **House rules for everyone**, on the workspace's
+**Knowledge** page (`/w/<workspace>/decisions`).
 
 ## Who can do what
 
@@ -20,9 +20,9 @@ To see the decisions of every repository of an organization at once, open
   keys, the connector and other sites can't. People who can't record see the
   list as text, with a line saying who can.
 
-## Across an organization
+## Across a workspace
 
-The organization's Decisions page lists the decisions of its repositories
+The workspace's Decisions page lists the decisions of its repositories
 that you can read, newest first (at most 200), each with its repository, who
 recorded it, when and the issue it answers. A decision of a repository you
 can't read never shows there, a private one included. It only lists: press a

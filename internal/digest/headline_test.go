@@ -48,12 +48,19 @@ func TestHeadlineRowsTooFew(t *testing.T) {
 		t.Errorf("merged a day: %q", rows[0].Value)
 	}
 	for _, r := range rows[1:5] {
-		if r.Value != "Too few yet (3)" || r.Change != "" || r.Sub != "" {
+		if r.Value != "Shows after 5 finished pull requests from agents (3 so far)" || r.Change != "" || r.Sub != "" {
 			t.Errorf("%s: %+v", r.Label, r)
 		}
 	}
 	if rows[5].Value != "–" {
 		t.Errorf("no wait: %q", rows[5].Value)
+	}
+	// A week before with too few has no number to compare with.
+	h.This, h.Before = stats.HeadlinePeriod{Ended: 9, Merged: 9}, h.This
+	for _, r := range HeadlineRows(h)[1:5] {
+		if r.Last != "too few to compare" {
+			t.Errorf("%s compares with %q", r.Label, r.Last)
+		}
 	}
 }
 

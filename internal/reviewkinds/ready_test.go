@@ -1,7 +1,12 @@
 package reviewkinds
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -28,68 +33,61 @@ func TestReadyMadeHasTheSevenWithinLimits(t *testing.T) {
 	}
 }
 
-func offerNamed(os []Offer, name string) (Offer, bool) {
-	for _, o := range os {
-		if o.Kind.Name == name {
-			return o, true
-		}
-	}
-	return Offer{}, false
-}
-
-func TestOffersComeFromTheFileList(t *testing.T) {
+func TestOffersOnlySecurityFromTheRiskyFiles(t *testing.T) {
 	t.Parallel()
 	tree := []string{
 		"go.mod", "main.go", "main_test.go",
-		"db/migrations/001.sql", "db/migrations/002.sql", "queries/a.sql",
-		"web/templates/page.html", "web/static/app.css",
-		"api/openapi.yaml", "README.md",
+		"db/migrations/001.sql", "web/templates/page.html", "api/openapi.yaml", "README.md",
 	}
 	offers := Offers(tree)
-	for name, n := range map[string]int{"Database": 3, "Design": 2, "Tests": 1, "API compatibility": 1, "Dependencies": 1} {
-		o, ok := offerNamed(offers, name)
-		if !ok {
-			t.Errorf("%s: not offered", name)
-			continue
-		}
-		if o.Count != n {
-			t.Errorf("%s: count %d, want %d", name, o.Count, n)
-		}
-		if err := o.Kind.Validate(); err != nil {
-			t.Errorf("%s: an offer must be a kind that can be saved: %v", name, err)
-		}
-		if !strings.HasSuffix(o.Reason, ".") || strings.Count(o.Reason, ". ") > 0 {
-			t.Errorf("%s: reason must be one sentence: %q", name, o.Reason)
-		}
+	if len(offers) != 1 || offers[0].Kind.Name != "Security" {
+		t.Fatalf("only Security is filled in by Mergepace itself, from the risky files: %+v", offers)
 	}
-	if o, ok := offerNamed(offers, "Security"); !ok || !slices.Contains(o.Kind.Files, "go.mod") {
+	o := offers[0]
+	if !slices.Contains(o.Kind.Files, "go.mod") || o.Count == 0 {
 		t.Errorf("Security should come from the risky files found: %+v", o)
 	}
-	if _, ok := offerNamed(offers, "Speed"); ok {
-		t.Error("Speed's files are an admin's to name; it is never offered")
+	if err := o.Kind.Validate(); err != nil {
+		t.Errorf("an offer must be a kind that can be saved: %v", err)
 	}
-	// Only patterns that call something are offered.
-	d, _ := offerNamed(offers, "Database")
-	if slices.Contains(d.Kind.Files, "alembic/**") {
-		t.Errorf("a tool the repository doesn't use is not offered: %v", d.Kind.Files)
+	if !strings.HasSuffix(o.Reason, ".") || strings.Count(o.Reason, ". ") > 0 {
+		t.Errorf("reason must be one sentence: %q", o.Reason)
 	}
 }
 
-func TestOffersByLanguage(t *testing.T) {
+// TestReadyHoldsNoFileNames fails when a file ending, a framework or a folder
+// name comes back into ready.go (owner, 2026-12-27: nothing depends on a
+// language, a framework or a folder name; an agent proposes the files).
+func TestReadyHoldsNoFileNames(t *testing.T) {
 	t.Parallel()
-	offers := Offers([]string{"/package.json", "src/app.test.ts", "db/migrate/1_a.rb", "Gemfile"})
-	if o, ok := offerNamed(offers, "Tests"); !ok || o.Count != 1 {
-		t.Errorf("tests by language: %+v", o)
+	f, err := parser.ParseFile(token.NewFileSet(), "ready.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if o, ok := offerNamed(offers, "Dependencies"); !ok || o.Count != 2 {
-		t.Errorf("dependencies by tool: %+v", o)
-	}
-	if o, ok := offerNamed(offers, "Database"); !ok || o.Count != 1 {
-		t.Errorf("database by tool: %+v", o)
-	}
-	if o, _ := offerNamed(offers, "Database"); !strings.Contains(o.Reason, "1 migration and SQL file.") {
-		t.Errorf("reason: %q", o.Reason)
-	}
+	ending := regexp.MustCompile(`(^|[^A-Za-z])\.[A-Za-z0-9]{1,8}($|[^A-Za-z0-9 ])|\*|/`)
+	known := []string{"migrat", "alembic", "templates", "openapi", "swagger", "proto", "graphql", "package.json", "go.mod", "gemfile", "cargo", "pyproject", "requirements", "gradle", "pom.xml", "composer", "__tests__", "spec", "_test", "test_", ".sql", ".html", ".css"}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if _, ok := n.(*ast.ImportSpec); ok {
+			return false
+		}
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		v, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v != "/" && ending.MatchString(v) { // "/" alone trims a path
+			t.Errorf("ready.go holds a file pattern, ending or folder: %q", v)
+		}
+		for _, k := range known {
+			if strings.Contains(strings.ToLower(v), k) {
+				t.Errorf("ready.go names %q in %q", k, v)
+			}
+		}
+		return true
+	})
 }
 
 func TestNoFilesNoOffers(t *testing.T) {

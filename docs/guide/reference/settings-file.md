@@ -114,7 +114,7 @@ routing:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `suggestions.apply` | text | `auto` | What Mergepace does with its own suggestions, strictest first: `ask` (every suggestion waits for a person), `auto` (Mergepace makes the changes that are never looser and cost nothing itself, with a notice and Undo) or `try` (the same as `auto`, and later Mergepace also tries the numbers in `suggestions.ranges` and keeps only what helps). Only three changes can be made for you: adding a file many pull requests changed at once to `routing.one_at_a_time`, handing out first, for 7 days, a task 3 or more tasks waited on, and turning on `routing.folders_first`. `try` hands out a blocking task first as `auto` does (its line says "Not measured": it can't be switched by day), and tries the other changes before it keeps them, one trial at a time in a repository, the problem the Report shows with the most waiting first: one more reviewer at once (inside `suggestions.ranges.review_parallel`, never more than double) when pull requests wait for the reviewer agent and more reviewers would help; one more agent at once (inside `suggestions.ranges.agents`, never more than double) when tasks wait for an agent; one fewer open pull request per folder (inside `suggestions.ranges.max_open_per_folder`) when pull requests wait behind another one in the same folder and "Folders with nothing open first" is on; and, where it is off, turning it on, or adding a file many pull requests changed at once to `routing.one_at_a_time`. Each is tried on 7 of the next 14 UTC days, picked at random, one day of each pair, and your saved value is kept on the others; the saved setting doesn't change while it tries, and next_task and the agents Mergepace starts use the same value on any day (the fewest agents at once never ends up above the most being tried). It watches merges for 7 more days, then keeps the change only if the goal is at least 20% better on its days (reviews waited less for reviewers; for the others, tasks took less time from their start to merged), it isn't likely to be luck, and main didn't break, merges weren't undone, changes asked and tokens didn't go up more on its days. A kept number is saved as a change by Mergepace, in the setting's history; a kept change of the other two is made as its suggestion makes it, with the notice and Undo. A trial ends at once when two merges on its days break main, an admin changes that setting, a level above locks it, everything is paused, or `try` is no longer picked; the daily start budget and the workspace's cap still win over it. A change that ended without being kept isn't tried again for 90 days. A kept number is looked at again 30 days after it was kept, with one more 14-day comparison of the kept value and the one before it: when the kept value no longer passes, the one before it is put back, with a line in the setting's history; when an admin changed the setting since, it is left alone. In the server's file, this is what every repository starts from; admins of a workspace or repository can set their own with the settings API. `lock:` can lock it, or allow only stricter: then lower levels can only move towards `ask`. Moving to `try` is looser, and the confirmation lists each number Mergepace may try and its range. Any other value is refused, and a saved value Mergepace can't read counts as `ask`. An update never moves anyone to `try`. In the app it is **May it make safe changes itself?** (**Agents › AI helper**), with three choices: *Ask me first*, *Yes, with Undo* and *Yes, and try others*. The third shows only for workspaces listed in `suggestions.try_orgs`; a saved `try` in a workspace that isn't listed counts as `auto`. Picking it shows one "Looser:" question with each number's range already filled in (half to double the value in force; 1 to 4 for open pull requests per folder, and a range already in force is kept) and saves nothing until you confirm. When no number can be tried, `try` may also try one line for builders, when 3 or more pull requests in 14 days had blocking review findings on files in the same folder: "Reviews often ask for changes in `<folder>`: run its tests before you push." It is tried on half the builder starts and kept only if fewer of their tasks get changes asked; see [the texts Mergepace gives agents](../../prompts.md). A trial never touches merge rules, approvals, required checks, permissions, budgets or the reviewers' text. See [suggestions Mergepace makes for you](../../stats.md#suggestions-mergepace-makes-for-you). |
+| `suggestions.apply` | text | `auto` | What Mergepace does with its own suggestions, strictest first. `ask`: each one waits for a person. `auto`: Mergepace makes the small, safe ones itself, with a notice and Undo. `try`: it also tries a change for 14 days and keeps it only if it helped. See [How trying works](#how-trying-works). |
 | `suggestions.ranges` | the fewest and the most for each number | none | How far each number below may move while Mergepace tries it under `try`, each as `{fewest: N, most: M}`, from 1 up. A number with no range, or one Mergepace can't read or that is upside down (the fewest above the most), isn't tried. A narrower range is stricter: under a `lock:` of stricter, lower levels can only narrow each range, and with no range above, nothing is tried below. A wider range is looser, and its confirmation names the number and both ranges. A key it doesn't know is refused. |
 | `suggestions.ranges.review_parallel.fewest`, `suggestions.ranges.review_parallel.most` | whole numbers | none | The range for reviewers at once, up to 50. |
 | `suggestions.ranges.agents.fewest`, `suggestions.ranges.agents.most` | whole numbers | none | The range for the most agents at once, up to 100. |
@@ -129,6 +129,90 @@ suggestions:
     max_open_per_folder: {fewest: 1, most: 4}
   try_orgs: [fabrikam]
 ```
+
+#### What it may change by itself
+
+With `auto` and `try`, Mergepace makes only changes that are never less strict
+and cost nothing. There are three:
+
+- adding a file many pull requests changed at once to `routing.one_at_a_time`;
+- handing out first, for 7 days, a task 3 or more tasks waited on;
+- turning on `routing.folders_first`.
+
+In the app it is **May it make safe changes itself?** (**Agents › AI
+helper**), with three choices: *Ask me first*, *Yes, with Undo* and *Yes, and
+try others*. The third shows only for workspaces listed in
+`suggestions.try_orgs`; a saved `try` in a workspace that isn't listed counts
+as `auto`.
+
+In the server's file, `suggestions.apply` is what every repository starts from;
+admins of a workspace or repository can set their own with the settings API.
+`lock:` can lock it, or allow only stricter: then lower levels can only move
+towards `ask`. Any other value is refused, and a saved value Mergepace can't
+read counts as `ask`. An update never moves anyone to `try`.
+
+#### How trying works
+
+With `try`, Mergepace tries a change before it keeps it, one at a time in a
+repository. It starts with the problem that has the most waiting in the Report:
+
+- pull requests wait for the reviewer agent, and more reviewers would help: one
+  more reviewer at once, inside `suggestions.ranges.review_parallel` and never
+  more than double;
+- tasks wait for an agent: one more agent at once, inside
+  `suggestions.ranges.agents` and never more than double;
+- pull requests wait behind another one in the same folder, and "Folders with
+  nothing open first" is on: one fewer open pull request per folder, inside
+  `suggestions.ranges.max_open_per_folder`. Where that setting is off, turning it
+  on, or adding a file many pull requests changed at once to
+  `routing.one_at_a_time`.
+
+A blocking task is handed out first as with `auto`; its line says "Not
+measured", because it can't be switched by day.
+
+**While it tries.** The change is on for 7 of the next 14 UTC days, picked at
+random, one day of each pair. Your saved value stays on the other days, and the
+saved setting doesn't change. `next_task` and the agents Mergepace starts use the
+same value on any day, and the fewest agents at once never ends up above the
+most being tried. The daily start budget and the workspace's cap still win over
+it.
+
+**When it keeps a change.** It watches merges for 7 more days. It keeps the
+change only if all of this is true:
+
+- the goal is at least 20% better on its days (reviews waited less for
+  reviewers; for the others, tasks took less time from their start to merged);
+- it isn't likely to be luck;
+- main didn't break, merges weren't undone, and changes asked and tokens didn't
+  go up more on its days.
+
+A kept number is saved as a change by Mergepace, in the setting's history. A kept
+change of the other two is made as its suggestion makes it, with the notice and
+Undo. 30 days later Mergepace compares a kept number with the one before it, for
+14 more days. When the kept one no longer passes, the one before it is put back,
+with a line in the setting's history. When an admin changed the setting since, it
+is left alone.
+
+**When it stops.** A trial ends at once when two merges on its days break main,
+an admin changes that setting, a level above locks it, everything is paused, or
+`try` is no longer picked. A change that ended without being kept isn't tried
+again for 90 days.
+
+**Turning it on.** Moving to `try` is less strict. One "Looser:" question lists
+each number Mergepace may try, with its range filled in (half to double the value
+in force; 1 to 4 for open pull requests per folder; a range already in force is
+kept). Nothing is saved until you confirm.
+
+**A line for builders.** When no number can be tried, `try` may also try one line
+for builders, when 3 or more pull requests in 14 days had blocking review
+findings on files in the same folder: "Reviews often ask for changes in
+`<folder>`: run its tests before you push." It is tried on half the builder starts
+and kept only if fewer of their tasks get changes asked; see [the texts Mergepace
+gives agents](../../prompts.md).
+
+A trial never touches merge rules, approvals, required checks, permissions,
+budgets or the reviewers' text. See [suggestions Mergepace makes for
+you](../../stats.md#suggestions-mergepace-makes-for-you).
 
 ### live_page
 
@@ -235,7 +319,7 @@ Tasks are open issues that someone marks for agents.
 | `tasks.plan_label` | text | `plan` | Add it to an issue and the planner turns the issue into tasks for builders (with `planner` set to `questions_and_plans` or `all`). Same rules as the question label, and different from it. |
 | `tasks.focus` | list | none | Up to 10 labels, in order. Tasks with the first label go first, then the second, and so on. Each is 1 to 50 characters, with no commas and no invisible characters. |
 | `tasks.create_label` | yes or no | `false` | Lets Mergepace create the task label when the repository doesn't have it. It writes to the repository, so it is off by default. |
-| `tasks.planner_tasks` | text | `planner` | Who writes the planner's tasks. `planner`: the planner opens its own task issues. `github`: Mergepace writes them as GitHub issues, while GitHub issues is a place tasks come from. Picking it in **Agents › Planner** (under **Changed less often**, **Who writes its tasks**) asks "Looser:" first. A value Mergepace can't read counts as `planner`. A repository's own file can't set it: only the server's file and the app do. The server's file can lock it with `lock:` (see `lock.<setting>.mode` below; `locked`, or `stricter`: lower levels may only move towards `planner`). See [Who writes the planner's tasks](../../tasks.md#who-writes-the-planners-tasks). |
+| `tasks.planner_tasks` | text | `planner` | Who writes the planner's tasks. `planner`: the planner opens its own task issues. `github`: Mergepace writes them as GitHub issues, while GitHub issues is a place tasks come from. Picking it in **Agents › Planner** (under **Changed less often**, **Who writes the planner's tasks**) asks "Looser:" first. A value Mergepace can't read counts as `planner`. A repository's own file can't set it: only the server's file and the app do. The server's file can lock it with `lock:` (see `lock.<setting>.mode` below; `locked`, or `stricter`: lower levels may only move towards `planner`). See [Who writes the planner's tasks](../../tasks.md#who-writes-the-planners-tasks). |
 
 "Invisible characters" in a label are characters that draw nothing or hide what you see, such as zero-width spaces, line separators or direction marks. Emoji made of joined emoji, such as 👩‍💻, are fine in every label.
 
@@ -252,13 +336,13 @@ The planner is an agent Mergepace starts to help your builders. With
 planner to answer builders' questions and, from `questions_and_plans`, to turn
 issues with the plan label into tasks. It starts at most one at a time and at
 most `planner_daily` a day that wrote no task (a run during which a new task
-appeared isn't counted). Filing follow-ups from reviews (`all`) and
-`planner_follow_up_tasks` aren't used yet: Mergepace saves them but starts
-nothing for them.
+appeared isn't counted). With `all`, the planner also turns what reviewers
+left over into issues. With `planner_follow_up_tasks` on, those issues get the
+task label, so builders take them without a person.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `planner` | text | `off` | What the planner may do: `off`, `questions` (answer builders' questions), `questions_and_plans` (also turn issues with the plan label into tasks) or `all` (also file the follow-ups from reviews as issues, not started yet). Any value Mergepace can't read counts as `off`. |
+| `planner` | text | `off` | What the planner may do: `off`, `questions` (answer builders' questions), `questions_and_plans` (also turn issues with the plan label into tasks) or `all` (also turn what reviewers left over into issues). Any value Mergepace can't read counts as `off`. |
 | `planner_daily` | whole number | `20` | Most planner runs for the repository in a day that wrote no task: a run during which a new task first appeared in the ready list isn't counted. Every start still counts inside `pace.daily_starts`. From 1 to 50. A value outside counts as `20`. |
 | `planner_skip_limit` | whole number | `5` | How many times in 24 hours a task may be skipped for files or `After:` before the planner takes the task label off it and comments which pull request holds the files (it puts the label back once that pull request has merged). `0` turns this off. From 0 to 50. A value outside counts as `5`. It is also a level setting ("Planner skip limit"): a level below can only lower it, and can't turn it off while a level above has it on. The default works with no change. |
 | `planner_follow_up_tasks` | yes or no | `false` | Gives the planner's follow-up issues the task label, so builders take them without a person. Off, a person adds the label. |
@@ -511,9 +595,10 @@ next.
 
 Files agents and people rely on (an `AGENTS.md`, `CONTRIBUTING.md`, a pull
 request template, `SECURITY.md` and so on). `repo_files` says, for each kind,
-how much Mergepace cares that a repository has it. Nothing reads it yet except
-the previews that list what a change makes looser; Setup will show
-it.
+how much Mergepace cares that a repository has it. Setup shows which of these
+files are missing. For a file you set to `required`, Mergepace makes one task by
+itself (except in Watch only), and an agent adds the file in a pull request. It
+asks an admin first for what it can't know, such as which license.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -572,7 +657,7 @@ lock:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `merging.enabled` | yes or no | `true` | Lets Mergepace merge the agents' pull requests that the merge rules allow, once CI passes. Each repository's Settings page can turn this off too. |
+| `merging.enabled` | yes or no | `true` | Lets Mergepace merge the agents' pull requests that the merge rules allow, once CI passes. Each repository can turn this off under **Merging › Who merges**. |
 | `merging.standalone_folders` | list | none | Folders whose new files don't make pull requests wait for each other, such as `docs/changes` with one release note a file. A file counts for no folder in the wait for a fresh base only when it is new and sits directly in a listed folder; a changed, renamed or removed file, or one Mergepace can't tell is new, counts as before. Write each folder from the repository's top, without wildcards; at most 20. More folders is looser: two pull requests can merge on the same tests. A repository's own list (**Merging › Speed**, under **Changed less often**) wins over the server's, unless `lock.merge.mode` is `locked` or a workspace holds the merge rules. See [merge rules](../../merge-rules.md#folders-whose-new-files-stand-alone). |
 | `merging.linked_folders` | list | none | Groups of folders that depend on each other, one line each, the folders joined by `+` (`backend/migrations + backend/db`); a glob works as in `Paths:` lines. For the wait for a fresh base, a change in one folder of a group counts as a change in all of them. Two to 10 folders a line; at most 20 lines. More groups is stricter; removing one is looser. A list Mergepace can't read counts as every folder belonging together. A repository's own list (**Merging › Speed**, under **Changed less often**) wins over the server's, unless `lock.merge.mode` is `locked` or a workspace holds the merge rules; under "only stricter" a repository can only add groups. See [merge rules](../../merge-rules.md#folders-that-belong-together). |
 | `merging.land_label` | text | none | The label that lets Mergepace merge a pull request no agent claimed a task for, such as `land`, once the merge rules allow it. It counts only when the account that put it on last has write access or is in `agents.authors`, and never on a fork's pull request, a draft or a `mergepace/` branch. 1 to 50 characters, without commas, and not the question label. Setting it is looser. While `lock.merge.mode` is `locked` or a workspace holds the merge rules, a repository can't turn on a label of its own. See [Merge rules](../../merge-rules.md#land-a-pull-request-without-a-task). |
@@ -609,7 +694,7 @@ merge changes to documentation, and everything else needs a reviewer agent.
 | `merge.reviewers` | list | none | GitHub accounts, often review bots such as `coderabbitai[bot]`, whose approval counts as a reviewer agent's. An account that isn't a bot counts only while it has write access to the repository. At most 20. |
 | `merge.review.other_person` | yes or no | `false` | When on, an approval made through Mergepace counts only if it comes from someone other than the person who built the pull request. Mergepace finds the builders from the files their claims covered, not only from the branch and description. Their own GitHub reviews and `Review on` comments don't count. An agent's pull request that no claim leads to (by files, or by the task it names when that task's claim covers one of its files) needs a person's approval on GitHub. For a pull request with too many claims, Mergepace decides nothing and says so. Off means a solo owner's reviewer key counts. See [merge rules](../../merge-rules.md#the-custom-way-rules). |
 | `merge.agent_checks` | yes or no | `false` | When on, a pull request merges only after an agent reported the checks it ran on its latest commit (`report_checks`) and every one passed (a check reported as not run here, `skipped`, counts once CI passes on that commit). It's added to what each rule asks, never instead of CI or approvals. No report, a failed check, or a server without a database means no merge. See [merge rules](../../merge-rules.md#agent-checks). |
-| `merge.needs_no_tests` | list | none | Folders whose changes may merge with no tests, such as `docs/**` or `assets/**`. When no check at all ran on a pull request in the 15 minutes since its last push and every file it changes is in one of these folders, the rules count its tests as passing (before then it waits for tests, as checks may not have started yet); everything else the rules ask (a review, a person's approval) still applies. A pull request with any check (still running or failed), one that changes a risky file (even inside these folders, such as `docs/AGENTS.md`), or one GitHub couldn't list every file of, still needs tests. Each pattern must start with a folder name, not a wildcard, and stay out of folders that hold risky files, so `**`, `*.md` and `.github/**` are refused. At most 150. The server's minimum must list the same folders (`floor` under `lock`), and the default minimum lists none: until the server's file adds them, this changes nothing. Mergepace's own merging still waits for checks to pass. Admins can also pick the folders in **Merging › Folders that need no tests**: adding one asks "Looser:" first, removing one saves at once with Undo. |
+| `merge.needs_no_tests` | list | none | Folders whose changes may merge with no tests, such as `docs/**` or `assets/**`. When no check at all ran on a pull request in the 15 minutes since its last push and every file it changes is in one of these folders, the rules count its tests as passing (before then it waits for tests, as checks may not have started yet); everything else the rules ask (a review, a person's approval) still applies. A pull request with any check (still running or failed), one that changes a risky file (even inside these folders, such as `docs/AGENTS.md`), or one GitHub couldn't list every file of, still needs tests. Each pattern must start with a folder name, not a wildcard, and stay out of folders that hold risky files, so `**`, `*.md` and `.github/**` are refused. At most 150. The server's minimum must list the same folders (`floor` under `lock`), and the default minimum lists none: until the server's file adds them, this changes nothing. Mergepace then merges it by itself too, once the rest of your rules allow it. Admins can also pick the folders in **Merging › Folders that need no tests**: adding one asks "Looser:" first, removing one saves at once with Undo. |
 | `merge.queue` | text | `off` | Add the pull requests the rules allow to your code host's own merge queue instead of Mergepace merging each one: `github_merge_queue`, or `off`. It never changes what may merge, only how an allowed pull request merges. A name Mergepace has no queue for counts as `off`, and Setup says so. A repository's own value wins over the server's. Your CI and Mergepace's check must also run on the queue's events. See [merge queue](../../merge-queue.md). |
 | `merge.train` | `auto` or `off` | `auto` | Mergepace's own merge train, for when your code host's queue isn't on: several ready pull requests are merged into one `mergepace/train/<n>` branch so CI tests them together. It never changes what may merge. Any other value is refused; a saved value Mergepace can't read counts as `off`. Change it in `.mergepace.yml`, or in **Merging › Speed**, under **Changed less often** (**Merge changes together**; for a workspace, on its **Defaults** page). `lock:` can lock it, or with `stricter` let repositories only turn it `off`. See [merge queue](../../merge-queue.md#when-your-code-host-has-no-queue-mergepaces-merge-train). |
 | `merge.train_size` | whole number | `6` | The most pull requests in one merge train. From 2 to 20; a number outside that is refused, and leaving it out means 6. `lock:` can lock it. |
@@ -718,7 +803,7 @@ it does know.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `branch_updates` | `on` or `off` | `off` | When `on`, Mergepace merges the default branch into an agent's pull request itself when only that branch moved under it, or when its tests failed while main was failing and main passes again (at most three pull requests each time), once per commit. It pushes the merge commit with the Mergepace GitHub App, which needs write access to contents and pull requests. If GitHub refuses (a conflict, or a new push), a builder is started as usual. When `off`, a builder does it. Any other value counts as `off`. It is also a switch on the repository's Settings page. |
+| `branch_updates` | `on` or `off` | `off` | When `on`, Mergepace merges the default branch into an agent's pull request itself when only that branch moved under it, or when its tests failed while main was failing and main passes again (at most three pull requests each time), once per commit. It pushes the merge commit with the Mergepace GitHub App, which needs write access to contents and pull requests. If GitHub refuses (a conflict, or a new push), a builder is started as usual. When `off`, a builder does it. Any other value counts as `off`. It is also under **Merging › A change falls behind or conflicts**. |
 
 ## Docs and release notes
 
@@ -825,7 +910,7 @@ starter rules; `agent_rules: []` sends none. See
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `agent_rules.title` | text, one line, up to 120 characters | the starter rules | The rule's title. |
-| `agent_rules.roles` | list of `builder`, `reviewer`, `planner`, `improver` | every role | Who the rule is for. Leave it out for every role. A rule for `planner` or `improver` goes only into that role's start instructions (`start_info`); a rule for `builder` or `reviewer` also goes with each task and merge answer. A name that isn't one of the four stops the server at start. |
+| `agent_rules.roles` | list of `builder`, `reviewer`, `planner`, `improver` | every role | Who the rule is for. Leave it out for every role. A rule for `planner` or `improver` goes only into that role's start instructions (`start_info`); a rule for `builder` or `reviewer` also goes with each task and merge answer. Any other name stops the server at start, except `reviewer/` or `builder/` and the name of a kind of work, such as `reviewer/database`. |
 | `agent_rules.text` | text, up to 2,000 characters with its title | the starter rules | The rule itself. At most 10 rules and 4,000 characters in all; a file over a limit stops the server at start, saying what to shorten. |
 | `agent_rules.id` | `p` and a number, like `p1` | none | Makes the rule a principle, one that is checked, and names it. Write it by hand: Mergepace doesn't write this file, so it can't number it. Each principle needs its own; a missing, repeated or unreadable one stops the server at start, saying which rule and what to write. Repositories see it as `server:p1`, read only. |
 | `agent_rules.checked_by` | `reviewer`, `rule` or `both` | none | How the principle is checked. Needed when any other principle key is set. |
@@ -869,14 +954,14 @@ read and pinned by Mergepace and kept in its database. None by default. See
 | `agent_references.source` | the name of a doc source, like [`web`](../../doc-sources/web.md) or [`git`](../../doc-sources/git.md) | none | Where the document is. A name this server doesn't read from stops the server at start, listing the ones it does. |
 | `agent_references.address` | text, one line, up to 1,000 characters | none | The document's address in its source, as the doc source's page shows. One the source can't use stops the server at start, saying what a good one looks like. |
 | `agent_references.title` | text, one line, up to 120 characters | none | The name agents see. Mergepace never reads it from the document. |
-| `agent_references.kind` | `skill`, or left out for a document | none (a document) | `skill` makes the reference a skill: a `git` folder with `SKILL.md` at its top that teaches agents one kind of work. Text files only, at most 50 files and 2 MB. A skill may also come from any public repository: then each new version is held until a person accepts it, even after a push to a protected branch, and it stops being read once the repository turns private. In the server's file, this holds for every skill from a public repository, your workspace's own included. Skills aren't sent to agents yet, so `name`, `when` and `roles` take effect later. |
+| `agent_references.kind` | `skill`, or left out for a document | none (a document) | `skill` makes the reference a skill: a `git` folder with `SKILL.md` at its top that teaches agents one kind of work. Text files only, at most 50 files and 2 MB. A skill may also come from any public repository: then each new version is held until a person accepts it, even after a push to a protected branch, and it stops being read once the repository turns private. In the server's file, this holds for every skill from a public repository, your workspace's own included. Agents get the skills for their role with each task. |
 | `agent_references.name` | lowercase letters, digits and hyphens, up to 64 characters | none | Skills only: the skill's name, usually its folder's name. It is its title when it has none. Two skills with the same name at one level stop the server at start. |
 | `agent_references.when` | text, one line, up to 200 characters | none | Skills only: when agents should use it, like "Before fixing any bug or failing test". |
-| `agent_references.roles` | list of `builder`, `reviewer`, `planner`, `improver` | none (every role) | For a skill: the roles that will get the skill once skills are sent to agents. For a document: the roles it is a must-read for (it counts only with `must_read`). |
-| `agent_references.must_read` | `true` or `false` | `false` | `true` makes it one agents must read: a skill or a document they always get, at the version below. Any level can mark one, and a lower level can add one but never take a mark off one set above. Taking the mark off, or marking it for fewer roles or files, is looser: Mergepace lists a "Looser:" line first. Agents aren't told yet; see [Rules for agents › Must-read](../../agent-rules.md#must-read-skills-and-documents). |
+| `agent_references.roles` | list of `builder`, `reviewer`, `planner`, `improver` | none (every role) | For a skill: the roles that get the skill. For a document: the roles it is a must-read for (it counts only with `must_read`). |
+| `agent_references.must_read` | `true` or `false` | `false` | `true` makes it one agents must read: a skill or a document they always get, at the version below. Any level can mark one, and a lower level can add one but never take a mark off one set above. Taking the mark off, or marking it for fewer roles or files, is looser: Mergepace lists a "Looser:" line first. Agents are told to read these first. See [Rules for agents › Must-read](../../agent-rules.md#must-read-skills-and-documents). |
 | `agent_references.version` | `follow` or `stay` | `follow` | `follow` follows the source, as every reference does: a push to a protected branch with required reviews moves it, other changes wait for a person to accept them. `stay` stays on the version read: a newer one is only offered, and nothing moves until a person takes it. Any other value stops the server at start. |
 | `agent_references.files` | list of paths, as in a principle's `applies_to` | none (every task) | With `must_read`: only tasks that touch one of these files must read it. At most 20 patterns. |
-| `must_read.not_received` | `block_merge`, `send_back` or `warn` | `send_back` | What happens when an agent didn't read a must-read skill or document: `send_back` sends the work back to the agent, `block_merge` also holds the merge until an admin waives it, `warn` only shows a line. One choice for each level (server, workspace, project, repository), set here or through the settings API. A level set as `stricter` above lets the levels below move only towards `block_merge`. Moving towards `warn` is looser: Mergepace lists a "Looser:" line first. A value Mergepace can't read counts as `block_merge`. Nothing acts on it yet; see [Rules for agents › Must-read](../../agent-rules.md#must-read-skills-and-documents). |
+| `must_read.not_received` | `block_merge`, `send_back` or `warn` | `send_back` | What happens when an agent didn't read a must-read skill or document: `send_back` sends the work back to the agent, `block_merge` also holds the merge until an admin waives it, `warn` only shows a line. One choice for each level (server, workspace, project, repository), set here or through the settings API. A level set as `stricter` above lets the levels below move only towards `block_merge`. Moving towards `warn` is looser: Mergepace lists a "Looser:" line first. A value Mergepace can't read counts as `block_merge`. See [Rules for agents › Must-read](../../agent-rules.md#must-read-skills-and-documents). |
 
 At most 10 references, skills included, each document once; more stops the server at start.
 

@@ -333,8 +333,8 @@ func TestReportStates(t *testing.T) {
 		// Without stored numbers, all cancelled runs keep their own label
 		// and nothing calls them stopped by a newer push (#3221).
 		for _, want := range []string{"Updated ", "Merged counts every change an agent worked on, whoever opened it. Opened from an agent's branch or account: 4 of 9.",
-			`data-fold="files-changed-together"`, `<span class="hint">5</span>`,
-			"No single file stood out"} {
+			`data-fold="files-changed-together"`, `<span class="hint">5 pairs of pull requests</span>`,
+			"No file came up more than once."} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
 			}
@@ -502,9 +502,9 @@ func TestReportFilters(t *testing.T) {
 		in   []string
 		out  []string
 	}{
-		{"", []string{"#11 merged", "CI failed on #12", "#13 was given back", "#16", "#17", "took #18"}, nil},
+		{"", []string{"#11 merged", "Tests failed on #12", "#13 was given back", "#16", "#17", "took #18"}, nil},
 		{"merged", []string{"Pull request #11 merged"}, []string{"#12", "#16", "#18"}},
-		{"problems", []string{"CI failed on #12", "#13 was given back", "tests on main started failing"}, []string{"#11", "#16", "#18"}},
+		{"problems", []string{"Tests failed on #12", "#13 was given back", "tests on main started failing"}, []string{"#11", "#16", "#18"}},
 		{"reviews", []string{"#16", "#17"}, []string{"#11", "#12", "#18"}},
 		{"tasks", []string{"took #18"}, []string{"#11", "#12", "#16"}},
 	} {

@@ -25,13 +25,13 @@ moved panel, such as `?open=d5`, `?open=d6` or `?connect=`, lead to **Knowledge*
 
 ## Before any code is connected
 
-A workspace made with **Skip for now** has no connected account yet. Its page
+A workspace made with **I'll add it later** has no connected account yet. Its page
 opens on its settings, for you who made it and nobody else. Press **Connect to**
 next to a GitHub organization or account you own.
 
 To rename a workspace, connect, move or disconnect an account, or delete the
 workspace, see
-[Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
+[Workspaces and groups](../workspaces-and-projects.md#settings--workspace).
 
 ## Read the rules
 

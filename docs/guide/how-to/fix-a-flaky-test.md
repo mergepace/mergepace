@@ -41,5 +41,5 @@ If the same job fails again, Mergepace adds a comment to that issue, at most
 once a day, and opens no second one. It doesn't close this issue by itself:
 close it when the cause is fixed. These tests are not put on the quarantine
 list (see [Quarantined tests](../../ci.md#quarantined-tests)), so when one
-fails on main, main counts as broken and holds new work until it is fixed.
-One or two flaky tests are still quarantined, and don't hold work.
+fails on main, main counts as broken and merges wait until it is fixed.
+One or two flaky tests are still quarantined, and don't hold merges.

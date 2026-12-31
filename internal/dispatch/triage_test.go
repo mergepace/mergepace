@@ -118,7 +118,7 @@ func TestTriageInsideTheBudget(t *testing.T) {
 	f := triageFacts(12)
 	f.StartsToday = f.Budget
 	d := Decide(f)
-	if got := triageStarts(t, d); len(got) != 0 || !heldHas(d, "starts are used up") {
+	if got := triageStarts(t, d); len(got) != 0 || !heldHas(d, "agent starts of the last 24 hours are used") {
 		t.Fatalf("budget used up: %+v, held %+v", got, d.Held)
 	}
 }

@@ -139,7 +139,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 			t.Errorf("%s: Report link %q keeps no filter", show, v.AllHref)
 		}
 	}
-	if v := app.happenedFor("acme/app", "problems"); !strings.Contains(v.Rows[0].Text, "CI failed on #6") {
+	if v := app.happenedFor("acme/app", "problems"); !strings.Contains(v.Rows[0].Text, "Tests failed on #6") {
 		t.Errorf("problems row: %q", v.Rows[0].Text)
 	}
 
@@ -196,7 +196,7 @@ func TestOverviewThisWeek(t *testing.T) {
 	// Four pull requests merged in the 7 days: 0.6 a day; too few ended for
 	// the numbers that need 5 (design, "Never a number from too little").
 	got := app.weekFor(context.Background(), "acme/app").Tiles
-	if got[0].Num != "0.6 a day" || got[1].Num != "Too few yet (4)" || got[4].Num != "Too few yet (4)" {
+	if got[0].Num != "0.6 a day" || got[1].Hint != "Shows after 5 finished pull requests from agents (4 so far)" || got[4].Hint != got[1].Hint {
 		t.Errorf("with data: %+v", got)
 	}
 	if got[5].Label != "Biggest wait, finished changes" || !strings.HasSuffix(got[4].Href, "#mainred") {

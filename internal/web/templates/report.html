@@ -195,11 +195,11 @@
 
 {{define "report-hot"}}{{with .Rep}}
 <details class="card fold" id="hot" data-fold="files-changed-together">
-  <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{.SameFileTimes}}{{end}}</span></summary>
+  <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{plural .SameFileTimes "pair of pull requests" "pairs of pull requests"}}{{end}}</span></summary>
   {{if .FilesPending}}{{template "notice" ($.Notice "Reading the changed files of each pull request…")}}
   {{else if .FilesFailed}}{{template "empty" ($.Empty "Couldn't read the changed files this time. The next update tries again.")}}
   {{else if $.Hot}}<ul class="rows">{{range $.Hot}}<li><span class="what path">{{.Path}}</span><span class="when">{{.AtOnce}} at once</span></li>{{end}}</ul>
-  {{else if .SameFileTimes}}{{template "empty" ($.Empty "No single file stood out: the times were spread over different files.")}}
+  {{else if .SameFileTimes}}{{template "empty" ($.Empty "No file came up more than once.")}}
   {{else}}{{template "empty" ($.Empty "No file was changed by several pull requests at the same time.")}}{{end}}
 </details>
 {{end}}{{end}}
@@ -296,8 +296,8 @@ ones this server can't open a page for fold apart (#2929). */}}
   <p role="status">Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent.</p>
   {{else}}
   {{if .NoCheck}}{{template "notice" .NoCheckNotice}}{{end}}
-  {{if or .ReadyToMerged .MergeUsual}}<p>{{if .ReadyToMerged}}<strong>Ready to merged:</strong> {{.ReadyToMerged}}.{{end}}{{if .MergeUsual}} <strong>Open to merged:</strong> {{.MergeUsual}} usual, slowest 10%: {{.MergeSlow}}.{{end}}</p>
-  <p class="hint">Ready to merged starts when the task was ready; Open to merged starts when the pull request opened.</p>{{end}}
+  {{if or .ReadyToMerged .MergeUsual}}<p>{{if .ReadyToMerged}}<strong>From start to merged:</strong> {{.ReadyToMerged}}.{{end}}{{if .MergeUsual}} <strong>Open to merged:</strong> {{.MergeUsual}} usual, 1 in 10 took over {{.MergeSlow}}.{{end}}</p>
+  <p class="hint">From start to merged counts from the start of the task. Open to merged counts from when the pull request opened.</p>{{end}}
   {{if .SinkTitle}}<p><strong>{{.SinkTitle}}</strong> {{.SinkText}}</p>{{end}}
   {{if .Parts}}{{template "table" .TimeTable}}{{end}}
   {{with .NotKnown}}<p>{{.}}</p>{{end}}

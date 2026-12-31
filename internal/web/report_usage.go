@@ -85,16 +85,15 @@ type PreventedCounter interface {
 }
 
 // msgNothingPrevented is shown when every count is 0.
-const msgNothingPrevented = "Nothing prevented this period."
+const msgNothingPrevented = "No agent start was held back in this period."
 
 // startHeldWords is each start_held reason (dispatch.HoldCode) in plain
 // words.
 var startHeldWords = map[string]string{
-	string(dispatch.HoldBudget):         "because the day's starts were used up",
+	string(dispatch.HoldBudget):         "because the starts of the last 24 hours were used up",
 	string(dispatch.HoldHourlyLimit):    "over the hourly limit",
 	string(dispatch.HoldPaused):         "while paused",
 	string(dispatch.HoldWatchOnly):      "while Mergepace only watched",
-	string(dispatch.HoldMainBroken):     "while main was broken",
 	string(dispatch.HoldNoLauncher):     "with no way to start an agent",
 	string(dispatch.HoldCINotStarted):   "while tests weren't starting",
 	string(dispatch.HoldCodeHostLimit):  "near the code host's call limit",

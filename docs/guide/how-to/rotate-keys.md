@@ -5,8 +5,8 @@ you do depends on which key.
 
 ## Access keys (one repository)
 
-1. On the repository's **Agents** page, open **Advanced**, then **Access
-   keys**. Press **Cancel this key** on its row, then **Cancel the key** to
+1. On the repository's **Agents** page, open **Access keys**, under **Set
+   up**. Press **Cancel this key** on its row, then **Cancel the key** to
    confirm. (**A key leaked?** cancels every key here at once.)
 2. Make a new one: type what it is for under **What is it for?**, press
    **Make the key**, and give it to the agent as `MERGEPACE_TOKEN`.
@@ -25,19 +25,15 @@ in again with `mergepace login`.
 - **GitHub App private key and client secret:** create a new one on the
   app's page on the code host, put it in your platform's secret store, and
   restart the server. Then delete the old key on the code host.
-- **`MERGEPACE_TOKEN_KEY`:** changing it cancels **all** access keys at
-  once. Make new access keys for each repository, and expect every agent to stop
-  until it has one. On a hosted server (`MERGEPACE_HOSTED=1`), don't change
-  it yet: each connected account's secrets are sealed with a key of its
-  own, sealed in turn with `MERGEPACE_TOKEN_KEY`, so after a change no
-  account can add launchers or connections and their saved ones stop
-  working. Cancel leaked access keys on the repository's **Agents › Access keys** instead; if you changed the key already, put the previous
-  one back.
+- **`MERGEPACE_TOKEN_KEY`:** keep the current key as
+  `MERGEPACE_TOKEN_KEY_OLD`, set the new one as `MERGEPACE_TOKEN_KEY` and
+  restart. Access keys keep working, and saved secrets move to the new key by
+  themselves. Remove the old one when the server's log says "Rotation
+  finished: remove MERGEPACE_TOKEN_KEY_OLD", then restart. Changing the key
+  without keeping the old one cancels **every** access key. The commands are in
+  [Hosting](../../hosting.md).
 - **`MERGEPACE_API_TOKEN`** (the server-wide access key): set the new value on the
   server. Every script or agent that uses the old value stops; give them
   the new one.
-
-> Coming: rotating server secrets without breaking keys. This page changes
-> when it lands.
 
 Next: [How to handle someone leaving](someone-leaves.md).

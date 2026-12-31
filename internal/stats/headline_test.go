@@ -91,7 +91,7 @@ func TestHeadlineWords(t *testing.T) {
 		{PerDayWords(PerDay(9, 7)), "1.3 a day"}, {PerDayWords(PerDay(7, 7)), "1 a day"},
 		{PerDayWords(PerDay(3, 0)), "0 a day"}, {PerDayWords(PerDay(525, 7)), "75 a day"},
 		{WastedShare(6, 18), "33%"}, {WastedShare(1, 8), "13%"}, {WastedShare(0, 4), "0%"}, {WastedShare(0, 0), ""},
-		{TooFewYet(2), "Too few yet (2)"},
+		{TooFewYet(2), "Shows after 5 finished pull requests from agents (2 so far)"},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
@@ -112,7 +112,7 @@ func TestHeadlineTooFewAndNoArrow(t *testing.T) {
 		pulls = append(pulls, Pull{PR: 10 + i, Ended: from.Add(-time.Hour), Outcome: OutcomeMerged})
 	}
 	h := Headline(HeadlineInput{Pulls: pulls}, from, to)
-	if h.This.Few || !h.Before.Few || h.Before.Ended != 4 || h.Before.TooFew() != "Too few yet (4)" {
+	if h.This.Few || !h.Before.Few || h.Before.Ended != 4 || h.Before.TooFew() != "Shows after 5 finished pull requests from agents (4 so far)" {
 		t.Fatalf("few: %+v %+v", h.This, h.Before)
 	}
 	if h.Merged != (HeadlineChange{}) || h.MainGreen != (HeadlineChange{}) {

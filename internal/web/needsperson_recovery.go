@@ -213,12 +213,7 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 		// The cause as the check kept it: display text, never a fact.
 		n.Cause = recovery.Check(recovery.Case{}, c.Answer).Cause
 	}
-	switch {
-	case c.Told == recovery.PersonLine:
-		n.Person = strings.TrimPrefix(recovery.PersonLine, "Stuck. ")
-	case strings.HasSuffix(c.Told, recovery.PersonRest):
-		n.Person = recovery.PersonRest
-	}
+	n.Person = recovery.PersonSays(c.Told)
 	if _, tried, ok := strings.Cut(c.Told, " Already tried: "); ok {
 		n.Tried = strings.TrimSuffix(tried, ".")
 	}
@@ -277,6 +272,17 @@ func (s *Server) recoveryNeedForViewer(ctx context.Context, r *http.Request, rep
 	return n
 }
 
+// triedWords is a told line's "Already tried" list ("hand_out_again #42, …")
+// in plain words.
+func triedWords(tried string) string {
+	list := strings.Split(tried, ", ")
+	for i, t := range list {
+		action, target, _ := strings.Cut(t, " ")
+		list[i] = recoveryActionWords(action, target)
+	}
+	return strings.Join(list, ", ")
+}
+
 // recoveryActionWords is the helper's pick in plain words.
 func recoveryActionWords(action, target string) string {
 	if action == "" || action == string(recovery.AskPerson) {
@@ -309,7 +315,7 @@ func (d liveData) recoveryRow(n recoveryNeed) uiRow {
 		r.Details = append(r.Details, "What Mergepace did: "+n.Did+".")
 	}
 	if n.Tried != "" {
-		r.Details = append(r.Details, "Already tried, so not again: "+n.Tried+".")
+		r.Details = append(r.Details, "Mergepace already tried this: "+triedWords(n.Tried)+". It won't try it twice.")
 	}
 	if n.Person != "" {
 		r.Details = append(r.Details, n.Person)

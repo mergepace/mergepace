@@ -103,7 +103,7 @@ func TestDecideFollowUps(t *testing.T) {
 			f.Questions = []PlannerQuestion{{Ref: "#7", At: ago(time.Minute)}}
 			f.Starts = []Start{followUpStart("#3", ago(3*time.Hour))}
 		}, held: "the question on #7 waits"},
-		{name: "the start budget holds it", edit: func(f *Facts) { f.StartsToday = f.Budget }, held: "starts are used up"},
+		{name: "the start budget holds it", edit: func(f *Facts) { f.StartsToday = f.Budget }, held: "agent starts of the last 24 hours are used"},
 		{name: "main broken files none", edit: func(f *Facts) { f.MainRed = true; f.FixMainHeld = true }, held: "Main is broken"},
 		{name: "no connection serving planner says so", edit: func(f *Facts) { f.Launchers[RolePlanner] = 0 }, held: NoPlannerWhy},
 	}

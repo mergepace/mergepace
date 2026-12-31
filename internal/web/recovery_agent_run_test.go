@@ -178,7 +178,7 @@ func TestRecoveryAgentConnectionPaused(t *testing.T) {
 		now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 		s, db, _, cfg := agentRecoveryServer(t, &now, recovery.ModeTell)
 		runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
-		why := "The recovery agent wasn't started for acme/app: today's 24 starts are used up."
+		why := "The recovery agent wasn't started for acme/app: all 24 agent starts of the last 24 hours are used."
 		s.Launch.Held = func(string) []dispatch.HeldReason {
 			return []dispatch.HeldReason{{Code: dispatch.HoldRecoveryStart, Task: dispatch.RecoveryTask(1), Why: why}}
 		}

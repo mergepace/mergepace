@@ -294,7 +294,7 @@ func settingsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot
 		}
 		p.Body = body
 	case "data":
-		p.About = "Its numbers and its pull requests, as one file."
+		p.About = "The Report's numbers, as one JSON file."
 		// The Report has the file once its numbers are read.
 		p.Save = &ui.Action{Label: "Download it on the Report", Href: weekrows.At(repoPath(sp.repo), 0, "download")}
 	case "leave":
@@ -494,7 +494,7 @@ func (s *Server) settingsPlanSection(w http.ResponseWriter, r *http.Request) *ui
 	if err != nil {
 		s.Log.Error("settings page", "section", "plan", "err", err)
 	}
-	return &ui.Section{ID: "plan", Title: "Plan", Line: "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", Body: body}
+	return &ui.Section{ID: "plan", Title: "Plan", Line: "Each workspace's plan and its merged agent pull requests this month. Only an admin of the account its code is in can change its plan.", Body: body}
 }
 
 // settingsHref is the app bar's Settings link: naming the repository the
