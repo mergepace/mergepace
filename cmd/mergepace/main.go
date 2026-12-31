@@ -835,6 +835,9 @@ func (j dueJobs) list() []duework.Job {
 	}
 	if j.App != nil {
 		out = append(out, j.App.CheckJobs(repos)...)
+		// Agents' leftover branches (#1647): looked at on each repository's
+		// pace, a few deleted each round where the setting is on.
+		out = append(out, j.App.LeftoverJob(repos))
 	}
 	if j.Leases != nil {
 		out = append(out, duework.Job{Name: jobClaimExpiry, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {

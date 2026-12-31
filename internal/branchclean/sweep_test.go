@@ -333,4 +333,9 @@ func TestLookNoHost(t *testing.T) {
 	if _, err := (Sweeper{}).Look(context.Background(), Round{Repo: "acme/app", Wait: week, Now: now}); !errors.Is(err, ErrNoHost) {
 		t.Errorf("no host: %v", err)
 	}
+	st := &fakeStore{}
+	look, err := (Sweeper{Store: st}).Look(context.Background(), Round{Repo: "acme/app", Wait: week, Now: now})
+	if !errors.Is(err, ErrNoHost) || !look.NoHost || len(st.looks) != 1 || !st.looks[0].NoHost {
+		t.Errorf("a host that can't list branches isn't saved as such: %+v %v", st.looks, err)
+	}
 }

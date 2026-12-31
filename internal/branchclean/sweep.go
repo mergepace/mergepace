@@ -103,6 +103,9 @@ type Look struct {
 	More bool `json:"more,omitempty"`
 	// Deleted is how many this look deleted.
 	Deleted int `json:"deleted,omitempty"`
+	// NoHost is true when the repository's code host can't list or delete
+	// branches (ErrNoHost): nothing was read, and nothing is ever deleted.
+	NoHost bool `json:"no_host,omitempty"`
 }
 
 // Round is one look's inputs.
@@ -134,8 +137,12 @@ var ErrNoHost = errors.New("this code host can't list or delete branches, so Mer
 // when the setting is on, and saves what it found. An error before the
 // decisions deletes nothing; one on a branch keeps that branch.
 func (s Sweeper) Look(ctx context.Context, r Round) (Look, error) {
-	if s.Host == nil || s.Reader == nil || s.Store == nil {
+	if s.Store == nil {
 		return Look{}, ErrNoHost
+	}
+	if s.Host == nil || s.Reader == nil {
+		look := Look{At: r.Now, On: r.Wait > 0, Wait: r.Wait, NoHost: true}
+		return look, errors.Join(ErrNoHost, s.Store.SaveLook(ctx, r.Repo, look))
 	}
 	wait, on := r.Wait, r.Wait > 0
 	if !on {
@@ -271,4 +278,19 @@ func (s Sweeper) lastPush(ctx context.Context, r Round, b codehost.Branch) time.
 		return at
 	}
 	return since
+}
+
+// How often a repository's branches are looked at: while the setting is on,
+// and while it is off (only to show what turning it on would delete).
+const (
+	LookEvery    = 6 * time.Hour
+	LookEveryOff = 24 * time.Hour
+)
+
+// Next is when the look after one at last is due.
+func Next(on bool, last time.Time) time.Time {
+	if on {
+		return last.Add(LookEvery)
+	}
+	return last.Add(LookEveryOff)
 }
