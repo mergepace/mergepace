@@ -1220,6 +1220,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// near the end of this file), by the same count (#4698).
 	for _, list := range [][]dispatch.PRHead{f.WaitingReview, f.StartApproved} {
 		for i := range list {
+			// WaitingSince is when CI passed on the head, not the merge
+			// line's "approved and behind" time: enough to order reviewers.
 			list[i].Blocks = reviewBlocks(blocks[list[i].PR], &queue, list[i].PR,
 				pastMergeWait(list[i].WaitingSince, s.Now(), mergeWait))
 			list[i].SharesFiles = shares[list[i].PR]

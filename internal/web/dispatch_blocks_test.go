@@ -1,6 +1,10 @@
 package web
 
 import (
+	"time"
+
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergerule"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/route"
@@ -34,5 +38,27 @@ func TestReviewBlocksCountsChainsSecurityAndWait(t *testing.T) {
 	}
 	if got := reviewBlocks(4, nil, 6, false); got != 4 {
 		t.Errorf("nil queue: got %d, want 4", got)
+	}
+}
+
+// #1668: through the dispatcher's facts, a pull request's Blocks counts the
+// whole chain of tasks behind it, not only the ones waiting for its files.
+func TestRepoFactsBlocksCountsAfterChain(t *testing.T) {
+	t.Parallel()
+
+	h := newDispatchHost(t)
+	h.set(func() {
+		h.pulls = []string{agentPull(1, "h1", -time.Hour)}
+		h.files = map[int]string{1: `[{"filename":"docs/a.md"}]`}
+		h.bodies[1] = "Closes #11"
+		h.issues = []string{
+			`{"number":71,"title":"A","body":"Paths: docs/a.md","labels":[{"name":"agent-ready"}]}`,
+			`{"number":72,"title":"B","body":"Paths: docs/z.md\nAfter: #71","labels":[{"name":"agent-ready"}]}`,
+		}
+	})
+	h.app.keepAnswer(answer(1, "h1", github.ChecksPassing, mergerule.ReviewerAgent, false))
+	f := h.facts(t)
+	if len(f.WaitingReview) != 1 || f.WaitingReview[0].Blocks != 2 {
+		t.Fatalf("waiting %+v, want #1 with Blocks 2 (the chain), where the direct count is 1", f.WaitingReview)
 	}
 }
