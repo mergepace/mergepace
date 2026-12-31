@@ -20,7 +20,7 @@ import (
 )
 
 // Question is the page's one question.
-const Question = "How careful before a change joins main, and what when it goes wrong?"
+const Question = "How careful is Mergepace before it merges, and what happens when something breaks?"
 
 // Facts are what the rows say beside a feature's own value.
 type Facts struct {
@@ -239,7 +239,7 @@ func (f Facts) Show(id string, row *ui.Row) {
 		}
 	case "approval":
 		if f.Policy.CarryOn() {
-			row.Line = "It stays when only main is merged in."
+			row.Line = "An approval still counts after main is merged into the pull request."
 		} else {
 			row.Line = "A new push needs a new approval."
 		}
@@ -255,9 +255,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		row.Value = "Stop merging"
 		switch f.Policy.StopAfter() {
 		case mergerule.StopUntilGreen:
-			row.Line = "Until main is green for 30 minutes."
+			row.Line = "Until main's tests have passed for 30 minutes."
 		case mergerule.StopOff:
-			row.Value, row.Line = "Keep going", "Merging goes on while main is broken."
+			row.Value, row.Line = "Keep going", "Only the fix merges while main's tests fail. Merging goes on as soon as they pass."
 		default:
 			row.Line = "Until a person resumes."
 		}

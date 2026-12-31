@@ -435,7 +435,7 @@ func fillByRole(ctx context.Context, s *Server, h *workspaceHome, names []string
 		x := byRoleRepo{Name: name}
 		var line []string
 		if m, ok := week.repos[strings.ToLower(name)]; ok {
-			line = append(line, strconv.Itoa(m.merged)+" merged this week")
+			line = append(line, strconv.Itoa(m.merged)+" merged in the last 7 days")
 		}
 		if k, ok := s.orgLast.get(name, now); ok && k.row.agents > 0 {
 			line = append(line, plural(k.row.agents, "agent", "agents")+" working")
@@ -719,7 +719,7 @@ func workspaceWeekOf(ctx context.Context, s *Server, repos []string) workspaceWe
 	all := stats.Headline(stats.HeadlineInput{Pulls: pulls}, from, end).This
 	w.tiles = []weekTile{{Num: strconv.Itoa(all.Merged), Label: "merged"}}
 	if all.Merged > 0 {
-		w.tiles = append(w.tiles, weekTile{Num: stats.Duration(all.ReadyMedian), Label: "task to merged"})
+		w.tiles = append(w.tiles, weekTile{Num: stats.Duration(all.ReadyMedian), Label: "from start to merged"})
 	}
 	// Each repository's tests on main are read on their own, so only for as
 	// many as one page shows.

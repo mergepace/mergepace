@@ -1547,5 +1547,5 @@ func (s *Server) mcpFollow(ctx context.Context, args json.RawMessage) (any, erro
 		return nil, err
 	}
 	return map[string]any{"repo": f.Repo, "pr": f.PR, "ends": f.Ends,
-		"text": fmt.Sprintf("Following #%d in %s: you get one notification on each change (merged, closed, changes asked, tests failing, stuck) until it merges or closes, or for 7 days. See them in Mergepace under the bell.", f.PR, f.Repo)}, nil
+		"text": fmt.Sprintf("Following #%d in %s: you get one notification on each change (merged, closed, changes asked, tests failing, stuck) until it merges or closes, or for 7 days. See them in Mergepace, in the bar at the top.", f.PR, f.Repo)}, nil
 }

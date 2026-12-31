@@ -40,7 +40,8 @@ for (const width of [390, 1280]) {
       const open = async () => {
         await page.locator(`[id="${id}"]`).focus();
         await page.keyboard.press("Enter");
-        await page.waitForSelector("#panel:not([hidden])", { timeout: 15000 });
+        // The panel shows "Reading…" at once; its choices come with the answer.
+        await page.waitForSelector("#panel:not([hidden]):not([data-panel-loading])", { timeout: 15000 });
         await page.waitForTimeout(50);
       };
       const shut = async () => {

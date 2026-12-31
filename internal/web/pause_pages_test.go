@@ -436,7 +436,7 @@ func TestWorkSaysPaused(t *testing.T) {
 	if note, _ := workQueueNote(d, route.Queued{}, 0); note != pausedNote {
 		t.Errorf("a ready task says %q", note)
 	}
-	if got := workEmpty(d, "").Text; !strings.Contains(got, "while the repository is paused") {
+	if got := workEmpty(d, "", "agent-ready").Text; !strings.Contains(got, "while the repository is paused") {
 		t.Errorf("empty board says %q", got)
 	}
 	cached := []stuckLine{{Kind: stuck.PausedWork, Refs: []string{"#1"}}, {Kind: stuck.PausedWork, Fix: stuck.ResumeStartsFix}}

@@ -67,7 +67,7 @@ var workColumns = [...]struct{ Name, Help string }{
 	{"Working", "An agent is writing the change."},
 	{"Pull request", "Opened on GitHub, waiting for tests."},
 	{"Review", "A reviewer reads it; changes may be asked."},
-	{"Merging", "Joins main once main is green."},
+	{"Merging", "Merges once tests pass on main."},
 	{"Merged today", "Done. Each one is on main."},
 }
 
@@ -143,6 +143,8 @@ func (b *workBoard) query(frag string) string {
 // workIn is what a board is built from.
 type workIn struct {
 	d liveData
+	// label is the repository's task label, for a board with nothing on it.
+	label string
 	// own is Mergepace's list's open tasks; canWrite that the viewer may
 	// change them (Edit, Move up, Remove).
 	own      []ownTaskRow
@@ -200,8 +202,9 @@ func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
 	return tasks, pulls
 }
 
-// workEmpty is what a filter with no card of d says.
-func workEmpty(d liveData, show string) *uiEmpty {
+// workEmpty is what a filter with no card of d says; label is the label that
+// makes an issue a task.
+func workEmpty(d liveData, show, label string) *uiEmpty {
 	repo := d.Repo
 	switch show {
 	case workShowNeeds:
@@ -219,7 +222,7 @@ func workEmpty(d liveData, show string) *uiEmpty {
 	if d.host != nil { // tasks come from issues on the main host only
 		return &uiEmpty{Text: "Nothing is on the way. Add a task. " + then}
 	}
-	return &uiEmpty{Text: "Nothing is on the way. Add a task, or give an issue on " + hostName + " the task label. " + then}
+	return &uiEmpty{Text: "Nothing is on the way. Add a task, or add the label " + label + " to an issue on " + hostName + ". " + then}
 }
 
 // buildWorkBoard places every task and pull request of in on the board.
@@ -338,7 +341,7 @@ func buildWorkBoard(in workIn) workBoard {
 	case total == 0 && d.Older:
 		b.Loading = true // nothing in older cards doesn't mean there is nothing
 	case total == 0 && (in.show != "" || d.Err == "" && !d.PullsUnread):
-		b.Empty = workEmpty(d, in.show)
+		b.Empty = workEmpty(d, in.show, in.label)
 	}
 	b.Updated = d.Updated
 	if !in.line.Empty() {
@@ -624,7 +627,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 // are no cards yet.
 func (s *Server) workInFor(r *http.Request, repo string, v *taskListView) (in workIn, ok bool) {
 	q := r.URL.Query()
-	in = workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, show: q.Get("show"), all: q.Get("all") == "1", now: s.Now()}
+	in = workIn{d: liveData{Repo: repo}, label: s.howLabel(repo), own: v.Open, canWrite: v.CanWrite, show: q.Get("show"), all: q.Get("all") == "1", now: s.Now()}
 	if in.show != workShowNeeds && in.show != workShowMine {
 		in.show = ""
 	}

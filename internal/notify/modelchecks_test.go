@@ -14,11 +14,11 @@ func TestModelChecksUsedUp(t *testing.T) {
 	d, ok := ModelChecksUsedUp("acme/app", true, dec, l)
 	if !ok || d.To != Admins || d.Kind != KindModelChecksUsedUp || d.Link != "/r/acme/app/agents?open=helper" ||
 		d.Key != "model_checks_used_up:2026-12:hosted" ||
-		!strings.Contains(d.Text, "hosted model's checks") || !strings.Contains(d.Text, "Until 1 Jan 00:00 UTC") || !strings.Contains(d.Text, "add your own model key") {
+		!strings.Contains(d.Text, "used up until 1 Jan 00:00 UTC") || !strings.Contains(d.Text, "without AI") {
 		t.Fatalf("hosted: %+v %v", d, ok)
 	}
 	c, _ := ModelChecksUsedUp("acme/app", false, dec.AddDate(0, 0, 3), l)
-	if c.Key != "model_checks_used_up:2026-12:connection" || !strings.Contains(c.Text, "raise its monthly limit") {
+	if c.Key != "model_checks_used_up:2026-12:connection" || !strings.Contains(c.Text, "used up until") {
 		t.Fatalf("connection: %+v", c)
 	}
 	// Another day of the month is the same notice; the next month is a new one.

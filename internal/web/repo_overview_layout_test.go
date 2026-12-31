@@ -106,7 +106,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 
 	// Not an admin: the banner says who raises it, and where.
 	got := app.limitBanners(context.Background(), "acme/app", false)
-	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Agents › How much.") {
+	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Agents at once” on the Agents page.") {
 		t.Fatalf("banners for someone who isn't an admin: %+v", got)
 	}
 
@@ -260,7 +260,7 @@ func TestOverviewStatus(t *testing.T) {
 	}
 }
 
-// The Overview's order: status line, Needs you (Stuck now, Waiting for you),
+// The Overview's order: status line, Needs you (Stuck now, Needs you),
 // Working now, Up next, pull requests on their way. Each list has its
 // empty state; a one-person repository gets the one-person text and the
 // two links, a team the approve link.
@@ -318,7 +318,7 @@ func TestOverviewLayout(t *testing.T) {
 	inOrderWords(body, "3 things need you", "Working now", "Up next", "Pull requests on their way", "Waiting for people", `id="waiting-title"`)
 	for _, w := range []string{"doesn't let you approve this one, and only 1 other person can", "Add a reviewer account", "Change the rule", "After 2 people approve, the agent merges it on its next run", "Approve on GitHub ↗", "Finish setup", "1 step left", "Open setup", "Tests pass."} {
 		if !strings.Contains(html.UnescapeString(body), w) {
-			t.Errorf("Waiting for you lacks %q:\n%s", w, body)
+			t.Errorf("Needs you lacks %q:\n%s", w, body)
 		}
 	}
 	// One filled button: the first Needs-you item's on-site action. The
@@ -336,11 +336,20 @@ func TestOverviewLayout(t *testing.T) {
 	d.Top, d.Over, d.Waiting, d.SetupTodo = &st, red, 0, 0
 	d.Status.MainRed = true
 	body = render(d)
-	for _, w := range []string{"Tests are failing on main", "See the failing run ↗", "Tests on main: <strong>failing</strong>", "Agents are on hold until tests pass on main."} {
+	for _, w := range []string{"Tests are failing on main", "See the failing run ↗", "Tests on main: <strong>failing</strong>", "The next one fixes main first. Merges wait for the fix."} {
 		if !strings.Contains(body, w) {
 			t.Errorf("red main lacks %q:\n%s", w, body)
 		}
+	} // Nobody knows whether main's tests pass: the page never says they do.
+	d.Status.MainRed = false
+	for want, st := range map[string]route.Status{"Tests on main: <strong>none have run yet</strong>": {MainUntested: true},
+		"Tests on main: <strong>not known right now</strong>": {MainUnread: true}} {
+		d.Status.MainUntested, d.Status.MainUnread = st.MainUntested, st.MainUnread
+		if body := render(d); !strings.Contains(body, want) {
+			t.Errorf("no %q:\n%s", want, body)
+		}
 	}
+
 	_ = srv
 }
 
@@ -360,7 +369,7 @@ func TestFillOverviewMainRedWithoutOverview(t *testing.T) {
 }
 
 // When the pull requests can't be read, the Overview says so: not "All
-// good", not "No pull requests are on their way", and Waiting for you
+// good", not "No pull requests are on their way", and Needs you
 // shows that some may wait, without a count (#2563).
 func TestOverviewPullsUnread(t *testing.T) {
 	t.Parallel()

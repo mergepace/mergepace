@@ -220,8 +220,9 @@ func runLogin(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Signed in as a %s worker for %s. The key is in %s.\n", k.Role, strings.Join(k.Repos, ", "), path)
+		fmt.Printf("Signed in. This computer can work as a %s on %s. The key is in %s.\n", k.Role, strings.Join(k.Repos, ", "), path)
 	}
+	fmt.Println("Next, start it: mergepace work --agent claude")
 	return nil
 }
 

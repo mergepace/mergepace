@@ -181,7 +181,7 @@ func TestDecideHeldReasonCodes(t *testing.T) {
 		}, HoldHourlyLimit, false, "No builder can be started"},
 		{"no launcher", func(f *Facts) { newWork(f); f.Launchers = map[Role]int{} }, HoldNoLauncher, false, "No builder can be started"},
 		{"CI not started", func(f *Facts) { newWork(f); f.CIHold = "CI hasn't started." }, HoldCINotStarted, false, "CI hasn't started."},
-		{"code host budget low", func(f *Facts) { newWork(f); f.CodeHostLow = f.Now.Add(time.Minute) }, HoldCodeHostLimit, false, "The code host's API budget is low until"},
+		{"code host budget low", func(f *Facts) { newWork(f); f.CodeHostLow = f.Now.Add(time.Minute) }, HoldCodeHostLimit, false, "The code host is limiting Mergepace's requests until"},
 		{"fix-main pull request stalled", func(f *Facts) {
 			f.LastMerge = ago(4 * time.Hour) // the base hasn't moved since the tries
 			f.MainRed = true

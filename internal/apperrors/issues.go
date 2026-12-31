@@ -215,7 +215,7 @@ func issueBody(t Task, public bool, label string) string {
 
 // againText is the comment on an issue that opened again.
 func againText(label string) string {
-	s := "This error was seen again after the issue was closed, so it is open again. It waits for a person: Mergepace can't tell how many fixes it had."
+	s := "This error was seen again after the issue was closed, so it is open again. A person decides what to do next."
 	if label != "" {
 		s += " Add the label " + quote1(label, 50) + " to hand it to an agent."
 	}

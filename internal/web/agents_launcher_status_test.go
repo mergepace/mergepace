@@ -84,7 +84,7 @@ func TestAgentStatusesFromLauncherAndKey(t *testing.T) {
 	}
 	// Status, detail line and the "also" lines (joined with "|").
 	want := map[string][3]string{
-		"octo/late":   {statusKeyCancelled, "Its access key was cancelled at 16:00 UTC · make a new one under Access keys, in More", "This also pauses: octo/ci, octo/paused"},
+		"octo/late":   {statusKeyCancelled, "Its access key was cancelled at 16:00 UTC · make a new one on Agents, under Access keys", "This also pauses: octo/ci, octo/paused"},
 		"octo/ci":     {statusWaiting, "With an access key · last asked at 17:50 UTC", "This also pauses: octo/late, octo/paused"},
 		"octo/paused": {statusPaused, "Paused · gets no new tasks", ""},
 		"octo/rev":    {statusWaiting, "Cloud agent · started by Mergepace · approved #27 at 17:00 UTC · never takes tasks", ""},

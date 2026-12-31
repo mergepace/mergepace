@@ -35,7 +35,7 @@ func FormatMinutes(m float64) string { return FormatHours(m / 60) }
 // WriteText prints a report for people reading a terminal.
 func WriteText(w io.Writer, r Report) {
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
-	p("Mergepace replay: %s, %s to %s", r.Repo, r.From.Format("Jan 2 15:04"), r.To.Format("Jan 2 15:04 MST"))
+	p("Mergepace replay: %s, %s to %s", r.Repo, r.From.Format("Mon 2 Jan, 15:04"), r.To.Format("Mon 2 Jan, 15:04 MST"))
 	p("")
 	p("Pull requests")
 	p("  %d opened, %d merged, %d closed without merging, %d still open", r.PullsOpened, r.PullsMerged, r.PullsClosed, r.PullsOpen)
@@ -81,7 +81,7 @@ func WriteText(w io.Writer, r Report) {
 		if win.Ongoing {
 			state = " (still red)"
 		}
-		p("  %s: %s to %s, %s%s", win.Workflow, win.From.Format("Jan 2 15:04"), win.To.Format("Jan 2 15:04"), FormatHours(win.Hours()), state)
+		p("  %s: %s to %s, %s%s", win.Workflow, win.From.Format("Mon 2 Jan, 15:04"), win.To.Format("Mon 2 Jan, 15:04"), FormatHours(win.Hours()), state)
 	}
 	// The terminal can't tell whether a server starts the agents.
 	shown := r.Shown(false)

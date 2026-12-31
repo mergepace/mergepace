@@ -214,12 +214,30 @@ func (s Sender) send(ctx context.Context, p Person, c Choice, items []int64, now
 	return nil
 }
 
+// subjectMost is the longest subject, in characters (design, "Emails").
+const subjectMost = 70
+
+// oneSubject is the subject of an email about one item: what the item says,
+// first sentence only, so the inbox tells the news.
+func oneSubject(it notify.Item) string {
+	news, _, _ := strings.Cut(strings.Join(strings.Fields(it.Text), " "), ". ")
+	news = strings.TrimSuffix(news, ".")
+	if news == "" {
+		news = "something needs you"
+	}
+	if it.Repo != "" && !strings.Contains(news, it.Repo) { // an operator's case names no repository
+		news += " in " + it.Repo
+	}
+	s := []rune("Mergepace: " + news)
+	if len(s) > subjectMost {
+		s = append(s[:subjectMost-1], '…')
+	}
+	return string(s)
+}
+
 // needsMessage is the email about items: each one's own words and link.
 func (s Sender) needsMessage(items []notify.Item) notifier.Message {
-	subject := "Mergepace: something needs you"
-	if items[0].Repo != "" { // an operator's case names no repository
-		subject += " in " + items[0].Repo
-	}
+	subject := oneSubject(items[0])
 	if len(items) > 1 {
 		subject = fmt.Sprintf("Mergepace: %d things need you", len(items))
 	}

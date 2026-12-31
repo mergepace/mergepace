@@ -70,7 +70,7 @@ func TestAgentStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []agentStatus{
-		{Name: "octo/ci", Status: statusKeyCancelled, Detail: "Its access key was cancelled at 16:02 UTC · make a new one under Access keys, in More"},
+		{Name: "octo/ci", Status: statusKeyCancelled, Detail: "Its access key was cancelled at 16:02 UTC · make a new one on Agents, under Access keys"},
 		{Name: "laptop-1", Status: statusQuiet, Detail: "With an access key · quiet since 15:10 UTC · #15 was given back at 17:10 UTC (no news from laptop-1)"},
 		{Name: "octo/old", Status: statusQuiet, Detail: "Through the connector · quiet since 15:00 UTC"},
 		{Name: "octo/builder", Status: statusWorking, Detail: "Started by Mergepace · working on #12, 20 min in"},

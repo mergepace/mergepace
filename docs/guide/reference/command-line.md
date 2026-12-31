@@ -440,8 +440,13 @@ The first step in a CI job. It skips runs that a newer push replaces, so
 CI doesn't test old commits.
 
 ```yaml
-- run: mergepace ci --strict
+- id: gate
+  run: mergepace ci
 ```
+
+On GitHub Actions, run the next steps only when `steps.gate.outputs.run`
+isn't `false`. Use `--strict` on other CI systems, and treat exit code `3` as
+"skip". [The full example](../../ci.md) shows the whole file.
 
 | Flag | What it does |
 |---|---|

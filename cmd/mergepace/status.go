@@ -179,14 +179,14 @@ func runStatus(args []string) (int, error) {
 		}
 		fmt.Fprintf(w, "%s\n", plain(st.Repo))
 		if st.TargetUnknown {
-			fmt.Fprintf(w, "Agents: %d working, how many wanted unknown. %s\n", st.Agents, plain(st.PaceReason))
+			fmt.Fprintf(w, "Agents: %d working. Mergepace can't tell yet how many it needs. %s\n", st.Agents, plain(st.PaceReason))
 		} else {
 			fmt.Fprintf(w, "Agents: %d working, %d wanted. %s\n", st.Agents, st.Target, plain(st.PaceReason))
 		}
 		if st.MainRed {
-			fmt.Fprintln(w, "Main: red.")
+			fmt.Fprintln(w, "Tests fail on main.")
 		} else {
-			fmt.Fprintln(w, "Main: green.")
+			fmt.Fprintln(w, "No failing tests on main.")
 		}
 		if st.MergeHours > 0 {
 			fmt.Fprintf(w, "Time to merge: %.1f hours (median, last day).\n", st.MergeHours)
@@ -199,10 +199,10 @@ func runStatus(args []string) (int, error) {
 			if l.SamePaths != "" {
 				fl = "the files of " + plain(l.SamePaths)
 			}
-			fmt.Fprintf(w, "Claim: %s  %s  %s  until %s\n", plain(l.Task), plain(l.Agent), fl, clock(l.Expires))
+			fmt.Fprintf(w, "Working on %s: %s, until %s  %s\n", plain(l.Task), plain(l.Agent), clock(l.Expires), fl)
 		}
 		for _, f := range st.InFlight {
-			fmt.Fprintf(w, "In flight: %s  %s\n", plain(f.Source), files(f.Paths))
+			fmt.Fprintf(w, "Files in use by %s: %s\n", plain(f.Source), files(f.Paths))
 		}
 		for _, s := range st.Stuck {
 			ref := plain(s.Ref)
@@ -212,7 +212,7 @@ func runStatus(args []string) (int, error) {
 			fmt.Fprintf(w, "Stuck: %s: %s %s\n", ref, plain(s.Why), plain(s.Fix))
 		}
 		for _, h := range st.Held {
-			fmt.Fprintf(w, "Held: %s\n", plain(h))
+			fmt.Fprintf(w, "Waiting: %s\n", plain(h))
 		}
 		return nil
 	})

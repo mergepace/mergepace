@@ -171,7 +171,7 @@ func TestEventTextLaunchers(t *testing.T) {
 		events.LauncherTested:      "Someone using the server's own access key tested a builder launcher",
 		events.LauncherBroken:      "A builder launcher stopped working",
 		events.LauncherFixed:       "The builder launcher works again",
-		events.LauncherTierChanged: "Someone using the server's own access key changed the tier of a builder launcher",
+		events.LauncherTierChanged: "Someone using the server's own access key changed the size of tasks for a builder launcher",
 		events.LaunchBudgetChanged: "Someone using the server's own access key changed the daily start budget: " + d,
 		events.LaunchPaused:        "Someone using the server's own access key paused all starts",
 		events.LaunchResumed:       "Someone using the server's own access key resumed starts",

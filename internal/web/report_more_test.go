@@ -1,6 +1,10 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -33,8 +37,8 @@ func TestRevertsOf(t *testing.T) {
 func TestReportMoreLines(t *testing.T) {
 	t.Parallel()
 	body := usageReport(t, usageRows())
-	inBodyOrder(t, body, `aria-label="More numbers"`, "Undone within 7 days:", "Needed a person:",
-		"Tokens per merged:", "Standard about 300k")
+	inBodyOrder(t, body, `aria-label="More numbers"`, "Undone within 7 days:", "Waited for a person to approve:",
+		"Usage of a merged pull request:", "Standard about 300k")
 	if strings.Contains(body, "Not known: ") {
 		t.Errorf("tokens not known though 10 of 12 runs report:\n%s", body)
 	}
@@ -50,5 +54,27 @@ func TestReportMoreTokensNotKnown(t *testing.T) {
 		}
 	}
 	body := usageReport(t, f)
-	inBodyOrder(t, body, "Tokens per merged:", "Not known: 5 of 12 runs report", "Set up usage reports")
+	inBodyOrder(t, body, "Usage of a merged pull request:", "Not known <span class=\"hint\">only 5 of 12 runs reported usage</span>", "Set up usage reports")
+}
+
+// brokenEvents is a stats store whose saved events can't be read.
+type brokenEvents struct{ *fakeMergeFlow }
+
+func (brokenEvents) StatsEventsBetween(context.Context, string, time.Time, time.Time, []int, []string) ([]stats.Event, error) {
+	return nil, errors.New("db down")
+}
+
+// The Report's reverts come from the saved events, not from the newest ones in
+// memory, and a failed read says so (#1646).
+func TestReportReadsSavedEvents(t *testing.T) {
+	t.Parallel()
+	saved := &fakeMergeFlow{evs: []stats.Event{{Event: events.Event{Repo: "acme/app", Kind: events.AutoReverted, PR: 14, Detail: "51", At: statsNow}}}}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	from := statsNow.AddDate(0, 0, -7)
+	if evs, read := savedEvents(t.Context(), saved, nil, quiet, "acme/app", from, statsNow); !read || len(revertsOf(evs)) != 1 {
+		t.Errorf("saved events: %v, read %v; want the revert", evs, read)
+	}
+	if evs, read := savedEvents(t.Context(), brokenEvents{saved}, nil, quiet, "acme/app", from, statsNow); read || len(evs) != 0 {
+		t.Errorf("a failed read: %v, read %v; want nothing, not read", evs, read)
+	}
 }

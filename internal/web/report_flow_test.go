@@ -28,19 +28,19 @@ func TestFlowStripFor(t *testing.T) {
 	}
 	f := flowStripFor(flowAnswer(5), mergedNumbers{N: 3})
 	if f == nil || f.Totals != "3 merged." || f.SuggestionHref != "?open=rp7#suggestion-merge_wait" ||
-		f.Slowest != "Slowest: Approved, 1 h. Pull requests waited for a merge." {
+		f.Slowest != "Most time in all: Waiting to merge, 1 h each time. Pull requests waited for a merge." {
 		t.Fatalf("%+v", f)
 	}
 	var marked []string
 	for _, s := range f.Steps {
 		if s.Slowest {
 			marked = append(marked, s.Name)
-			if s.Pill.Text != "Slowest" {
+			if s.Pill.Text != "Most time" {
 				t.Fatalf("pill %+v", s.Pill)
 			}
 		}
 	}
-	if len(marked) != 1 || marked[0] != "Approved" {
+	if len(marked) != 1 || marked[0] != "Waiting to merge" {
 		t.Fatalf("marked %v", marked)
 	}
 }

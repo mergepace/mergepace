@@ -7,6 +7,7 @@
 package livepage
 
 import (
+	"cmp"
 	"strings"
 	"time"
 )
@@ -70,7 +71,8 @@ type Wait struct {
 // Facts is everything the caller hands over.
 type Facts struct {
 	Changes        []Change
-	TestsPass      bool
+	TestsPass      bool      // no failing test on main is known
+	TestsWords     string    // said in place of "Tests pass on main" when nobody can say that; "" otherwise
 	TestsFailSince time.Time // zero when unknown; used only when TestsPass is false
 	Merges         []Merge   // newest first
 	MergesLast7    int
@@ -149,7 +151,7 @@ func Build(f Facts, now time.Time) View {
 		}
 		v.Changes = append(v.Changes, ChangeView{Title: c.Title, Place: c.Place, Words: publicWords(c.Words)})
 	}
-	v.Main = MainView{Passing: f.TestsPass, Words: PassingWords, Merges7Days: f.MergesLast7}
+	v.Main = MainView{Passing: f.TestsPass, Words: cmp.Or(f.TestsWords, PassingWords), Merges7Days: f.MergesLast7}
 	if !f.TestsPass {
 		// Never hidden: a failing main says so, with since when when known.
 		v.Main.Words = FailingWords

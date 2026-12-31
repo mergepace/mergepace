@@ -188,7 +188,7 @@ func flakyTest(in SuggestInput) (Suggestion, bool) {
 			{"Commits it failed on, then passed", strconv.Itoa(top.Commits)},
 			{"On main", strconv.Itoa(top.Main)},
 			{"On pull requests", strconv.Itoa(top.PRs)},
-			{"Held agents", Duration(top.Held)},
+			{"Merging held", Duration(top.Held)},
 		},
 		Why:          "Shown when the test (or CI job) that failed and then passed on the same commit most often has done so on 3 or more commits.",
 		DocLink:      DocFlakyTests,
@@ -197,7 +197,7 @@ func flakyTest(in SuggestInput) (Suggestion, bool) {
 	}
 	s.Sentence = what + " " + top.Name + " failed " + strconv.Itoa(top.Commits) + " times and passed on re-run: fix it"
 	if top.Held > 0 {
-		s.Sentence += ", it held agents for " + Duration(top.Held) + " this week"
+		s.Sentence += ", it held up merging for " + Duration(top.Held) + " this week"
 	}
 	s.Sentence += "."
 	return s, true

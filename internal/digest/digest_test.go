@@ -95,7 +95,7 @@ func TestBuildCaps(t *testing.T) {
 func TestText(t *testing.T) {
 	t.Parallel()
 	text := Build(facts()).Text()
-	for _, want := range []string{"acme/app", "Mon 16 Nov, 20:30 UTC", "acme/app: 2 merged, 1 needs you, 1 stuck, main is green.", "- Merged: #12, #14", "Stuck now: 1", "PR #20: review not started", "Needs you: 1", "Tasks ready: 4", "Agents seen: 2", "Mergepace version: 0123456", "Open: https://mp.example/r/acme/app/digest"} {
+	for _, want := range []string{"acme/app", "Mon 16 Nov, 20:30 UTC", "acme/app: 2 merged, 1 needs you, 1 stuck, tests pass on main.", "- Merged: #12, #14", "Stuck now: 1", "PR #20: review not started", "Needs you: 1", "Tasks ready: 4", "Agents seen: 2", "Mergepace version: 0123456", "Open: https://mp.example/r/acme/app/digest"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -466,7 +466,7 @@ func TestAdditionsText(t *testing.T) {
 	f.NewFindings, f.UsageGuard = &three, "at 80% of the budget"
 	d := Build(f)
 	text := d.Text()
-	for _, want := range []string{"Questions waiting: 2", "Deploy: not deployed for 2 h", "Improvements: 5 ideas, 2 accepted, 1 not taken (best: #31, #30)",
+	for _, want := range []string{"Questions waiting: 2", "Deploy: not deployed for 2 h", "Improvements: 5 ideas, 2 accepted, 1 not taken (last accepted: #31, #30)",
 		"New security findings: 3", "Usage guard: at 80% of the budget"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
@@ -625,7 +625,7 @@ func TestTextOpensWithTheAnswer(t *testing.T) {
 	t.Parallel()
 	quiet := Build(Facts{Repo: "acme/app", Running: "0123456789"})
 	text := quiet.Text()
-	if first, _, _ := strings.Cut(text, "\n"); first != "acme/app: Nothing merged, nothing needs you, main is green." {
+	if first, _, _ := strings.Cut(text, "\n"); first != "acme/app: Nothing merged, nothing needs you, tests pass on main." {
 		t.Errorf("first line %q:\n%s", first, text)
 	}
 	for _, never := range []string{"Stuck now", "Tasks ready", "Agents seen", "Questions waiting", "- "} {
@@ -674,5 +674,20 @@ func TestDigestLinesLeadSomewhere(t *testing.T) {
 	}
 	if strings.Contains(text, stats.NotAvailable) || !strings.Contains(text, "- To change: Turn on routing.\n") {
 		t.Errorf("text has a line that leads nowhere:\n%s", text)
+	}
+}
+
+// The first line never says tests pass on main when none has run, or when
+// main couldn't be read (#1646).
+func TestFirstLineSaysWhenMainIsNotKnown(t *testing.T) {
+	t.Parallel()
+	for want, f := range map[string]Facts{
+		"no tests have run on main yet.": {Repo: "acme/app", MainUntested: true},
+		"couldn't check main.":           {Repo: "acme/app", Unread: []string{"main"}},
+	} {
+		first, _, _ := strings.Cut(Build(f).Text(), "\n")
+		if !strings.HasSuffix(first, want) || strings.Contains(first, "tests pass") {
+			t.Errorf("first line %q, want it to end %q", first, want)
+		}
 	}
 }

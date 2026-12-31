@@ -197,14 +197,14 @@ func TestReportAnswer(t *testing.T) {
 		{"up", answerFacts{Days: 7, Counted: true, Merged: 164, ThisWeek: 164, LastWeek: 134, HasWeek: true, MainRed: 18*time.Hour + 42*time.Minute, Flaky: 3},
 			"Agents merged 164 changes, up 22% on last week.", "The one thing to fix: main was broken for 18 h 42 min, and 3 tests fail at random."},
 		{"down", answerFacts{Days: 7, Counted: true, Merged: 5, ThisWeek: 5, LastWeek: 10, HasWeek: true, BigName: "the reviewer agent", BigShare: "31%"},
-			"Agents merged 5 changes, down 50% on last week.", "The biggest wait: the reviewer agent, 31% of all waiting."},
+			"Agents merged 5 changes, down 50% on last week.", "The biggest wait, open changes included: the reviewer agent, 31% of all waiting."},
 		{"three times as many", answerFacts{Days: 7, Counted: true, Merged: 405, ThisWeek: 405, LastWeek: 14, HasWeek: true},
 			"Agents merged 405 changes, up from 14 last week.", ""},
 		{"just under three times", answerFacts{Days: 7, Counted: true, Merged: 29, ThisWeek: 29, LastWeek: 10, HasWeek: true},
 			"Agents merged 29 changes, up 190% on last week.", ""},
 		// Main was broken for 1.5% of the week while changes waited (#1055).
 		{"main broke briefly, work waited", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 151 * time.Minute, Flaky: 8, BigName: "an agent", BigShare: "52%"},
-			"Agents merged 5 changes.", "The biggest wait: an agent, 52% of all waiting."},
+			"Agents merged 5 changes.", "The biggest wait, open changes included: an agent, 52% of all waiting."},
 		{"main broke briefly, no wait known", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 151 * time.Minute},
 			"Agents merged 5 changes.", "The one thing to fix: main was broken for 2 h 31 min."},
 		{"main broke for a twentieth of the week", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 504 * time.Minute, BigName: "an agent", BigShare: "52%"},
@@ -271,7 +271,7 @@ func TestReportPageFollowsItsDesign(t *testing.T) {
 		`id="report-line"`, `class="status-card"`, "Agents merged ", "7 to 13 November", `id="feature-rp1"`, `id="feature-rp7"`,
 		`id="chart-merged"`, `role="img" aria-label="Changes merged per day: Sat 0`,
 		`id="chart-time"`, `Where a change spends its time`,
-		`id="chart-main"`, `role="img" aria-label="Was main green, hour by hour (UTC): Sat broken`, "Red is broken.",
+		`id="chart-main"`, `role="img" aria-label="Was main green, hour by hour (UTC): Sat broken`, "Red: main's tests were failing.",
 		`id="chart-agents"`, `data-fold="what-to-change"`)
 	inBodyOrder(t, body, `id="chart-merged"`, `id="numbers"`, `id="download"`, `id="chart-time"`, `data-fold="where-the-time-went"`, `id="chart-main"`)
 	if strings.Contains(body, `id="pause-block"`) || strings.Contains(body, "Full report") {
@@ -329,7 +329,7 @@ func TestReportCardTemplate(t *testing.T) {
 	}
 	first := draw(0)
 	inBodyOrder(t, first, `id="suggestion-card"`, "<strong>Suggestion:</strong> Do one.",
-		`class="button primary ui-act" href="/r/acme/app/agents?open=z_prompt" aria-label="Apply: Open the setting">Apply</a>`,
+		`class="button primary ui-act" href="/r/acme/app/agents?open=z_prompt" aria-label="Open the setting: Open the setting">Open the setting</a>`,
 		`href="/r/acme/app/report?days=7&open=rp7&skip=1#suggestion-card"`, `aria-label="Skip this suggestion">Skip</a>`)
 	if n := len(filledButton.FindAllString(first, -1)); n != 1 {
 		t.Errorf("%d filled buttons in the card, want 1", n)

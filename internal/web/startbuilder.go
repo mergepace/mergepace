@@ -228,7 +228,7 @@ func (s *Server) startBuilderHeld(ctx context.Context, r *http.Request, repo str
 		}
 	}
 	if most := cfg.Pace.MaxAgents; most > 0 && st.Agents >= most {
-		return fmt.Sprintf("%s working in %s, as many as “Most agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Most agents at once” on Agents › How much.",
+		return fmt.Sprintf("%s working in %s, as many as “Agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Agents at once” on the Agents page.",
 			plural(st.Agents, "agent is", "agents are"), repo), http.StatusConflict
 	}
 	if dispatch.AskedBusy(s.Events.KeptLonger(repo), s.previewStarts(repo, starts), startsClaiming(st.Leases), pr, now) {

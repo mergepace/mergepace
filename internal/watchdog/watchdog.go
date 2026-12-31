@@ -347,7 +347,7 @@ func idleTeam(f Facts, now time.Time) (Finding, bool) {
 	// The watchdog's own start was the last one and the team is still
 	// idle: the self-heal didn't help.
 	if !w.IsZero() && !w.Before(f.LastStart) {
-		x.NeedsYou = fmt.Sprintf("%s ready and no agent working: Mergepace started a builder at %s and none is working. Check How agents start.",
+		x.NeedsYou = fmt.Sprintf("%s ready and no agent working: Mergepace started a builder at %s and none is working. Open Agents › Connections and press Test.",
 			wording.Count(f.ReadyTasks, "task", "tasks"), w.UTC().Format("15:04 UTC"))
 	}
 	return x, true

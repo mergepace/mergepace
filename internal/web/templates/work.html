@@ -35,7 +35,7 @@
     <textarea id="{{$id}}-what" name="what" rows="3"{{if .Starts "what"}} autofocus data-focus{{end}}{{with $f.ErrFor "what"}} aria-invalid="true" aria-describedby="{{$id}}-what-err"{{end}}>{{$f.What}}</textarea>
     {{with $f.ErrFor "what"}}<span class="error" id="{{$id}}-what-err" role="alert">{{.}}</span>{{end}}</p>
   {{if .Picks}}
-  <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out{{else}}none ticked: any file{{end}})</span></legend>
+  <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: Mergepace works it out{{else}}none ticked: any file{{end}})</span></legend>
     <div class="pick-list">{{range .Picks}}<label class="inline"><input type="checkbox" name="paths_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>
     {{end}}</div>
     <details{{if or .Other ($f.ErrFor "paths")}} open{{end}}><summary>Type them instead</summary>
@@ -46,7 +46,7 @@
     {{with .MissingLine}}<p class="hint">{{.}}</p>{{end}}
   </fieldset>
   {{else}}
-  <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
+  <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: Mergepace works it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
     <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
     {{if .NoFolders}}<span class="hint">Mergepace can't list this repository's folders, so type them.</span>{{else if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}

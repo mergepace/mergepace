@@ -50,7 +50,7 @@ func TestDecideChangesToldToWait(t *testing.T) {
 			edit: func(f *Facts) {
 				askChanges(f, waited(9*time.Hour), waited(7*time.Hour), waited(5*time.Hour), waited(3*time.Hour))
 			},
-			want: want{held: []string{"none got a claim", "the pace target said to wait"}},
+			want: want{held: []string{"won't start another by itself", "enough agents were working"}},
 		},
 	})
 }

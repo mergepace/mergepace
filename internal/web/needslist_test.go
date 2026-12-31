@@ -17,7 +17,7 @@ import (
 var (
 	notesHeading = regexp.MustCompile(`id="notes-title">(\d+) needs? you<`)
 	notesGroup   = regexp.MustCompile(` data-needs="(\d+)"`)
-	homeWaiting  = regexp.MustCompile(`Waiting for you</span><span class="num">(?:at least )?(\d+)<`)
+	homeWaiting  = regexp.MustCompile(`Needs you</span><span class="num">(?:at least )?(\d+)<`)
 )
 
 // firstNumber is the number re finds in page, 0 when it finds none.
@@ -41,7 +41,7 @@ func groupsSum(page string) int {
 }
 
 // needsYouNumbers is the number each page says: Today's list, Home's
-// Waiting for you, the page's heading, the sum of its groups, and the pill
+// Needs you, the page's heading, the sum of its groups, and the pill
 // on each of the three pages.
 func needsYouNumbers(t *testing.T, srv *httptest.Server, c *http.Client) map[string]int {
 	t.Helper()

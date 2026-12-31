@@ -166,9 +166,9 @@ func TestOrgMoreFoldAtTheBottom(t *testing.T) {
 	}
 	inBodyOrder(t, body, `id="answer"`, `aria-label="Repositories"`, `<details id="more"`,
 		`<summary><h2>This week across all repositories</h2> <span class="hint">What to change (`+strconv.Itoa(st.Count)+`) · Where the time went · Wasted work · How usage is counted</span></summary>`,
-		`id="todo">What to change`, `id="time">Where the time went`, "<h4>Wasted work</h4>", "Usage is counted in tokens", "</details>\n</div>")
+		`id="todo">What to change`, `id="time">Where the time went`, "<h4>Wasted work</h4>", "Usage is a weighted count of tokens", "</details>\n</div>")
 	inBodyOrder(t, body, `<details id="more"`, `aria-label="Totals"`, `id="needs-you"`)
-	for _, w := range []string{"What to change", "Where the time went", "Wasted work", "Usage is counted"} {
+	for _, w := range []string{"What to change", "Where the time went", "Wasted work", "Usage is a weighted count"} {
 		if strings.Contains(body[:more], w) {
 			t.Errorf("%q shows before More", w)
 		}
@@ -198,7 +198,7 @@ func TestOrgMoreSummary(t *testing.T) {
 	}
 }
 
-// The totals "Waiting for you" and "Tests failing on main" link to Needs
+// The totals "Needs you" and "Tests failing on main" link to Needs
 // you only when their count is above 0 and Needs you is shown (#3002).
 func TestOrgTilesLinkOnlyWithACount(t *testing.T) {
 	t.Parallel()
@@ -219,7 +219,7 @@ func TestOrgTilesLinkOnlyWithACount(t *testing.T) {
 		if got := strings.Count(body, `href="#needs-you"`); got != c.links {
 			t.Errorf("%s: %d links to Needs you, want %d", c.name, got, c.links)
 		}
-		for _, lbl := range []string{"Waiting for you", "Tests failing on main"} {
+		for _, lbl := range []string{"Needs you", "Tests failing on main"} {
 			if !strings.Contains(body, `<span class="lbl">`+lbl+`</span>`) {
 				t.Errorf("%s: no %q tile", c.name, lbl)
 			}
@@ -448,7 +448,7 @@ func TestOrgPageColumnsAndHeaderLink(t *testing.T) {
 	body := renderOrg(t, app, o)
 	inBodyOrder(t, body, "<h1>All repositories</h1>", `id="answer"`, "Slowest first · this week",
 		`<th scope="col">Repository</th>`, `<th scope="col">Needs you</th>`, `<th scope="col">Working</th>`,
-		`<th scope="col">Time to merge</th>`, `<th scope="col">Biggest wait</th>`, `<th scope="col">Tokens per merged PR</th>`)
+		`<th scope="col">Time to merge, rounded up</th>`, `<th scope="col">Biggest wait</th>`, `<th scope="col">Usage of a merged pull request</th>`)
 	for _, gone := range []string{"How it&#39;s going", `scope="col">Agents<`, `scope="col">Setup<`, `scope="col">Conflicts<`, "Waiting for you</th>"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("the table still has %q", gone)

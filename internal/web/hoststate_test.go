@@ -108,8 +108,8 @@ func TestReportCallsText(t *testing.T) {
 	}
 	got := strings.Join(reportCallsText(use, true, past, nil, callsNow), "\n")
 	want := strings.Join([]string{
-		"This hour: 1,320 calls to GitHub, against a limit of 5,000 an hour; 3,760 left until 13:00 UTC.",
-		"Main callers: merge checks 610, pages 300, dispatcher 200, report 130, GitHub events 40, everything else 40.",
+		"This hour, for all your repositories on this GitHub account: 1,320 calls, against a limit of 5,000 an hour; 3,760 left until 13:00 UTC.",
+		"Main callers: merge checks 610, pages 300, handing out work 200, report 130, GitHub events 40, everything else 40.",
 		"700 of them were answered from the cache, which GitHub doesn't count.",
 		"Busiest hour in the last 24 hours: 2,100 calls, from Thu Nov 5, 21:00 UTC, mostly merge checks.",
 	}, "\n")
@@ -117,7 +117,7 @@ func TestReportCallsText(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	// After the reset GitHub's numbers are an old window's: no "left".
-	if got := reportCallsText(use, true, past, nil, useReset.Add(time.Minute))[0]; got != "This hour: 1,320 calls to GitHub, against a limit of 5,000 an hour." {
+	if got := reportCallsText(use, true, past, nil, useReset.Add(time.Minute))[0]; got != "This hour, for all your repositories on this GitHub account: 1,320 calls, against a limit of 5,000 an hour." {
 		t.Fatalf("after the reset: %q", got)
 	}
 	for _, internal := range []string{"merge check ", "rules page", "webhook", "connector", "installation"} {
@@ -129,7 +129,7 @@ func TestReportCallsText(t *testing.T) {
 	// This hour is the busiest; no limit seen yet; calls GitHub counted
 	// that Mergepace didn't make.
 	small := github.HourUse{Calls: map[string]int{"page": 3000}, Remaining: -1, Elsewhere: 12, AllCopies: true}
-	if got := reportCallsText(small, true, past, nil, callsNow); len(got) != 4 || got[0] != "This hour: 3,000 calls to GitHub." ||
+	if got := reportCallsText(small, true, past, nil, callsNow); len(got) != 4 || got[0] != "This hour, for all your repositories on this GitHub account: 3,000 calls." ||
 		got[1] != "Main callers: pages 3,000." || !strings.HasPrefix(got[2], "GitHub counted 12 more calls than Mergepace made") ||
 		got[3] != "Busiest hour in the last 24 hours: this one." {
 		t.Fatalf("this hour busiest: %q", got)
@@ -147,7 +147,7 @@ func TestReportCallsText(t *testing.T) {
 		}
 	}
 	// No calls this hour, but some in the last 24.
-	if got := reportCallsText(github.HourUse{Remaining: -1}, false, past, nil, callsNow); len(got) != 2 || got[0] != "This hour: 0 calls to GitHub." || !strings.Contains(got[1], "2,100 calls, from Thu Nov 5, 21:00 UTC") {
+	if got := reportCallsText(github.HourUse{Remaining: -1}, false, past, nil, callsNow); len(got) != 2 || got[0] != "This hour, for all your repositories on this GitHub account: 0 calls." || !strings.Contains(got[1], "2,100 calls, from Thu Nov 5, 21:00 UTC") {
 		t.Fatalf("quiet hour: %q", got)
 	}
 	// The past hours couldn't be read: said, with what to do; without a

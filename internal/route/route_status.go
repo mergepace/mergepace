@@ -55,6 +55,11 @@ type Status struct {
 	// more builders than that. 0 without FixPaceReached: not known.
 	ClaimRoom int  `json:"-"`
 	MainRed   bool `json:"main_red"`
+	// MainUnread: main's test runs couldn't be read, so MainRed false says
+	// nothing. MainUntested: they were read and there is none yet. Pages
+	// then don't say that main's tests pass.
+	MainUnread   bool `json:"-"`
+	MainUntested bool `json:"-"`
 	// MainRunnerLost is the newest failing run on main when main is red
 	// only because CI runners were lost (no fix-main task then); nil
 	// otherwise.
@@ -169,7 +174,7 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	waiting := asideAgentPulls(snap, r.openWaiting(repo, snap, aside))
 	return Status{Repo: repo, At: snap.at, Agents: agents, Claims: agents, Running: RunningAgents(leases, nil, now),
 		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace, ClaimRoom: room,
-		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
+		MainRed: snap.signals.MainRed, MainUnread: !snap.mainKnown, MainUntested: snap.mainUntested, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
 		CIQueue: snap.signals.CIQueue, RunnerWaitMinutes: snap.runnerWaitMinutes(), InFlight: markAside(stillHolding(snap.inFlight), aside), DoneElsewhere: doneElsewhere(snap.inFlight), Leases: leases,
 		Taken: r.takenTasks(repo)}, nil
 }

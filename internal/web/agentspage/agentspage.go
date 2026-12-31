@@ -115,7 +115,9 @@ type Facts struct {
 	// Working is how many runs of each job are at work now, Has the jobs
 	// some agent or connection does, Off those turned off.
 	Working map[launcher.Role]int
-	Has     map[launcher.Role]bool
+	// NoNews is how many more have a task but haven't called for a while.
+	NoNews map[launcher.Role]int
+	Has    map[launcher.Role]bool
 	// Seen: an agent has asked for work here.
 	Seen bool
 	// Ready is whether an agent can start here, Starts the jobs one can
@@ -129,9 +131,9 @@ type Facts struct {
 	// less than the setting, "" when it isn't.
 	Now   int
 	Fewer string
-	// Connected is how many connections there are, and Stopped how many of
-	// them need a person.
-	Connected, Stopped int
+	// Connected is how many connections there are, computers included, Paused
+	// how many of them are paused, and Stopped how many need a person.
+	Connected, Paused, Stopped int
 	// Keys is how many access keys work here.
 	Keys int
 	// Used is what was used in the last 7 days ("401.8M"), "" when it isn't
@@ -173,7 +175,10 @@ func (f Facts) Say(id string, row *ui.Row) {
 	case id == Connections && f.Read:
 		row.Value = "None"
 		if f.Connected > 0 {
-			row.Value = strconv.Itoa(f.Connected) + " connected"
+			row.Value = wording.Count(f.Connected, "connection", "connections")
+			if f.Paused > 0 {
+				row.Value += ", " + strconv.Itoa(f.Paused) + " paused"
+			}
 		}
 		if f.Stopped > 0 {
 			row.Pill = &ui.Pill{Text: wording.Count(f.Stopped, "needs you", "need you"), Tone: ui.ToneWarn}
@@ -185,7 +190,11 @@ func (f Facts) Say(id string, row *ui.Row) {
 		}
 	case !job || !f.Read:
 	case id == Builders || id == "reviewers":
-		switch n := f.Working[role]; {
+		switch n, silent := f.Working[role], f.NoNews[role]; {
+		case n > 0 && silent > 0:
+			row.Value = strconv.Itoa(n) + " working, " + strconv.Itoa(silent) + " with no news"
+		case silent > 0:
+			row.Value = strconv.Itoa(silent) + " with no news"
 		case n > 0:
 			row.Value = strconv.Itoa(n) + " working"
 		case f.Starts[role]:

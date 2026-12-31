@@ -1019,7 +1019,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 			snap.greenAt = breakStart(runs)
 			snap.redFrom = redStart(runs)
 			snap.signals.MainRed = len(snap.failing) > 0
-			snap.mainKnown = true
+			snap.mainKnown, snap.mainUntested = true, len(runs) == 0
 			snap.lost = r.runnerLost(ctx, repo, snap.failing)
 			snap.mainFixRunning = mainFixRunning(runs, snap.failing, going, rerunOn, now)
 			snap.deployOnly = !failedAgain(runs, snap.failing) && r.onlyDeploys(ctx, repo, snap.failing)
@@ -1031,7 +1031,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 		snap.failing, snap.greenAt, snap.redFrom = base.failing, base.greenAt, base.redFrom
 		snap.signals.MainRed, snap.mainKnown, snap.lost = base.signals.MainRed, base.mainKnown, base.lost
 		snap.mainFixRunning, snap.partAt[partMain] = base.mainFixRunning, base.partAt[partMain]
-		snap.deployOnly = base.deployOnly
+		snap.deployOnly, snap.mainUntested = base.deployOnly, base.mainUntested
 	}
 	snap.at = snap.partAt[0]
 	for _, at := range snap.partAt[1:] {

@@ -216,6 +216,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	now := s.Now()
 	seen := s.testsSeen(repo, now)
 	mode, modeKnown := s.modeShown(ctx, repo)
+	itself := s.checksOn() && s.mergingOn(ctx, repo)
 	noReviewer := reviewerMissing(&s.plans, repo, now)
 	var holds []dispatch.HeldReason // the dispatcher's last holds (memory only)
 	if s.Launch.Held != nil {
@@ -263,7 +264,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
 			item.State = w
 		}
-		item.Next = overviewNext(ph.Phase, ans, held)
+		item.Next = overviewNext(ph.Phase, ans, held, itself)
 		if w := noBuilderNext(ph.Phase, holds, p.Number, now); w != "" {
 			item.Next = w
 		}
@@ -284,7 +285,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 		if ph.Phase == stats.PhaseReviewPeople {
 			item.People = ans.Outcome.PeopleNeeded()
-			item.Needs = "needs " + people(item.People)
+			item.Needs = "needs " + people(item.People) + " to approve it"
 			item.Facts = overviewFacts(ph, ans)
 			item.Summary = s.approverSummaryFor(repo, approverFactsOf(p.Number, ph, ans), ans.facts.Task)
 			if ans.facts.NeedsPerson && ans.Rule == 0 && ans.Name == mergerule.NeedsPersonLine {
@@ -487,16 +488,20 @@ func (s *Server) heldReason(repo string, pr int, head string) string {
 }
 
 // overviewNext is the sentence under a pull request: what happens next.
-// held is why a ready pull request waits (heldReason).
-func overviewNext(phase string, ans mergeAnswer, held string) string {
+// held is why a ready pull request waits (heldReason); itself is whether
+// Mergepace merges here by itself.
+func overviewNext(phase string, ans mergeAnswer, held string, itself bool) string {
 	switch phase {
 	case stats.PhaseReady:
 		if w := heldWords(held); w != "" {
 			return w
 		}
-		return "The builder merges it on its next run, or merge it on GitHub now."
+		if itself {
+			return "It is ready. Mergepace merges it next."
+		}
+		return "The agent merges it on its next run, or you can merge it on GitHub now."
 	case stats.PhaseReviewAgent:
-		return "A reviewer starts when tests pass."
+		return "Tests passed. A reviewer agent reads it next."
 	case stats.PhaseReviewPeople:
 		return "It needs " + people(ans.Outcome.PeopleNeeded()) + " to approve it on GitHub."
 	case stats.PhaseChangesAsked:

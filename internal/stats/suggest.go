@@ -981,7 +981,7 @@ func idleRuns(in SuggestInput) (Suggestion, bool) {
 	// keeps "not shown when tests are failing on main" for the builder's
 	// answers, which come from asking for tasks (reviewers don't).
 	if a.Reviewer {
-		s.Sentence = fmt.Sprintf("The reviewer found nothing to review in %d of %d runs today: let Mergepace start it only when a pull request is ready.", a.Idle, a.Runs)
+		s.Sentence = fmt.Sprintf("The reviewer found nothing to review in %d of %d runs in the last 24 hours: let Mergepace start it only when a pull request is ready.", a.Idle, a.Runs)
 		s.Anchor = AnchorStartPrefix + a.Name
 		return s, true
 	}
@@ -996,7 +996,7 @@ func idleRuns(in SuggestInput) (Suggestion, bool) {
 	for _, c := range []string{AnswerNoFreeTask, AnswerPaceReached, AnswerFilesInUse, AnswerMainBroken} {
 		s.Numbers = append(s.Numbers, Number{"Answer: " + answerWords[c], strconv.Itoa(max(a.Answers[c], 0))})
 	}
-	took := fmt.Sprintf("%s took no task in %d of %d runs today", a.Name, a.Idle, a.Runs)
+	took := fmt.Sprintf("%s took no task in %d of %d runs in the last 24 hours", a.Name, a.Idle, a.Runs)
 	switch code {
 	case AnswerNoFreeTask:
 		s.Sentence = took + ": there were no ready tasks. Add more ready tasks, or pause one builder."

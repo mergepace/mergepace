@@ -1022,7 +1022,7 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 	h.installed.Store(true)
 	body = pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
 	if screenOf(body) != stepAgent || !strings.Contains(body, "Mergepace is installed on acme/app.") || !strings.Contains(body, "Step 2 of 4") ||
-		!strings.Contains(body, `value="mergepace next --repo acme/app"`) || !strings.Contains(body, "Waiting for your agent to connect…") ||
+		!strings.Contains(body, `value="mergepace next --repo acme/app --agent builder-1"`) || !strings.Contains(body, "Waiting for your agent to connect…") ||
 		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
 		t.Fatalf("screen 2\n%s", body)
 	}
@@ -1067,6 +1067,21 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 		if !got[step] {
 			t.Errorf("no onboarding_step %q recorded: %v", step, got)
 		}
+	}
+}
+
+// Where Mergepace only watches, the last screen says that agents get no task
+// yet and where to turn it on (#1646).
+func TestFirstRunTourSaysItOnlyWatches(t *testing.T) {
+	t.Parallel()
+	site, app, h, _, setup := firstApp(t)
+	h.installed.Store(true)
+	setup.set(labelThereRow)
+	setModeForTest(t, app, "acme/app", settings.ModeWatch)
+	browser, _ := signIn(t, site, "good")
+	body := pageOK(t, browser, site.URL+"/start?repo=acme/app&step=tour")
+	if !strings.Contains(body, "Mergepace is only watching for now, so agents get no tasks yet.") || !strings.Contains(body, "Open Today") {
+		t.Fatalf("the tour of a repository that is only watched\n%s", body)
 	}
 }
 
@@ -1138,9 +1153,9 @@ func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
 	u := site.URL + "/start?repo=acme/app&step=careful"
 	body := pageOK(t, browser, u)
 	inOrder(t, body, "How careful should it be?", "You can change this any time in Merging.",
-		`value="answer:only_docs" checked`, "Careful", "A reviewer reads every change, except docs.",
-		`value="answer:small_changes"`, "Balanced", "Big or risky changes get a reviewer.",
-		`value="answer:tests_pass"`, "Fast", "Green tests are enough, except for risky files.",
+		`value="answer:only_docs" checked`, "Careful", "A reviewer agent reads every change, except small document changes.",
+		`value="answer:small_changes"`, "Balanced", "Small changes merge once tests pass. A reviewer agent reads bigger ones.",
+		`value="answer:tests_pass"`, "Fast", "Changes merge once tests pass. Risky files need a person.",
 		`<button type="submit" class="primary">Use this</button>`)
 	if !strings.Contains(body, `action="/r/acme/app/settings/merge"`) || strings.Contains(body, " disabled") {
 		t.Fatalf("an admin's screen\n%s", body)
@@ -1313,7 +1328,7 @@ func TestFirstRunSetupShowsTheScreen(t *testing.T) {
 		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;inpage=1&amp;quiet=1"`) {
 		t.Fatalf("setup\n%s", body)
 	}
-	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<a class="button" href="/start?repo=acme%2Fapp&amp;step=careful">My agent is running</a>`) {
+	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<a class="button" href="/r/acme/app/agents?open=addagent">Pick your agent</a>`) {
 		t.Fatalf("%d filled buttons\n%s", n, body)
 	}
 	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&inpage=1&quiet=1")

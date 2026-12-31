@@ -166,7 +166,7 @@ func TestCodeHostHolds(t *testing.T) {
 	}
 	found := false
 	for why := range rep.Held {
-		found = found || strings.HasPrefix(why, "The code host's API budget is low until")
+		found = found || strings.HasPrefix(why, "The code host is limiting Mergepace's requests until")
 	}
 	if !found {
 		t.Errorf("no hold says the budget is low:\n%s", rep.Text())
@@ -1069,7 +1069,7 @@ func TestMergeCeilingCapsTarget(t *testing.T) {
 	}
 	found := false
 	for why := range rep.Held {
-		found = found || strings.HasPrefix(why, "Merging is the limit")
+		found = found || strings.Contains(why, "more agents would only wait to merge")
 	}
 	if !found {
 		t.Errorf("merging was the limit, but no hold says so:\n%s", rep.Text())

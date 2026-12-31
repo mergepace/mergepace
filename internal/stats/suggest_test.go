@@ -596,13 +596,13 @@ func TestIdleRuns(t *testing.T) {
 		wantAnchor string
 	}{
 		{"no ready task", builder(8, 6, map[string]int{AnswerNoFreeTask: 5, AnswerPaceReached: 1}),
-			"builder-b took no task in 6 of 8 runs today: there were no ready tasks. Add more ready tasks, or pause one builder.", AnchorYours},
+			"builder-b took no task in 6 of 8 runs in the last 24 hours: there were no ready tasks. Add more ready tasks, or pause one builder.", AnchorYours},
 		{"agents at the most allowed", builder(8, 6, map[string]int{AnswerPaceReached: 4, AnswerNoFreeTask: 2}),
-			"builder-b took no task in 6 of 8 runs today: 2 agents were already working, the most allowed. One builder is enough right now, or allow more at the same time.", AnchorPace},
+			"builder-b took no task in 6 of 8 runs in the last 24 hours: 2 agents were already working, the most allowed. One builder is enough right now, or allow more at the same time.", AnchorPace},
 		{"files in use", builder(4, 2, map[string]int{AnswerFilesInUse: 2}),
-			"builder-b took no task in 2 of 4 runs today: every ready task changes files already being changed. Split those tasks.", ""},
+			"builder-b took no task in 2 of 4 runs in the last 24 hours: every ready task changes files already being changed. Split those tasks.", ""},
 		{"reviewer", SuggestInput{Agents: []AgentRuns{{Name: "reviewer", Reviewer: true, Runs: 6, Idle: 5}}},
-			"The reviewer found nothing to review in 5 of 6 runs today: let Mergepace start it only when a pull request is ready.", "#start-reviewer"},
+			"The reviewer found nothing to review in 5 of 6 runs in the last 24 hours: let Mergepace start it only when a pull request is ready.", "#start-reviewer"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := only(t, c.in, SuggestIdleRuns)

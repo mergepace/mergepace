@@ -108,7 +108,7 @@ func reportMainRedFor(eps []stats.RedEpisode, from, to, now time.Time) *reportMa
 		return nil
 	}
 	v := &reportMainRed{Count: plural2(sum.Episodes, "time", "times"), episodes: slices.Clone(inPeriod)}
-	v.Summary = "Main's tests failed " + plural2(sum.Episodes, "time", "times") + " in this period."
+	v.Summary = "Tests on the default branch failed " + plural2(sum.Episodes, "time", "times") + " in this period."
 	if sum.Episodes > 0 {
 		v.Summary += " " + strconv.Itoa(int(sum.FlakyShare*100+0.5)) + "% passed on a re-run (flaky)."
 	}
