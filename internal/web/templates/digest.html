@@ -40,7 +40,7 @@
     <li>Mergepace version: <code>{{.VersionShort}}</code></li>
     {{with .QuestionsWaiting}}<li>Questions waiting: {{.}}</li>{{end}}
     {{with .Deploy}}<li>Deploy: {{.Words}}</li>{{end}}
-    {{with .Improvements}}<li>Improvements: {{.Words}}{{if .Best}} <span class="muted">(best: {{range $i, $b := .Best}}{{if $i}}, {{end}}<a href="{{$.IssueURL $d.Repo $b.Number}}" rel="noopener noreferrer">#{{$b.Number}}</a> {{$b.Title}}{{end}})</span>{{end}}</li>{{end}}
+    {{with .Improvements}}<li>Improvements: {{.Words}}{{if .Best}} <span class="muted">(last accepted: {{range $i, $b := .Best}}{{if $i}}, {{end}}<a href="{{$.IssueURL $d.Repo $b.Number}}" rel="noopener noreferrer">#{{$b.Number}}</a> {{$b.Title}}{{end}})</span>{{end}}</li>{{end}}
     {{with .NewFindings}}<li>New security findings: {{.}}</li>{{end}}
     {{with .UsageGuard}}<li>Usage guard: {{.}}</li>{{end}}
   </ul>

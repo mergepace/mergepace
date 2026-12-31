@@ -295,7 +295,7 @@ func (d *decider) startAfterTier(s StartRequest) {
 		if !d.budgetOut {
 			d.budgetOut = true
 			used := d.f.StartsToday + len(d.out.Starts)
-			d.holdCode(HoldBudget, d.budget(d.about(s, Hold{Why: fmt.Sprintf("Today's %d starts are used up.", d.f.Budget)}), used, d.out.Starts))
+			d.holdCode(HoldBudget, d.budget(d.about(s, Hold{Why: fmt.Sprintf("All %d agent starts of the last 24 hours are used.", d.f.Budget)}), used, d.out.Starts))
 		}
 		return
 	}

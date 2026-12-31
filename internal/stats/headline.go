@@ -292,7 +292,9 @@ func (p HeadlinePeriod) TooFew() string { return TooFewYet(p.Ended) }
 
 // TooFewYet is what a number says while only ended agent pull requests
 // ended in its period, too few for EnoughData.
-func TooFewYet(ended int) string { return "Too few yet (" + strconv.Itoa(ended) + ")" }
+func TooFewYet(ended int) string {
+	return "Shows after " + strconv.Itoa(MinEndedPulls) + " finished pull requests from agents (" + strconv.Itoa(ended) + " so far)"
+}
 
 // PerDay is n over days days with one decimal, 0 for no days.
 func PerDay(n int, days float64) float64 {

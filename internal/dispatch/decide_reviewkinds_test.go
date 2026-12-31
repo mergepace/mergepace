@@ -139,7 +139,7 @@ func TestReviewKindsCountInLimits(t *testing.T) {
 	if got := strings.Join(kindsOf(d), " "); got != "review:" {
 		t.Fatalf("one start left today: %s", got)
 	}
-	if !strings.Contains(holdText(d.Held), "Today's 24 starts are used up.") {
+	if !strings.Contains(holdText(d.Held), "All 24 agent starts of the last 24 hours are used.") {
 		t.Errorf("no budget hold: %+v", d.Held)
 	}
 

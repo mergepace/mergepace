@@ -558,7 +558,7 @@ func setAsideLines(rows []heldRow, queue []route.Queued, have []stuckLine) []stu
 		if !h.setAside() || slices.ContainsFunc(have, func(l stuckLine) bool { return l.SetAside == h.Ref }) {
 			continue
 		}
-		why := h.Ref + " was given back twice with no pull request"
+		why := h.Ref + " was tried twice and no pull request came of it"
 		if h.ErrorAgain {
 			why = h.Ref + "'s error was seen again after a second fix"
 		}

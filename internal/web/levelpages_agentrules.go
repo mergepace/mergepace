@@ -298,7 +298,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(code, "Nothing was saved"+why)
 		return
 	}
-	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction {
+	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction || act == skillKeepAllAction {
 		s.levelSkillDecide(ctx, r, c, act == skillRemoveAction, show)
 		return
 	}

@@ -138,7 +138,7 @@ func TestDecideNewWork(t *testing.T) {
 		{
 			name: "taking over keeps the starts a day",
 			edit: stoppedRun(func(f *Facts) { f.Budget, f.StartsToday = 10, 10 }),
-			want: want{held: []string{"Today's 10 starts are used up"}},
+			want: want{held: []string{"All 10 agent starts of the last 24 hours are used"}},
 		},
 		{
 			name: "taking over keeps the tier the task needs",

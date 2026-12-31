@@ -45,7 +45,7 @@ it.
 Need a rule none of the choices has, or other rules for some folders? Open **Folders with their own rule**, press **Change the rules** and edit the
 lines one by one.
 
-## When an organization or project sets the rules
+## When the workspace sets the rules
 
 A rule says where it comes from. **Set by the workspace** means you can't change
 it here; where repositories may only be stricter, you can only tighten it.

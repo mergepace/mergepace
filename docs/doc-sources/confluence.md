@@ -1,16 +1,17 @@
-# Confluence doc source
+# Confluence
 
-The `confluence` source reads pages of your Confluence as text, so an agent
-can be given them as a reference. It needs a connection: a workspace admin
-connects Confluence once for the workspace, and picks the spaces it may
-read and the repositories that may use it.
+Give your agents pages of your Confluence to read, such as your team's handbook.
+Add them under **Knowledge › Documents and skills**. Mergepace reads them as text.
+A workspace admin first connects Confluence once for the workspace, and picks the
+spaces it may read and the repositories that may use it.
 
 ## How to connect it
 
 An admin of the workspace connects it on the workspace's **Knowledge** page:
 
-1. Open the workspace, then its **Knowledge** tab. (A workspace with one
-   repository shows no tab: go to `/w/<workspace>/defaults`.)
+1. Open the workspace, then its **Knowledge** tab. (With one
+   repository there is no tab. Open `/w/your-workspace/defaults` on your
+   Mergepace address, with your workspace's name from its page's address.)
 2. Under **Documents**, press **Connect** on Confluence.
 3. Fill in the address, the account email, the spaces and the token, tick
    the repositories that may use it (or **Select all**), and press **Save**.
@@ -96,12 +97,13 @@ A page in another space is refused, whatever its address says.
 - A page read through this connection is private: it is never sent for a
   public repository (or one Mergepace can't tell is private), and only for
   the repositories the connection may serve, also when it is listed in the workspace's house rules.
-- Each time a page is sent, the connection is checked as it is now: once it
-  is removed, its token revoked, or the repository or the page's space taken
-  out of it, the page isn't sent any more. Mergepace never falls back to
-  the text it read before.
+- Each time a page is sent, Mergepace checks the connection. Once you
+  disconnect it, or take the repository or the page's space off it, the page
+  isn't sent any more. If only the token stops working in Atlassian, agents keep
+  getting the text read before, marked with the day it was read. To stop that,
+  press **Disconnect**.
 
 Mergepace keeps the token sealed and never shows it again.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `confluence`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

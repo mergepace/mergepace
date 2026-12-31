@@ -1,7 +1,8 @@
-# SharePoint and OneDrive doc source
+# SharePoint and OneDrive
 
-The `sharepoint` source reads Word files, pages and text files in Microsoft 365
-as text, so an agent can be given them as a reference. The address is the one
+Give your agents Word files, pages and text files from Microsoft 365 to read, such
+as your team's rules. Add them under **Knowledge › Documents and skills**.
+Mergepace reads them as text. The address is the one
 in your browser for a document, a page or a folder, like
 `https://contoso.sharepoint.com/sites/handbook/Shared%20Documents/Rules.docx`.
 Addresses on `*.sharepoint.com` and `onedrive.live.com` are accepted. A short
@@ -54,9 +55,7 @@ written to SharePoint or OneDrive.
 
 ## How changes are found
 
-When Microsoft Graph change notifications are set up for the connection,
-Microsoft tells Mergepace, and a notification is accepted only with the
-connection's client state. Otherwise Mergepace reads the document once a day.
+Mergepace reads the document again once a day.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `sharepoint`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

@@ -39,8 +39,8 @@ in **Up next**, the pace is holding them: see
 **Today** and **Agents** show the same lower number and say why.
 
 On **Agents**, each role's line counts runs, not accounts: one agent running three
-tasks is "3 working", and it says whether "1 more would help" or it is
-"enough for now".
+tasks is "3 working". To see whether another agent would help, open **Today**:
+if tasks stay in **Up next** while every agent is working, it may.
 
 Under **Connected**, in **Connections**, each one is named by its kind
 and where it runs (for example "Webhook at ci.example.com"), with its role

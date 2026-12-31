@@ -32,7 +32,7 @@ edit the same file. A claim lasts a while and renews as the agent works.
 If an agent goes quiet, its claim ends and the task is free again.
 **What happened** on Today then says so, for example "#15 was
 given back at 17:10 (no news from laptop-1)". An agent is quiet when it
-hasn't called Mergepace for 2 hours (change it with **Taken back after no news for** in **Agents › Limits for one task**).
+hasn't called Mergepace for 2 hours (change it with **Take a task back after no news for** in **Agents › Limits for one task**).
 
 An open pull request holds its files too. When tasks wait only for those
 files, its card on Today says so ("Blocks 5 tasks"): merging it frees them.
@@ -79,10 +79,10 @@ requests merge within the target and slows down when they pile up. So an
 agent that waits is often doing the right thing: the repository has
 enough work in flight.
 
-Today says why. **Agents are on hold** means a limit is reached;
-**Waiting for work** means there's nothing free to take.
+Today says why, for example "Waiting for a free agent: 2 of 2 are working."
+when a limit is reached. **Waiting for work** means there's nothing free to take.
 
-Builders, fixers and reviewers all count against Most agents at once; the
+Builders, fixers and reviewers all count against **Agents at once**; the
 fixer for a broken main, the planner and the improver don't.
 
 ### How many agents at once
@@ -159,7 +159,7 @@ only when you confirm; **Keep** leaves things as they are. Undo
 asks the same way when it would loosen. Changing any of this needs admin
 access to the repository; others see the numbers.
 
-### Projects
+### Groups
 
 A **group** (`project` in the API) puts some of a workspace's repositories together, so you see them
 together and their numbers add up. It holds no settings. A repository is in one group at most.
@@ -283,33 +283,32 @@ started by Mergepace). It says "started by Mergepace" only when the name
 ends with the ID of a start Mergepace really made, and the call comes from
 that run: its own key, the worker it was handed to, or the GitHub account
 it runs as. A name copied from the board doesn't count. Every run of one agent
-counts once: `builder-a-s-7f3c` is `builder-a`. Open **Agents seen here**
-on Today to see the list. It keeps up to 200 names. When a new
+counts once: `builder-a-s-7f3c` is `builder-a`. Open **Agents › Builders**,
+then **Only agents you know**, to see the list. It keeps up to 200 names. When a new
 name comes past that, the name not accepted that was seen longest ago is
 dropped, so the agents you accepted stay accepted. Only when every name
 kept is accepted does an accepted one get dropped: if it calls again, an
 admin accepts it again. It can take up to a minute after its call to show
 in the list again.
 
-For a day after an agent's first call, **Needs you** on
-Today lists it under **New agents (first call in the last day)**, with
-its name, when it was first seen, how it connects and its login. Check
-that you know it. A new agent isn't stuck: it gets work as usual.
+To check who is calling, look at that list: it has each agent's name, when it
+was last seen, how it connects and its login. A new agent isn't stuck: it gets
+work as usual.
 
 To be sure no unknown agent takes work, an admin of the repository turns
-on **Only known agents** under **Agents seen here**. Turning it on accepts
+on **Only agents you know** there. Turning it on accepts
 every agent already in the list, so nothing working now stops. Once it's
 on, agents are only accepted one at a time: switching it on again accepts
 no one. From then
 on a new name gets no tasks, claims or pull requests to review: it is
-told "This agent isn't known here yet. Ask an admin to accept it on the
-repository page." It shows under **Needs you** as **Accept a new agent**,
+told "This agent isn't known here yet. Ask an admin to accept it on
+Agents." It shows under **Needs you** as **Accept a new agent**,
 with **Accept**, until an admin accepts it (after 50, the rest are
-counted, with a link that opens **Agents seen here** for them). It's off by default, and a
+counted, with a link that opens the list for them). It's off by default, and a
 reset or a save of the other settings never turns it off.
 
 Who accepted an agent shows in Recent activity (under **Changes and
-actions**): "octo accepted agent builder-c". Turning **Only known agents**
+actions**): "octo accepted agent builder-c". Turning **Only agents you know**
 on shows one line for the agents it accepted, "octo accepted 2 agents".
 
 ## Agent statuses
@@ -324,18 +323,17 @@ and a line saying how it runs and what it did last:
   no longer works. Make a new one on the page and give it to the agent.
   Once the agent calls another way (a new key, a CI job), this goes away.
 - **Key ends in N days**: make a new key before then.
-- **Quiet**: no call for longer than a claim lasts, with the task it gave
-  back since, if any.
+- **No news**: it has a task, but hasn't called for a while.
+- **Idle**: it holds no task and hasn't asked for one lately.
 - **Working**: it holds a task now.
 - **Waiting for work**: it called lately and holds nothing. An agent
   that approved says **never takes tasks** when the launcher that starts
   it only starts reviewers (or, when Mergepace doesn't know its launcher,
   when it took no task lately).
 
-On the **Agents** page, **Your agents right now** shows a card for each
-agent, and **Each agent: pause, test, change or stop a run** under it lists
-them by role (**Builders**, **Reviewers**, **Planner**, **Other**), with the
-ways agents start under **How agents start**. Each row says where the agent
+On **Agents**, open a role under **Who does what**, such as **Builders**. Its
+panel lists each agent under **Agents**, and the ways they start under **How they
+start**. Each row says where the agent
 runs: a machine, a launcher, a scheduled task or session (agents that came
 in through the connector), or its own access key.
 
@@ -381,11 +379,11 @@ started in the last 7 days called in, took no task and did no review
 or merge. It is the same count as on the Report, which the link opens.
 It shows once the Report has numbers.
 
-## Main red and fix-main
+## When tests fail on main
 
-**Main** is your default branch. When tests fail on main, Mergepace
-stops handing out ordinary tasks and offers one **fix-main** task first.
-It takes the fix ahead of everything else, and it holds no files.
+**Main** is your default branch. When tests fail on main, merges wait until
+it is fixed. The next free agent gets the task to fix it, ahead of everything
+else, and the other agents keep working. That task holds no files.
 The top of Today says **Tests are failing on main**; open the run with
 **See the failing run ↗** there.
 

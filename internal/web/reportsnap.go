@@ -152,6 +152,9 @@ type reportFacts struct {
 	// Require is requireState's answer ("" when the git host couldn't say):
 	// saved so a visit never asks for it.
 	Require string
+	// MainUntested: main's test runs were read and there is none, so nobody
+	// can say how long it worked.
+	MainUntested bool
 }
 
 // pullEnded says whether the pull request pr is known not to be open.
@@ -197,6 +200,9 @@ func readReportFacts(s *Server, ctx context.Context, repo string) (reportFacts, 
 		return f, false
 	}
 	f.MergeLimit, f.MergeCI = s.mergeLimitFacts(ctx, repo)
+	if st, err := s.Router.Status(ctx, repo); err == nil {
+		f.MainUntested = st.MainUntested
+	}
 	if s.GitHub != nil && s.App != nil {
 		f.Require = s.requireState(ctx, repo)
 	}

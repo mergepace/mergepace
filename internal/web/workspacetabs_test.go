@@ -343,7 +343,7 @@ func TestBudgetPanelHidesAmounts(t *testing.T) {
 	o.perm("read")
 	page := mustGet(t, o, "/w/fabrikam/defaults?open=budget")
 	wantIn(t, "reader", page, budgetHiddenText)
-	_, row, _ := strings.Cut(mustGet(t, o, "/w/fabrikam/defaults?open=d4"), "The most tokens your agents may use.")
+	_, row, _ := strings.Cut(mustGet(t, o, "/w/fabrikam/defaults?open=d4"), "The most usage your agents may spend, in weighted tokens.")
 	row, _, _ = strings.Cut(row, "Open</a>")
 	wantIn(t, "reader's row", row, budgetHiddenText)
 	wantNotIn(t, "reader's row", row, "None")

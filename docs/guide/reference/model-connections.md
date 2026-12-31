@@ -3,7 +3,7 @@
 A model connection lets Mergepace ask a language model why work is stuck
 and which safe action would fix it first, and make
 [suggestions](../how-to/when-work-gets-stuck.md#what-else-the-helper-may-do)
-that a person applies. It is used only if your organization picks
+that a person applies. It is used only if you pick
 **Your own model key** under
 [How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md),
 and never to merge, approve, or change a rule,
@@ -43,7 +43,7 @@ Only a short case for each question, built from what Mergepace has:
 | Prompt suggestions | The repository's name, what each role is told, this repository's rules for agents, and counts of how runs and tasks went |
 | Token report | Counts of tokens, runs, tasks and pull requests |
 | Task files | The task's number and labels, and paths of files in the repository, such as ones that changed together in recent merges |
-| Errors | Names from the code for a new kind of error from your app (its type, file, function and version), how often it was seen and how many people it reached, and the same for up to 20 open error tasks. The error's message only where an organization admin chose "The error's text too" (`app_errors.helper_sees`): cleaned of emails, addresses, keys, long numbers, IDs and quoted text, and cut to 500 characters ([how](../../errors.md#what-the-helper-may-see)). Its answer must come within 30 seconds, or the task is made without notes |
+| Errors | Names from the code for a new kind of error from your app (its type, file, function and version), how often it was seen and how many people it reached, and the same for up to 20 open error tasks. The error's message only where a workspace admin chose "The error's text too" (`app_errors.helper_sees`): cleaned of emails, addresses, keys, long numbers, IDs and quoted text, and cut to 500 characters ([how](../../errors.md#what-the-helper-may-see)). Its answer must come within 30 seconds, or the task is made without notes |
 
 Never issue or pull request text, comments, CI logs, code or secrets, and an
 error's message only as the Errors row says.
@@ -54,9 +54,9 @@ Each question asks for a short answer and gives up after 60 seconds. Each
 key has a monthly limit (300 unless you change it,
 [`recovery.checks_a_month`](settings-file.md#recovery)); past it, the
 rules' own words are used. Your key is opened only for each question,
-only for repositories of the organization that added it (its checks are
+only for repositories of the workspace that added it (its checks are
 counted there too), and sent only in a
-request header to the address you gave, stored sealed with your organization's own key, and shown only as
+request header to the address you gave, stored sealed with your workspace's own key, and shown only as
 "Key ending …abcd".
 
 ## When it doesn't work

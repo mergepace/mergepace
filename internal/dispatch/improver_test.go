@@ -165,7 +165,7 @@ func TestImproverHolds(t *testing.T) {
 	f.StartsToday = f.Budget - 1
 	f.ReadyToMerge = []PRHead{{PR: 8, Head: "bbb"}}
 	d = Decide(f)
-	if len(d.Starts) != 1 || d.Starts[0].Rule != RuleMerge || !heldHas(d, "starts are used up") {
+	if len(d.Starts) != 1 || d.Starts[0].Rule != RuleMerge || !heldHas(d, "agent starts of the last 24 hours are used") {
 		t.Fatalf("budget for one: %+v, held %+v", d.Starts, d.Held)
 	}
 }

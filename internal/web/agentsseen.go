@@ -39,7 +39,7 @@ import (
 const WhyAgentNotKnown = "agent_not_known"
 
 // agentNotKnownMsg is that answer.
-const agentNotKnownMsg = "This agent isn't known here yet. Ask an admin to accept it on the repository page."
+const agentNotKnownMsg = "This agent isn't known here yet. Ask an admin to accept it on Agents."
 
 // agentsUnreadMsg is the answer while "Only known agents" is on and the
 // agents seen can't be read (fail closed).

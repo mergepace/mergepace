@@ -155,7 +155,7 @@ func plural2(n int, one, many string) string {
 
 // DaysTable is the red time of each day that had some.
 func (v *reportMainRed) DaysTable() *uiTable {
-	t := &uiTable{Label: "Main red time per day", RowHead: true, Head: []string{"Day", "Tests failing"}}
+	t := &uiTable{Label: "Time the default branch was broken, by day", RowHead: true, Head: []string{"Day", "Tests failing"}}
 	for _, d := range v.Days {
 		t.Rows = append(t.Rows, []template.HTML{cellText(d.Day.Format("Mon 2 Jan")), cellText(stats.Duration(d.Time))})
 	}
