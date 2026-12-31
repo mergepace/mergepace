@@ -1110,7 +1110,7 @@ func TestRepoIntegrationsRefuseWorkspaceOnly(t *testing.T) {
 	for _, path := range []string{"/confluence", "/confluence/secret", "/confluence/test"} {
 		method := map[bool]string{true: "PUT", false: "POST"}[!strings.HasSuffix(path, "/test")]
 		code, body := call(method, path, `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"secrets":{"token":"x"}}`)
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Defaults › Documents") {
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Knowledge › Documents") {
 			t.Errorf("%s: %d %s", path, code, body)
 		}
 	}

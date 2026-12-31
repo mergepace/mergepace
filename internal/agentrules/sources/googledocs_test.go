@@ -299,7 +299,7 @@ func TestGoogleDocsThroughSignIn(t *testing.T) {
 		t.Fatalf("doc %+v, err %v", doc, err)
 	}
 	n := calls.Load()
-	if _, err := sources.Fetch(ctx, src, docB); err == nil || calls.Load() != n {
+	if _, err := sources.Fetch(ctx, src, docB); err == nil || !strings.Contains(err.Error(), "on the workspace's Knowledge › Documents") || calls.Load() != n {
 		t.Errorf("a document the connection doesn't list: err %v, %d calls sent", err, calls.Load()-n)
 	}
 	if err := reg.Within(integration.Connection{Scope: map[string]string{sources.GoogleDocsScope: docA}}, docB); err == nil {
@@ -311,7 +311,7 @@ func TestGoogleDocsThroughSignIn(t *testing.T) {
 		return integration.Connection{Scope: map[string]string{sources.GoogleDocsScope: docA}}, nil
 	})
 	n = calls.Load()
-	if _, err := sources.Fetch(ctx, empty, docA); err == nil || !strings.Contains(err.Error(), "Connect with Google") || calls.Load() != n {
+	if _, err := sources.Fetch(ctx, empty, docA); err == nil || !strings.Contains(err.Error(), "Connect with Google on the workspace's Knowledge › Documents") || calls.Load() != n {
 		t.Errorf("no sign-in: err %v, %d calls", err, calls.Load()-n)
 	}
 }

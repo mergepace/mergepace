@@ -166,9 +166,9 @@ func (g Group) waiting(can bool) (out []Item) {
 	return out
 }
 
-// byHolds puts security first, then what holds up the most; Today's order
+// byUrgency puts security first, then what holds up the most; Today's order
 // stays otherwise.
-func byHolds(items []Item) {
+func byUrgency(items []Item) {
 	slices.SortStableFunc(items, func(a, b Item) int { return before(a.First, b.First, a.Holds, b.Holds) })
 }
 

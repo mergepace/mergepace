@@ -365,7 +365,7 @@ func readyIntegrationCall(s *Server, w http.ResponseWriter, r *http.Request, c *
 		}
 		conn, ok := s.connectables().Lookup(name)
 		if ok && workspaceOnly(*c, conn) {
-			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under Defaults › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under the workspace's Knowledge › Documents.")
 			return false
 		}
 		if !ok || !c.offers(conn) {
@@ -1084,7 +1084,7 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 			writeErr(w, http.StatusUnprocessableEntity, "Mergepace makes "+sec.Label+" itself: send \"make\": [\""+k+"\"] for a new one.")
 			return
 		case sec.SignedIn:
-			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Defaults › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on the workspace's Knowledge › Documents.")
 			return
 		}
 		v := strings.TrimSpace(body.Secrets[k])

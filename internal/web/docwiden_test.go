@@ -184,7 +184,7 @@ func TestLetItReadThisDocumentPicksInTheChooserInstead(t *testing.T) {
 	if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 || spacesOf(t, db) != "OPS" {
 		t.Fatalf("%d, %d saves, spaces %q", code, len(o.fl.savesMade()), spacesOf(t, db))
 	}
-	wantIn(t, "the chooser", page, "A workspace admin can pick it with Choose pages in the source, under Defaults › Documents.")
+	wantIn(t, "the chooser", page, "A workspace admin can pick it with Choose pages in the source, under the workspace's Knowledge › Documents.")
 	wantNotIn(t, "no step", page, "Let it read this document")
 }
 
