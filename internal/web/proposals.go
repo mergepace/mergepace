@@ -614,7 +614,7 @@ func (s *Server) plannerSplits(ctx context.Context, st launcher.Start) ([]setAsi
 }
 
 // givenBackRows are repo's tasks set aside because builders gave them back
-// twice with no pull request, from the router's queue, as start_info's
+// twice with no pull request (not those whose runs stopped: no builder gave them back), from the router's queue, as start_info's
 // set_aside rows, after the ones in have and up to setAsideStartMax in
 // all. None when the queue can't be read.
 func (s *Server) givenBackRows(ctx context.Context, repo string, have []setAsideRow) []setAsideRow {
@@ -628,7 +628,7 @@ func (s *Server) givenBackRows(ctx context.Context, repo string, have []setAside
 	}
 	var out []setAsideRow
 	for _, t := range q.Tasks {
-		if t.WaitsFor != route.GivenBackWaits || len(have)+len(out) >= setAsideStartMax ||
+		if t.WaitsFor != route.GivenBackWaits || t.SetAsideForStops() || len(have)+len(out) >= setAsideStartMax ||
 			slices.ContainsFunc(have, func(r setAsideRow) bool { return r.Task == t.Ref }) {
 			continue
 		}
