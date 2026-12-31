@@ -180,6 +180,37 @@ func TestMustReadCheckHoldsNothingUnclaimed(t *testing.T) {
 	}
 }
 
+// With the claim's files known (the claim store reports its events), a
+// must-read marked after the claim for files the claim covers still says
+// "marked after this started": only a must-read the claim's files never
+// matched is brought in from outside.
+func TestMustReadCheckMarkedAfterWithClaimKnown(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.claimPathsOf(context.Background(), "acme/app", []string{"#6"}); len(got) == 0 {
+		t.Fatal("the claim's files are unknown: the test would only cover the fallback")
+	}
+	// Marked after #6 was claimed: the API guide, for web/** now.
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences[2].Files = []string{"web/**"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.refsDBOf(t).setFiles(9, []string{"web/**"})
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 pass,mustread:8 fail,mustread:7 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if !lines[0].MustRead.After || !strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("marked after: %+v %q", lines[0].MustRead, mustReadLineText(lines[0]))
+	}
+}
+
 // refsDBOf is the refsDB under a mustReadCheckApp's launcher store.
 func (s *Server) refsDBOf(t *testing.T) *refsDB {
 	t.Helper()

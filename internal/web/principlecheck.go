@@ -1605,6 +1605,9 @@ func mustReadDecideIn(cands []mustReadCand, refs []servedRef, files, claimed []s
 	kept := map[string]bool{}
 	for _, c := range cands {
 		kept[c.ref.ID] = c.kept
+		// The claim's paths are globs matched as file names: a must-read for one
+		// file marked after a claim on web/** counts as brought in from outside
+		// (the stricter side, as claims pick must-reads).
 		if !c.kept && len(claimed) > 0 && len(mustread.Select([]mustread.Ref{c.ref}, agentrules.RoleBuilder, claimed).List) == 0 {
 			kept[c.ref.ID] = true
 		}
