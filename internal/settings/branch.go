@@ -7,8 +7,13 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-// maxSlug is the longest slug of a suggested branch name.
-const maxSlug = 24
+// maxSlug is the longest slug of a suggested branch name; legacySlug is the
+// one branches were named with before the shorter names (still accepted for
+// claims handed out then, see Naming.Legacy).
+const (
+	maxSlug    = 24
+	legacySlug = 40
+)
 
 // SuggestBranch is the branch name and type (fix, feat, docs, test, ci,
 // chore) Mergepace suggests for a task, from its issue number, title,
@@ -18,7 +23,8 @@ const maxSlug = 24
 //
 // The slug is the title without its "Bug:", "Polish:", "Idea:", "Docs:" or
 // type prefix ("feat:", "fix(web):"), in lower case a-z, 0-9 and "-", cut at
-// a "-" within 24 characters, never ending in a joining word ("and", "the"). A task that isn't an issue ("fix-login") keeps its own name
+// a "-" within 24 characters, never ending in a joining word ("and",
+// "the"). A task that isn't an issue ("fix-login") keeps its own name
 // as its branch; one with a colon ("mergepace:fix-main") gets
 // <type>/<name after the colon>. Nothing but a-z, 0-9 and "-" ever comes
 // from the title, so the name is plain text and safe in a branch.
@@ -38,6 +44,18 @@ type Naming struct {
 	// colon ("Polish:") to a type, over the built-in rules. Entries that
 	// can't be used are left out.
 	Types map[string]string
+	// legacy names as before the shorter names: 40 characters, type
+	// prefixes like "feat:" kept in the slug. Set by Legacy.
+	legacy bool
+}
+
+// Legacy is n naming the way branches were named before the shorter names
+// (a slug of up to 40 characters, "feat:"-style prefixes kept in it). A
+// task that already had a claim keeps its branch name, so a pushed branch
+// with this name is still accepted.
+func (n Naming) Legacy() Naming {
+	n.legacy = true
+	return n
 }
 
 // NamingOf is the naming c holds.
@@ -53,7 +71,7 @@ func NamingOf(c config.Config) Naming {
 // the default pattern, so a task always has a branch.
 func (n Naming) Suggest(task, title string, paths, labels []string, tier string) (branch, typ string) {
 	types := config.CleanBranchTypes(n.Types)
-	rest, prefix := splitTitlePrefix(title)
+	rest, prefix := splitTitlePrefix(title, n.legacy)
 	custom, rest2, ok := customType(types, title, rest, labels)
 	typ = branchType(prefix, rest, paths, labels, tier)
 	if ok {
@@ -61,7 +79,7 @@ func (n Naming) Suggest(task, title string, paths, labels []string, tier string)
 	}
 	switch {
 	case IsIssue(task):
-		slug := Slug(rest)
+		slug := slugMax(rest, n.slugLen(), !n.legacy)
 		pattern := config.BranchNameOrDefault(n.Pattern)
 		name := config.ExpandBranchName(pattern, typ, task[1:], slug, task[1:])
 		if config.BranchNameProblem(name) != "" {
@@ -69,7 +87,7 @@ func (n Naming) Suggest(task, title string, paths, labels []string, tier string)
 		}
 		return name, typ
 	case strings.Contains(task, ":"):
-		name := Slug(task[strings.Index(task, ":")+1:])
+		name := slugMax(task[strings.Index(task, ":")+1:], n.slugLen(), !n.legacy)
 		if name == "" {
 			return task, typ
 		}
@@ -116,7 +134,7 @@ func customType(types map[string]string, title, builtinRest string, labels []str
 
 // splitTitlePrefix splits a title's "Bug:", "Polish:", "Idea:" or "Docs:"
 // prefix (any case) from the rest.
-func splitTitlePrefix(title string) (rest, prefix string) {
+func splitTitlePrefix(title string, legacy bool) (rest, prefix string) {
 	t := strings.TrimSpace(title)
 	i := strings.IndexByte(t, ':')
 	if i < 0 {
@@ -126,6 +144,9 @@ func splitTitlePrefix(title string) (rest, prefix string) {
 	switch p {
 	case "bug", "polish", "idea", "docs":
 		return strings.TrimSpace(t[i+1:]), p
+	}
+	if legacy {
+		return t, ""
 	}
 	// "feat:", "fix(web):", "feat!:": a type written once, so not again in the slug.
 	if j := strings.IndexByte(p, '('); j > 0 && strings.HasSuffix(p, ")") {
@@ -198,7 +219,18 @@ func isCIPath(p string) bool { return strings.HasPrefix(p, ".github/") }
 // Slug is s in lower case a-z, 0-9 and "-": other characters become one
 // "-", at most 24 characters, cut between words, with no leading or trailing
 // "-" and no joining word ("and", "the", "a", "of", "to"...) at the end.
-func Slug(s string) string {
+func Slug(s string) string { return slugMax(s, maxSlug, true) }
+
+func (n Naming) slugLen() int {
+	if n.legacy {
+		return legacySlug
+	}
+	return maxSlug
+}
+
+// slugMax is Slug cut at max characters; dropJoining says whether a joining
+// word at the end goes (the legacy slug kept it).
+func slugMax(s string, max int, dropJoining bool) string {
 	var b strings.Builder
 	dash := true
 	for _, c := range strings.ToLower(s) {
@@ -212,15 +244,15 @@ func Slug(s string) string {
 		}
 	}
 	out := strings.TrimRight(b.String(), "-")
-	if len(out) > maxSlug {
-		if i := strings.LastIndexByte(out[:maxSlug+1], '-'); i > 0 {
+	if len(out) > max {
+		if i := strings.LastIndexByte(out[:max+1], '-'); i > 0 {
 			out = out[:i]
 		} else {
-			out = out[:maxSlug]
+			out = out[:max]
 		}
 	}
 	// Drop joining words left at the end, as long as a word remains.
-	for {
+	for dropJoining {
 		i := strings.LastIndexByte(out, '-')
 		if i <= 0 || !joiningWords[out[i+1:]] {
 			break

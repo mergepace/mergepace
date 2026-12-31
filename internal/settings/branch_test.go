@@ -198,3 +198,17 @@ func TestBranchTypeFromLabels(t *testing.T) {
 		t.Errorf("branch %q", b)
 	}
 }
+
+// Legacy names as branches were named before the shorter names: 40
+// characters, a type prefix kept in the slug.
+func TestNamingLegacy(t *testing.T) {
+	t.Parallel()
+	const title = "feat: A builder's push is refused when and the rest"
+	if got, _ := (Naming{}).Suggest("#4220", title, nil, nil, ""); got != "feat/4220-a-builder-s-push" {
+		t.Errorf("new = %q", got)
+	}
+	got, _ := Naming{}.Legacy().Suggest("#4220", title, nil, nil, "")
+	if want := "feat/4220-feat-a-builder-s-push-is-refused-when"; got != want {
+		t.Errorf("legacy = %q, want %q", got, want)
+	}
+}
