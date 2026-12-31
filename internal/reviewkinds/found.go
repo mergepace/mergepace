@@ -2,6 +2,7 @@ package reviewkinds
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -87,3 +88,24 @@ func Keep(proposed, tree []string) (kept []Found, dropped []string) {
 // CountFiles is how many files of tree patterns match together, each file
 // once.
 func CountFiles(patterns, tree []string) int { return countCalled(patterns, cleanTree(tree)) }
+
+// WithFiles is ks with the kind called name reading files in place of its
+// own patterns; a kind called on every pull request stays so. on is false
+// when no kind in ks has that name: then ks is returned as it is, and
+// nothing is turned on.
+func WithFiles(ks []Kind, name string, files []string) (out []Kind, on bool) {
+	out = make([]Kind, len(ks))
+	for i, k := range ks {
+		out[i] = clone(k)
+		if key(k.Name) != key(name) {
+			continue
+		}
+		on = true
+		every := k.Every()
+		out[i].Files = slices.Clone(files)
+		if every && !slices.Contains(out[i].Files, EveryPull) {
+			out[i].Files = append(out[i].Files, EveryPull)
+		}
+	}
+	return out, on
+}
