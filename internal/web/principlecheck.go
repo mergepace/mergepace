@@ -1517,34 +1517,38 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 	}
 	if task == "" {
 		// No version kept: a person's pull request, or work that started
-		// before anything was marked. Only claimed work says so.
-		if claimed, err := s.taskClaimed(ctx, ans.Repo, ans.tasks); err != nil || !claimed {
+		// before anything was marked. Only claimed work says so, and the
+		// first task an agent claimed stands for it: its claim's files and
+		// its receipts are the ones that count.
+		for _, t := range ans.tasks {
+			claimed, err := s.taskClaimed(ctx, ans.Repo, []string{t})
+			if err != nil {
+				return nil, unread, nil
+			}
+			if claimed {
+				task = t
+				break
+			}
+		}
+		if task == "" {
 			return nil, unread, nil
 		}
 	}
 	m := mustReader{served: func(context.Context, string) ([]servedRef, error) { return refs, nil }, db: kept, log: s.Log, now: s.Now}
-	usedBy := ""
-	if task != "" {
-		usedBy = mustReadUsedBy(task)
-	}
+	usedBy := mustReadUsedBy(task)
 	cands, ok := m.cands(ctx, ans.Repo, usedBy, refs)
 	if !ok {
 		return nil, nil, fmt.Errorf("the must-read versions of %s couldn't be read", task)
 	}
 	var have []mustread.Read
-	if usedBy != "" {
-		rs, err := got.ReferenceReceipts(ctx, ans.Repo, usedBy)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, r := range rs {
-			have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
-		}
+	rs, err := got.ReferenceReceipts(ctx, ans.Repo, usedBy)
+	if err != nil {
+		return nil, nil, err
 	}
-	var claimed []string
-	if task != "" {
-		claimed = s.claimPathsOf(ctx, ans.Repo, ans.tasks)
+	for _, r := range rs {
+		have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
 	}
+	claimed := claimPathsOf(ctx, s.Events, s.TaskClaims, ans.Repo, []string{task})
 	return mustReadDecideIn(cands, refs, ans.files, claimed, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
 }
 
@@ -1552,7 +1556,7 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 // paths and those added with add_files), from the recent events and the
 // saved claims. Empty when they can't be read or none was kept: then
 // nothing is known about what the claim covered (mustReadDecideIn).
-func (s *Server) claimPathsOf(ctx context.Context, repo string, tasks []string) []string {
+func claimPathsOf(ctx context.Context, log *events.Log, saved func(context.Context, string, []string) ([]events.Event, error), repo string, tasks []string) []string {
 	is := map[string]bool{}
 	for _, t := range tasks {
 		is[strings.ToLower(strings.TrimSpace(t))] = true
@@ -1565,12 +1569,12 @@ func (s *Server) claimPathsOf(ctx context.Context, repo string, tasks []string) 
 			}
 		}
 	}
-	if s.Events != nil {
-		add(s.Events.Recent(repo, maxMergeClaimEvents))
+	if log != nil {
+		add(log.Recent(repo, maxMergeClaimEvents))
 	}
-	if s.TaskClaims != nil {
-		if saved, err := s.TaskClaims(ctx, repo, tasks); err == nil {
-			add(saved)
+	if saved != nil {
+		if es, err := saved(ctx, repo, tasks); err == nil {
+			add(es)
 		}
 	}
 	return out

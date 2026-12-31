@@ -192,7 +192,7 @@ func TestMustReadCheckMarkedAfterWithClaimKnown(t *testing.T) {
 	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.claimPathsOf(context.Background(), "acme/app", []string{"#6"}); len(got) == 0 {
+	if got := claimPathsOf(context.Background(), app.Events, app.TaskClaims, "acme/app", []string{"#6"}); len(got) == 0 {
 		t.Fatal("the claim's files are unknown: the test would only cover the fallback")
 	}
 	// Marked after #6 was claimed: the API guide, for web/** now.
@@ -208,6 +208,43 @@ func TestMustReadCheckMarkedAfterWithClaimKnown(t *testing.T) {
 	}
 	if !lines[0].MustRead.After || !strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
 		t.Fatalf("marked after: %+v %q", lines[0].MustRead, mustReadLineText(lines[0]))
+	}
+}
+
+// A claim that matched no must-read keeps no version, yet its pull request
+// can bring one in from a file outside the claim's paths (#1662): that one
+// waits to be read, and reading it clears it.
+func TestMustReadCheckClaimKeptNothing(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it
+	// Nothing for #6's files (web/**) is a must-read when it is claimed.
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences[0].Files = []string{"none/**"}
+		st.AgentReferences[1].Files = []string{"none/**"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.refsDBOf(t).setFiles(7, []string{"none/**"})
+	app.refsDBOf(t).setFiles(8, []string{"none/**"})
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	// The pull request also changes api/**, outside the claim: the API guide.
+	ans.files = []string{"web/a.go", "api/b.go"}
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if lines[0].MustRead.After || strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("said marked after: %+v %q", lines[0].MustRead, mustReadLineText(lines[0]))
+	}
+	if _, err := mcpTool(t, app, "get_reference")(ctx, `{"repo":"acme/app","id":9,"agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := mustReadLinesOf(t, app, ans); strings.Join(got, ",") != "mustread:9 pass" {
+		t.Fatalf("after reading: %v", got)
 	}
 }
 
