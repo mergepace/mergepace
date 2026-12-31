@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/proposals"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -402,5 +403,21 @@ func TestProposeSplit(t *testing.T) {
 	book.mu.Unlock()
 	if code, out := sendJSON(t, http.MethodPost, addr, planner, splitProposal); code != http.StatusServiceUnavailable || asString(out["error"]) != msgSplitReadFail {
 		t.Errorf("rounds unread: %d %v", code, out)
+	}
+}
+
+// A planner's set_aside lists the task builders gave back and leaves out the
+// one whose runs stopped: no builder gave that one back (#1664).
+func TestGivenBackPlannerRowsLeaveOutStoppedTasks(t *testing.T) {
+	t.Parallel()
+	_, app, _ := stoppedSite(t)
+	at := app.Now().Add(-time.Hour)
+	app.Router.GiveBacks = &giveBackBook{saved: map[string][]route.GiveBack{"#56": {{At: at.Add(20 * time.Minute)}, {At: at}}}}
+	if w := waitsFor(t, app, "#55"); w != route.GivenBackWaits {
+		t.Fatalf("#55: waits for %q, want set aside", w)
+	}
+	got := app.givenBackRows(context.Background(), "acme/app", nil)
+	if len(got) != 1 || got[0].Task != "#56" || !got[0].GivenBack {
+		t.Fatalf("set_aside rows: %+v, want only #56 (#55's runs stopped)", got)
 	}
 }
