@@ -3,15 +3,55 @@
   "attribution": { "sessionUrl": false },
   "hooks": {
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 15 } ] }
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 15 } ] },
+      {
+        "hooks": [
+          {
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 20 } ] }
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 20 } ] },
+      {
+        "hooks": [
+          {
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
     ],
     "PreToolUse": [
       {
         "matcher": "mcp__.*__(next_task|claim_task|renew_claim|release_claim|can_merge|approve_pr)",
         "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 15 } ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
       }
     ]
   }
