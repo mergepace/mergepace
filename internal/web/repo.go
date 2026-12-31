@@ -1502,7 +1502,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.RiskyNew = n
 		d.Waiting++
 	}
-	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
+	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil && n.settle(d) {
 		d.Recovery = n
 		d.Waiting += n.Items()
 		if n.onIt(d.Stuck) {
