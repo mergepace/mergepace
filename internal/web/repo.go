@@ -918,6 +918,9 @@ type liveData struct {
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
 	Proposals *proposalsNeed
+	// MakeRule is "Make this a rule?" (suggestion_rows.go, #1550), for a
+	// viewer who may add a rule; never saved: itemsForViewer adds it.
+	MakeRule *makeRuleOffer
 	// Merged was the newest merge before Merges. Nothing sets or shows it;
 	// it stays so cards saved before an update still show after it
 	// (decodeOlderLive refuses cards that had a field this one lacks).
@@ -1493,6 +1496,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 			d.Proposals = n
 			d.Waiting += len(n.Rows)
 		}
+		d.MakeRule = makeRuleFor(ctx, s, r, d.Repo) // a suggestion: waits for no one
 	}
 	if n := s.testFilesNeedFor(ctx, r, d.Repo); n != nil {
 		d.TestFiles = n

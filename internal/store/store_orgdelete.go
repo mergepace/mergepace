@@ -787,6 +787,9 @@ var orgDeleteStages = []orgDeleteStage{
 	// requests (#3402). The reads and results key on repo_key.
 	{table: "review_findings", key: "repo"},
 	{table: "review_findings_given", key: "repo"},
+	// Not now on Today's "Make this a rule?", by the repository in lower
+	// case (#1550).
+	{table: "findings_not_now", key: "repo"},
 	{table: "replay_jobs", key: "repo_key"},
 	{table: "merge_check_yes", key: "repo_key"},
 	{table: "posted_checks", key: "repo_key"},

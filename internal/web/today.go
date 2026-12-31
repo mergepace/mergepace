@@ -100,6 +100,9 @@ func (d liveData) Needs() todayNeeds {
 		}
 		n.All = append(n.All, r)
 	}
+	if r, ok := d.makeRuleRow(); ok {
+		n.Suggestions = append(n.Suggestions, d.lookOnly([]uiRow{r})...)
+	}
 	for _, r := range n.All {
 		if r.Action != nil {
 			r.Action.Primary = true
