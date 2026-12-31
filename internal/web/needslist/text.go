@@ -52,24 +52,22 @@ func HasCode(s string) bool {
 	return len(strings.Split(s, "`"))%2 == 1 && strings.Contains(s, "`")
 }
 
-// OpenAmong says whether any of refs ("#12", "PR #12") is still open: a pull
-// number in pulls or a task ref in tasks. A ref that names no pull request or
-// task ("acme/app") counts as open, as does an empty list: only a note that
-// is about nothing but finished things is settled.
-func OpenAmong(refs []string, pulls []int, tasks []string) bool {
-	named := false
+// OpenAmong says whether any of refs ("PR #12", "#40") may still be open.
+// Only a pull request ("PR #12") can be known finished, and only when pulls
+// is the complete list of open ones (pullsComplete): one missing from a cut
+// list counts as open. A task ref ("#40"), a ref that names no pull request
+// ("acme/app") and an empty list all count as open (fail closed): only a note
+// about nothing but pull requests that are known over is settled.
+func OpenAmong(refs []string, pulls []int, pullsComplete bool) bool {
 	for _, ref := range refs {
 		ref = strings.TrimSpace(ref)
-		if !strings.Contains(ref, "#") {
-			return true
-		}
-		named = true
-		n, ok := pullNumber(ref)
-		if slices.Contains(tasks, ref) || ok && slices.Contains(pulls, n) {
+		rest, isPR := strings.CutPrefix(ref, "PR ")
+		n, ok := pullNumber(rest)
+		if !isPR || !ok || !pullsComplete || slices.Contains(pulls, n) {
 			return true
 		}
 	}
-	return !named
+	return len(refs) == 0
 }
 
 func pullNumber(ref string) (int, bool) {

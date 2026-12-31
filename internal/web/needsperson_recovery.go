@@ -99,7 +99,7 @@ func (n *recoveryNeed) onIt(lines []stuckLine) bool {
 }
 
 // settle drops the helper's note once every pull request and task it is about
-// has merged or closed (#1619): a note about work that is over asks nothing of
+// has merged or closed (#1619), as far as the page knows: a note about work that is over asks nothing of
 // a person. It keeps the team's separate suggestions. False: nothing is left
 // to show. Where the pull requests couldn't be read it changes nothing.
 func (n *recoveryNeed) settle(d *liveData) bool {
@@ -114,18 +114,10 @@ func (n *recoveryNeed) settle(d *liveData) bool {
 	for _, p := range slices.Concat(d.Over.Pulls, d.Over.ForYou) {
 		pulls = append(pulls, p.Number)
 	}
-	var tasks []string
-	for _, t := range d.Queue {
-		tasks = append(tasks, t.Ref)
-	}
-	for _, h := range d.Held {
-		tasks = append(tasks, h.Ref)
-	}
-	for _, l := range d.Stuck {
-		tasks = append(tasks, l.Ref)
-		tasks = append(tasks, l.Refs...)
-	}
-	if needslist.OpenAmong(refs, pulls, tasks) {
+	// The overview stops at overviewMax pull requests: a full list may be cut,
+	// so a pull request missing from it isn't known to be over. Tasks never
+	// settle here (claimed ones aren't in the queue lists at all).
+	if needslist.OpenAmong(refs, pulls, len(d.Over.Pulls) < overviewMax) {
 		return true
 	}
 	n.NoCheck, n.Team = true, nil

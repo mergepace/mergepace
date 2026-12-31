@@ -41,18 +41,21 @@ func TestCodeHTML(t *testing.T) {
 
 func TestOpenAmong(t *testing.T) {
 	t.Parallel()
-	pulls, tasks := []int{5}, []string{"#40"}
+	pulls := []int{5}
 	for name, c := range map[string]struct {
-		refs []string
-		open bool
+		refs     []string
+		complete bool
+		open     bool
 	}{
-		"merged pulls":     {[]string{"PR #12", "#13"}, false},
-		"one still open":   {[]string{"PR #12", "PR #5"}, true},
-		"open task":        {[]string{"#40"}, true},
-		"whole repository": {[]string{"PR #12", "acme/app"}, true},
-		"nothing named":    {nil, true},
+		"merged pulls":       {[]string{"PR #12", "PR #13"}, true, false},
+		"one still open":     {[]string{"PR #12", "PR #5"}, true, true},
+		"list was cut":       {[]string{"PR #12"}, false, true},
+		"task ref":           {[]string{"#40"}, true, true},
+		"task beside a pull": {[]string{"PR #12", "#13"}, true, true},
+		"whole repository":   {[]string{"PR #12", "acme/app"}, true, true},
+		"nothing named":      {nil, true, true},
 	} {
-		if got := OpenAmong(c.refs, pulls, tasks); got != c.open {
+		if got := OpenAmong(c.refs, pulls, c.complete); got != c.open {
 			t.Errorf("%s: open = %v, want %v", name, got, c.open)
 		}
 	}

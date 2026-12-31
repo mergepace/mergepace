@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
@@ -598,6 +599,19 @@ func TestRecoveryNoteGoesWhenPullsMerged(t *testing.T) {
 	d.PullsUnread = true
 	if n := mk(); !n.settle(d) {
 		t.Error("unread pulls must keep the note")
+	}
+	// A cut list: the pull request may be open past the cut.
+	d.PullsUnread = false
+	d.Over.Pulls = make([]overviewPull, overviewMax)
+	if n := mk(); !n.settle(d) {
+		t.Error("a note about a pull request past the cut must stay")
+	}
+	// A task, claimed or not, keeps its note.
+	d.Over.Pulls = nil
+	d.Working = []working{{Lease: lease.Lease{Agent: "a", Task: "#40"}}}
+	task := &recoveryNeed{Stuck: []recoveryStuck{{Kind: "claim_quiet", Ref: "#40"}}}
+	if !task.settle(d) {
+		t.Error("a note about a claimed task must stay")
 	}
 }
 
