@@ -60,7 +60,7 @@ type panelSpot struct {
 var todaysPages = map[featurelist.Page]string{
 	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/merging", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/defaults", featurelist.People: "/people", featurelist.Workspace: "/settings",
-	featurelist.WorkspaceKnowledge: "/knowledge",
+	featurelist.WorkspaceKnowledge: "/knowledge", featurelist.Repository: "/setup",
 }
 
 // todaysPlaces are where a feature is done while its panel only says what it
@@ -146,10 +146,10 @@ func (sp panelSpot) feature(ctx context.Context, s *Server, id string) (featurel
 	switch f.Page {
 	case featurelist.Home, featurelist.Defaults, featurelist.WorkspaceKnowledge, featurelist.People, featurelist.Workspace:
 		return f, sp.owner != ""
+	case featurelist.Repository:
+		return f, sp.repo != ""
 	case featurelist.Settings:
 		switch {
-		case f.Section == featurelist.ThisRepository:
-			return f, sp.repo != ""
 		case sp.company && f.ID == "told":
 			return f, false
 		}
@@ -294,9 +294,6 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 		r = withLevelPage(r, d.Level)
 	case r.URL.Path == "/settings":
 		sp = panelSpot{from: d.Repo, company: s.companyOnly(r)} // the page asked who may see it
-		if f.Section == featurelist.ThisRepository && validRepo(d.Repo) {
-			sp = panelSpot{repo: d.Repo, base: repoPath(d.Repo)}
-		}
 	}
 	if f, ok = sp.feature(r.Context(), s, id); !ok || !posted && !strings.EqualFold(sp.page(f), here) {
 		return nil
@@ -372,7 +369,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		addCost(p, errorsEstimate(s, ctx, sp.repo))
 		// The tool that sends them, read behind the panel (errorToolPart).
 		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
-	case f.Page == featurelist.Settings:
+	case f.Page == featurelist.Settings || f.Page == featurelist.Repository:
 		settingsPanel(ctx, s, r, sp, f, at, p)
 	case sp.repo != "" && f.Page == featurelist.Work:
 		workSays(ctx, s, v, f.ID, p)

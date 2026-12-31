@@ -369,7 +369,7 @@ func TestInstalledShowsOnlyWhatThePersonSees(t *testing.T) {
 		t.Fatalf("another session's list was forgotten too\n%s", body)
 	}
 	// #2768: /start sends people to the Setup tab.
-	for _, tc := range []struct{ path, to string }{{"/start?repo=acme/app", "/settings?repo=acme/app&open=setup"}, {"/start", "/settings?repo=acme/app&open=setup"}} {
+	for _, tc := range []struct{ path, to string }{{"/start?repo=acme/app", "/r/acme/app/setup?open=setup"}, {"/start", "/r/acme/app/setup?open=setup"}} {
 		leadsTo(t, a, site.URL, tc.path, tc.to)
 	}
 	// A repository the person can't see is never shown.
@@ -390,7 +390,7 @@ func TestStartWithManyRepositoriesOpensHome(t *testing.T) {
 	h.installed.Store(true)
 	h.second.Store(true)
 	c, _ := signIn(t, site, "good")
-	for _, tc := range []struct{ path, to string }{{"/start", "/"}, {"/start?repo=acme/two", "/settings?repo=acme/two&open=setup"}} {
+	for _, tc := range []struct{ path, to string }{{"/start", "/"}, {"/start?repo=acme/two", "/r/acme/two/setup?open=setup"}} {
 		leadsTo(t, c, site.URL, tc.path, tc.to)
 	}
 }
@@ -439,7 +439,7 @@ func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	lacks(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "No agent is connected")
 	setup.set(labelThereRow)
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup?open=setup"} {
 		if body := pageOK(t, browser, site.URL+p); strings.Contains(body, "Get started, step") {
 			t.Fatalf("%s once done\n%s", p, body)
 		}
@@ -583,7 +583,7 @@ func TestFirstRunOffWithoutTheApp(t *testing.T) {
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
 	s.App = nil
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup", "/"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup?open=setup", "/"} {
 		if code, body := get(t, browser, site.URL+p); strings.Contains(body, "Get started") {
 			t.Fatalf("%s (%d) shows the first run\n%s", p, code, body)
 		}
@@ -602,7 +602,7 @@ func TestFirstRunWorkDoneOnceATaskWasTaken(t *testing.T) {
 	setup.set(setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Unknown})
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup?open=setup"} {
 		if body := pageOK(t, browser, site.URL+p); strings.Contains(body, "Get started, step") {
 			t.Fatalf("%s: a task was taken, so the first run is done\n%s", p, body)
 		}
@@ -630,7 +630,7 @@ func TestFirstRunOneFilledButton(t *testing.T) {
 	h.installed.Store(true)
 	check(site.URL + "/installed?setup_action=install&installation_id=7")
 	check(site.URL + "/")
-	check(site.URL + "/settings?repo=acme/app&open=setup")
+	check(site.URL + "/r/acme/app/setup?open=setup")
 }
 
 // Steps that were done stay done when the events behind them are gone (a
@@ -644,14 +644,14 @@ func TestFirstRunStepsStayDone(t *testing.T) {
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	if body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); firstRunOpen(body) {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup"); firstRunOpen(body) {
 		t.Fatalf("done\n%s", body)
 	}
 	s.Events = &events.Log{}
 	setup.set(labelMissingRow)
-	for _, p := range []string{"/settings?repo=acme/app&open=setup", "/r/acme/app/today"} {
+	for _, p := range []string{"/r/acme/app/setup?open=setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/settings?repo=acme/app&open=setup" && firstRunOpen(body)) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup?open=setup" && firstRunOpen(body)) {
 			t.Fatalf("%s: a first run seen done came back\n%s", p, body)
 		}
 	}
@@ -669,12 +669,12 @@ func TestFirstRunTaskTakenFromTheSavedLog(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.RepoClaimed = func(context.Context, string) (bool, error) { return false, errors.New("database not available") }
-	if body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); screenOf(body) != stepAgent {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup"); screenOf(body) != stepAgent {
 		t.Fatalf("not known: the first run stays open\n%s", body)
 	}
 	var asked atomic.Value
 	s.RepoClaimed = func(_ context.Context, repo string) (bool, error) { asked.Store(repo); return true, nil }
-	body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if firstRunOpen(body) || asked.Load() != "acme/app" {
 		t.Fatalf("a saved claim: asked %v\n%s", asked.Load(), body)
 	}
@@ -692,7 +692,7 @@ func TestFirstRunFirstMergeRecorded(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: "#12"})
-	if body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); firstRunOpen(body) {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup"); firstRunOpen(body) {
 		t.Fatalf("not done\n%s", body)
 	}
 	if onboarding(s)[events.OnboardingFirstMerge] {
@@ -711,7 +711,7 @@ func TestFirstRunFirstMergeRecorded(t *testing.T) {
 	}
 	merge(13, "builder[bot]") // an agent's
 	merge(14, "builder[bot]")
-	pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	list, _ := s.Events.Pending()
 	var firsts []events.Event
 	var mergedAt time.Time
@@ -807,7 +807,7 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
 	for range 2 {
-		if body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); firstRunOpen(body) {
+		if body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup"); firstRunOpen(body) {
 			t.Fatalf("done\n%s", body)
 		}
 	}
@@ -821,9 +821,9 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Events = &events.Log{}
 	setup.set(labelMissingRow)
 	s.Setup = firstNotes{setup, &setupcheck.Runner{Saved: db}}
-	for _, p := range []string{"/settings?repo=acme/app&open=setup", "/r/acme/app/today"} {
+	for _, p := range []string{"/r/acme/app/setup?open=setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/settings?repo=acme/app&open=setup" && firstRunOpen(body)) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup?open=setup" && firstRunOpen(body)) {
 			t.Fatalf("%s: a first run done came back after a restart\n%s", p, body)
 		}
 	}
@@ -917,7 +917,7 @@ func TestSetupDoneFoldFollowsStepsLeft(t *testing.T) {
 			app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: c.rows}
 			app.firstLabels.noteDone("acme/app")
 			browser, _ := signIn(t, site, "good")
-			code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+			code, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 			if code != http.StatusOK {
 				t.Fatalf("got %d\n%s", code, body)
 			}
@@ -944,12 +944,12 @@ func TestStartPicksByHowManyRepositories(t *testing.T) {
 		to    string
 	}{
 		{"none", nil, "/start", "/"},
-		{"one", []string{"acme/app"}, "/start", "/settings?repo=acme/app&open=setup"},
+		{"one", []string{"acme/app"}, "/start", "/r/acme/app/setup?open=setup"},
 		{"two", []string{"acme/app", "acme/two"}, "/start", "/"},
 		{"two differing only in case", []string{"Northwind/northwind", "northwind/northwind"}, "/start", "/"},
-		{"repo names one", []string{"acme/app", "acme/two"}, "/start?repo=acme/two", "/settings?repo=acme/two&open=setup"},
-		{"repo names one of two in other case", []string{"Northwind/northwind", "northwind/northwind"}, "/start?repo=northwind/northwind", "/settings?repo=northwind/northwind&open=setup"},
-		{"repo names the other of two in other case", []string{"Northwind/northwind", "northwind/northwind"}, "/start?repo=Northwind/northwind", "/settings?repo=Northwind/northwind&open=setup"},
+		{"repo names one", []string{"acme/app", "acme/two"}, "/start?repo=acme/two", "/r/acme/two/setup?open=setup"},
+		{"repo names one of two in other case", []string{"Northwind/northwind", "northwind/northwind"}, "/start?repo=northwind/northwind", "/r/northwind/northwind/setup?open=setup"},
+		{"repo names the other of two in other case", []string{"Northwind/northwind", "northwind/northwind"}, "/start?repo=Northwind/northwind", "/r/Northwind/northwind/setup?open=setup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1323,7 +1323,7 @@ func TestFirstRunSetupShowsTheScreen(t *testing.T) {
 	site, _, h, _, _ := firstApp(t)
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
-	body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">Connect your first agent</h2>`) ||
 		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;inpage=1&amp;quiet=1"`) {
 		t.Fatalf("setup\n%s", body)

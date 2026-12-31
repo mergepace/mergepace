@@ -687,7 +687,7 @@ for your workspace ([`org_limits:`](../hosting.md)).
 The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
 To make room, open a repository you no longer use with Mergepace and
-open **Settings › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
+open **Setup › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 

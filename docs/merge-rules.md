@@ -253,7 +253,7 @@ rare one is under **Changed less often** in its panel:
 - the daily digest: **Settings › What reaches you**;
 - **Folders that need no tests** ([below](#needs-no-tests)) and fixing merge
   conflicts (**A change falls behind or conflicts**): **Merging**;
-- **Stop using Mergepace here**: **Settings**.
+- **Stop using Mergepace here**: the repository's **Setup** page.
 
 ### Undo the last save
 
@@ -266,7 +266,7 @@ is saved and **Undo** for it.
 If going back makes anything looser, it lists the "Looser:" lines first and
 restores only when you confirm. **Undo** is for the repository's
 admins, and Mergepace checks that again when you press it. Older versions of
-each value are in **Settings › What changed here**. **Undo** isn't offered when
+each value are in **Setup › What changed here**. **Undo** isn't offered when
 the server keeps no settings history, or when the rules include this
 repository's own file rules; the page says so.
 
@@ -1355,7 +1355,7 @@ one pull request merge although one principle fails on it:
 - The merge rules check then shows the line as "⚠ Tests with code: let merge
   on this commit by octo (a newer commit is checked again)", `can_merge`
   gives its result as `waived`, and no builder is sent back for it.
-- Each one shows in Settings › What changed here and in the Report's changes (as a
+- Each one shows in Setup › What changed here and in the Report's changes (as a
   looser change): who, when, which principle and which commit ("Let it merge: “Tests with code” on #812
   at commit 4f2a9c1").
 - It needs a database (`DATABASE_URL`): every server copy and a restart see
@@ -1905,7 +1905,7 @@ doesn't set its own. Off, a pull request the
 rules allow merges without waiting for tests on the updated branch, and
 a pull request held only for it is let through on its next check.
 Turning it off is looser, so the page lists the "Looser:" line before it
-saves, and **Settings › What changed here** shows who changed it. A level above that locks
+saves, and **Setup › What changed here** shows who changed it. A level above that locks
 it on, or makes it "stricter", keeps it on. When Mergepace can't read the
 settings, it counts as on.
 

@@ -42,7 +42,7 @@ func TestSettingsHoldsAccountOnce(t *testing.T) {
 		s.Plans, s.OrgCapState = p.Plans, p.OrgCapState
 	})
 	_, plain := get(t, c, site+"/settings?repo=acme/app")
-	for _, row := range []string{`id="feature-told"`, `id="feature-signin"`, `id="feature-delme"`, `id="feature-changes"`, `id="feature-setup"`, `id="feature-data"`, `id="feature-leave"`, `id="feature-down"`, `id="feature-help"`} {
+	for _, row := range []string{`id="feature-told"`, `id="feature-signin"`, `id="feature-delme"`, `id="feature-down"`, `id="feature-help"`} {
 		if n := strings.Count(plain, row); n != 1 {
 			t.Errorf("Settings has %d of %s, want 1", n, row)
 		}
@@ -50,25 +50,31 @@ func TestSettingsHoldsAccountOnce(t *testing.T) {
 	if n := strings.Count(plain, `id="plan-title"`); n != 1 {
 		t.Errorf("Settings has %d plan sections, want 1", n)
 	}
-	inOrder(t, plain, ">Settings</h1>", "What reaches you, and how do you sign in?", ">You</h2>", ">acme/app</h2>", ">Help</h2>")
+	inOrder(t, plain, ">Settings</h1>", "What reaches you, and how do you sign in?", ">You</h2>", ">Help</h2>")
+	for _, gone := range []string{`id="feature-changes"`, `id="feature-setup"`, `id="feature-data"`, `id="feature-leave"`} {
+		if strings.Contains(plain, gone) {
+			t.Errorf("Settings still has %s: it is on the repository's page", gone)
+		}
+	}
 	for _, id := range []string{"told", "signin", "delme", "changes", "setup", "data", "leave", "down", "help"} {
-		if _, page := get(t, c, site+"/settings?repo=acme/app&open="+id); panelOf(page) == "" {
+		if _, page := get(t, c, site+settingsAt("acme/app", id)); panelOf(page) == "" {
 			t.Errorf("%s: no panel", id)
 		}
 	}
 	nc := *c
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	for from, to := range map[string]string{
-		"/account":                       "/settings?open=signin",
-		"/account?open=delete":           "/settings?open=delme",
-		"/account?open=everywhere":       "/settings?everywhere=1&open=signin",
-		"/account?signed-out=browser":    "/settings?open=signin&signed-out=browser",
-		"/account/digest":                "/settings?digest=1&open=told",
-		"/notifications":                 "/needs",
-		"/notifications?x=1":             "/needs?x=1",
-		"/r/acme/app/setup":              "/settings?repo=acme/app&open=setup",
-		"/r/acme/app/setup?usage-test=1": "/settings?repo=acme/app&open=setup&usage-test=1",
-		"/r/acme/app/stop":               "/settings?repo=acme/app&open=leave",
+		"/account":                               "/settings?open=signin",
+		"/account?open=delete":                   "/settings?open=delme",
+		"/account?open=everywhere":               "/settings?everywhere=1&open=signin",
+		"/account?signed-out=browser":            "/settings?open=signin&signed-out=browser",
+		"/account/digest":                        "/settings?digest=1&open=told",
+		"/notifications":                         "/needs",
+		"/notifications?x=1":                     "/needs?x=1",
+		"/r/acme/app/setup?usage-test=1":         "/r/acme/app/setup?open=setup&usage-test=1",
+		"/settings?repo=acme/app&open=changes":   "/r/acme/app/setup?open=changes",
+		"/settings?repo=acme/app&open=leave&x=1": "/r/acme/app/setup?open=leave&x=1",
+		"/r/acme/app/stop":                       "/r/acme/app/setup?open=leave",
 	} {
 		resp, err := nc.Get(site + from)
 		if err != nil {
@@ -101,7 +107,7 @@ func TestSetupDropsDoneSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, _ := signIn(t, site, "good")
-		_, page := get(t, c, site.URL+"/settings?repo=acme/app&open=setup")
+		_, page := get(t, c, site.URL+"/r/acme/app/setup?open=setup")
 		p := panelOf(page)
 		steps := between(p, `id="setup-flow"`, `</ol>`)
 		if strings.Contains(steps, "Connect a repository") || strings.Contains(steps, "✓ Done") {
@@ -133,7 +139,7 @@ func TestChangesPanelUndo(t *testing.T) {
 		want   int
 	}{{[]int{2, 3}, false, 2}, {[]int{3, 2}, true, 3}} {
 		site, app, h, hl, c := restoreSite(t, tc.saves...)
-		_, page := get(t, c, site+"/settings?repo=acme/app&open=changes")
+		_, page := get(t, c, site+"/r/acme/app/setup?open=changes")
 		tokens := panelUndoRe.FindAllStringSubmatch(panelOf(page), -1)
 		if len(tokens) != 1 || !strings.Contains(panelOf(page), "Merges an hour") {
 			t.Fatalf("want one Undo, on the newest change of a setting: %v\n%s", tokens, panelOf(page))
@@ -270,7 +276,7 @@ func TestNeedsItemsAreWhole(t *testing.T) {
 		}
 	}
 	row := needRowsFixture()["repo ask"].NeedRows()[0]
-	if out := needsItem(t, app, "acme/app", row); !strings.Contains(out, `href="/settings?repo=acme/app&open=setup"`) || strings.Contains(out, "Pick below") {
+	if out := needsItem(t, app, "acme/app", row); !strings.Contains(out, `href="/r/acme/app/setup?open=setup"`) || strings.Contains(out, "Pick below") {
 		t.Errorf("the required files don't lead to Setup:\n%s", out)
 	}
 	// Two repositories' texts to copy are two.
@@ -387,7 +393,7 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 				}
 				return held
 			}
-			at := "/settings?repo=acme/app&open=" + panel
+			at := settingsAt("acme/app", panel)
 			c.Timeout = 30 * time.Second
 			code, frame := get(t, c, site+at)
 			if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="`+html.EscapeString(at)+`"`) || !strings.Contains(frame, `href="/r/acme/app/merging"`) {
@@ -406,5 +412,29 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 				t.Errorf("then %d, no panel:\n%s", resp.StatusCode, b)
 			}
 		})
+	}
+}
+
+// A repository the person can't open is not led to from Settings' old
+// addresses of its panels; the repository menu has Setup on every page of
+// the repository.
+func TestSetupOldSettingsAddressesLead(t *testing.T) {
+	t.Parallel()
+	site, _, c := settingsPageSite(t, "admin", nil)
+	nc := *c
+	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	// A repository the person can't open is not led to.
+	resp, err := nc.Get(site + "/settings?repo=other/secret&open=setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := resp.Header.Get("Location"); strings.Contains(got, "other/secret") {
+		t.Errorf("leads to %q", got)
+	}
+	for _, at := range []string{"/r/acme/app/today", "/r/acme/app/setup", "/settings?repo=acme/app"} {
+		if _, page := get(t, c, site+at); !strings.Contains(page, `id="repo-opt-setup" href="/r/acme/app/setup"`) {
+			t.Errorf("%s: the repository menu has no Setup", at)
+		}
 	}
 }

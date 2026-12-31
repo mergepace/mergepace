@@ -129,7 +129,7 @@ func (s *heldSetupSite) page(t *testing.T, query string) string {
 	t.Helper()
 	code, b := 0, ""
 	if query == "" {
-		code, b = get(t, s.browser, s.srv.URL+"/settings?repo=acme/app&open=setup")
+		code, b = get(t, s.browser, s.srv.URL+"/r/acme/app/setup?open=setup")
 	} else { // the panel's part asks for itself again (setup.html)
 		code, b = getHX(t, s.browser, s.srv.URL+"/r/acme/app/setup"+query)
 	}
