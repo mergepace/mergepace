@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -103,4 +104,17 @@ func TestPastSessionStillCountsForItsJob(t *testing.T) {
 	if !d.AgentsPage.Facts.Seen || !d.AgentsPage.Facts.Has[launcher.RoleBuilder] {
 		t.Errorf("a past session stopped counting before 7 days: %+v", d.AgentsPage.Facts)
 	}
+}
+
+// A Forget that names nobody says where to pick one, by the headings the page
+// shows (#1530).
+func TestForgetNamesTheHeadings(t *testing.T) {
+	t.Parallel()
+	srv, app := connectorApp(t, "admin")
+	c, _ := signIn(t, srv, "good")
+	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/agents/forget", url.Values{"agent": {""}})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Past sessions or Not seen for a while") || strings.Contains(body, "Older") {
+		t.Fatalf("%d %q", code, body)
+	}
+	settleBackground(t, app)
 }

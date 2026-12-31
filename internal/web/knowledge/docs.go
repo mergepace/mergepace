@@ -200,7 +200,7 @@ func (d Desk) Address(p *ui.Panel, from []Source) {
 }
 
 func mustRead(name string, on bool) ui.Choices {
-	return ui.Choices{Name: name, Label: "Must agents read it?", Items: []ui.Choice{
+	return ui.Choices{Name: name, Label: "Agents must read this", Items: []ui.Choice{
 		{Value: "off", Title: "Only when useful", On: !on}, {Value: "on", Title: "Always", Line: "Before each task it is for.", On: on}}}
 }
 

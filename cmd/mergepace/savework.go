@@ -10,11 +10,17 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/savework"
 )
 
 type saveClaimKey struct{}
+
+// lastSaveWait is how long a stopped runner may take to save the run's last
+// edits before it is killed: the script waits up to two and a half minutes
+// for a save on its way, and its push has two.
+const lastSaveWait = 5 * time.Minute
 
 // withSaveClaim keeps the claim's saved branch and files for the run;
 // nothing when Mergepace named no saved branch (saving is off).
@@ -24,6 +30,9 @@ func withSaveClaim(ctx context.Context, branch string, paths []string) context.C
 	}
 	return context.WithValue(ctx, saveClaimKey{}, savework.Claim{Branch: branch, Paths: paths})
 }
+
+// saving reports whether the run's edits are saved as it goes.
+func saving(ctx context.Context) bool { return ctx.Value(saveClaimKey{}) != nil }
 
 // startSaving starts saving the run in the clone at dir, with the agent's
 // environment env (its git access included), and returns what ends it:
