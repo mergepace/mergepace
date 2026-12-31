@@ -26,7 +26,7 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    the **Token**, then press **Save**. You need to be an admin of the
    repository, signed in with GitHub. The roles come from **A ready-made team**, and
    the task runs as you (your GitHub login is its `runs_as`), so there is
-   nothing else to type ([README.md](README.md#on-the-team-page)).
+   nothing else to type ([README.md](README.md#on-the-agents-page)).
    Mergepace keeps the token encrypted and never shows it again, in a page,
    a log or an export.
 

@@ -90,9 +90,9 @@ func (r Ready) Title() string { title, _ := r.words(); return title }
 // Line is the sentence after Title.
 func (r Ready) Line() string { _, line := r.words(); return line }
 
-// connectLine is what connecting an agent gives. Not every agent can be
+// ConnectLine is what connecting an agent gives. Not every agent can be
 // started: one in a chat app is told to take a task.
-const connectLine = "Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task."
+const ConnectLine = "Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task."
 
 func (r Ready) words() (title, line string) {
 	switch {
@@ -103,11 +103,11 @@ func (r Ready) words() (title, line string) {
 	case r.Held():
 		return "All connections are paused", "Every connection that starts agents is paused, so no agent starts until one is resumed."
 	case r.Since != "":
-		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + connectLine
+		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + ConnectLine
 	case r.ByHand:
-		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + connectLine
+		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + ConnectLine
 	}
-	return "No agent is connected", connectLine
+	return "No agent is connected", ConnectLine
 }
 
 // Action is the one press that helps on the page of the repository at base

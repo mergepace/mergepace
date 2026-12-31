@@ -1994,7 +1994,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		}
 	}
 	if st.MainRed {
-		return &nextLine{Lead: "Next:", Text: "the next agent fixes main first; new tasks wait until main's tests pass."}
+		return &nextLine{Lead: "Next:", Text: "the next agent fixes main first; merges wait for the fix."}
 	}
 	if q.Ready == 0 {
 		if cfg, err := s.Router.ConfigOf(repo); err == nil && s.Router.NoSourceOn(ctx, repo, cfg) {
@@ -3275,19 +3275,19 @@ func todayState(in todayIn) *overviewCard {
 			Text:   "Add it to one that is ready, or tell your agents to. Mergepace merges it once your rules allow it.",
 			Action: "Get the line for your agents", ActionHref: repoPath(in.Repo) + "/merging?open=z_land"}
 	case in.NoAgent:
-		title, text := "No agent is connected", "Connect one, and Mergepace starts it when there is work."
+		title, text := "No agent is connected", agentspage.ConnectLine
 		if in.Ready.Since != "" {
 			title, text, wait = in.Ready.Title(), in.Ready.Line(), "" // it says that tasks wait
 		}
 		return &overviewCard{Tone: "warn", Title: title, Text: text + wait,
 			Action: "Connect an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
-		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
-			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,
+		return &overviewCard{Tone: "warn", Title: "No new agents start: a usage budget is used up",
+			Text:   "Agents at work finish. New ones start when the budget has room again." + wait,
 			Action: "Change the budget", ActionHref: agentsAt(in.Repo, "budget")}
 	case in.Quiet != "":
 		return &overviewCard{Tone: "warn", Title: "Quiet hours until " + in.Quiet,
-			Text:   "No new starts at night, as set on Agents › How much." + wait,
+			Text:   "No agent starts at these hours, as set on Agents." + wait,
 			Action: "Change quiet hours", ActionHref: agentsAt(in.Repo, "hours")}
 	case in.ReadOnly && in.Waiting > 0:
 		return &overviewCard{Tone: "warn", Instead: true, Title: plural(in.Waiting, "thing needs", "things need") + " an admin",
