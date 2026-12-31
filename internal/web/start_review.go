@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -60,6 +61,11 @@ type reviewComment struct {
 func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFindings {
 	if st.Role != launcher.RoleBuilder || st.Rule != string(dispatch.RuleChanges) || st.PR <= 0 {
 		return nil
+	}
+	if _, ok := approvals.RequestOf(st.ReviewID); ok {
+		// A kind of reviewer asked with request_changes (#1514): its
+		// findings were saved, so nothing is read from the git host.
+		return s.kindFixFindings(ctx, st.Repo, st.ReviewID)
 	}
 	if strings.HasPrefix(st.ReviewID, dispatch.SendBackIDPrefix) {
 		// A rule sent it back, not a review: nobody's review is the thing
