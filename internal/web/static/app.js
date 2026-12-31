@@ -1360,7 +1360,7 @@ document.addEventListener("change", function (e) {
     var p = panel();
     if (!p || p.hidden) return;
     if (window.htmx) window.htmx.trigger(p, "htmx:abort");
-    if (window.htmx && p.hasAttribute("data-loading") && opener) window.htmx.trigger(opener, "htmx:abort"); // its answer would open it again
+    if (window.htmx && p.hasAttribute("data-panel-loading") && opener) window.htmx.trigger(opener, "htmx:abort"); // its answer would open it again
     var empty = document.createElement("div");
     empty.id = "panel";
     empty.hidden = true;
@@ -1407,7 +1407,7 @@ document.addEventListener("change", function (e) {
     var el = e.detail && e.detail.elt;
     if (!el || !el.matches || !el.matches(".mp-feature, .panel-link")) return;
     var p = panel();
-    if (p && p.hasAttribute("data-loading")) { e.preventDefault(); return; } // a press while it loads doesn't ask twice
+    if (p && p.hasAttribute("data-panel-loading")) { e.preventDefault(); return; } // a press while it loads doesn't ask twice
     if (openID()) return;
     opener = el;
     loading(el);
@@ -1420,7 +1420,7 @@ document.addEventListener("change", function (e) {
     var box = p; // filled in place: htmx swaps its answer over this very element
     box.hidden = false;
     box.className = "mp-panel";
-    box.setAttribute("data-loading", "");
+    box.setAttribute("data-panel-loading", "");
     box.setAttribute("data-panel", row.id || "loading");
     box.innerHTML = '<section class="mp-panel-box" role="dialog" aria-modal="true" aria-labelledby="loading-panel-title" aria-busy="true"><header class="mp-panel-head"><h2 id="loading-panel-title" tabindex="-1"></h2><a class="button" href="#" data-panel-close>Close</a></header><p class="hint" role="status">Reading…</p></section>';
     box.querySelector("h2").textContent = strong.textContent;
@@ -1443,6 +1443,11 @@ document.addEventListener("change", function (e) {
   // Heard before htmx's own, which would load the page again.
   window.addEventListener("popstate", function (e) {
     if (left) { left = false; e.stopImmediatePropagation(); return; }
+    // Back while a panel is still loading: it had no address step yet, so the
+    // browser has left the page for the one before. Take the request back and
+    // shut the panel; htmx's own handler goes on to show that page.
+    var wait = panel();
+    if (wait && wait.hasAttribute("data-panel-loading")) { steps = 0; shut(); return; }
     var id = new URL(window.location.href).searchParams.get("open") || "", open = openID();
     if (id === open) { if (open) e.stopImmediatePropagation(); return; }
     if (!open && !at[id]) return; // no panel's step: htmx's own
