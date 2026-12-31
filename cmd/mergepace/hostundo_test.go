@@ -188,4 +188,20 @@ func TestReportCountsAgentsOnAnotherHost(t *testing.T) {
 			t.Errorf("the Report doesn't say %q", want)
 		}
 	}
+	// The change's page and the Work page are in its host's words (#1618).
+	for path, wants := range map[string][]string{
+		"/pr/5":  {"Merge request opened", "A merge request was opened for this work."},
+		"/tasks": {"!5 · merged"},
+	} {
+		body := ""
+		for _, want := range wants { // a page can come before what its code host answers
+			eventually(t, path+" says "+want, func() bool {
+				body = page(path)
+				return strings.Contains(html.UnescapeString(body), want)
+			})
+		}
+		if strings.Contains(strings.ToLower(body), "pull request") || strings.Contains(body, "#5") {
+			t.Errorf("%s has GitHub's words", path)
+		}
+	}
 }

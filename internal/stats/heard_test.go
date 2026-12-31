@@ -12,7 +12,7 @@ import (
 // never does, and the main host's are counted as before (#1617).
 func TestAgentsMergesHeardLate(t *testing.T) {
 	t.Parallel()
-	const there = "gitlab.com:acme/web"
+	const there = "forge.example:acme/web"
 	for name, tc := range map[string]struct {
 		repo, opened, merged string
 		counts               bool

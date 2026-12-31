@@ -48,7 +48,7 @@
   {{else}}
   <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
     <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
-    {{if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
+    {{if .NoFolders}}<span class="hint">Mergepace can't list this repository's folders, so type them.</span>{{else if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
     {{with .MissingLine}}<span class="hint">{{.}}</span>{{end}}</p>
   {{end}}

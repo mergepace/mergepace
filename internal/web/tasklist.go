@@ -64,8 +64,10 @@ type taskListView struct {
 	Unread bool
 	// Folders are the repository's top folders from the cached tree, for
 	// the forms' picker; FoldersOK is false when none could be read.
+	// NoFolders: its code host can't list them, so reading again won't help.
 	Folders   []pickerFolder
 	FoldersOK bool
+	NoFolders bool
 	// PlannerWorks: a planner can write Paths for this repository (the
 	// router's no-Paths wait, #6245), so the forms say Paths are optional.
 	PlannerWorks bool
@@ -129,10 +131,10 @@ type taskFormData struct {
 	// Picks are the repository's top folders, ticked when the form's paths
 	// hold them, and Other the paths typed besides (the folder picker,
 	// as on the Merging page). Without Picks the paths are only typed, and
-	// Unread says the folders couldn't be read.
-	Picks  []principleFolder
-	Other  string
-	Unread bool
+	// Unread says the folders couldn't be read, NoFolders that they never are.
+	Picks             []principleFolder
+	Other             string
+	Unread, NoFolders bool
 	// PlannerWorks: say "Optional: we'll work it out" (see taskListView).
 	PlannerWorks bool
 	// MissingLine says which paths the repository doesn't have yet.
@@ -145,7 +147,7 @@ func (v *taskListView) FormFor(repo, kind, ref string, f taskForm) taskFormData 
 	if ref != "" {
 		id += "-" + ref
 	}
-	d := taskFormData{Repo: repo, Kind: kind, Ref: ref, ID: id, Form: f, Unread: !v.FoldersOK, PlannerWorks: v.PlannerWorks}
+	d := taskFormData{Repo: repo, Kind: kind, Ref: ref, ID: id, Form: f, Unread: !v.FoldersOK, NoFolders: v.NoFolders, PlannerWorks: v.PlannerWorks}
 	if kind == "edit" {
 		d.MissingLine = v.MissingLine()
 	}
@@ -256,6 +258,7 @@ func (s *Server) renderTaskList(w http.ResponseWriter, r *http.Request, repo str
 		// The cached tree: no new reads of the code host (topFolders).
 		v.Folders = s.topFolders(ctx, repo)
 		v.FoldersOK = len(v.Folders) > 0
+		v.NoFolders = s.folderSource(repo) == nil
 		v.PlannerWorks = s.plannerCanStart(ctx, repo)
 	}
 	v.Missing = s.pathsNotThere(repo, v)
