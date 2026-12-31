@@ -178,7 +178,16 @@ async function look(page, where, width) {
   // word or only its icon, never a cut letter. A merge's age on Today stays on one line.
   const header = await page.evaluate(() => {
     const out = [];
-    const lines = (el) => Math.round(el.getBoundingClientRect().height / (parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3));
+    // Lines of text, counted from the text's own boxes: a box's height also holds its padding and minimum height.
+    const lines = (el) => {
+      const tops = new Set(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        if (!n.textContent.trim() || n.parentElement.closest(".sr-only")) continue;
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top / 4));
+      }
+      return tops.size;
+    };
     for (const a of document.querySelectorAll(".top .crumbs a")) if (visible(a) && lines(a) > 1) out.push(`the workspace's name ${JSON.stringify(a.textContent)} breaks over ${lines(a)} lines`);
     const name = document.querySelector(".top .repo-name");
     if (name && visible(name) && name.textContent.trim().length <= 20 && name.scrollWidth > name.clientWidth + 1) out.push(`the repository's name ${JSON.stringify(name.textContent.trim())} is cut`);
