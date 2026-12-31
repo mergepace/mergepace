@@ -1360,6 +1360,7 @@ document.addEventListener("change", function (e) {
     var p = panel();
     if (!p || p.hidden) return;
     if (window.htmx) window.htmx.trigger(p, "htmx:abort");
+    if (window.htmx && p.hasAttribute("data-loading") && opener) window.htmx.trigger(opener, "htmx:abort"); // its answer would open it again
     var empty = document.createElement("div");
     empty.id = "panel";
     empty.hidden = true;
@@ -1404,8 +1405,28 @@ document.addEventListener("change", function (e) {
   }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
-    if (el && el.matches && el.matches(".mp-feature, .panel-link") && !openID()) opener = el;
+    if (!el || !el.matches || !el.matches(".mp-feature, .panel-link")) return;
+    var p = panel();
+    if (p && p.hasAttribute("data-loading")) { e.preventDefault(); return; } // a press while it loads doesn't ask twice
+    if (openID()) return;
+    opener = el;
+    loading(el);
   });
+  // loading opens the panel at once with its row's title and "Reading…", until
+  // its own answer takes its place (a slow one never leaves the press blank).
+  function loading(row) {
+    var strong = row.querySelector("strong"), p = panel();
+    if (!strong || !p || !row.matches(".mp-feature")) return;
+    var box = p; // filled in place: htmx swaps its answer over this very element
+    box.hidden = false;
+    box.className = "mp-panel";
+    box.setAttribute("data-loading", "");
+    box.setAttribute("data-panel", row.id || "loading");
+    box.innerHTML = '<section class="mp-panel-box" role="dialog" aria-modal="true" aria-labelledby="loading-panel-title" aria-busy="true"><header class="mp-panel-head"><h2 id="loading-panel-title" tabindex="-1"></h2><a class="button" href="#" data-panel-close>Close</a></header><p class="hint" role="status">Reading…</p></section>';
+    box.querySelector("h2").textContent = strong.textContent;
+    behind(true);
+    box.querySelector("h2").focus({ preventScroll: true });
+  }
   document.addEventListener("htmx:afterSwap", function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== "panel") return;
