@@ -59,7 +59,7 @@ func (s *Server) levelRulesSave(w http.ResponseWriter, r *http.Request, sp level
 	case sp.project != "":
 		tab, open = orgTabHome, ""
 	case setting == levels.AgentRules:
-		tab, open = orgTabDefaults, "addrule"
+		tab, open = orgTabKnowledge, "addrule"
 	}
 	back := func(code int, res levelResult) { s.renderLevel(w, r, sp, tab, code, &res, open) }
 	fail := func(code int, problem string) { back(code, levelResult{Problem: problem}) }

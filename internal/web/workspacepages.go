@@ -61,6 +61,7 @@ func oldSettingsPage(s *Server) http.HandlerFunc {
 			}
 		case q.Get("open") == agentRulesJump:
 			q.Set("open", "addrule")
+			page = "/" + orgTabKnowledge
 			if q.Has("changes") {
 				q.Set("open", "docs2")
 			}
@@ -68,6 +69,9 @@ func oldSettingsPage(s *Server) http.HandlerFunc {
 			q.Set("open", "defaults")
 		}
 		q.Del("change")
+		if page == "/"+orgTabDefaults && wspages.OnKnowledge(q.Get("open")) {
+			page = "/" + orgTabKnowledge
+		}
 		movedTo(w, r, orgPageAt(r)+page, q)
 	}
 }
@@ -151,6 +155,8 @@ func fillWorkspacePage(ctx context.Context, s *Server, r *http.Request, v *level
 		v.Answer = v.Home.Answer
 	case orgTabDefaults:
 		fillDefaults(ctx, s, r, v)
+	case orgTabKnowledge:
+		fillWorkspaceKnowledge(ctx, s, r, v)
 	case orgTabPeople:
 		v.State = nil // the list says who may change it
 		s.fillLevelPeople(r, v, at.sp, at.people)
@@ -681,4 +687,99 @@ func auditPageAt(sp levelSpot) string {
 		return sp.base() + "?"
 	}
 	return fmt.Sprintf("%s/%s?open=ws4&", sp.base(), workspaceTabPath(orgTabLinked))
+}
+
+// movedKnowledge is the part of a link to Defaults that is on Knowledge now:
+// a panel that page holds (?open=d5, d6, addrule, docs2, r2, files, code) or
+// a connection (?connect=, ?signin=). It is what the person came to see.
+func movedKnowledge(q url.Values) bool {
+	return wspages.OnKnowledge(q.Get("open")) || q.Has("connect") || q.Has("signin")
+}
+
+// defaultsPage is GET on a workspace's Defaults. What moved to its Knowledge
+// page leads there, with the rest of the address kept, after the check the
+// page makes, so the redirect never tells whether a workspace exists.
+func defaultsPage(s *Server) http.HandlerFunc {
+	page := s.ownerPage(orgTabDefaults)
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if !movedKnowledge(q) {
+			page(w, r)
+			return
+		}
+		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
+			s.notFound(w, r)
+			return
+		}
+		if !wspages.OnKnowledge(q.Get("open")) {
+			q.Set("open", "d6")
+		}
+		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, q)
+	}
+}
+
+// workspaceKnowledge is what a workspace's Knowledge page shows beside its
+// rows (docs/design/knowledge/README.md, "The pages"): the box, and what the
+// repositories below it added.
+type workspaceKnowledge struct {
+	// Add is where the box goes on; empty for a person who may not change the
+	// workspace's rules.
+	Add string
+	// Page is the page's own address, for the search and See all.
+	Page    string
+	Further wspages.Further
+	// All: See all was pressed.
+	All bool
+}
+
+// workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: the box's sentence
+// goes on in the panel for a rule. It saves nothing.
+func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
+			s.notFound(w, r)
+			return
+		}
+		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, url.Values{"open": {"addrule"}})
+	}
+}
+
+// fillWorkspaceKnowledge fills Knowledge: the rows of what everyone gets, and
+// "Further down", worked out from the rules and documents already saved for
+// the repositories the person sees. It reads no repository one by one and
+// asks the code host nothing.
+func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
+	at := v.at
+	sp := panelSpot{owner: at.sp.owner, base: at.sp.base()}
+	vals := readPanelValues(ctx, s, withLevelPage(r, v), sp)
+	if vals.problem != "" {
+		v.State = &levelState{Text: vals.problem}
+	}
+	for _, sec := range featurelist.Sections(featurelist.WorkspaceKnowledge) {
+		out := panels.Rows(sec, vals, sp.at(sec.Features[0]))
+		for i, f := range sec.Features {
+			defaultRow(ctx, s, v, vals, f, nil, &out.Rows[i])
+		}
+		v.Sections = append(v.Sections, out)
+	}
+	k := &workspaceKnowledge{Page: at.sp.base() + "/" + orgTabKnowledge}
+	if v.CanEdit && !at.c.grant {
+		k.Add = k.Page + "/add"
+	}
+	q := r.URL.Query()
+	k.All = q.Get("all") != ""
+	own := s.repeatedOwn(at.repos)
+	added := make([]wspages.Added, 0, len(at.repos))
+	for _, repo := range at.repos {
+		o := own[repo]
+		a := wspages.Added{Name: repo, Docs: len(o.refs), Href: knowledgePath(repo)}
+		for _, b := range o.rules {
+			if !b.IsPrinciple() {
+				a.Rules++
+			}
+		}
+		added = append(added, a)
+	}
+	k.Further = wspages.FurtherDown(added, q.Get("find"), k.All)
+	v.Knowledge = k
 }

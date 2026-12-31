@@ -15,7 +15,7 @@ import (
 )
 
 // agentRulesPanel is the panel with the workspace's own rules for agents.
-const agentRulesPanel = "/w/acme/defaults?open=addrule"
+const agentRulesPanel = "/w/acme/knowledge?open=addrule"
 
 // agentRulesFold is the Rules for agents of a workspace's page.
 func agentRulesFold(t *testing.T, page string) string {

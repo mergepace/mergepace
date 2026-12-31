@@ -34,7 +34,11 @@ const (
 	Defaults  Page = "Defaults"
 	People    Page = "People"
 	Workspace Page = "Workspace"
-	Cases     Page = "Cases"
+	// WorkspaceKnowledge is a workspace's Knowledge page: the tab says
+	// "Knowledge", as a repository's does, and its rows are what every
+	// repository of the workspace gets.
+	WorkspaceKnowledge Page = "Knowledge for everyone"
+	Cases              Page = "Cases"
 )
 
 // Feature is one feature: a row on its page that opens a side panel.

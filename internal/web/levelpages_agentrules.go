@@ -284,7 +284,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		if isHX(r) {
 			code = http.StatusOK
 		}
-		s.renderLevel(w, r, sp, orgTabDefaults, code, &levelResult{agentRules: edit}, open)
+		s.renderLevel(w, r, sp, orgTabKnowledge, code, &levelResult{agentRules: edit}, open)
 	}
 	problem := func(code int, msg string) {
 		show(code, func(a *agentRulesView) {
