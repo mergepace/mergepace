@@ -310,7 +310,7 @@ func (s *Server) levelRepeatedPost(ctx context.Context, w http.ResponseWriter, r
 		if isHX(r) {
 			code = http.StatusOK
 		}
-		s.renderLevel(w, r, sp, orgTabDefaults, code, &levelResult{repeated: edit}, "d5")
+		s.renderLevel(w, r, sp, orgTabKnowledge, code, &levelResult{repeated: edit}, "d5")
 	}
 	problem := func(code int, msg string) { show(code, func(v *levelRepeated) { v.Problem = msg }) }
 	if code, why := houseRulesRefusal(ctx, s, r, c, "moving"); code != 0 {

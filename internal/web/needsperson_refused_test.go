@@ -39,7 +39,7 @@ func TestRefusedConnectionIsOneNeedsYouItem(t *testing.T) {
 	}
 	needs := site("admin")
 	got := needs()
-	if len(got) != 1 || got[0].Name != "confluence" || got[0].Link != "/w/acme/defaults?open=d6&connect=confluence" {
+	if len(got) != 1 || got[0].Name != "confluence" || got[0].Link != "/w/acme/knowledge?open=d6&connect=confluence" {
 		t.Fatalf("needs: %+v", got)
 	}
 	d := liveData{Repo: "acme/app", Refused: got}
@@ -67,7 +67,7 @@ func TestRefusedConnectionIsOneNeedsYouItem(t *testing.T) {
 // its order is the list's order.
 func TestFirstNeedNamesRefusedConnection(t *testing.T) {
 	t.Parallel()
-	d := liveData{Repo: "acme/app", Refused: []refusedNeed{{Refused: docconnect.Refused{Name: "confluence"}, Link: "/w/acme/defaults?open=d6&connect=confluence"}}}
+	d := liveData{Repo: "acme/app", Refused: []refusedNeed{{Refused: docconnect.Refused{Name: "confluence"}, Link: "/w/acme/knowledge?open=d6&connect=confluence"}}}
 	n := d.FirstNeed()
 	if n == nil || n.Href != d.Refused[0].Link || n.Action != "Sign in again" {
 		t.Fatalf("first %+v", n)
@@ -96,7 +96,7 @@ func TestLeftConnectionIsOneNeedsYouItem(t *testing.T) {
 		return refusedNeedsFor(context.Background(), o.app, r, "acme/app")
 	}
 	got := needs()
-	if len(got) != 1 || got[0].Link != "/w/acme/defaults?open=d6&connect=googledocs" {
+	if len(got) != 1 || got[0].Link != "/w/acme/knowledge?open=d6&connect=googledocs" {
 		t.Fatalf("needs: %+v", got)
 	}
 	d := liveData{Repo: "acme/app", Refused: got}

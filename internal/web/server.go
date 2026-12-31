@@ -1079,7 +1079,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"digest":          nil,
 	"customize":       nil,
 	"invite":          nil,
-	"levels":          {"templates/people.html", "templates/integration_fields.html"},
+	"levels":          {"templates/people.html", "templates/integration_fields.html", "templates/knowledge.html"},
 	"checking":        nil,
 	"livepublic":      nil,
 	"soon":            nil}

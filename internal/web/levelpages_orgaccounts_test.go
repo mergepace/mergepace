@@ -298,7 +298,7 @@ func newOrgPageSite(t *testing.T, maker string, repos []string, ids map[string]s
 func TestOrgPageBySlug(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
-	wantIn(t, "by slug", mustGet(t, o, "/w/fabrikam/defaults?open=addrule"), "Workspace: FABRIKAM", `href="/w/fabrikam/people"`, `href="/w/fabrikam/settings"`, `action="/w/fabrikam/rules"`)
+	wantIn(t, "by slug", mustGet(t, o, "/w/fabrikam/knowledge?open=addrule"), "Workspace: FABRIKAM", `href="/w/fabrikam/people"`, `href="/w/fabrikam/settings"`, `action="/w/fabrikam/rules"`)
 	if code, page := o.get("/w/acme/defaults"); code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") || !strings.Contains(page, `href="/w/fabrikam/people"`) {
 		t.Errorf("/w/acme/defaults: %d, want the organization's page with its slug's links", code)
 	}
