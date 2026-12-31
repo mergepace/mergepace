@@ -603,15 +603,30 @@ self-review rules (a session that claimed a task here never approves,
 
 **Working by hand on that connector.** A person's own chat on the same
 connector (no run started it, so it has no start ID) uses the agent name
-`person`: it works as `<your login>/person` and can call `next_task`,
+`person`, or `person-` and a short label of letters, digits and hyphens (up
+to 40), such as `person-task-1`. It works as `<your login>/person` (or
+`<your login>/person-task-1`) and can call `next_task`,
 `claim_task`, `add_files`, `renew_claim`, `release_claim` and
 `report_checks` like any agent. Its claim holds its files as any claim
 does, so the agents Mergepace starts work around it, and the running list
 (`repo_status`'s `running`, and Team) shows it as hand-guided. Mergepace
 asks GitHub on each call whether your account has write access to the
 repository: without it, or when GitHub can't answer just then, the call is
-refused and says to ask someone with write access or start a run from Agents. A hand-guided chat never approves: its `approve_pr` is refused. Any
-other agent name without a start ID is refused as before.
+refused and says to ask someone with write access or start a run from
+Agents. A hand-guided chat never approves: its `approve_pr` is refused,
+whatever its label. Any other agent name without a start ID is refused.
+
+**Two chats at once.** Mergepace can't tell two chats of one account apart by
+their connection, only by their agent names, so a name that holds a claim is
+one chat's. When `next_task` or `claim_task` comes under a hand-guided name
+that already holds one, it hands out nothing: it answers `wait`, says what
+the name is working on and since when, and offers a free name with an ID
+(`person-7f3c`). Another chat calls again under that name. The chat that
+holds the claim goes on with its claim ID (`renew_claim`, `add_files`,
+`release_claim`), and uses the new name too for a second task at the same
+time. A chat that lost its claim ID takes the new name; the old claim ends
+by itself once it goes quiet. Agents Mergepace starts and access keys aren't
+affected: asking again still renews their claim.
 
 **Fixing a pull request after review.** A later session can pick up a task
 whose pull request is still open, for example to fix what a reviewer asked
