@@ -796,8 +796,32 @@ func TestStatusIssueCountsOnlyWhatNeedsAPerson(t *testing.T) {
 	do := waitingLine{Text: "Task #5 waits for you to allow it.", Link: "https://m.example/5"}
 	know := waitingLine{Text: "Most agent starts of the last 24 hours are used.", FYI: true}
 	body := statusIssueBody([]waitingLine{know, do}, "https://m.example")
-	inBodyOrder(t, body, "**1 thing needs a person.**", "- "+do.Text+" [See details](https://m.example/5)", "**For your information.** Nothing to do here.", "- "+know.Text)
+	inBodyOrder(t, body, "**1 thing needs a person.**", "- "+do.Text+" [See details](https://m.example/5)", "**For your information.** You don't have to do anything about these.", "- "+know.Text)
 	if body := statusIssueBody([]waitingLine{know}, "https://m.example"); !strings.Contains(body, "**Nothing needs a person now.**") || !strings.Contains(body, know.Text) {
 		t.Errorf("only something to know:\n%s", body)
+	}
+}
+
+// Things only to know don't open the status issue, and close it when nothing
+// else is left (#1646).
+func TestStatusIssueClosesWhenNothingNeedsAPerson(t *testing.T) {
+	t.Parallel()
+	host, c := newFakeIssuesHost(t)
+	s := statusIssueServer(c)
+	know := waitingLine{Text: "Most agent starts of the last 24 hours are used.", FYI: true}
+	do := waitingLine{Text: "#4 needs 1 person."}
+	for _, step := range []struct {
+		name  string
+		lines []waitingLine
+		want  string
+	}{
+		{"only something to know", []waitingLine{know}, ""},
+		{"something to do as well", []waitingLine{do, know}, "POST 1"},
+		{"only something to know again", []waitingLine{know}, "PATCH 1 closed"},
+	} {
+		s.putStatusIssue(t.Context(), "acme/app", step.lines)
+		if got := strings.Join(host.took(), ","); got != step.want {
+			t.Fatalf("%s: writes %q, want %q", step.name, got, step.want)
+		}
 	}
 }

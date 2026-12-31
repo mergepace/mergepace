@@ -565,7 +565,7 @@ func statusIssueBody(lines []waitingLine, overview string) string {
 			if len(fyi) < len(lines) {
 				b.WriteString("\n")
 			}
-			b.WriteString("**For your information.** Nothing to do here.\n\n")
+			b.WriteString("**For your information.** You don't have to do anything about these.\n\n")
 			writeWaiting(&b, fyi)
 		}
 	}
@@ -648,6 +648,9 @@ func (s *Server) putStatusIssue(ctx context.Context, repo string, lines []waitin
 		}
 	}
 	owner, name, _ := strings.Cut(repo, "/")
+	if !slices.ContainsFunc(lines, func(l waitingLine) bool { return !l.FYI }) {
+		lines = nil // only things to know: they don't open the issue or keep it open
+	}
 	body := statusIssueBody(lines, s.mergepaceLink(repoPath(repo)))
 	num, open, old, err := s.StatusIssues.FindIssue(ctx, owner, name, StatusIssueTitle)
 	if err != nil {

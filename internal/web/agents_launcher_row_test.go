@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -205,5 +207,27 @@ func TestGitHubEventsStepsWarnSameAccountReviewer(t *testing.T) {
 	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	if !strings.Contains(html.UnescapeString(body), "the reviewer's approvals stop counting once the builder takes a task. Give the reviewer its own access key") {
 		t.Error("the GitHub events steps lack the same-account reviewer hint")
+	}
+}
+
+// A computer counts as a connection on Agents, a paused connection is named,
+// and an agent whose task has no news isn't counted as working (#1646).
+func TestAgentsCountsComputersPausedAndNoNews(t *testing.T) {
+	t.Parallel()
+
+	app, _, db := launcherServer(t)
+	const repo = "acme/app"
+	now := app.Now()
+	db.saved["w-1"] = launcher.Launcher{ID: "w-1", Repo: repo, Kind: launcher.KindWorker, Role: launcher.RoleReviewer}
+	db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: repo, Kind: "pasted", Role: launcher.RoleReviewer, Paused: true}
+	if _, err := app.Router.Leases.Grant(repo, "octo/builder-a", "#9", []string{"a.go"}, 2*time.Hour, now.Add(-65*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SeenAgents.Store.NoteAgent(t.Context(), repo, agents.Agent{Name: "octo/builder-a", Via: agents.ViaStart, FirstSeen: now.Add(-2 * time.Hour), LastSeen: now.Add(-65 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	f := agentsLook(app, httptest.NewRequest("GET", "/", nil), repo, "").AgentsPage.Facts
+	if f.Connected != 2 || f.Paused != 1 || f.NoNews[launcher.RoleBuilder] != 1 || f.Working[launcher.RoleBuilder] != 0 {
+		t.Errorf("facts %+v, want 2 connections, 1 paused, 1 builder with no news and none working", f)
 	}
 }

@@ -69,13 +69,12 @@ func (brokenEvents) StatsEventsBetween(context.Context, string, time.Time, time.
 func TestReportReadsSavedEvents(t *testing.T) {
 	t.Parallel()
 	saved := &fakeMergeFlow{evs: []stats.Event{{Event: events.Event{Repo: "acme/app", Kind: events.AutoReverted, PR: 14, Detail: "51", At: statsNow}}}}
-	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Usage: saved}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	from := statsNow.AddDate(0, 0, -7)
-	if evs, read := savedEvents(t.Context(), s, "acme/app", from, statsNow); !read || len(revertsOf(evs)) != 1 {
+	if evs, read := savedEvents(t.Context(), saved, nil, quiet, "acme/app", from, statsNow); !read || len(revertsOf(evs)) != 1 {
 		t.Errorf("saved events: %v, read %v; want the revert", evs, read)
 	}
-	s.Usage = brokenEvents{saved}
-	if evs, read := savedEvents(t.Context(), s, "acme/app", from, statsNow); read || len(evs) != 0 {
+	if evs, read := savedEvents(t.Context(), brokenEvents{saved}, nil, quiet, "acme/app", from, statsNow); read || len(evs) != 0 {
 		t.Errorf("a failed read: %v, read %v; want nothing, not read", evs, read)
 	}
 }

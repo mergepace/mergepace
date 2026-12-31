@@ -98,6 +98,9 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 		{16, stats.PhaseDraft, "Draft", "It is still a draft."},
 		{17, stateUnknown, "Couldn't check", "Mergepace couldn't check this one yet. Try again in a minute."},
 	}
+	if got := overviewNext(stats.PhaseReady, mergeAnswer{}, "", true); got != "It is ready. Mergepace merges it next." {
+		t.Errorf("ready, where Mergepace merges: %q", got)
+	}
 	if len(o.Pulls) != len(want) {
 		t.Fatalf("got %d pull requests, want %d: %+v", len(o.Pulls), len(want), o.Pulls)
 	}

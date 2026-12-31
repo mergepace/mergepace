@@ -95,6 +95,10 @@ func finishes(rule Rule) bool {
 	return fixRule(rule)
 }
 
+// newWork says whether a start by rule counts toward the Low pace's starts a
+// day: it doesn't finish work, and it isn't a person's test of a connection.
+func newWork(rule Rule) bool { return rule != RuleTest && !finishes(rule) }
+
 // newWorkUsedUp reports whether s must wait because its organization runs
 // at the Low pace and as many agents as Low allows in a day were started
 // for other than finishing work in the last BudgetWindow, this run's starts
@@ -106,12 +110,12 @@ func (d *decider) newWorkUsedUp(s StartRequest) bool {
 	}
 	used := 0
 	for _, st := range d.f.Starts {
-		if !finishes(st.Rule) && st.Rule != RuleTest && d.f.Now.Sub(st.At) < BudgetWindow {
+		if newWork(st.Rule) && d.f.Now.Sub(st.At) < BudgetWindow {
 			used++
 		}
 	}
 	for _, st := range d.out.Starts {
-		if !finishes(st.Rule) {
+		if newWork(st.Rule) {
 			used++
 		}
 	}

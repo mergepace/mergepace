@@ -572,6 +572,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		for _, c := range repoTabs {
 			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.Name, Note: c.Tour, Href: repoPath(fr.Repo) + c.Path})
 		}
+		mode, known := s.modeOf(fr.Repo)
 		switch {
 		case f.gave != "" && f.took == "" && !f.tookSaved:
 			fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
@@ -582,7 +583,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		case !f.labelOK:
 			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
 			fr.TourLink = &setupLink{Text: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}
-		case s.onlyWatches(fr.Repo):
+		case known && mode == settings.ModeWatch: // a new repository starts so
 			fr.Line = "Mergepace is only watching for now, so agents get no tasks yet. Turn it on from Today, then label an issue " + f.label + "."
 			fr.TourLink = &setupLink{Text: "Open Today", Href: repoPath(fr.Repo) + "/today"}
 		default:
@@ -593,13 +594,6 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Title = "Every step is done"
 		fr.Line = "Today shows what is happening and what needs you."
 	}
-}
-
-// onlyWatches says whether repo is known to be in Watch only, where agents
-// get no tasks (a new repository starts so).
-func (s *Server) onlyWatches(repo string) bool {
-	mode, known := s.modeOf(repo)
-	return known && mode == settings.ModeWatch
 }
 
 // firstCarefulFor is step 3 for repo: the three cards, the one in force

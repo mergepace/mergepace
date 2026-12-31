@@ -44,7 +44,7 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, rd *reportRead,
 	// memory are only the newest few, so a busy repository's reverts could be
 	// missed.
 	before := from.Add(-end.Sub(from))
-	saved, read := savedEvents(ctx, s, repo, before, end)
+	saved, read := savedEvents(ctx, s.Usage, s.Events, s.Log, repo, before, end)
 	in.Reverts, in.RevertsUnread = revertsOf(saved), !read
 	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, rd, saved, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
 		return s.trainHistoryFor(ctx, repo, since)
@@ -54,16 +54,16 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, rd *reportRead,
 	}
 }
 
-// savedEvents are repo's events in [from, end) from the database; without one,
-// those in memory. read is false when neither holds the whole period.
-func savedEvents(ctx context.Context, s *Server, repo string, from, end time.Time) (evs []events.Event, read bool) {
-	er, ok := s.Usage.(teamEventReader)
+// savedEvents are repo's events in [from, end) from the database (usage);
+// without one, those in memory. read is false when neither holds the whole period.
+func savedEvents(ctx context.Context, usage any, memory *events.Log, log *slog.Logger, repo string, from, end time.Time) (evs []events.Event, read bool) {
+	er, ok := usage.(teamEventReader)
 	if !ok {
-		return s.Events.KeptLonger(repo), s.Events != nil
+		return memory.KeptLonger(repo), memory != nil
 	}
 	got, err := er.StatsEventsBetween(ctx, repo, from, end, nil, nil)
 	if err != nil {
-		s.Log.Warn("report: the saved events", "repo", repo, "err", err)
+		log.Warn("report: the saved events", "repo", repo, "err", err)
 		return nil, false
 	}
 	for _, e := range got {

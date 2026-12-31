@@ -251,18 +251,21 @@ The stalls it tells you about, one line each, for as long as they last:
 - `main` is broken: tests have failed for more than 30 minutes (**See what
   failed**);
 - tests aren't starting on pull requests (**See why**);
-- no agent can start: no connection fits the waiting work (none set up,
-  one broken or paused; **Fix it on Agents**);
+- some work can't start: no working connection fits it (none set up,
+  one broken or paused; **See why**);
 - a pull request the rules allow but GitHub refused to merge: "#42
   couldn't merge" (**See why**);
 - the limits holding work back that the repository's **Today** page shows at the top, one line per limit: the **Agent starts a day** (the last 24 hours)
   used up or mostly used, and, after 30 minutes of holding waiting work, **Most agents at
   once**, **Reviewers at once**, a launcher's hourly limit or the code
   host's request limit. **See why** on the start-budget and limit lines leads to
-  **Agents**, under **How much**, where admins change the limit;
+  **Agents**, under **How much**, where admins change the limit. A limit clears
+  by itself, so its line is under "For your information", isn't counted, and
+  never opens the issue on its own;
 - a setting Mergepace changed by itself for a suggestion, for 7 days, while Undo works (after that the button reads **Open**): "Mergepace added `go.sum` to “One pull request at a time”
   because Most pull requests at once: 4. Undo it on the Report."
-  **Open** leads to the Report's line for it.
+  **Open** leads to the Report's line for it. It is under "For your
+  information" too.
 
 Each line stays word for word until it clears, so the issue is written once
 when it appears and once when it clears. Each line's **Open** link leads to
