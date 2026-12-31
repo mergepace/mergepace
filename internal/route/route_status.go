@@ -257,19 +257,6 @@ type RunningAgent struct {
 	HandGuided bool `json:"hand_guided,omitempty"`
 }
 
-// PersonAgent is the agent name a person's own chat uses to work by hand
-// on a connector whose launcher has several roles (#5719): that connector's
-// runs carry their start's ID, and a call without one is the person's.
-const PersonAgent = "person"
-
-// HandGuided says whether agent (login/name, as the connector names it) is
-// a person's own hand-guided session: its name after the login is
-// PersonAgent.
-func HandGuided(agent string) bool {
-	_, name, ok := strings.Cut(strings.TrimSpace(agent), "/")
-	return ok && strings.EqualFold(strings.TrimSpace(name), PersonAgent)
-}
-
 // RunningAgents lists the agents working now: one per agent holding a
 // claim (by name and holder, as countAgents), and one per builder or
 // reviewer start still running at now (dispatch.StartRunning) whose run

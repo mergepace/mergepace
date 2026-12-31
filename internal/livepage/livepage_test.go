@@ -39,6 +39,8 @@ func TestViewHasOnlyTheDesignsFields(t *testing.T) {
 		"waiting", "waiting.for", "waiting.count",
 		"followed", "followed.title", "followed.steps", "followed.steps.words", "followed.steps.at",
 		"quiet", "updated", "behind",
+		"week", "week.first_day", "week.last_day", "week.merged", "week.main_green_pct", "week.main_breaks",
+		"week.first_time_pct", "week.runs_wasted", "week.runs", "week.events_lost",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("the public view's fields changed; the design must allow a new one first.\ngot  %v\nwant %v", got, want)
@@ -126,5 +128,24 @@ func TestHonestWords(t *testing.T) {
 	}
 	if v := Build(Facts{TestsPass: true}, t0); v.Behind != BehindWords {
 		t.Fatal("unknown age must count as behind")
+	}
+}
+
+func TestWeekShownWithItsBadNumbers(t *testing.T) {
+	t.Parallel()
+	w := &WeekFacts{First: t0.AddDate(0, 0, -6), Last: t0, Merged: 9, MainGreen: 0.5, MainBreaks: 3, FirstTime: 0.333, RunsWasted: 4, Runs: 10, EventsLost: true}
+	got := Build(Facts{Updated: t0, WeekNumbers: w}, t0).Week
+	want := WeekView{FirstDay: "2026-12-19", LastDay: "2026-12-25", Merged: 9, MainGreenPct: 50, MainBreaks: 3, FirstTimePct: 33, RunsWasted: 4, Runs: 10, EventsLost: true}
+	if got == nil || *got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestWeekLeftOutWithoutNumbers(t *testing.T) {
+	t.Parallel()
+	v := Build(Facts{Updated: t0}, t0)
+	b, _ := json.Marshal(v)
+	if v.Week != nil || strings.Contains(string(b), "week") {
+		t.Errorf("week shown: %s", b)
 	}
 }
