@@ -883,8 +883,8 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
 	}
-	for _, rv := range d.Skills {
-		add(d.skillNeedRow(rv))
+	for _, row := range d.skillNeedRows() {
+		add(row)
 	}
 	for _, n := range d.Refused {
 		add(n.row())

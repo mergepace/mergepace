@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/skillgroup"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -36,6 +38,8 @@ import (
 const (
 	skillKeepAction   = "skill_keep"
 	skillRemoveAction = "skill_remove"
+	// skillKeepAllAction keeps the group the posted skill is in.
+	skillKeepAllAction = "skill_keep_all"
 )
 
 // skillReviewPath is, under a repository's path, where Today's Keep and
@@ -53,8 +57,17 @@ const (
 	skillReviewNoLooser = "Nothing was removed: the change it makes looser wasn't confirmed. Open Remove and press Remove it."
 )
 
-// skillNeed is one skill waiting for an admin, as Today keeps it.
-type skillNeed = store.SkillReview
+// skillNeed is one thing waiting for an admin, as Today keeps it: a skill,
+// or (Together, all of them with the first one's fields above) the skills
+// added in one save, which are one item (groupSkillReviews). So counting
+// the items counts what needs a person once.
+type skillNeed struct {
+	store.SkillReview
+	Together []store.SkillReview
+	// Each is the group's skills as rows, each with its own Keep and Remove,
+	// drawn for the viewer in the group's fold (never saved).
+	Each template.HTML
+}
 
 // SkillReviewStore keeps the skills waiting for an admin (*store.DB),
 // found on the launcher store by type assertion as ReferenceStore is.
@@ -167,8 +180,9 @@ func (s *Server) askSkillReviews(ctx context.Context, level, at, by string, revi
 	if db == nil {
 		return
 	}
+	now := s.Now() // one moment for the whole save: it is what groups them
 	for _, rv := range reviews {
-		rv.Level, rv.At, rv.By, rv.Made = level, at, by, s.Now()
+		rv.Level, rv.At, rv.By, rv.Made = level, at, by, now
 		if err := db.AskSkillReview(ctx, rv); err != nil {
 			s.Log.Warn("skills: couldn't save the item for the level's admins", "level", level, "at", at, "skill", rv.Name, "err", err)
 		}
@@ -259,14 +273,29 @@ func (s *Server) skillReviewsOf(ctx context.Context, level, at string) []store.S
 // skillNeedsFor are repo's skills waiting for its admins, for Today's
 // Needs you: only for a viewer who may change its settings (an access
 // answer from the pages, never an agent), read from the database only.
-func (s *Server) skillNeedsFor(ctx context.Context, r *http.Request, repo string) []store.SkillReview {
+func (s *Server) skillNeedsFor(ctx context.Context, r *http.Request, repo string) []skillNeed {
 	if agentCall(r) || s.skillReviewStore() == nil {
 		return nil
 	}
 	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
 		return nil
 	}
-	return s.skillReviewsOf(ctx, store.RefLevelRepository, strings.ToLower(repo))
+	at := strings.ToLower(repo)
+	d := liveData{Repo: repo}
+	var out []skillNeed
+	for _, g := range skillgroup.Group(s.skillReviewsOf(ctx, store.RefLevelRepository, at), skillAlone(ctx, s.referenceStore(), s.Log, store.RefLevelRepository, at)) {
+		n := skillNeed{SkillReview: g[0]}
+		if len(g) > 1 {
+			n.Together = g
+			rows := make([]uiRow, len(g))
+			for i, rv := range g {
+				rows[i] = d.skillNeedRow(rv)
+			}
+			n.Each = s.skillRowsHTML(rows)
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // skillNeedRow is one of repo's skills waiting, as Today's Needs-you row.
@@ -276,6 +305,21 @@ func (d liveData) skillNeedRow(rv store.SkillReview) uiRow {
 	return skillReviewRow(rv, "this repository",
 		d.needPost("Keep", skillReviewPath, "skill", id, "decision", "keep"),
 		d.needPost("Remove it", skillReviewPath, "skill", id, "decision", "remove", "confirm", looserKey(lines)))
+}
+
+// skillNeedRows are repo's skills waiting as Today's rows: a group of skills
+// added together is one.
+func (d liveData) skillNeedRows() []uiRow {
+	var out []uiRow
+	for _, n := range d.Skills {
+		if len(n.Together) < 2 {
+			out = append(out, d.skillNeedRow(n.SkillReview))
+			continue
+		}
+		out = append(out, skillGroupRow(n.Together,
+			d.needPost("Keep all", skillReviewPath, "skill", strconv.FormatInt(n.ID, 10), "decision", "keep_all"), n.Each))
+	}
+	return out
 }
 
 // skillReviewDecide is POST /r/{owner}/{name}/skills/review: Keep or
@@ -320,7 +364,8 @@ func (s *Server) skillReviewDecide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remove := r.PostFormValue("decision") == "remove"
-	if !remove && r.PostFormValue("decision") != "keep" {
+	keepAll := r.PostFormValue("decision") == "keep_all"
+	if !remove && !keepAll && r.PostFormValue("decision") != "keep" {
 		s.liveFail(w, r, repo, "Nothing changed. Reload the page and try again.", http.StatusUnprocessableEntity)
 		return
 	}
@@ -328,8 +373,13 @@ func (s *Server) skillReviewDecide(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	at := strings.ToLower(repo)
 	id, _ := strconv.ParseInt(r.PostFormValue("skill"), 10, 64)
-	rv, found := findSkillReview(s.skillReviewsOf(ctx, store.RefLevelRepository, at), id)
-	if !found {
+	reviews := s.skillReviewsOf(ctx, store.RefLevelRepository, at)
+	rv, found := findSkillReview(reviews, id)
+	var group []store.SkillReview
+	if keepAll {
+		group = skillgroup.Of(reviews, skillAlone(ctx, s.referenceStore(), s.Log, store.RefLevelRepository, at), id)
+	}
+	if !found || (keepAll && group == nil) {
 		s.liveFail(w, r, repo, skillReviewGone, http.StatusConflict)
 		return
 	}
@@ -344,6 +394,26 @@ func (s *Server) skillReviewDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	by := s.heldByOf(r)
 	decision := store.SkillKept
+	if keepAll {
+		level := levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}
+		kept, err := skillgroup.Keep(ctx, s.skillReviewStore(), group, store.RefLevelRepository, at, by.who(), level, s.Now())
+		if err != nil {
+			s.Log.Warn("skills: couldn't close the items", "repo", repo, "err", err)
+			w.Header().Set("Retry-After", "60")
+			s.liveFail(w, r, repo, skillReviewProblem, http.StatusServiceUnavailable)
+			return
+		}
+		s.Log.Info("skills kept together", "repo", repo, "skills", len(kept), "by", s.user(r))
+		if s.liveApply(w, r, repo, func(d *liveData) {
+			d.Skills = slices.DeleteFunc(d.Skills, func(x skillNeed) bool {
+				return slices.ContainsFunc(kept, func(k store.SkillReview) bool { return k.ID == x.ID })
+			})
+		}) {
+			return
+		}
+		http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
+		return
+	}
 	if remove {
 		decision = store.SkillRemoved
 		if postedConfirm(r) != looserKey(skillRemoveLooser("this repository", rv.Name)) {
@@ -382,7 +452,7 @@ func (s *Server) skillReviewDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("skill "+decision, "repo", repo, "skill", rv.Name, "by", s.user(r))
 	if s.liveApply(w, r, repo, func(d *liveData) {
-		d.Skills = slices.DeleteFunc(d.Skills, func(x store.SkillReview) bool { return x.ID == rv.ID })
+		d.Skills = slices.DeleteFunc(d.Skills, func(x skillNeed) bool { return x.ID == rv.ID })
 	}) {
 		return
 	}
@@ -426,7 +496,7 @@ func (s *Server) levelSkillRows(ctx context.Context, a *agentRulesView, c *level
 	}
 	where := levelWhere(c)
 	var out []uiRow
-	for _, rv := range s.skillReviewsOf(ctx, level, at) {
+	one := func(rv store.SkillReview) uiRow {
 		id := strconv.FormatInt(rv.ID, 10)
 		post := func(label, action string, pairs ...string) *uiAction {
 			p := uiPostAction(label, a.Post, append([]string{"setting", a.Setting, "action", action, "skill", id}, pairs...)...)
@@ -435,8 +505,21 @@ func (s *Server) levelSkillRows(ctx context.Context, a *agentRulesView, c *level
 		}
 		keep := post("Keep", skillKeepAction)
 		keep.Primary = true
-		out = append(out, skillReviewRow(rv, where, keep,
-			post("Remove it", skillRemoveAction, "rv", a.RefsVersion, "confirm", looserKey(skillRemoveLooser(where, rv.Name)))))
+		return skillReviewRow(rv, where, keep,
+			post("Remove it", skillRemoveAction, "rv", a.RefsVersion, "confirm", looserKey(skillRemoveLooser(where, rv.Name))))
+	}
+	for _, g := range skillgroup.Group(s.skillReviewsOf(ctx, level, at), skillAlone(ctx, s.referenceStore(), s.Log, level, at)) {
+		if len(g) == 1 {
+			out = append(out, one(g[0]))
+			continue
+		}
+		keep := uiPostAction("Keep all", a.Post, "setting", a.Setting, "action", skillKeepAllAction, "skill", strconv.FormatInt(g[0].ID, 10))
+		keep.Plain, keep.Primary = true, true
+		rows := make([]uiRow, len(g))
+		for i, rv := range g {
+			rows[i] = one(rv)
+		}
+		out = append(out, skillGroupRow(g, keep, s.skillRowsHTML(rows)))
 	}
 	return out
 }
@@ -449,6 +532,10 @@ func (s *Server) levelSkillRows(ctx context.Context, a *agentRulesView, c *level
 // closes the item; Keep only closes it. The decision is in the level's
 // audit.
 func (s *Server) levelSkillDecide(ctx context.Context, r *http.Request, c *levelCall, remove bool, show func(int, func(*agentRulesView))) {
+	if r.PostFormValue("action") == skillKeepAllAction {
+		s.levelSkillKeepAll(ctx, r, c, show)
+		return
+	}
 	problem := func(code int, msg string) {
 		show(code, func(a *agentRulesView) { a.Problem = msg })
 	}
@@ -506,4 +593,76 @@ func (s *Server) levelSkillDecide(ctx context.Context, r *http.Request, c *level
 			a.Saved = "Kept: agents keep getting the skill " + rv.Name + "."
 		}
 	})
+}
+
+// skillAlone returns, for the reviews of the level (level, at), whether a
+// skill is asked on its own: it brings scripts, or its files weren't read
+// (fail closed). Without the saved references, or when they can't be read
+// (logged), every skill is.
+func skillAlone(ctx context.Context, refs ReferenceStore, log *slog.Logger, level, at string) func(store.SkillReview) bool {
+	var rr skillgroup.ReferenceReader
+	if refs != nil {
+		rr = refs
+	}
+	alone, err := skillgroup.Alone(ctx, rr, level, at, skillScripts)
+	if err != nil {
+		log.Warn("skills: couldn't read the skills' files, so each is asked on its own", "level", level, "at", at, "err", err)
+	}
+	return alone
+}
+
+// skillRowsHTML draws rows (the skills of a group, each with its own Keep
+// and Remove) as the list inside the group's fold.
+func (s *Server) skillRowsHTML(rows []uiRow) template.HTML {
+	out, err := s.partial("repo", "rows", rows)
+	if err != nil {
+		s.Log.Warn("skills: couldn't draw a group's skills", "err", err)
+	}
+	return out
+}
+
+// skillGroupRow is a group as a Needs-you row: Keep all, or open the fold to
+// keep or remove some, each skill with its own Keep and Remove (each, drawn
+// rows). The fold is part of the row, so a refresh of the page's list keeps
+// the group as it is.
+func skillGroupRow(g []store.SkillReview, keepAll *uiAction, each template.HTML) uiRow {
+	names := make([]string, len(g))
+	for i, r := range g {
+		names[i] = r.Name
+	}
+	return uiRow{ID: "skill-group-" + strconv.FormatInt(g[0].ID, 10), Title: "Keep or remove: " + lowerFirst(skillgroup.Title(g, skillRolesText)),
+		Line:    "Agents act on a skill's text. Keep them all, or open them to keep or remove some.",
+		Pill:    &uiPill{Text: "Skills", Tone: toneWarn},
+		Details: []string{strings.Join(names, ", ")},
+		Fold:    &uiFold{Summary: "Keep or remove some", Extra: each},
+		Action:  keepAll}
+}
+
+// levelSkillKeepAll is Keep all on the group of skills waiting that holds
+// the posted one, at the call's level: only skills with no scripts, as
+// keepSkillGroup says.
+func (s *Server) levelSkillKeepAll(ctx context.Context, r *http.Request, c *levelCall, show func(int, func(*agentRulesView))) {
+	level, at, ok := levelRefSpot(c)
+	if s.skillReviewStore() == nil || !ok {
+		show(http.StatusServiceUnavailable, func(a *agentRulesView) { a.Problem = skillReviewNoDB })
+		return
+	}
+	id, _ := strconv.ParseInt(r.PostFormValue("skill"), 10, 64)
+	var kept []store.SkillReview
+	var err error
+	if g := skillgroup.Of(s.skillReviewsOf(ctx, level, at), skillAlone(ctx, s.referenceStore(), s.Log, level, at), id); g != nil {
+		kept, err = skillgroup.Keep(ctx, s.skillReviewStore(), g, level, at, s.heldByOf(r).who(), c.ref, s.Now())
+	}
+	switch {
+	case err != nil:
+		s.Log.Warn("skills: couldn't close the items", "owner", c.target.Owner, "err", err)
+		show(http.StatusServiceUnavailable, func(a *agentRulesView) { a.Problem = skillReviewProblem })
+	case len(kept) == 0:
+		show(http.StatusConflict, func(a *agentRulesView) { a.Problem = skillReviewGone })
+	default:
+		s.Log.Info("skills kept together", "owner", c.target.Owner, "skills", len(kept), "by", s.user(r))
+		show(http.StatusOK, func(a *agentRulesView) {
+			a.Saved = "Kept: agents keep getting these " + strconv.Itoa(len(kept)) + " skills."
+		})
+	}
 }
