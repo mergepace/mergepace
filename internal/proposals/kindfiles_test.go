@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
@@ -104,5 +106,22 @@ func TestFilesLooserFailsClosed(t *testing.T) {
 	every := database("db/**", reviewkinds.EveryPull)
 	if lines := FilesLooser([]reviewkinds.Kind{every}, c); lines != nil {
 		t.Errorf("a kind on every pull request stays so: %v", lines)
+	}
+}
+
+// Kinds of work as a setting: turning one on asks nothing, taking files away
+// says which; kinds that can't be read still count as looser.
+func TestLooserLinesOfKinds(t *testing.T) {
+	t.Parallel()
+	on := []reviewkinds.Kind{database("db/**", "schema/**")}
+	more := append(slices.Clone(on), reviewkinds.Kind{Name: "Design", Files: []string{"ui/**"}, Text: "x", Size: reviewkinds.SizeStandard})
+	if lines := LooserLines(levels.Kinds, on, more); len(lines) != 0 {
+		t.Errorf("turning a kind on: %v", lines)
+	}
+	if lines := LooserLines(levels.Kinds, on, []reviewkinds.Kind{database("db/**")}); len(lines) != 1 || !strings.Contains(lines[0], "schema/**") {
+		t.Errorf("taking files away: %v", lines)
+	}
+	if lines := LooserLines(levels.Kinds, nil, more); len(lines) == 0 {
+		t.Error("kinds that can't be read count as looser")
 	}
 }

@@ -185,7 +185,7 @@ func askKindFiles(ctx context.Context, s *Server, repo, kind string) (panels.Res
 	}
 	switch res.Status {
 	case dispatch.SetupStarted, dispatch.SetupIsWorking:
-		return panels.Result{Did: "An agent is looking for the files " + kind + " reads. Its list shows up under Needs you, with each file count; nothing reads them, and " + kind + " stays off, until you accept it."}, http.StatusOK
+		return panels.Result{Note: "An agent is looking for the files " + kind + " reads. Its list shows up under Needs you, with each file count; nothing reads them, and " + kind + " stays off, until you accept it."}, http.StatusOK
 	case dispatch.SetupBudget:
 		return panels.Result{Problem: "Nothing was started: today's agent starts are used up. Ask again tomorrow, or pick another way for now."}, http.StatusTooManyRequests
 	case dispatch.SetupNoConnection:

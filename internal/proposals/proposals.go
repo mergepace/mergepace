@@ -585,6 +585,15 @@ func text(name, s string, most int, needed bool) error {
 // looser. A change levels.LooserThan counts as looser always has a line,
 // so nothing gets looser without one (fail closed).
 func LooserLines(s levels.Setting, current, value any) []string {
+	if s == levels.Kinds {
+		// Kinds of work add up: what gets looser is said kind by kind
+		// (reviewkinds.Looser), so turning one on asks nothing.
+		was, known := current.([]reviewkinds.Kind)
+		now, ok := value.([]reviewkinds.Kind)
+		if known && ok {
+			return reviewkinds.Looser(was, now)
+		}
+	}
 	ref := levels.Ref{Kind: levels.Repo, ID: "proposal", Name: "this repository"}
 	level := func(v any) *levels.Level {
 		l := &levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{}}
