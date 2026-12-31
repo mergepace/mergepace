@@ -544,7 +544,7 @@ func TestDocMatches(t *testing.T) {
 	}
 	doc := string(b)
 	for name, text := range map[string]string{"builder": Builder(docExample, ""), "builder in Hand out work": BuilderFor(docExample, "", true),
-		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine,
+		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "kind-files run": KindFiles(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine,
 		"reviewer of one kind": ReviewKind(docExample, kindExample)} {
 		block := "```text\n" + text + "\n```"
 		if !strings.Contains(doc, block) {
