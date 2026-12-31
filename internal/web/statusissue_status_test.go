@@ -35,7 +35,7 @@ func TestStatusIssueLifecycle(t *testing.T) {
 		}
 	}
 	one := []waitingLine{{Text: "#4 needs 1 person."}}
-	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/settings?repo=acme/app&open=setup"})
+	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/r/acme/app/setup?open=setup"})
 
 	step("nothing waits, no issue", nil)
 	step("something waits: opened", one, "POST 2")
@@ -326,7 +326,7 @@ func TestSetupStatusIssueRow(t *testing.T) {
 
 	t.Run("off: one button opens the pull request, no copy box", func(t *testing.T) {
 		body := statusIssueSetupBody(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil)
-		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fsettings%3Frepo%3Dacme%2Fapp%26open%3Dsetup"`, "Open the pull request")
+		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fr%2Facme%2Fapp%2Fsetup%3Fopen%3Dsetup"`, "Open the pull request")
 		if strings.Contains(body, `data-copy="copy-status-issue"`) || strings.Contains(body, "Turn it on") {
 			t.Errorf("copy steps shown by default:\n%s", body)
 		}

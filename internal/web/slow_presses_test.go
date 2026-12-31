@@ -86,7 +86,7 @@ func TestSetupPressReadsOnlyTheCheckItAsksFor(t *testing.T) {
 	app.App.HTTP = &hc
 	// Visits before the press, as a person makes them, keep what the answer uses.
 	get(t, c, srv.URL+"/r/acme/app/rules")
-	get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
+	get(t, c, srv.URL+"/r/acme/app/setup?open=setup")
 	settleBackground(t, app)
 	calls.take()
 

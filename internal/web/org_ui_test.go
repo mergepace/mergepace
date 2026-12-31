@@ -687,7 +687,7 @@ func TestWorkspaceHome(t *testing.T) {
 			needs = append(needs, orgNeed{Text: "acme/app: look at " + strconv.Itoa(i), Link: "/r/acme/app/today"})
 		}
 		o.app.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", Going: goingOK, hasData: true, needs: 5, agents: 2}, needs, now)
-		o.app.orgLast.put("acme/web", orgRow{Name: "acme/web", Link: "/r/acme/web", Going: goingRed, Tone: toneRed, hasData: true, red: true, needs: 1}, []orgNeed{{Text: "acme/web: tests are failing on main", Link: "/r/acme/web", red: true}}, now)
+		o.app.orgLast.put("acme/web", orgRow{Name: "acme/web", Link: "/r/acme/web", Going: goingRed, Tone: toneRed, hasData: true, red: true, needs: 1, setupTodo: 3}, []orgNeed{{Text: "acme/web: tests are failing on main", Link: "/r/acme/web", red: true}}, now)
 		o.app.orgLast.put("acme/api", orgRow{Name: "acme/api", Link: "/r/acme/api", Going: goingOK, hasData: true}, nil, now)
 		code, page := o.get("/w/acme")
 		if code != http.StatusOK {
@@ -703,6 +703,12 @@ func TestWorkspaceHome(t *testing.T) {
 		"5 need you", "2 agents working.", "Tests failing on main", "All good", "3 more", `id="feature-group"`, `id="feature-newws"`,
 		`class="button primary ui-act" href="/w/acme/people?open=people">Invite people</a>`)
 	wantNotIn(t, "home", page, "secret", "Client X", "Rules for every repository")
+	// Each repository's row has a Setup button that says what is left and
+	// opens its Setup beside the list, without leaving Home.
+	wantIn(t, "setup buttons", page, ">Setup: 3 left</a>", `href="/r/acme/web/setup?open=setup"`, `hx-get="/r/acme/web/panel/setup" hx-target="#panel"`, ">Setup: done</a>", `aria-label="Open the setup of acme/web"`)
+	if n := strings.Count(page, `class="has-act"`); n != 3 {
+		t.Errorf("%d rows with a Setup button, want 3", n)
+	}
 	if n := strings.Count(page, `class="button primary`); n != 1 {
 		t.Errorf("%d filled buttons, want 1", n)
 	}

@@ -267,7 +267,7 @@ pace:
   daily_starts: 50
 ```
 
-**Agents**, and Setup in Settings, have one choice, the size (on **Agents**, in
+**Agents**, and Setup (the repository's Setup page), have one choice, the size (on **Agents**, in
 **Agents at once**), that
 sets `pace.max_agents`, `pace.daily_starts` and `review.parallel` together:
 Low is 2, 10 and 1; Normal is 8, 24 and 2; High is 20, 200 and 3. A new

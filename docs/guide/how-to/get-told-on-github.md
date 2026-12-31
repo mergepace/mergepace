@@ -14,7 +14,7 @@ status issue on GitHub". GitHub
 tells whoever watches the repository, as for any issue. It needs no sign-in
 and no database.
 
-1. On the repository's page, open **Settings**, then **Setup**.
+1. On the repository's page, open the repository menu and pick **Setup**, then open **Setup**.
 2. Under **Optional**, find "Tell me on GitHub when something needs me" and
    press **Open the pull request**.
 3. Merge that pull request on GitHub.

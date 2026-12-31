@@ -150,11 +150,11 @@ what to do about each.
 made it: you saw its "Looser:" lines when you saved it, so Mergepace keeps it
 as you saved it and doesn't ask you again (any other admin is still asked).
 Your own is under **Earlier, fixed**, with **Undo**, when the repository has
-another admin, and always in Settings › What changed here. When a saved change lets Mergepace do more (a rule, the
+another admin, and always in Setup › What changed here. When a saved change lets Mergepace do more (a rule, the
 mode, or a limit that allows more), each other admin sees a line such as
 "octo-owner made a rule less strict in acme/app:  Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
-clears it for them only, or **Undo**, which opens Settings › What changed here,
+clears it for them only, or **Undo**, which opens Setup › What changed here,
 where Restore asks before it changes anything. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
 by one person to the same setting before you look show as one line, the

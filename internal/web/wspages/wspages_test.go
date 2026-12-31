@@ -87,3 +87,18 @@ func TestHolder(t *testing.T) {
 		t.Errorf("merge is saved in %q", got)
 	}
 }
+
+// A repository's row has a Setup button that says how many steps are left.
+func TestRepoRowSetupButton(t *testing.T) {
+	t.Parallel()
+	for left, want := range map[int]string{-1: "Setup", 0: "Setup: done", 1: "Setup: 1 left", 4: "Setup: 4 left"} {
+		r := Repo{Name: "acme/app", Known: true, Merged: -1, Setup: SetupButton{Page: "/r/acme/app/setup?open=setup", Panel: "/r/acme/app/panel/setup", Left: left}}
+		a := r.Row().Action
+		if a == nil || a.Label != want || a.Get != "/r/acme/app/panel/setup" || a.Target != "#panel" || a.Href != "/r/acme/app/setup?open=setup" {
+			t.Errorf("%d left: %+v, want %q", left, a, want)
+		}
+	}
+	if a := (Repo{Known: true, Merged: -1}).Row().Action; a != nil {
+		t.Errorf("a row without a Setup page has a button: %+v", a)
+	}
+}

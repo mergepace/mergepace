@@ -411,6 +411,7 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/merging/rules": true,
 	"GET /r/{owner}/{name}/knowledge":     true,
 	"GET /r/{owner}/{name}/report":        true,
+	"GET /r/{owner}/{name}/setup":         true,
 	"GET /r/{owner}/{name}/security":      true,
 	"GET /settings":                       true,
 	"GET /w/{owner}":                      true,
@@ -578,8 +579,8 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
 	}
-	if settings { // the bar and the tabs as on Settings itself
-		d.SettingsView = &settingsView{}
+	if settings || r.Pattern == "GET /r/{owner}/{name}/setup" { // the bar and the tabs as on the page itself
+		d.SettingsView = &settingsView{OfRepo: !settings}
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

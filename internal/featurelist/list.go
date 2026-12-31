@@ -34,7 +34,11 @@ const (
 	Defaults  Page = "Defaults"
 	People    Page = "People"
 	Workspace Page = "Workspace"
-	Cases     Page = "Cases"
+	// Repository is the light page of one repository, at its /setup: its
+	// Setup, what changed in it, its data and Stop using Mergepace there. It
+	// is no tab: the repository menu and Home lead to it.
+	Repository Page = "Repository"
+	Cases      Page = "Cases"
 )
 
 // WorkspaceKnowledge is a workspace's Knowledge page: the tab says
@@ -161,8 +165,8 @@ func ByID(id string) (Feature, bool) {
 	return all[i], true
 }
 
-// ThisRepository is the section of Settings about the repository the person
-// came from. The page shows the repository's name in its place.
+// ThisRepository is the section of the Repository page: the repository's own
+// setup, history, data and leaving. The page shows its name in its place.
 const ThisRepository = "This repository"
 
 // Sections are page p's sections in page order: its rows, without the rare

@@ -39,7 +39,7 @@ Change the rules**).
 When you're signed in, **Today** lists, under **Needs you**, the changes saved at your repository since you last opened Today: who made each one, the value before and after, and when, newest first. The heading says when you were last here, in your time zone.
 
 - The section opens with a line like "3 pull requests merged · 1 stuck · **See them**" (the **See them** link opens the report). It's shown only when something merged since your last visit or something is stuck now.
-- It lists at most 10. If there are more, **And N more on Settings › What changed here** takes you to the full list.
+- It lists at most 10. If there are more, **And N more on the repository's Setup page › What changed here** takes you to the full list.
 - Your own changes are listed too, so you can see everything that changed.
 - Nothing changed since your last visit, or it's your first visit? The section isn't shown.
 - Reloading Today, or coming back within half an hour, keeps the same list. After that, your next visit starts from this one.

@@ -52,7 +52,7 @@ func setupBody(t *testing.T, f *fakeSetup, perm string) string {
 	site, app := connectorApp(t, perm)
 	app.Setup = f
 	browser, _ := signIn(t, site, "good")
-	code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	code, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, body)
 	}
@@ -249,7 +249,7 @@ func press(t *testing.T, c *http.Client, srv, action string) (int, string, strin
 
 func pressOK(t *testing.T, c *http.Client, srv, action string) {
 	t.Helper()
-	if code, loc, body := press(t, c, srv, action); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=setup" {
+	if code, loc, body := press(t, c, srv, action); code != http.StatusSeeOther || loc != "/r/acme/app/setup?open=setup" {
 		t.Fatalf("%s: %d %q\n%s", action, code, loc, body)
 	}
 }
@@ -302,7 +302,7 @@ func TestSetupPageChecksOfferOncePerHead(t *testing.T) {
 
 	// The last look was at "h1": the page starts no check there.
 	app.ciChecks.noteHead("acme/app", "h1")
-	if status, _ := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup"); status != http.StatusOK {
+	if status, _ := get(t, c, srv.URL+"/r/acme/app/setup?open=setup"); status != http.StatusOK {
 		t.Fatalf("setup page: %d", status)
 	}
 	app.ciChecks.wait(context.Background(), "acme/app", 5*time.Second)
@@ -314,7 +314,7 @@ func TestSetupPageChecksOfferOncePerHead(t *testing.T) {
 	app.ciChecks.mu.Lock()
 	app.ciChecks.head = nil
 	app.ciChecks.mu.Unlock()
-	if status, _ := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup"); status != http.StatusOK {
+	if status, _ := get(t, c, srv.URL+"/r/acme/app/setup?open=setup"); status != http.StatusOK {
 		t.Fatalf("setup page: %d", status)
 	}
 	waitUntil(t, "the check to add a launcher", func() bool { return db.count() != 0 })
@@ -384,7 +384,7 @@ func usageSetupPageWith(t *testing.T, perm, path string, files route.RepoFiles, 
 	t.Helper()
 	site, app, browser := usageSetupApp(t, perm, ls, startedBy, n, reported, snapped, extra...)
 	app.RepoFiles = files
-	code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"+path)
+	code, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup"+path)
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, body)
 	}
