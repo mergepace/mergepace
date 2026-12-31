@@ -751,16 +751,9 @@ func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 			return
 		}
 		text := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField))
-		id, as := "addrule", ""
-		switch meant := knowledge.Guess(text); meant.Kind {
-		case knowledge.MeantPage:
-			id, text, as = "docs2", meant.Address, "web"
-		case knowledge.MeantFile:
-			id, text, as = "docs2", meant.Address, "git"
-		}
-		q := url.Values{knowledge.TextField: {text}}
-		if as != "" {
-			q.Set(knowledge.AsField, as)
+		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", false)
+		if id == knowledge.AddressID { // a workspace takes an address in its documents panel
+			id = "docs2"
 		}
 		if isHX(r) { // the panel itself, in place of the page
 			movedTo(w, r, orgPageAt(r)+"/panel/"+id, q)
