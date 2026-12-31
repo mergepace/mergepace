@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // manyReposSite is the workspace's page over n repositories (acme/r000 …),
@@ -191,4 +192,18 @@ func TestWorkspaceKnowledgeBoxKeepsWhatWasTyped(t *testing.T) {
 		link := followBox(t, o, "https://docs.example.com/handbook", hx)
 		wantIn(t, "link", link, `name="new_ref_address" value="https://docs.example.com/handbook"`)
 	}
+}
+
+// Only a link or a file goes into the new document's form, from a source the
+// box knows. Anything else in the address counts as words, for the new rule.
+func TestWorkspaceKnowledgeBoxTakesOnlyKnownSources(t *testing.T) {
+	t.Parallel()
+	o, _, _ := manyReposSite(t, 3, nil)
+	for _, as := range []string{knowledge.AsRule, "elsewhere"} {
+		page := mustGet(t, o, "/w/acme/knowledge?open=addrule&as="+as+"&text=Never+log+an+address.")
+		wantIn(t, as, page, "Never log an address.</textarea>")
+		wantNotIn(t, as, page, `name="new_ref_address" value="Never`, `value="elsewhere"`)
+	}
+	file := mustGet(t, o, "/w/acme/knowledge?open=docs2&as=git&text=acme/r000:docs/a.md")
+	wantIn(t, "file", file, `name="new_ref_address" value="acme/r000:docs/a.md"`)
 }

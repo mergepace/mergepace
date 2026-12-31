@@ -516,6 +516,15 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 		} else if d.May && !k.view.RoomRule {
 			d.May, p.Cost = false, strconv.Itoa(agentrules.MaxBlocks)+" rules is the most. Remove one to add another."
 		}
+		if sp.repo != "" { // "Make this a rule?" (#1550): the reviews' files and pull requests
+			from, ok := knowledge.ReviewsOf(d.Posted)
+			if !ok {
+				from, ok = knowledge.ReviewsOf(r.URL.Query())
+			}
+			if ok {
+				d.Reviews, d.Pull = &from, func(n int) string { return pullURL(linksOf(s), sp.repo, n) }
+			}
+		}
 		if text := r.URL.Query().Get(knowledge.TextField); text != "" && d.May && d.Posted == nil {
 			p.Title, p.About, p.Rare = "Which is it?", "", nil
 			p.Body = drawn(s, p, tabKnowledge, "knowledge-which", knowledge.Box{To: knowledgePath(sp.repo) + "/add", Text: text})

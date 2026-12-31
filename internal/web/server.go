@@ -1431,9 +1431,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.companySetupRoutes(mux) // an organization's own sign-in, set up on its People tab (companysetup.go)
 	// The daily digest's pages, API and Rules card (digest.go).
 	s.digestRoutes(mux)
-	s.awayRoutes(mux) // "Going away?", "I'm back" and the way back (away.go)
-	s.undoRoutes(mux) // "Undo this merge" (undomerge.go)
-	s.whyRoutes(mux)  // the "why" pages of a pull request and a task (why.go)
+	s.awayRoutes(mux)      // "Going away?", "I'm back" and the way back (away.go)
+	s.undoRoutes(mux)      // "Undo this merge" (undomerge.go)
+	makeRuleRoutes(s, mux) // Not now on "Make this a rule?" (suggestion_rows.go)
+	s.whyRoutes(mux)       // the "why" pages of a pull request and a task (why.go)
 	panelRoutes(s, mux)
 	mux.Handle("GET /find", findRoute(s)) // the box in the app bar (findbox.go)
 	if err := s.mcpRoutes(mux); err != nil {

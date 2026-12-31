@@ -86,7 +86,7 @@ func TestStartInfoKind(t *testing.T) {
 	}
 
 	general := startInfoAs(t, app, "s-00000000a1")
-	if !slices.Equal(general.KindsAlsoLook, []string{"Database"}) || !strings.Contains(general.RoleText, "Reviewers of these kinds also look at #42, each with its own comment: Database.") {
+	if !slices.Equal(general.KindsAlsoLook, []string{"Database"}) || !strings.Contains(general.RoleText, "Reviewers of these kinds also look at #42, each with its own verdict: Database.") {
 		t.Fatalf("general reviewer not told which kinds look: %v\n%s", general.KindsAlsoLook, general.RoleText)
 	}
 	if general.Kind != "" || strings.Contains(general.RoleText, "Only databases") || !strings.Contains(general.RoleText, "Every reviewer") {

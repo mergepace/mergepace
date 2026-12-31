@@ -1,7 +1,7 @@
 {
   "name": "mergepace-e2e",
   "private": true,
-  "description": "Browser tests for the app pages: light and dark, 390 and 1280 px, with an accessibility scan. Run from internal/web's TestPhonePassBrowser (see README.md).",
+  "description": "Browser tests for the app pages: light and dark at 390 and 1280 px, light at 1360 px, with an accessibility scan. Run from internal/web's TestPhonePassBrowser (see README.md).",
   "type": "module",
   "devDependencies": {
     "axe-core": "4.14.1",

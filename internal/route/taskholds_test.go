@@ -489,3 +489,20 @@ func TestAsideMixedReasonMentionsEditedTasks(t *testing.T) {
 		t.Fatalf("mixed reason doesn't mention edited tasks: %q", got)
 	}
 }
+
+// #1664: a task set aside for stops is marked by its own field, and the
+// count of stops is positive: only that field tells it from give-backs.
+func TestSetAsideForStopsUsesItsOwnField(t *testing.T) {
+	t.Parallel()
+	gb := Task{Ref: "#1", givenBack: 2}
+	st := Task{Ref: "#2", givenBack: 3, stopped: true}
+	if gb.SetAsideForStops() || !st.SetAsideForStops() {
+		t.Fatalf("SetAsideForStops: given back %v, stopped %v; want false, true", gb.SetAsideForStops(), st.SetAsideForStops())
+	}
+	if s, _ := taskHoldSkip(st); !strings.Contains(s.With, "stopped") {
+		t.Errorf("skip %q, want it to say the runs stopped", s.With)
+	}
+	if s, _ := taskHoldSkip(gb); strings.Contains(s.With, "stopped") {
+		t.Errorf("skip %q, want it to say given back", s.With)
+	}
+}

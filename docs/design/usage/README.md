@@ -164,7 +164,7 @@ Legend for "Who": **M** = Mergepace sees it itself (code host, its own API); **A
 | Planner: tasks written, needed a question, closed without a PR, duplicates | issue events, labels | M | on the event | raw 400 d | no |
 | Holds of every kind, with time of day | dispatcher, router | M | once per hold | raw 400 d | no |
 | Estimate at hand-out vs actual (usage and time) | `claim_granted` + rollups | M | hand-out, run end | 400 d | no |
-| Daily sums per repository, agent, role, tier, model | rollups | M | every 15 min | 3 years | no |
+| Daily sums per repository, agent, role, tier, model | rollups | M | every 15 min | 400 days | no |
 
 ## 2. Measure: usage reports
 
@@ -505,7 +505,7 @@ One migration (next free number when written), new indexes built as the stats de
 | `usage_buckets` | level kind, level key, tier, 10-minute bucket | reported usage, assumed usage | 8 days |
 | `usage_runs` | repo, run | agent, login, role, tier, launcher, start and end, minutes by part, tokens by kind, usage, cost, status (`reported`, `partial`, `not_known`), assumed usage, end reason, steps, tasks, PRs | 400 days |
 | `usage_tasks` | repo, task, round | estimate shown (median, range, confidence, group), actual usage and time, review rounds, files outside Paths, set aside, reverted, bugs that point back | 400 days |
-| `usage_daily` | repo, day, agent, role, tier, model | usage and tokens by kind, runs reported, runs not known, assumed, thrown away by kind, holds by code and hour | 3 years |
+| `usage_daily` | repo, day, agent, role, tier, model | usage and tokens by kind, runs reported, runs not known, assumed, thrown away by kind, holds by code and hour | 400 days |
 | `usage_estimates` | repo, role, tier, area, size | samples, p20, p50, p80, updated | rewritten |
 
 `stats_pulls` gains usage, review usage, and review rounds. Budgets and limits are `level_settings` rows (projects design).
@@ -514,7 +514,7 @@ One migration (next free number when written), new indexes built as the stats de
 
 ### Retention (proposed)
 
-- Raw events (`events`) from 180 to **400 days**; raw usage reports, reservations, runs and tasks 400 days; daily rollups 3 years; other stats rows as the stats design (90 days).
+- Raw events (`events`) from 180 to **400 days**; raw usage reports, reservations, runs and tasks 400 days; daily rollups **400 days** (amended 2026-12-31, owner; was 3 years: they name agents, so they don't outlive the reports they come from); other stats rows as the stats design (90 days).
 - Why 400: estimates only use 90 days, but raw rows are the only way to **recompute rollups when a definition or the weights change**, and to **compute a new metric over past work** the day it is added. A year (plus a month) also lets the Report compare the same month last year. Rollups alone can't do either.
 - A server setting `retention.raw_days` (90 to 730, default 400).
 - Bounded: deletion runs daily in batches of 10,000 rows. Setup warns the server's operator when the events table passes 5 GB.
