@@ -152,6 +152,8 @@ func (d *deliveries) first(id string) bool {
 // not), a review submitted, a check suite or workflow run completed, or a
 // push to the default branch. A check run completed doesn't kick on its own:
 // it comes once per CI job, and the suite and run completions cover it.
+// An issues delivery about a task runs it a little later, once the task
+// list was read again (tasksAfter).
 func kicksDispatcher(event, action, ref, defaultBranch string) bool {
 	switch event {
 	case "pull_request":
