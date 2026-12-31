@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -92,5 +93,34 @@ func TestEachPartIsInOnePanel(t *testing.T) {
 	}
 	if got := At("/r/a/b", 0, "suggestion-x"); got != "/r/a/b/report?open=rp7#suggestion-x" {
 		t.Errorf("address %q", got)
+	}
+}
+
+// Today and the Report say the same share of main's week: the Report's row
+// takes the headline's number, not one worked out from the red time.
+func TestMainShareIsTheHeadlines(t *testing.T) {
+	t.Parallel()
+	f := Facts{Days: 7, Counted: true, Red: 3 * time.Hour, Length: 7 * 24 * time.Hour, Breaks: 1, GreenText: "99%", Green: 0.994}
+	if line, value, _ := Say(Main, f); value != "99%" || line != "99% of the time. It broke once." {
+		t.Errorf("main says %q, %q", line, value)
+	}
+}
+
+// While too few pull requests have ended, the headline's "Main green" reads
+// "Too few yet (N)": the Report's row still says a share, its own.
+func TestMainShareWithTooFewPulls(t *testing.T) {
+	t.Parallel()
+	h := stats.HeadlineNumbers{This: stats.HeadlinePeriod{Few: true, Ended: 3, MainGreen: 0.5}}
+	text, green := MainShare(h)
+	if text != "" || green != 0 {
+		t.Fatalf("too few: share %q, %v", text, green)
+	}
+	f := Facts{Days: 7, Counted: true, Red: 3 * time.Hour, Length: 7 * 24 * time.Hour, Breaks: 1, GreenText: text, Green: green}
+	if line, value, tone := Say(Main, f); value != "98%" || line != "98% of the time. It broke once." || tone != ui.ToneOK {
+		t.Errorf("main says %q, %q, %q", line, value, tone)
+	}
+	h.This.Few = false
+	if text, green := MainShare(h); text != "50%" || green != 0.5 {
+		t.Errorf("enough: share %q, %v", text, green)
 	}
 }
