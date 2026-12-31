@@ -1716,7 +1716,11 @@ const peopleKey = "\x00people"
 // write access and base checks), or one on an earlier commit that stays on
 // base (kindStays, #1235) does, or by a person when a person's approval
 // on the code host counts (f.Approvals). One that can't be checked just now
-// waits (fail closed).
+// waits (fail closed). A needed kind's saved request for changes
+// (request_changes, #1514) holds it unless an approval of that kind given
+// after it counts, or a person approved; while the requests can't be read,
+// every needed kind waits. shown are the requests the check lists: those
+// that hold, and each advice only kind's newest on the head.
 func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
 	writer func(string) (bool, error), onBase func(approvals.Approval) bool) (_ []approvals.KindLine, shown []approvals.ChangeRequest) {
 	whole := !f.Partial

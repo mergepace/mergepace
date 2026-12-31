@@ -1,0 +1,95 @@
+package approvals
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A needed kind's request for changes stands until a later approval of
+// the same kind; a person's approval lifts it; it names its own commit on
+// the check, and holds as a waiting kind does (#1514).
+func TestKindLinesAsked(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	r := ChangeRequest{ID: "r1", SHA: "4f2a91c" + strings.Repeat("0", 33), Kind: "Database", At: at}
+	if !r.Stands(time.Time{}) || !r.Stands(at.Add(-time.Minute)) || !r.Stands(at) || r.Stands(at.Add(time.Second)) {
+		t.Fatal("Stands: only a later approval lifts a request")
+	}
+	called := []NeededKind{{Name: "Database", Files: []string{"**/*.sql"}}, {Name: "Security", Files: []string{"auth/**"}}}
+	asked := func(k string) (ChangeRequest, bool) { return r, k == "Database" }
+	lines := KindLinesAsked(called, []string{"db/1.sql"}, true, false, func(string) (bool, string) { return true, "" }, asked)
+	if lines[0].State != KindAsked || lines[0].Text() != "Database: asked for changes on 4f2a91c" || lines[0].Mark() != '✗' || lines[0].Approved() {
+		t.Fatalf("asked line: %+v %q", lines[0], lines[0].Text())
+	}
+	if lines[1].State != KindApproved {
+		t.Fatalf("another kind's line: %+v", lines[1])
+	}
+	if got := Waiting(lines); !slices.Equal(got, []string{"Database"}) {
+		t.Fatalf("waiting: %v", got)
+	}
+	if got := Asked(lines); !slices.Equal(got, []string{"Database"}) {
+		t.Fatalf("asked: %v", got)
+	}
+	if person := KindLinesAsked(called, nil, true, true, nil, asked); person[0].State != KindPerson {
+		t.Fatalf("a person's approval: %+v", person[0])
+	}
+}
+
+// The newest request of a kind is the one that counts; review IDs name a
+// request; findings are kept whole or refused (#1514).
+func TestChangeRequestParts(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	list := []ChangeRequest{{ID: "a", Kind: "Database", At: at}, {ID: "b", Kind: " database ", At: at.Add(time.Minute)}, {ID: "c", Kind: "Security", At: at.Add(time.Hour)}}
+	if r, ok := NewestAsk(list, "DATABASE"); !ok || r.ID != "b" {
+		t.Fatalf("newest: %+v %v", r, ok)
+	}
+	if _, ok := NewestAsk(list, "Tests"); ok {
+		t.Fatal("a kind that never asked")
+	}
+	if id, ok := RequestOf(list[0].ReviewID()); !ok || id != "a" {
+		t.Fatalf("review id: %q %v", id, ok)
+	}
+	for _, not := range []string{"", "kind:", "principles:x", "abc"} {
+		if _, ok := RequestOf(not); ok {
+			t.Errorf("%q names a request", not)
+		}
+	}
+	if got, err := CleanFindings(" a.sql:3 locks\x00 it\n\tfix it "); err != nil || got != "a.sql:3 locks  it\n\tfix it" {
+		t.Fatalf("clean: %q %v", got, err)
+	}
+	if _, err := CleanFindings(strings.Repeat("é", MaxFindings)); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+	if a, b := NewRequestID(), NewRequestID(); len(a) != 16 || a == b {
+		t.Fatalf("ids %q %q", a, b)
+	}
+}
+
+// Without a database, requests are kept in memory, newest first and at
+// most MaxRequestsPerPR for one pull request (#1514).
+func TestRequestsInMemory(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := &Store{}
+	at := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	for i := range MaxRequestsPerPR + 5 {
+		if err := s.AskChanges(ctx, ChangeRequest{ID: NewRequestID(), Repo: "acme/app", PR: 1, Kind: "Database", At: at.Add(time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.Requests(ctx, "ACME/app", 1)
+	if err != nil || len(list) != MaxRequestsPerPR || !list[0].At.Equal(at.Add(time.Duration(MaxRequestsPerPR+4)*time.Minute)) {
+		t.Fatalf("kept %d, newest %v, %v", len(list), list[0].At, err)
+	}
+	if r, ok, err := s.RequestByID(ctx, "acme/app", list[3].ID); err != nil || !ok || r.ID != list[3].ID {
+		t.Fatalf("by id: %v %v", ok, err)
+	}
+	var nilStore *Store
+	if err := nilStore.AskChanges(ctx, ChangeRequest{}); err == nil {
+		t.Fatal("a nil store saved a request")
+	}
+}
