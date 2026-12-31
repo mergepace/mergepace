@@ -70,6 +70,9 @@ func ownHostSite(t *testing.T, err error) (*Server, func(repo, path string) stri
 		}
 		return nil
 	}}
+	// The Report's saved facts come from the router, which reads the host
+	// and so would answer "it is answering" before the page says it isn't.
+	app.readReportFactsFn = func(context.Context, string) (reportFacts, bool) { return reportFacts{}, false }
 	srv := newSite()
 	t.Cleanup(srv.Close)
 	mountApp(t, srv, app)
