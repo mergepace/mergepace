@@ -38,7 +38,9 @@ type Item struct {
 	// Holds is how many tasks and pull requests it holds up (ui.Row.Holds).
 	Holds   int
 	Details []string
-	Fold    *ui.Fold
+	// First: it comes before every other item (ui.Row.First).
+	First bool
+	Fold  *ui.Fold
 	// Answers are the answers to a question it asks, before every other
 	// button; the recommended one is filled, and then no other button is.
 	Answers []*ui.Action
@@ -149,8 +151,9 @@ type Group struct {
 	Items      []Item
 }
 
-// Groups are the items by repository, the one that holds up the most first
-// (then the one with the most items, then as repos lists them), and the Shared ones last. Their items add up to Count.
+// Groups are the items by repository: one with security first, then the one
+// that holds up the most (then the one with the most items, then as repos
+// lists them), and the Shared ones last. Their items add up to Count.
 func (l List) Groups(repos []string) []Group {
 	var out []Group
 	var shared []Item
@@ -181,7 +184,7 @@ func (l List) Groups(repos []string) []Group {
 		return len(repos)
 	}
 	slices.SortStableFunc(out, func(a, b Group) int {
-		return cmp.Or(b.holds()-a.holds(), len(b.Items)-len(a.Items), place(a.Repo)-place(b.Repo))
+		return cmp.Or(before(a.first(), b.first(), a.holds(), b.holds()), len(b.Items)-len(a.Items), place(a.Repo)-place(b.Repo))
 	})
 	if len(owners) == 1 {
 		for i := range out {

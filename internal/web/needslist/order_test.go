@@ -30,6 +30,23 @@ func TestOrder(t *testing.T) {
 	}
 }
 
+// Security comes before everything, whatever it holds up, and never waits for
+// "When you have time".
+func TestSecurityFirst(t *testing.T) {
+	t.Parallel()
+	rows := []ui.Row{{Title: "most", Holds: 9}, {Title: "nothing"}, {Title: "alerts", First: true}}
+	if Order(rows); titles(rows) != "alerts most nothing" || CanWait(rows[0]) || CanWait(rows[1]) || !CanWait(rows[2]) {
+		t.Errorf("order %q", titles(rows))
+	}
+	if r := OnePerChange([]ui.Row{{Change: 7, Holds: 1}, {Change: 7, First: true}}); len(r) != 1 || !r[0].First {
+		t.Errorf("one line for the pull request loses that it is security: %+v", r)
+	}
+	groups := New([]Item{{ID: "busy", Repo: "acme/app", Holds: 9}, {ID: "idea", Repo: "acme/web"}, {ID: "work", Repo: "acme/web", Holds: 1}, {ID: "alerts", Repo: "acme/web", First: true}}).Groups(nil)
+	if g := groups[0]; g.Name != "web" || ids(g.Now()) != "alerts work " || ids(g.Later()) != "idea " {
+		t.Errorf("first is %s: now %q, later %q", g.Name, ids(g.Now()), ids(g.Later()))
+	}
+}
+
 // A pull request has one row, a person's before one Mergepace is on, with
 // what the other says and offers.
 func TestOnePerChange(t *testing.T) {
