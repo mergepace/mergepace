@@ -125,3 +125,32 @@ func TestLooserLinesOfKinds(t *testing.T) {
 		t.Error("kinds that can't be read count as looser")
 	}
 }
+
+// A kinds setting change holds the repository's own kinds: with After, the
+// kinds in force once saved, "Looser:" compares in force, so a kind set
+// above that stays on isn't counted as turned off; without it, it is.
+func TestKindsSettingAfter(t *testing.T) {
+	t.Parallel()
+	k, _ := keeper(t)
+	ctx := context.Background()
+	design := reviewkinds.Kind{Name: "Design", Files: []string{"ui/**"}, Text: "Words.", Size: reviewkinds.SizeStandard}
+	own := []reviewkinds.Kind{database("schema/**")}
+	before := []reviewkinds.Kind{design}
+	after := []reviewkinds.Kind{design, database("schema/**")}
+	in := Input{Repo: "acme/app", Title: "A database reviewer", Change: Change{Kind: KindSetting, Setting: levels.Kinds, Value: own}}
+	in.After = after
+	p, err := k.Propose(ctx, in, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Looser {
+		t.Fatalf("with the kinds in force, nothing is looser: %v", p.LooserLines)
+	}
+	var le *LooserError
+	if _, err := k.Apply(ctx, "acme/app", p.ID, "alex", before, false); !errors.As(err, &le) {
+		t.Fatalf("the own kinds alone look like Design turned off, so Apply asks: %v", err)
+	}
+	if _, err := k.ApplyAfter(ctx, "acme/app", p.ID, "alex", before, after, false); err != nil {
+		t.Fatalf("with the kinds in force, Apply asks nothing: %v", err)
+	}
+}

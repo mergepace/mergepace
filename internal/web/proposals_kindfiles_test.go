@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -166,5 +168,77 @@ func TestProposeKindFilesTreeUnknown(t *testing.T) {
 		`{"title":"Database files","change":{"kind":"kind_files","kind_name":"Database","patterns":["schema/**"]}}`)
 	if code != http.StatusServiceUnavailable || mem.count() != 0 {
 		t.Errorf("with the files unknown: %d %v", code, out)
+	}
+}
+
+// A repository's own kinds of work add to those the workspace sets, so
+// "Looser:" compares the kinds in force: accepting files for one kind asks
+// nothing about a kind set above that stays on, and still asks when files
+// are taken away (review of #1676).
+func TestKindFilesAcceptWithWorkspaceKind(t *testing.T) {
+	t.Parallel()
+	design := reviewkinds.Kind{Name: "Design", Files: []string{"ui/**"}, Text: "Words.", Size: reviewkinds.SizeStandard}
+	t.Run("turn on", func(t *testing.T) {
+		t.Parallel()
+		app, press, _, mem, fl := proposalsSite(t, "admin")
+		fl.putWorkspace(levels.Kinds, []reviewkinds.Kind{design}, "")
+		p := propose(t, app, "Database files", proposals.Change{Kind: proposals.KindFiles, KindName: "Database",
+			Files: []reviewkinds.Found{{Pattern: "schema/**", Files: 2}}})
+		code, out := press(applyPath(p.ID), nil)
+		if code != http.StatusOK || strings.Contains(out, "Looser:") || !strings.Contains(out, "Saved:") {
+			t.Fatalf("accept answered %d:\n%s", code, out)
+		}
+		saves := settingSaves(fl, levels.Kinds)
+		if len(saves) != 1 || len(saves[0].([]reviewkinds.Kind)) != 1 || saves[0].([]reviewkinds.Kind)[0].Name != "Database" {
+			t.Fatalf("saved %v, want the repository's Database alone", saves)
+		}
+		if st, _ := mem.state(p.ID); st != store.ProposalApplied {
+			t.Fatalf("proposal %s, want applied", st)
+		}
+	})
+	t.Run("files taken away", func(t *testing.T) {
+		t.Parallel()
+		app, press, _, _, fl := proposalsSite(t, "admin")
+		fl.putWorkspace(levels.Kinds, []reviewkinds.Kind{design}, "")
+		db := reviewkinds.Kind{Name: "Database", Files: []string{"db/**", "schema/**"}, Text: "Locks.", Size: reviewkinds.SizeStrong}
+		fl.put(apiRepo, levels.Kinds, levels.Entry{Value: []reviewkinds.Kind{db}})
+		p := propose(t, app, "Fewer database files", proposals.Change{Kind: proposals.KindFiles, KindName: "Database",
+			Files: []reviewkinds.Found{{Pattern: "db/**", Files: 3}}})
+		code, out := press(applyPath(p.ID), nil)
+		if code != http.StatusOK || !strings.Contains(out, "Looser: the Database reviewer no longer reads") || strings.Contains(out, "Design") {
+			t.Fatalf("apply answered %d, want Database's question alone:\n%s", code, out)
+		}
+		if got := settingSaves(fl, levels.Kinds); len(got) != 0 {
+			t.Fatalf("saved %v before the yes button", got)
+		}
+	})
+}
+
+// A kinds setting proposal holds the repository's own kinds: proposed and
+// accepted, its "Looser:" lines compare the kinds in force, so a kind the
+// workspace sets isn't counted as turned off.
+func TestKindsSettingProposalWithWorkspaceKind(t *testing.T) {
+	t.Parallel()
+	app, press, _, mem, fl := proposalsSite(t, "admin")
+	fl.putWorkspace(levels.Kinds, []reviewkinds.Kind{{Name: "Design", Files: []string{"ui/**"}, Text: "Words.", Size: reviewkinds.SizeStandard}}, "")
+	value, err := json.Marshal([]reviewkinds.Kind{{Name: "Database", Files: []string{"schema/**"}, Text: "Locks.", Size: reviewkinds.SizeStrong}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, msg := app.propose(context.Background(), "acme/app", launcher.RoleImprover, proposalReq{Title: "A database reviewer", Why: "Seen.",
+		Change: proposalChangeIn{Kind: string(proposals.KindSetting), Setting: string(levels.Kinds), Value: value}})
+	if code != http.StatusCreated {
+		t.Fatalf("propose: %d %v %s", code, out, msg)
+	}
+	p := out.(map[string]any)["proposal"].(proposalView)
+	if p.Looser || len(p.LooserLines) != 0 {
+		t.Fatalf("kept as looser: %v", p.LooserLines)
+	}
+	code, page := press(applyPath(p.ID), nil)
+	if code != http.StatusOK || strings.Contains(page, "Looser:") || !strings.Contains(page, "Saved:") {
+		t.Fatalf("apply answered %d:\n%s", code, page)
+	}
+	if st, _ := mem.state(p.ID); st != store.ProposalApplied {
+		t.Fatalf("proposal %s, want applied", st)
 	}
 }

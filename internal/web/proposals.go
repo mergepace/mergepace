@@ -178,6 +178,28 @@ func (s *Server) proposalNow(ctx context.Context, repo string, set levels.Settin
 	return v
 }
 
+// proposalAfter is the value in force of setting set in repo once its own
+// level holds value (the levels above included), for the "Looser:" check:
+// a repository's own kinds of work add to those set above, so they are
+// compared in force. nil when levels are off or it can't be read: then
+// value itself is compared, which can only ask more (fail closed).
+func (s *Server) proposalAfter(ctx context.Context, repo string, set levels.Setting, value any) any {
+	d, known := levels.Lookup(set)
+	db := s.levelsStore()
+	if !known || db == nil || !s.levelsOn(ctx) {
+		return nil
+	}
+	c := &levelCall{db: db}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return nil
+	}
+	after, err := s.valueWith(c, d, value)
+	if err != nil {
+		return nil
+	}
+	return after
+}
+
 // proposeWho says whether role may send in: an improver the kinds it
 // has, a planner only a split. "" when it may, else the refusal's words.
 func proposeWho(role launcher.Role, in proposals.Input) string {
@@ -259,6 +281,7 @@ func (s *Server) propose(ctx context.Context, repo string, role launcher.Role, r
 	}
 	if in.Change.Kind == proposals.KindSetting {
 		now = s.proposalNow(ctx, repo, in.Change.Setting)
+		in.After = s.proposalAfter(ctx, repo, in.Change.Setting, in.Change.Value)
 	}
 	p, err := s.Proposals.Propose(ctx, in, now)
 	switch {

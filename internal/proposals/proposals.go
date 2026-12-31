@@ -176,6 +176,10 @@ type Input struct {
 	Title  string
 	Why    string
 	Change Change
+	// After is, for a setting change, the setting's value in force once
+	// the change is saved (the levels above included), for its "Looser:"
+	// lines; nil: Change.Value. It is never kept.
+	After any
 }
 
 // Proposal is a proposal as kept.
@@ -273,7 +277,11 @@ func (k *Keeper) Propose(ctx context.Context, in Input, current any) (Proposal, 
 	}
 	switch in.Change.Kind {
 	case KindSetting:
-		p.LooserLines = LooserLines(in.Change.Setting, current, in.Change.Value)
+		after := in.Change.Value
+		if in.After != nil {
+			after = in.After
+		}
+		p.LooserLines = LooserLines(in.Change.Setting, current, after)
 	case KindFiles:
 		p.LooserLines = FilesLooser(current, in.Change)
 	}
@@ -330,6 +338,14 @@ func (k *Keeper) New(ctx context.Context, repo string) ([]Proposal, error) {
 // proposed or is looser now. Marking it applied doesn't make the change:
 // the caller makes it once this returns no error.
 func (k *Keeper) Apply(ctx context.Context, repo string, id int64, by string, current any, confirmLooser bool) (Proposal, error) {
+	return k.ApplyAfter(ctx, repo, id, by, current, nil, confirmLooser)
+}
+
+// ApplyAfter is Apply where after, when not nil, is the setting's value in
+// force once a KindSetting change is saved (the levels above included), as
+// Input.After is for Propose: its "Looser:" lines compare current with
+// after rather than with the value the change saves at its own level.
+func (k *Keeper) ApplyAfter(ctx context.Context, repo string, id int64, by string, current, after any, confirmLooser bool) (Proposal, error) {
 	if k.Store == nil {
 		return Proposal{}, errNoStore
 	}
@@ -341,7 +357,10 @@ func (k *Keeper) Apply(ctx context.Context, repo string, id int64, by string, cu
 	var again []string
 	switch p.Change.Kind {
 	case KindSetting:
-		again = LooserLines(p.Change.Setting, current, p.Change.Value)
+		if after == nil {
+			after = p.Change.Value
+		}
+		again = LooserLines(p.Change.Setting, current, after)
 	case KindFiles:
 		again = FilesLooser(current, p.Change)
 	}
