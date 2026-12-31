@@ -36,6 +36,9 @@ func (r *Router) Claim(ctx context.Context, repo, agent, task string, paths []st
 	if err != nil {
 		return res, err
 	}
+	if res, err = r.ownTask(ctx, repo, agent, res); err != nil {
+		return res, err
+	}
 	r.endReservation(ctx, repo, res)
 	r.noteStartClaim(ctx, repo, agent, task, res)
 	return r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res))), nil
@@ -401,13 +404,17 @@ func asClash(err error) (*clash, bool) {
 // claimCheck is the check a grant of t to agent (as holder) runs on the
 // repository's claims inside its change: no other claim on t, and no claim
 // on its files other than agent's own (exactly, as busyExcept skips them).
-// Claims being taken over are not among active.
+// Claims being taken over are not among active. A hand-guided chat whose
+// name holds a claim gets none (nameTaken): the name is another chat's.
 //
 // gate, when set, is the start check (main, pace) run on those same claims,
 // last, so two server copies granting at once can't both go over the pace
 // target: it refuses with a clash whose wait is the answer to give.
 func claimCheck(t Task, agent, holder string, gate func(active []lease.Lease) (Result, bool)) func(active []lease.Lease) error {
 	return func(active []lease.Lease) error {
+		if res, taken := nameTaken(active, agent, holder); taken {
+			return &clash{wait: &res}
+		}
 		for _, l := range active {
 			if l.Task == t.Ref {
 				return &clash{sameTask: true, held: l}

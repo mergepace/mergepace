@@ -1,12 +1,15 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
@@ -24,6 +27,16 @@ func kindSite(t *testing.T) (*panelSite, *pickerFake) {
 	p.app.pickerHost = host
 	p.app.MergedFiles = historyMerges{merges: []pathsuggest.Merge{{Files: []string{"db/migrations/2.sql"}}, {Files: []string{"main.go"}}}}
 	return p, host
+}
+
+// databaseOn is Add one's form turning Database on, on the files its admin
+// names.
+func databaseOn(p *panelSite) url.Values {
+	f := p.form(reviewkindsui.AddID)
+	f.Set("kind", "Database")
+	f.Set("calls", "files")
+	f.Set("files", "**/migrations/**\n**/*.sql")
+	return f
 }
 
 func (p *panelSite) kinds() []reviewkinds.Kind {
@@ -48,8 +61,9 @@ func TestKindsOfWork(t *testing.T) {
 		}
 	}
 	body := p.open(reviewkindsui.AddID)
-	wantIn(t, "add", panelText(body), "This repository has 2 migration and SQL files. It would have read 1 of the last 2 pull requests.", "Files that match", "Every pull request", "Turn on")
-	body = p.raw(http.MethodPost, add, p.form(reviewkindsui.AddID)) // as it opens: the first one, on its files
+	wantIn(t, "add", panelText(body), "Files that match", "Every pull request", "Pull requests with a label", "Turn on")
+	wantNotIn(t, "add", panelText(body), "Ask one of your agents") // no agent to ask here
+	body = p.raw(http.MethodPost, add, databaseOn(p))
 	wantIn(t, "on", body, "Saved: Database is on", "Undo")
 	wantNotIn(t, "on", body, `class="ui-looser"`)
 	if ks := p.kinds(); len(ks) != 1 || !ks[0].Needed() || ks[0].Every() || ks[0].Builders == nil || !ks[0].Builders.On {
@@ -138,7 +152,7 @@ func TestUndoTurningAKindOn(t *testing.T) {
 	p, _ := kindSite(t)
 	const add = "/panel/" + reviewkindsui.AddID
 	p.raw(http.MethodGet, add+"?live=1", nil)
-	saved := p.raw(http.MethodPost, add, p.form(reviewkindsui.AddID))
+	saved := p.raw(http.MethodPost, add, databaseOn(p))
 	path, form := panelButton(t, saved, "Undo")
 	body := p.raw(http.MethodPost, path, rawForm(form))
 	wantIn(t, "undo", body, `class="ui-looser"`, "is turned off")
@@ -213,4 +227,44 @@ func TestKindsForAReader(t *testing.T) {
 	if ks := p.kinds(); len(ks) != 1 || strings.TrimSpace(ks[0].Name) != "Database" {
 		t.Errorf("a reader changed it: %+v", ks)
 	}
+}
+
+// Adding a kind offers to ask one of the team's agents which files, one run
+// said first. Asking starts that run for the kind and saves nothing: the kind
+// stays off until an admin accepts the agent's files. A run that can't start
+// says why.
+func TestKindsAskAnAgent(t *testing.T) {
+	t.Parallel()
+	p, _ := kindSite(t)
+	p.app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{
+		"l-1": {ID: "l-1", Repo: "acme/app", Kind: "hook", Role: launcher.RoleImprover},
+	}}
+	var mu sync.Mutex
+	var asked []string
+	status := dispatch.SetupStarted
+	p.app.Launch.StartKindFiles = func(_ context.Context, repo, kind string) (dispatch.SetupResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, repo+" "+kind)
+		return dispatch.SetupResult{Status: status}, nil
+	}
+	const add = "/panel/" + reviewkindsui.AddID
+	form := p.form(reviewkindsui.AddID)
+	form.Set("kind", "Database")
+	body := p.raw(http.MethodGet, add+"?live=1&kind=Database", nil)
+	wantIn(t, "add", panelText(body), "Ask one of your agents which files", "Uses one run of your agents.")
+	form.Set("calls", "ask")
+	body = p.raw(http.MethodPost, add, form)
+	wantIn(t, "asked", panelText(body), "An agent is looking for the files Database reads.")
+	mu.Lock()
+	got := slices.Clone(asked)
+	status = dispatch.SetupNoConnection
+	mu.Unlock()
+	if !slices.Equal(got, []string{"acme/app Database"}) {
+		t.Fatalf("asked %v, want one run for Database", got)
+	}
+	if ks := p.kinds(); len(ks) != 0 {
+		t.Fatalf("asking turned a kind on: %+v", ks)
+	}
+	wantIn(t, "can't start", panelText(p.raw(http.MethodPost, add, form)), "Nothing was started: no connection takes the improver role now.")
 }
