@@ -1319,6 +1319,7 @@ document.addEventListener("change", function (e) {
   var left = false;  // close went back over them itself
   var at = {};       // where each panel seen on this page is read from
   var asked = null;  // the link whose task's panel is on its way
+  var beside = '.has-act > a[hx-target="#panel"]'; // a row's own button for a panel (Setup, on a workspace's Home)
   function panel() { return document.getElementById("panel"); }
   function openID() { var p = panel(); return p && !p.hidden ? p.getAttribute("data-panel") : ""; }
   function address(id) {
@@ -1405,25 +1406,25 @@ document.addEventListener("change", function (e) {
   }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
-    if (!el || !el.matches || !el.matches(".mp-feature, .panel-link")) return;
+    if (!el || !el.matches || !el.matches(".mp-feature, .panel-link, " + beside)) return;
     var p = panel();
     if (p && p.hasAttribute("data-panel-loading")) { e.preventDefault(); return; } // a press while it loads doesn't ask twice
     if (openID()) return;
     opener = el;
     loading(el);
   });
-  // loading opens the panel at once with its row's title and "Reading…", until
+  // loading opens the panel at once with its row's title (or its button's words) and "Reading…", until
   // its own answer takes its place (a slow one never leaves the press blank).
   function loading(row) {
-    var strong = row.querySelector("strong"), p = panel();
-    if (!strong || !p || !row.matches(".mp-feature")) return;
+    var title = row.matches(beside) ? row : row.querySelector("strong"), p = panel();
+    if (!title || !p || !row.matches(".mp-feature, " + beside)) return;
     var box = p; // filled in place: htmx swaps its answer over this very element
     box.hidden = false;
     box.className = "mp-panel";
     box.setAttribute("data-panel-loading", "");
     box.setAttribute("data-panel", row.id || "loading");
     box.innerHTML = '<section class="mp-panel-box" role="dialog" aria-modal="true" aria-labelledby="loading-panel-title" aria-busy="true"><header class="mp-panel-head"><h2 id="loading-panel-title" tabindex="-1"></h2><a class="button" href="#" data-panel-close>Close</a></header><p class="hint" role="status">Reading…</p></section>';
-    box.querySelector("h2").textContent = strong.textContent;
+    box.querySelector("h2").textContent = title.textContent;
     behind(true);
     box.querySelector("h2").focus({ preventScroll: true });
   }
@@ -1482,7 +1483,7 @@ document.addEventListener("change", function (e) {
   // wrong, or works.
   function failed(e) {
     var el = e.detail && e.detail.elt, t = e.detail && e.detail.target;
-    if (el && el.matches && el.matches("a.mp-feature, a.panel-link, #panel a[hx-get]")) window.location.assign(el.href);
+    if (el && el.matches && el.matches("a.mp-feature, a.panel-link, #panel a[hx-get], " + beside)) window.location.assign(el.href);
     else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });

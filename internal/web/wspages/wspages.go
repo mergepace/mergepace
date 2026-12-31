@@ -204,7 +204,7 @@ func (r Repo) Row() ui.Row {
 	row.Line = strings.Join(line, " ")
 	if r.Setup.Page != "" {
 		row.Action = &ui.Action{Label: r.Setup.Label(), Href: r.Setup.Page, Get: r.Setup.Panel, Target: "#panel", Swap: "outerHTML",
-			Aria: "Open the setup of " + r.Name}
+			Aria: r.Setup.Label() + ", " + r.Name}
 	}
 	switch {
 	case paused:

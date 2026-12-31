@@ -91,7 +91,7 @@ func TestSettingsPageSections(t *testing.T) {
 		t.Error("Settings, opened from a repository, doesn't lead to its page")
 	}
 	_, repoPage := get(t, c, site+"/r/acme/app/setup")
-	inOrder(t, repoPage, ">Setup for acme/app</h1>", ">acme/app</h2>", `id="feature-changes"`, `id="feature-setup"`, `id="feature-data"`, `id="feature-leave"`)
+	inOrder(t, repoPage, ">Setup for acme/app</h1>", ">acme/app</h2>", `id="feature-setup"`, `id="feature-changes"`, `id="feature-data"`, `id="feature-leave"`)
 	if strings.Contains(repoPage, `id="feature-told"`) || strings.Contains(repoPage, `id="feature-signin"`) {
 		t.Error("the repository's page holds what is the person's")
 	}

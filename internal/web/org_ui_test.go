@@ -705,7 +705,7 @@ func TestWorkspaceHome(t *testing.T) {
 	wantNotIn(t, "home", page, "secret", "Client X", "Rules for every repository")
 	// Each repository's row has a Setup button that says what is left and
 	// opens its Setup beside the list, without leaving Home.
-	wantIn(t, "setup buttons", page, ">Setup: 3 left</a>", `href="/r/acme/web/setup?open=setup"`, `hx-get="/r/acme/web/panel/setup" hx-target="#panel"`, ">Setup: done</a>", `aria-label="Open the setup of acme/web"`)
+	wantIn(t, "setup buttons", page, ">Setup: 3 left</a>", `href="/r/acme/web/setup?open=setup"`, `hx-get="/r/acme/web/panel/setup" hx-target="#panel"`, ">Setup: done</a>", `aria-label="Setup: 3 left, acme/web"`)
 	if n := strings.Count(page, `class="has-act"`); n != 3 {
 		t.Errorf("%d rows with a Setup button, want 3", n)
 	}
