@@ -854,7 +854,7 @@ broken):
   its reviews listed under "Follow-ups (not blocking)" are still waiting.
   Each such pull request gets one planner, once. The planner gets the waiting
   follow-ups when it calls `start_info` (as outside text, each with an ID),
-  files one "Follow-ups from #N" issue per pull request, skips items an open
+  files one "Follow-ups from #N: what is left" issue per pull request, skips items an open
   issue already covers, and marks each one filed or skipped with
   `mark_follow_ups`. When Mergepace can't read which follow-ups wait, it
   starts no planner for them and tries again at its next run.

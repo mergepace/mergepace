@@ -540,7 +540,8 @@ func houseRulesRefusal(ctx context.Context, s *Server, r *http.Request, c *level
 }
 
 // prefillFromBox puts what was typed in Knowledge's box into the form it
-// opens: a sentence into the new rule, a link or file into the new document.
+// opens: a sentence into the new rule, a link or file into the new document
+// (the sources knowledge.Open gives; any other value counts as words).
 // It saves nothing; a form posted back keeps what was posted instead.
 func prefillFromBox(a *agentRulesView, r *http.Request) {
 	q := r.URL.Query()
@@ -548,7 +549,7 @@ func prefillFromBox(a *agentRulesView, r *http.Request) {
 	if text == "" || len(text) > 2000 {
 		return
 	}
-	if as := q.Get(knowledge.AsField); as != "" { // a link or a file: the box said where it is
+	if as := q.Get(knowledge.AsField); as == "web" || as == "git" { // a link or a file: the box said where it is
 		a.NewRefAddress, a.NewRefSource = text, as
 		return
 	}
