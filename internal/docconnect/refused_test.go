@@ -31,6 +31,9 @@ func TestReaderTellsARefusedSignIn(t *testing.T) {
 	if !got.Refused || got.Stop || got.Err == nil || !strings.Contains(got.Err.Error(), "refused Mergepace's sign-in") {
 		t.Fatalf("refused: %+v", got)
 	}
+	if !strings.Contains(got.Err.Error(), "under the workspace's Knowledge › Documents") {
+		t.Errorf("it doesn't say where to sign in again: %v", got.Err)
+	}
 	if strings.Contains(got.Err.Error(), "ran-out") {
 		t.Fatalf("the error holds the token: %v", got.Err)
 	}

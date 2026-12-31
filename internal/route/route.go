@@ -827,6 +827,9 @@ type Task struct {
 	// with no pull request, the newest at givenBackAt (taskholds.go).
 	givenBack   int
 	givenBackAt time.Time
+	// stopped: the set-aside is for runs that stopped (givenBack then
+	// counts the stops in a row), not for claims given back.
+	stopped bool
 	// doneCheck: a builder said the task is already done, and that claim
 	// holds it (its state, alreadydone.go).
 	doneCheck alreadydone.State

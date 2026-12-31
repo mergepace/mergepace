@@ -2,7 +2,8 @@
 
 `phone.mjs` opens every app page (Today, Work, a task page, First run, Team,
 Rules, Report, Settings, the panel Go away and `/dev/parts`) in light and
-dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
+dark at 390 and 1280 px, and in light at 1360 px (a small laptop, where the
+app bar is narrower), and checks, as `docs/design/app/README.md`
 ("Accessibility") asks:
 
 - no sideways scroll on the page (wide boards scroll inside their own box);

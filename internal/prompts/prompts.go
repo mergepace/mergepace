@@ -160,7 +160,7 @@ func KindsAlsoLook(pr int, kinds []string) string {
 	if len(kinds) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Reviewers of these kinds also look at #%d, each with its own comment: %s. Don't go deep on what they cover: review the pull request as a whole, and your verdict is still the one that counts.", pr, strings.Join(kinds, ", "))
+	return fmt.Sprintf("Reviewers of these kinds also look at #%d, each with its own verdict: %s. Don't go deep on what they cover: review the pull request as a whole, and your verdict is still the one that counts.", pr, strings.Join(kinds, ", "))
 }
 
 // BuilderKinds is what next_task and claim_task add to a builder's

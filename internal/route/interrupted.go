@@ -281,7 +281,7 @@ func (r *Router) interruptedAside(ctx context.Context, repo string) (map[string]
 }
 
 // markStopped returns tasks with those set aside for their runs that
-// stopped (interruptedAside) marked: givenBack is minus the stops in a row,
+// stopped (interruptedAside) marked: givenBack is the stops in a row and stopped is set,
 // givenBackAt the newest (a copy when any is). A task already set aside for
 // its claims given back keeps that mark, and one a pull request in snap is
 // open for isn't set aside. An error when the stops can't be read: the
@@ -307,7 +307,7 @@ func (r *Router) markStopped(ctx context.Context, repo string, snap *snapshot, t
 		if out == nil {
 			out = slices.Clone(tasks)
 		}
-		out[i].givenBack, out[i].givenBackAt = -s.InARow, s.At
+		out[i].givenBack, out[i].givenBackAt, out[i].stopped = s.InARow, s.At, true
 	}
 	if out == nil {
 		return tasks, nil
@@ -320,4 +320,4 @@ func (r *Router) markStopped(ctx context.Context, repo string, snap *snapshot, t
 // not because builders gave it back. Its Queued.WaitsFor is GivenBackWaits
 // all the same (the same hold and the same Hand it out again): pages use
 // this to say what happened.
-func (t Task) SetAsideForStops() bool { return t.givenBack < 0 }
+func (t Task) SetAsideForStops() bool { return t.givenBack != 0 && t.stopped }

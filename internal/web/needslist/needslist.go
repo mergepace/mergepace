@@ -175,7 +175,7 @@ func (l List) Groups(repos []string) []Group {
 		out[i].Items = append(out[i].Items, it)
 	}
 	for i := range out {
-		byHolds(out[i].Items)
+		byUrgency(out[i].Items)
 	}
 	place := func(repo string) int {
 		if i := slices.IndexFunc(repos, func(r string) bool { return strings.EqualFold(r, repo) }); i >= 0 {
@@ -192,7 +192,7 @@ func (l List) Groups(repos []string) []Group {
 		}
 	}
 	if len(shared) > 0 {
-		byHolds(shared)
+		byUrgency(shared)
 		out = append(out, Group{Name: "All your repositories", Items: shared})
 	}
 	return out

@@ -91,7 +91,7 @@ func TestWithoutRemovesOneEntry(t *testing.T) {
 func TestPickInsteadNamesTheChooser(t *testing.T) {
 	t.Parallel()
 	w := docconnect.Widening{Title: "Google Docs"}
-	if got := w.PickInstead("Choose documents in Google"); got != "Google Docs can't read this document yet. A workspace admin can pick it with Choose documents in Google, under Defaults › Documents." {
+	if got := w.PickInstead("Choose documents in Google"); got != "Google Docs can't read this document yet. A workspace admin can pick it with Choose documents in Google, under the workspace's Knowledge › Documents." {
 		t.Errorf("PickInstead = %q", got)
 	}
 }
