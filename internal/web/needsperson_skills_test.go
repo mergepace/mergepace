@@ -468,58 +468,6 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 	}
 }
 
-// skillsAt are open reviews of added skills, all in one save by octo at
-// made, the names given; scripty ones bring scripts (skillPinned).
-func skillsAt(made time.Time, by string, names ...string) []store.SkillReview {
-	var out []store.SkillReview
-	for i, n := range names {
-		out = append(out, store.SkillReview{ID: int64(i + 1), Name: n, RefKey: n, Roles: []string{"builder"}, Change: store.SkillAdded, By: by, Made: made})
-	}
-	return out
-}
-
-// Skills added in one save are one item; one that brings scripts, one
-// changed or updated, and one added in another save are asked on their
-// own. Counting the items counts a group once.
-func TestGroupSkillReviews(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
-	rs := skillsAt(at, "octo", "a", "b", "scripty", "c")
-	rs = append(rs, skillsAt(at.Add(time.Minute), "octo", "d")...)
-	rs[4].ID = 5
-	changed := skillsAt(at, "octo", "e")[0]
-	changed.ID, changed.Change = 6, store.SkillChanged
-	rs = append(rs, changed)
-	other := skillsAt(at, "hubot", "f")[0]
-	other.ID = 7
-	rs = append(rs, other)
-	alone := func(r store.SkillReview) bool { return r.Name == "scripty" }
-
-	var sizes []int
-	for _, g := range groupSkillReviews(rs, alone) {
-		sizes = append(sizes, len(g))
-	}
-	if want := []int{3, 1, 1, 1, 1}; !slices.Equal(sizes, want) {
-		t.Fatalf("group sizes %v, want %v", sizes, want)
-	}
-	// a, b and c are one group, the scripts' one is its own item.
-	if g := skillGroupOf(rs, alone, 4); len(g) != 3 || slices.ContainsFunc(g, func(x store.SkillReview) bool { return x.Name == "scripty" }) {
-		t.Fatalf("group of c: %+v", g)
-	}
-	if g := skillGroupOf(rs, alone, 3); g != nil {
-		t.Fatalf("a skill with scripts is in a group: %+v", g)
-	}
-	if n := len(skillNeedItems(rs, alone, false)); n != 5 {
-		t.Errorf("%d items, want 5 (a group counts once)", n)
-	}
-	if n := len(skillNeedItems(rs, alone, true)); n != len(rs) {
-		t.Errorf("one by one: %d items, want %d", n, len(rs))
-	}
-	if got := skillGroupTitle(rs[:3]); got != "3 skills added for builders by octo" {
-		t.Errorf("title %q", got)
-	}
-}
-
 // pinnedSkillsDB is the database with the repository's saved references
 // given, as read.
 type pinnedSkillsDB struct {
@@ -533,7 +481,7 @@ func (d *pinnedSkillsDB) References(context.Context, string, string) ([]store.St
 
 // Keep all on a repository's Today keeps the skills added together and
 // leaves the one with scripts, which is asked on its own; until kept, each
-// is an item as a new skill is. Open them one by one with ?skills=each.
+// is an item as a new skill is. Their fold has each skill's own Keep and Remove.
 func TestTodaySkillKeepAll(t *testing.T) {
 	t.Parallel()
 	real := sharedDB(t)
@@ -566,12 +514,16 @@ func TestTodaySkillKeepAll(t *testing.T) {
 	}
 	body := live("")
 	wantIn(t, "group", body, "Keep or remove: 3 skills added for builders by octo", "Keep all", "Keep or remove: skill scripty added for builders by octo")
-	wantNotIn(t, "group", body, "skill one added", "skill two added")
+	// The skills are in the group's own fold, so the page's refresh of /live
+	// (no query) keeps them: each has its own Keep and Remove.
+	wantIn(t, "fold", body, "Keep or remove some", "Keep or remove: skill one added for builders", "Keep or remove: skill two added for builders", "Keep or remove: skill three added for builders")
+	if n := strings.Count(body, `name="decision" value="remove"`); n != 4 {
+		t.Errorf("%d Remove buttons, want 4 (three in the fold, one for the skill with scripts)", n)
+	}
 	open, _ := real.SkillReviews(ctx, store.RefLevelRepository, "acme/app")
 	if len(open) != 4 {
 		t.Fatalf("nothing is kept until pressed: %+v", open)
 	}
-	wantIn(t, "one by one", live("?skills=each"), "skill one added for builders", "skill two added for builders", "skill three added for builders")
 
 	var id int64
 	for _, r := range open {
