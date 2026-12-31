@@ -577,3 +577,41 @@ func TestTeamFixPressRefused(t *testing.T) {
 		t.Errorf("a press with the database away changed %+v", db.fix(7))
 	}
 }
+
+// A helper's note about pull requests that have all merged leaves Needs you
+// and its count; one still open stays (#1619).
+func TestRecoveryNoteGoesWhenPullsMerged(t *testing.T) {
+	t.Parallel()
+	mk := func() *recoveryNeed {
+		return &recoveryNeed{Stuck: []recoveryStuck{{Kind: "review_waiting", Ref: "PR #12"}, {Kind: "review_waiting", Ref: "PR #13"}}}
+	}
+	d := &liveData{Repo: "acme/app"}
+	n := mk()
+	if n.settle(d) || !n.NoCheck || n.Items() != 0 {
+		t.Errorf("merged pulls: note kept, items %d", n.Items())
+	}
+	d.Over.Pulls = []overviewPull{{Number: 13}}
+	if n := mk(); !n.settle(d) || n.Items() != 1 {
+		t.Error("an open pull request must keep the note")
+	}
+	d.Over.Pulls = nil
+	d.PullsUnread = true
+	if n := mk(); !n.settle(d) {
+		t.Error("unread pulls must keep the note")
+	}
+}
+
+// The line under a title starts with a capital and shows code as code.
+func TestNeedsLineTidy(t *testing.T) {
+	t.Parallel()
+	r := uiRow{Line: "may this task also change `web/x.sql`?"}
+	tidyLine(&r)
+	if r.Line != "" || string(r.LineHTML) != "May this task also change <code>web/x.sql</code>?" {
+		t.Errorf("row = %q / %q", r.Line, r.LineHTML)
+	}
+	r = uiRow{Line: "no connection is working"}
+	tidyLine(&r)
+	if r.Line != "No connection is working" || r.LineHTML != "" {
+		t.Errorf("row = %q / %q", r.Line, r.LineHTML)
+	}
+}

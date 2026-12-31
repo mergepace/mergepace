@@ -727,6 +727,7 @@ func (d liveData) NeedRows() []uiRow {
 	quiet := map[*uiAction]bool{}
 	add := func(r uiRow, q ...bool) {
 		r.Include = seenInclude
+		tidyLine(&r)
 		out = append(out, r)
 		quiet[r.Action] = len(q) > 0 && q[0]
 	}
@@ -1303,5 +1304,18 @@ func doneClosePress(s *Server) http.HandlerFunc {
 			return
 		}
 		http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	}
+}
+
+// tidyLine makes the line under a title start with a capital and show code
+// as code, not with its marks (#1619). A line that holds times is left to
+// the page, which marks them.
+func tidyLine(r *uiRow) {
+	if r.LineHTML != "" || r.Line == "" {
+		return
+	}
+	r.Line = needslist.Capital(r.Line)
+	if needslist.HasCode(r.Line) && !strings.Contains(r.Line, "\uE000") {
+		r.LineHTML, r.Line = needslist.CodeHTML(r.Line), ""
 	}
 }
