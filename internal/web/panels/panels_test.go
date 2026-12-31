@@ -209,6 +209,7 @@ func TestWrongAnswers(t *testing.T) {
 		"not a number":    {"speed", fakeValues{}, url.Values{"merge.max_per_hour.other": {"many"}}},
 		"locked":          {"speed", fakeValues{"merge.max_per_hour": {V: 10, Locked: "Set by the workspace."}}, url.Values{"merge.max_per_hour": {"30"}}},
 		"half an hour":    {"hours", fakeValues{}, url.Values{"quiet_hours": {"own"}, "quiet_hours.start": {"18:30"}, "quiet_hours.end": {"8"}, "quiet_hours.days": {"mon"}}},
+		"two accounts":    {"z_trusted", fakeValues{"reviewers": {V: []string{}}}, url.Values{"reviewers": {"rev-bot\nnot a name"}}},
 		"a budget's when": {"budget", fakeValues{}, url.Values{"usage_budgets.each": {"day"}, "was.usage_budgets.each": {"week"}}},
 	} {
 		if list, wrongs := Changes(feature(t, c.id), c.v, c.form); len(wrongs) != 1 || wrongs[0].Key == "" || wrongs[0].Text == "" || len(list) != 0 {

@@ -1385,8 +1385,10 @@ func TestReviewKindNeededText(t *testing.T) {
 		"approve it with approve_pr, naming that head (why.head)",
 		"if start_info gave you an approval_key, sending it as key",
 		"Your approval counts for the Database review only",
-		`"Database review on <the full SHA of why.head>: blocking"`,
-		"waits until a Database reviewer or a person approves it",
+		"If something blocks it, don't approve: call request_changes with that head (why.head), your findings",
+		"Mergepace takes your kind from your start, so don't send one.",
+		"until a Database reviewer approves a later commit or a person approves it",
+		"Give your verdict only with approve_pr or request_changes, never in a comment",
 		`never write a line starting "Review on"`,
 		"don't call next_task or claim_task",
 	} {
@@ -1394,7 +1396,7 @@ func TestReviewKindNeededText(t *testing.T) {
 			t.Errorf("needed kind's text doesn't say %q:\n%s", want, text)
 		}
 	}
-	for _, not := range []string{"Never call approve_pr", "advice only: nothing waits"} {
+	for _, not := range []string{"Never call approve_pr", "advice only: nothing waits", "review on <the full SHA"} {
 		if strings.Contains(text, not) {
 			t.Errorf("needed kind's text says %q:\n%s", not, text)
 		}
@@ -1412,7 +1414,8 @@ func TestReviewKindText(t *testing.T) {
 		"You are the Database reviewer agent for acme/app",
 		"What the Database reviewer looks for (set by an admin of acme/app):\nLocks on large tables. A way back?\n",
 		"Start from the changed files that match `**/migrations/**`, `**/*.sql`",
-		`"Database review on <the full SHA of why.head>: advice"`,
+		"If you found something, call request_changes with that head (why.head) and your findings",
+		"Give what you found only with request_changes, never in a comment.",
 		"Never call approve_pr (Mergepace refuses it for this run)",
 		"Your review is advice only: nothing waits for it, and it can't approve.",
 		`never write a line starting "Review on"`,

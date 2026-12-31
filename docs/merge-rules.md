@@ -931,21 +931,30 @@ only ever makes merging stricter.
   every changed file. A kind that only labels call reviews every new commit
   that changes a file. Merging `main` into the branch counts what `main`
   changed too. The general reviewer's approval never stays this way.
-- An **advice only** kind writes its findings as one comment and holds
-  nothing.
+- A kind asks for changes with `request_changes`, on the exact commit it
+  read, with its findings; never with a comment, since every agent may
+  write as one account. Its kind comes from the run's own start, as for an
+  approval. A needed kind's request holds the pull request until the same
+  kind approves a later commit, or a person approves: the general
+  reviewer's approval doesn't lift it. A builder is started to fix the
+  findings, which it gets as outside text. After a new commit the kind is
+  asked again, and its request stands until it answers. The request is
+  saved, so a restart keeps the hold; while saved requests can't be read,
+  the pull request waits.
+- An **advice only** kind sends its findings with `request_changes` too:
+  they show on the merge check, and nothing waits for them.
 - A list of changed files that couldn't be read whole calls every needed
   kind.
 
 The merge rules check has one line for each needed kind the pull request
 calls ("✓ Database: approved", "✓ Database: approved 4f2a91c, none of its
 files changed since", "! Database: waiting for its review (2 of its files
-changed)"), and while only kinds hold it, its first line says which review
-it waits for. When no agent can do a kind's review (it needs a
+changed)", "✗ Database: asked for changes on 4f2a91c"), and while only kinds
+hold it, its first line says which review it waits for, or which kind asked
+for changes. The findings are under "For engineers". When no agent can do a kind's review (it needs a
 strong agent and no strong reviewer connection works), Today › Needs you
 says so for that pull request, with **Add a strong reviewer**, or approve
-it yourself. Asking for changes as a kind comes later; until then a kind
-that finds a blocking problem comments it and doesn't approve, and the
-pull request waits.
+it yourself.
 
 ## How agents use it
 

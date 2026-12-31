@@ -608,9 +608,9 @@ func (s *Server) mcpRoleCheck(ctx context.Context, repo, agent string, use roleU
 
 // KindCantApprove is approve_pr's refusal to a reviewer started for an
 // advice-only kind (docs/design/kinds/README.md, "Approving"): its answer
-// is a comment.
+// goes through request_changes (#1514).
 func KindCantApprove(kind, startID string) string {
-	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice only here: it can't approve. Post your findings as one comment on the pull request, then stop; the general reviewer approves.", kind, startID)
+	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice only here: it can't approve. Send your findings with request_changes, then stop; the general reviewer approves.", kind, startID)
 }
 
 // KindGoneCantApprove is approve_pr's refusal to a reviewer started for a
