@@ -633,7 +633,7 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		// the start's variables.
 		// The runner writes the task file and, with --open-pr, opens
 		// the pull request as that user, with its own git sign-in.
-		argv = w.agentRunArgv(role, repo, startID, argv, pr)
+		argv = w.agentRunArgv(ctx, role, repo, startID, argv, pr)
 		rctx = withSudo(ctx)
 		if w.keyEnv != "" {
 			// The key, read now so a changed one is used, goes first on
@@ -769,7 +769,15 @@ func runAgent(ctx context.Context, argv []string, env []string, stdin string, ou
 		// The agent runs as another user, whom the worker may not signal:
 		// sudo passes SIGTERM on to the runner, which stops the agent's
 		// tree (runAgentRun).
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.Cancel = func() error {
+			if saving(ctx) {
+				// The runner saves the run's last edits before it ends.
+				// Set here, so a run that ends by itself isn't waited
+				// for longer (WaitDelay is read after Cancel).
+				cmd.WaitDelay = lastSaveWait
+			}
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
 	}
 	// Without a bound, a subprocess that inherited the output pipe keeps Wait blocked after the agent is killed.
 	cmd.WaitDelay = 10 * time.Second

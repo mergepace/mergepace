@@ -356,7 +356,7 @@ func (s *Server) agentsSeenRoutes(mux *http.ServeMux) {
 const agentForgotten = "Forgotten. If it calls in again, it shows up as new."
 
 // forgetAgentPage is POST /r/{owner}/{name}/agents/forget with the form
-// field "agent" (a name from the Older list): a repository admin (asked
+// field "agent" (a name listed under "Past sessions" or "Not seen for a while"): a repository admin (asked
 // fresh from GitHub) removes it from the agents seen. Keys, claims and
 // history stay; a later call by that name shows as new. Over htmx the row's
 // place says what happened (block "agentgone"). With "Only known agents"
@@ -378,7 +378,7 @@ func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	}
 	name := agentname.Stable(r.PostFormValue("agent"))
 	if name == "" || len(name) > agents.MaxName || notPlain(name) {
-		http.Error(w, "Pick the agent to forget from the Older list on Agents, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the agent to forget under Past sessions or Not seen for a while on Agents, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	match := func(a agentRow) bool { return a.Name == name && !a.IsLauncher }

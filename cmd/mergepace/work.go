@@ -69,6 +69,9 @@ type workCmd struct {
 	// none. Agents run as the worker's own user get it in their
 	// environment as it is (agentEnv).
 	keyEnv string
+	// runnerSaves: the runner is this version, so it knows the arguments
+	// that say where a run's edits are saved (saveArgs, #1481).
+	runnerSaves bool
 	// version is this build's version, sent in every wait so the server can
 	// tell a worker that is too old to update ("" sends none).
 	version string
@@ -274,7 +277,8 @@ func runWork(args []string) error {
 			}
 		}
 		w.runner, w.separate = au.Runner, true
-		w.keyEnv = runnerKeyEnv(adapter, au, runnerDiffers(au.Runner), os.Getenv, w.out)
+		differs := runnerDiffers(au.Runner)
+		w.keyEnv, w.runnerSaves = runnerKeyEnv(adapter, au, differs, os.Getenv, w.out), !differs
 		if *dir != "" {
 			fmt.Fprintln(w.out, "--dir is left out: each start's folder is made in its agent user's own cache folder.")
 		}

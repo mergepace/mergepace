@@ -36,6 +36,7 @@ import (
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // agentUsersRoot prefixes agentUsersDir (tests).
@@ -235,7 +236,7 @@ func runnerKeyEnv(a agentpkg.Adapter, au *agentUsers, differs bool, getenv func(
 // (a clone when --clone is set) and runs argv there. role is the run's
 // (a recovery start's is recovery on any worker, #171): only a builder run
 // asks for git access.
-func (w *workCmd) agentRunArgv(role, repo, startID string, argv []string, pr *prRequest) []string {
+func (w *workCmd) agentRunArgv(ctx context.Context, role, repo, startID string, argv []string, pr *prRequest) []string {
 	args := []string{"agent-run", "--start", startID, "--repo", repo}
 	if w.clone != "" {
 		args = append(args, "--clone", w.clone)
@@ -252,7 +253,38 @@ func (w *workCmd) agentRunArgv(role, repo, startID string, argv []string, pr *pr
 		// variables, and arguments are visible to every user (#5843).
 		args = append(args, "--key-env", w.keyEnv)
 	}
+	if w.runnerSaves {
+		args = append(args, saveArgs(ctx)...)
+	}
 	return sudoArgv(w.runAs, w.runner, append(append(args, "--"), argv...)...)
+}
+
+// saveArgs are the runner's arguments for the saved branch and files ctx
+// keeps (withSaveClaim), for a run a worker starts as a separate agent user:
+// the folder is that user's, so the runner saves it (#1481). None when saving
+// is off. Neither is a secret.
+func saveArgs(ctx context.Context) []string {
+	c, ok := ctx.Value(saveClaimKey{}).(savework.Claim)
+	if !ok {
+		return nil
+	}
+	args := []string{"--save-branch=" + c.Branch}
+	for _, p := range c.Paths {
+		args = append(args, "--save-path="+p)
+	}
+	return args
+}
+
+// saveFlags defines saveArgs' flags on the runner's fs; once fs is parsed,
+// the answer keeps what they named (withSaveClaim).
+func saveFlags(fs *flag.FlagSet) func(context.Context) context.Context {
+	branch := fs.String("save-branch", "", "the branch the run's edits are saved to as it goes")
+	var paths []string
+	fs.Func("save-path", "a file or glob of the claim that may be saved (one each)", func(p string) error {
+		paths = append(paths, p)
+		return nil
+	})
+	return func(ctx context.Context) context.Context { return withSaveClaim(ctx, *branch, paths) }
 }
 
 type sudoKey struct{}
@@ -281,6 +313,7 @@ func runAgentRun(args []string) error {
 	title := fs.String("title", "", "the task's title, for --open-pr")
 	keyEnv := fs.String("key-env", "", "the variable the agent's API key goes in; the key is the first line of the input")
 	gitAccess := fs.Bool("git", false, "ask Mergepace for the run's git access (a builder's, #6510)")
+	saves := saveFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -327,7 +360,10 @@ func runAgentRun(args []string) error {
 	env := agentRunEnv(os.Environ(), agentPath(os.Executable, agentUserPath()), pf, *keyEnv, key, set)
 	rctx, cancel := context.WithTimeout(withDir(ctx, dir), workRun)
 	defer cancel()
-	if err := runAgent(rctx, argv, env, string(prompt), os.Stdout); err != nil {
+	endSave := startSaving(saves(rctx), dir, *start, env)
+	err = runAgent(rctx, argv, env, string(prompt), os.Stdout)
+	endSave(rctx, err)
+	if err != nil {
 		return err
 	}
 	if *openPRCmd == "" || *clone == "" {

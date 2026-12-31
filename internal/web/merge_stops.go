@@ -74,7 +74,15 @@ func inWordsOf(host *codehost.Info, text string) string {
 	if host == nil {
 		return text
 	}
-	return strings.NewReplacer("GitHub", host.Title, "pull request", host.Nouns.Change).Replace(text)
+	return strings.NewReplacer("GitHub", host.Title, "pull request", host.Nouns.Change, "Pull request", upperFirst(host.Nouns.Change)).Replace(text)
+}
+
+// changeRefOf writes a change's number as its code host does ("#12").
+func changeRefOf(host *codehost.Info, number int) string {
+	if host == nil {
+		return "#" + strconv.Itoa(number)
+	}
+	return host.Nouns.ChangeRef(number)
 }
 
 // mergeFail says in words why a pull request couldn't be judged.
