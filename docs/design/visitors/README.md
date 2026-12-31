@@ -22,11 +22,12 @@ Approved by the owner on 25 December 2026. Mockups: `mockups/Live.dc.html`, `moc
 - Main: tests pass, or fail since when; merges in the last 7 days; the last three, each linked to the code host.
 - Tasks that haven't started, counted by what they wait for.
 - "Follow one change": the last one merged, from opened to merged, in at most 5 steps.
+- The week's numbers (in the JSON as `week`; the same as Today's and the Report's for the last 7 days, from `stats.Headline`): the first and last day, changes merged, the share of the week main was green and how often it broke, the share merged the first time, runs wasted out of all runs, and whether some events were lost. The bad ones show too. Counts and shares only. Left out, never shown as 0, with too few finished pull requests or nothing counted yet (owner, 27 December 2026).
 - One button, "Run this on your repository", to sign-in. One line saying what the page never shows.
 
 ### What it never shows
 
-Account names (an agent is "An agent", a person is "A person"), Needs you, "Mergepace is on it", helper notes, settings, rules, usage, costs, access keys, start IDs, connections and machine names. A change that would say "Needs you" says "Waits for a person".
+Account names (an agent is "An agent", a person is "A person"), Needs you, "Mergepace is on it", helper notes, settings, rules, usage, costs (runs wasted out of all runs is the one count shown), access keys, start IDs, connections and machine names. A change that would say "Needs you" says "Waits for a person".
 
 The page is built from its own list of allowed fields, never from Today's data with some taken out, so a field added to Today can't appear here by itself.
 
