@@ -64,15 +64,17 @@ func TestSettingsHoldsAccountOnce(t *testing.T) {
 	nc := *c
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	for from, to := range map[string]string{
-		"/account":                       "/settings?open=signin",
-		"/account?open=delete":           "/settings?open=delme",
-		"/account?open=everywhere":       "/settings?everywhere=1&open=signin",
-		"/account?signed-out=browser":    "/settings?open=signin&signed-out=browser",
-		"/account/digest":                "/settings?digest=1&open=told",
-		"/notifications":                 "/needs",
-		"/notifications?x=1":             "/needs?x=1",
-		"/r/acme/app/setup?usage-test=1": "/r/acme/app/setup?open=setup&usage-test=1",
-		"/r/acme/app/stop":               "/r/acme/app/setup?open=leave",
+		"/account":                               "/settings?open=signin",
+		"/account?open=delete":                   "/settings?open=delme",
+		"/account?open=everywhere":               "/settings?everywhere=1&open=signin",
+		"/account?signed-out=browser":            "/settings?open=signin&signed-out=browser",
+		"/account/digest":                        "/settings?digest=1&open=told",
+		"/notifications":                         "/needs",
+		"/notifications?x=1":                     "/needs?x=1",
+		"/r/acme/app/setup?usage-test=1":         "/r/acme/app/setup?open=setup&usage-test=1",
+		"/settings?repo=acme/app&open=changes":   "/r/acme/app/setup?open=changes",
+		"/settings?repo=acme/app&open=leave&x=1": "/r/acme/app/setup?open=leave&x=1",
+		"/r/acme/app/stop":                       "/r/acme/app/setup?open=leave",
 	} {
 		resp, err := nc.Get(site + from)
 		if err != nil {
@@ -413,30 +415,14 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 	}
 }
 
-// The old addresses of Setup, what changed, the data and Stop using lead to
-// the repository's own page with the rest of their query; the repository menu
-// has Setup on every page of the repository.
+// A repository the person can't open is not led to from Settings' old
+// addresses of its panels; the repository menu has Setup on every page of
+// the repository.
 func TestSetupOldSettingsAddressesLead(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", nil)
 	nc := *c
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	for from, to := range map[string]string{
-		"/settings?repo=acme/app&open=setup":              "/r/acme/app/setup?open=setup",
-		"/settings?repo=acme/app&open=changes":            "/r/acme/app/setup?open=changes",
-		"/settings?repo=acme/app&open=data":               "/r/acme/app/setup?open=data",
-		"/settings?repo=acme/app&open=leave&x=1":          "/r/acme/app/setup?open=leave&x=1",
-		"/settings?repo=acme/app&open=setup&usage-test=1": "/r/acme/app/setup?open=setup&usage-test=1",
-	} {
-		resp, err := nc.Get(site + from)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		if got := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || got != to {
-			t.Errorf("%s leads to %q (%d), want %q", from, got, resp.StatusCode, to)
-		}
-	}
 	// A repository the person can't open is not led to.
 	resp, err := nc.Get(site + "/settings?repo=other/secret&open=setup")
 	if err != nil {

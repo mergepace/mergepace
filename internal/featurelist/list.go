@@ -34,17 +34,18 @@ const (
 	Defaults  Page = "Defaults"
 	People    Page = "People"
 	Workspace Page = "Workspace"
-	// Repository is the light page of one repository, at its /setup: its
-	// Setup, what changed in it, its data and Stop using Mergepace there. It
-	// is no tab: the repository menu and Home lead to it.
-	Repository Page = "Repository"
-	Cases      Page = "Cases"
+	Cases     Page = "Cases"
 )
 
 // WorkspaceKnowledge is a workspace's Knowledge page: the tab says
 // "Knowledge", as a repository's does, and its rows are what every
 // repository of the workspace gets.
 const WorkspaceKnowledge Page = "Knowledge for everyone"
+
+// Repository is the light page of one repository, at its /setup: its Setup,
+// what changed in it, its data and Stop using Mergepace there. It is no tab:
+// the repository menu and Home lead to it.
+const Repository Page = "Repository"
 
 // Feature is one feature: a row on its page that opens a side panel.
 type Feature struct {
