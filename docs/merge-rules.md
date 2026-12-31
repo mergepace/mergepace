@@ -914,6 +914,12 @@ general one. A kind whose approval is **needed** (the default) must approve
 the exact commit, **on top of** what the rules above ask: turning a kind on
 only ever makes merging stricter.
 
+A kind's files are an admin's: picked when adding it, or proposed by one of
+the team's agents (only patterns that match files on the default branch are
+kept) and accepted under **Needs you**. A proposal never changes them by
+itself, and one that takes files away from a kind that is on lists what gets
+looser first.
+
 - A kind's approval is given through `approve_pr` by a run Mergepace
   started for that kind, with the approval key `start_info` gives it.
   Which kind it counts for comes from the run's own start, never from what

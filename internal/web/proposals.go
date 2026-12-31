@@ -33,6 +33,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/proposals"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -90,6 +91,10 @@ type proposalChangeIn struct {
 	Task     string              `json:"task"`
 	ClosePR  int                 `json:"close_pr"`
 	NewTasks []proposals.NewTask `json:"new_tasks"`
+	// KindName and Patterns: kind kind_files, the kind of work and the
+	// file patterns as sent (Mergepace keeps those that match files).
+	KindName string   `json:"kind_name"`
+	Patterns []string `json:"patterns"`
 }
 
 // proposalView is one proposal as the API and the tools show it: no
@@ -119,7 +124,7 @@ func proposalInput(repo string, req proposalReq) (proposals.Input, error) {
 	in := proposals.Input{Repo: repo, Title: req.Title, Why: req.Why, Change: proposals.Change{
 		Kind: proposals.Kind(strings.TrimSpace(c.Kind)), Setting: levels.Setting(strings.TrimSpace(c.Setting)),
 		Role: strings.TrimSpace(c.Role), Text: c.Text, IssueTitle: c.IssueTitle, IssueBody: c.IssueBody,
-		Task: strings.TrimSpace(c.Task), ClosePR: c.ClosePR, NewTasks: c.NewTasks,
+		Task: strings.TrimSpace(c.Task), ClosePR: c.ClosePR, NewTasks: c.NewTasks, KindName: c.KindName,
 	}}
 	raw := bytes.TrimSpace(c.Value)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -171,6 +176,28 @@ func (s *Server) proposalNow(ctx context.Context, repo string, set levels.Settin
 		return nil
 	}
 	return v
+}
+
+// proposalAfter is the value in force of setting set in repo once its own
+// level holds value (the levels above included), for the "Looser:" check:
+// a repository's own kinds of work add to those set above, so they are
+// compared in force. nil when levels are off or it can't be read: then
+// value itself is compared, which can only ask more (fail closed).
+func (s *Server) proposalAfter(ctx context.Context, repo string, set levels.Setting, value any) any {
+	d, known := levels.Lookup(set)
+	db := s.levelsStore()
+	if !known || db == nil || !s.levelsOn(ctx) {
+		return nil
+	}
+	c := &levelCall{db: db}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return nil
+	}
+	after, err := s.valueWith(c, d, value)
+	if err != nil {
+		return nil
+	}
+	return after
 }
 
 // proposeWho says whether role may send in: an improver the kinds it
@@ -229,10 +256,19 @@ func (s *Server) propose(ctx context.Context, repo string, role launcher.Role, r
 		return http.StatusServiceUnavailable, nil, msgProposalsOff
 	}
 	in, err := proposalInput(repo, req)
-	if err == nil {
-		err = proposals.Check(in)
-	}
 	if err != nil {
+		return http.StatusUnprocessableEntity, nil, err.Error()
+	}
+	var now any
+	if in.Change.Kind == proposals.KindFiles {
+		now = s.proposalNow(ctx, repo, levels.Kinds)
+		if code, msg := s.keepKindFiles(ctx, repo, &in.Change, req.Change.Patterns, now); msg != "" {
+			return code, nil, msg
+		}
+	} else if len(req.Change.Patterns) > 0 {
+		return http.StatusUnprocessableEntity, nil, "Patterns go only with kind kind_files. Send them as their own proposal."
+	}
+	if err := proposals.Check(in); err != nil {
 		return http.StatusUnprocessableEntity, nil, err.Error()
 	}
 	if msg := proposeWho(role, in); msg != "" {
@@ -243,9 +279,9 @@ func (s *Server) propose(ctx context.Context, repo string, role launcher.Role, r
 			return code, nil, msg
 		}
 	}
-	var now any
 	if in.Change.Kind == proposals.KindSetting {
 		now = s.proposalNow(ctx, repo, in.Change.Setting)
+		in.After = s.proposalAfter(ctx, repo, in.Change.Setting, in.Change.Value)
 	}
 	p, err := s.Proposals.Propose(ctx, in, now)
 	switch {
@@ -255,7 +291,43 @@ func (s *Server) propose(ctx context.Context, repo string, role launcher.Role, r
 		s.Log.Warn("proposals: keeping a proposal", "repo", repo, "err", err)
 		return http.StatusServiceUnavailable, nil, "Mergepace couldn't keep the proposal just now. Try again in a minute."
 	}
-	return http.StatusCreated, map[string]any{"status": "proposed", "repo": p.Repo, "proposal": viewProposal(p), "note": msgProposalNote}, ""
+	note := msgProposalNote
+	if d := p.Change.Dropped; len(d) > 0 {
+		note = "These patterns matched no file on the default branch, so they were left out: " + strings.Join(d, ", ") + ". " + note
+	}
+	return http.StatusCreated, map[string]any{"status": "proposed", "repo": p.Repo, "proposal": viewProposal(p), "note": note}, ""
+}
+
+// keepKindFiles fills kind_files change c from patterns, as sent: the kind's
+// own name, and only the patterns that match files on repo's default branch,
+// each with how many, and those that matched nothing. now is the kinds of
+// work in force. The patterns are outside text: they are only matched
+// against file paths. It answers the HTTP status and why it can't, or "".
+func (s *Server) keepKindFiles(ctx context.Context, repo string, c *proposals.Change, patterns []string, now any) (int, string) {
+	if err := reviewkinds.CheckProposed(patterns); err != nil {
+		return http.StatusUnprocessableEntity, err.Error()
+	}
+	on, _ := now.([]reviewkinds.Kind)
+	name, ok := reviewkinds.FilesFor(c.KindName, on)
+	if !ok {
+		return http.StatusUnprocessableEntity, "There's no kind of work by that name that reads files here. Send the kind_name the message that started you names."
+	}
+	tree := keptFiles(s.trees(), repo)
+	if tree == nil {
+		if t, ok := s.cachedRiskyTree(ctx, repo); ok {
+			tree = t.Files
+		}
+	}
+	if tree == nil {
+		w := "Mergepace can't read the files on the default branch just now, so it can't check the patterns. Send the proposal again in a minute."
+		return http.StatusServiceUnavailable, w
+	}
+	kept, dropped := reviewkinds.Keep(patterns, tree)
+	if len(kept) == 0 {
+		return http.StatusUnprocessableEntity, "None of these patterns matches a file on the default branch: " + strings.Join(dropped, ", ") + ". Read its file list again and send patterns that match."
+	}
+	c.KindName, c.Files, c.Dropped = name, kept, dropped
+	return 0, ""
 }
 
 // proposalsRepo is the repository in a proposals address, or "" after
@@ -306,7 +378,7 @@ func (s *Server) apiPropose(w http.ResponseWriter, r *http.Request) {
 	if err := dec.Decode(&req); err != nil {
 		msg := wrongFieldMsg(err)
 		if msg == "" {
-			msg = "Send the proposal as a JSON object: title, why and change (kind, then setting and value, role and text, issue_title and issue_body, or task, close_pr and new_tasks)."
+			msg = "Send the proposal as a JSON object: title, why and change (kind, then setting and value, role and text, issue_title and issue_body, kind_name and patterns, or task, close_pr and new_tasks)."
 		}
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -408,7 +480,7 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 		Name: "propose_change", Title: "Propose a change",
 		Description: "For an improver or planner run Mergepace started: propose one change for the repository, with a title and why (what you saw, with the numbers). " +
 			"The change is one of: kind setting (a rule setting and its new value, as the Settings API shows it), kind instructions (a role and the new text " +
-			"of what that role is told; empty removes it), or kind issue (the title and body of an issue to file). A planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
+			"of what that role is told; empty removes it), kind issue (the title and body of an issue to file), or kind kind_files (a kind of work's kind_name and the file patterns it reads: only those that match files on the default branch are kept, each with its number of files). A planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
 			"nothing changes until then, and a change that makes a rule looser is marked looser with its Looser: lines. Refused: the same change skipped " +
 			"in the last 30 days, or already waiting. Send your start ID (with a start key, it is the key's own start).",
 		InputSchema: obj(map[string]any{
@@ -417,7 +489,7 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 			"title":    map[string]any{"type": "string", "maxLength": proposals.TitleMax, "description": "What the change is, in a few words."},
 			"why":      map[string]any{"type": "string", "maxLength": proposals.WhyMax, "description": "What you saw, with the numbers, and why the change helps."},
 			"change": map[string]any{"type": "object", "description": "The one change.", "properties": map[string]any{
-				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindSplit)}},
+				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindFiles), string(proposals.KindSplit)}},
 				"setting":     map[string]any{"type": "string", "description": "kind setting: the setting's name, e.g. claim_minutes."},
 				"value":       map[string]any{"description": "kind setting: its new value, of the setting's own kind (a number, text, list…)."},
 				"role":        map[string]any{"type": "string", "enum": proposals.Roles, "description": "kind instructions: the role."},
@@ -431,6 +503,9 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 						"title": map[string]any{"type": "string", "maxLength": proposals.IssueTitleMax},
 						"body":  map[string]any{"type": "string", "maxLength": proposals.IssueBodyMax, "description": "Holds the task's own Paths: and Done when."},
 					}, "required": []string{"title", "body"}}},
+				"kind_name": map[string]any{"type": "string", "maxLength": reviewkinds.MaxNameLen, "description": "kind kind_files: the kind of work, as the message that started you names it."},
+				"patterns": map[string]any{"type": "array", "maxItems": reviewkinds.MaxProposed, "description": "kind kind_files: the file patterns of the kind's files, such as **/migrations/**. Only those that match files on the default branch are kept.",
+					"items": map[string]any{"type": "string", "maxLength": reviewkinds.MaxPatternLen}},
 			}, "required": []string{"kind"}},
 		}, "title", "change"),
 		// Not idempotent: the same change sent again is refused as waiting.

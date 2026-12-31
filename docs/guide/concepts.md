@@ -180,7 +180,14 @@ A kind of work names some files, such as database changes, and says something to
 
 The ready-made ones are security, database, design, tests, API compatibility, dependencies and speed. Two more are for builders only, called by a task's label: bug fix and clean-up. All are off until an admin turns one on.
 
-Open **Agents › Builders** or **Agents › Reviewers**: both list the same **Kinds of work**. Press **Add one**. The ones that fit your repository come first, each with why and how many of your last merged pull requests its reviewer would have read. Pick one and press **Turn on**: that turns both sides on. A row then says what it does, like "Database: 12 files · builders told · review needed".
+Open **Agents › Builders** or **Agents › Reviewers**: both list the same **Kinds of work**. Press **Add one** and pick one. Then say which pull requests call it:
+
+- **Ask one of your agents which files.** This uses one run of your agents. It reads your repository, whatever its language, and proposes the files. Its list shows up under **Needs you**, each pattern with how many files it matches; patterns that match nothing are left out. Nothing reads them until you press **Accept**, which turns the kind on with them.
+- **Every pull request**, or **Pull requests with a label** your team gives.
+
+Mergepace finds security's files itself: the ones your rules already treat as risky. Press **Turn on**: that turns both sides on. A row then says what it does, like "Database: 12 files · builders told · review needed".
+
+Kinds that are on keep their files. An agent may later propose new files for one; you accept or skip that too, and anything that takes files away is listed first.
 
 Press a kind that is on to change it:
 
