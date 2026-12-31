@@ -34,9 +34,16 @@ admins, once for the connection, that this person left; an admin presses
 own account, which ends it. Someone whose
 role only changed keeps the connection, and one made with a key never
 stops this way. When Mergepace can't check the person's role just now, it
-deletes nothing and reads nothing new until it can. A role given to a group
-of your company sign-in can't be checked for one person, so a workspace
-that gives roles to groups keeps such connections as they are.
+deletes nothing and reads nothing new until it can.
+
+In a workspace that gives a role to a group of your company sign-in, a
+group counts when it is among the groups the person's last sign-in with
+the company carried (Mergepace keeps them with their account; while the
+company keeps its people in sync, the groups it sent count instead). So
+the connection also stops when the company turns that person off, or when
+their next sign-in no longer carries the group. If they haven't signed in
+with the company since Mergepace began keeping groups, it can't tell, so
+the connection stays and reads as before.
 
 The chooser is Google's own page: none of Google's code runs on Mergepace's
 pages. The sign-in's tokens are sealed, renewed one at a time, and never
