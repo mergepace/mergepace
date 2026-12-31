@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 	operatorpage "github.com/mergepace/mergepace/internal/web/operator"
@@ -1053,6 +1054,19 @@ var (
 // go for the Change form (#3310): without it the web.LauncherChanger type
 // assertion fails and Change is never offered.
 var _ web.LauncherChanger = launcherDB{}
+
+// launcherDB counts what each kind of reviewer found for Agents › Reviewers
+// (#1237): without it the web.KindsFoundReader type assertion fails and the
+// rows never say it. Without a database it answers nothing, not an error.
+var _ web.KindsFoundReader = launcherDB{}
+
+func (l launcherDB) KindsFound(ctx context.Context, repo string, since time.Time) (map[string]stats.KindFound, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, nil
+	}
+	return db.KindsFound(ctx, repo, since)
+}
 
 func (l launcherDB) db() (*store.DB, error) {
 	if db := l.conn.Load(); db != nil {

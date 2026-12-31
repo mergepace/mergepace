@@ -36,7 +36,7 @@ func (db *DB) KindsFound(ctx context.Context, repo string, since time.Time) (map
 		return nil, err
 	}
 	rows, err = db.pool.Query(ctx, `SELECT lower(kind), count(*) FROM change_requests
-		WHERE repo = $1 AND at >= $2 GROUP BY lower(kind)`, strings.ToLower(repo), since.UTC())
+		WHERE repo = $1 AND kind <> '' AND at >= $2 GROUP BY lower(kind)`, strings.ToLower(repo), since.UTC())
 	if err != nil {
 		return nil, err
 	}

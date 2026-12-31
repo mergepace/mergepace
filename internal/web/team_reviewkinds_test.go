@@ -43,7 +43,7 @@ func TestReviewersPanelShowsWhatKindsFound(t *testing.T) {
 	if fs.calls == 0 || fs.since.IsZero() {
 		t.Fatalf("the saved counts weren't read: %+v", fs)
 	}
-	body := panelText(p.open(reviewkindsui.ID("Database")) + "")
+	body := panelText(p.open(reviewkindsui.ID("Database")))
 	wantNotIn(t, "kind panel", body, "asked for no change")
 
 	// Found nothing in 50: the panel says why Turn off is there, and the press asks first.
