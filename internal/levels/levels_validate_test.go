@@ -51,7 +51,7 @@ func TestDefs(t *testing.T) {
 		UsageBudgets, RunMinutes, RunUsage, RunReviews, RunTasks, ReviewRounds, QuietHours, BiggestTask, PlanLimit, UseLeftover,
 		AgentRules, References,
 		RecoveryMode, RecoveryHelper, RecoveryAfter, RecoveryActions, RecoveryChecks,
-		AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, PlannerTasks, MustReadNotReceived, SaveWork, Kinds)
+		AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, PlannerTasks, MustReadNotReceived, SaveWork, LeftoverBranches, Kinds)
 	var got []Setting
 	for _, d := range Defs() {
 		got = append(got, d.Setting)
@@ -69,7 +69,7 @@ func TestDefs(t *testing.T) {
 		ReviewParallel: true, MaxOpenTasks: true, MaxWaiting: true, MaxOpenPerFolder: true, StartBudget: true, StartsPaused: true, RepoFiles: true, OneAtATime: true, FoldersFirst: true, SkillsOnly: true, RerunFailedOnMain: true, AboutCode: true, SuggestionsApply: true, SuggestionsRanges: true,
 		UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true, RunTasks: true, ReviewRounds: true, QuietHours: true, BiggestTask: true, PlanLimit: true, UseLeftover: true,
 		RecoveryMode: true, RecoveryActions: true, RecoveryChecks: true,
-		AppErrorsAct: true, AppErrorsHelperSees: true, AppErrorsTasksIn: true, PlannerTasks: true, MustReadNotReceived: true, SaveWork: true}
+		AppErrorsAct: true, AppErrorsHelperSees: true, AppErrorsTasksIn: true, PlannerTasks: true, MustReadNotReceived: true, SaveWork: true, LeftoverBranches: true}
 	for _, d := range Defs() {
 		if d.CanBeStricter() != stricter[d.Setting] {
 			t.Errorf("%s: CanBeStricter = %v", d.Setting, d.CanBeStricter())

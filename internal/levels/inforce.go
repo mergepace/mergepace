@@ -57,7 +57,7 @@ func either(yes bool, a, b string) string {
 var readAtLevels = map[Setting]bool{Instructions: true, RepoFiles: true, ReviewParallel: true, MaxOpenTasks: true, MaxWaiting: true,
 	SkillsOnly: true, StartsPaused: true, Reviewers: true, RiskyFiles: true, RiskyFoundOff: true, Merge: true, AgentDetection: true,
 	BranchTypes: true, PRChecklist: true, Mode: true, PlannerSkipLimit: true, OneAtATime: true, Security: true, Triage: true,
-	AboutCode: true, SaveWork: true, SuggestionsApply: true, SuggestionsRanges: true, RecoveryMode: true, RecoveryHelper: true, RecoveryAfter: true,
+	AboutCode: true, SaveWork: true, LeftoverBranches: true, SuggestionsApply: true, SuggestionsRanges: true, RecoveryMode: true, RecoveryHelper: true, RecoveryAfter: true,
 	RecoveryActions: true, RecoveryChecks: true, AppErrorsAct: true, AppErrorsTasksIn: true, AppErrorsHelperSees: true,
 	PlannerTasks: true, MustReadNotReceived: true, UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true,
 	RunTasks: true, ReviewRounds: true, QuietHours: true, BiggestTask: true, PlanLimit: true, UseLeftover: true, // Effective.Limits
