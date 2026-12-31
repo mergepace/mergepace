@@ -122,7 +122,7 @@ The start ID and agent name come from `.git/mergepace-agent`, which `mergepace w
 
 ### Set up (both options)
 
-The quickest way is **Add the usage report** on **Setup** (see "Check it on Set up"): Mergepace opens a pull request with both files, and you merge it. By hand:
+The quickest way is **Add the usage report** on **Setup** (see "Check it on Set up"): Mergepace opens a pull request with both files, and you merge it. For several repositories at once, press **Set up several** on the workspace's **Home**, pick **Token counts** and tick them: each gets its own pull request. By hand:
 
 1. Copy `docs/agents/claude-code/mergepace-usage.sh` to `.claude/hooks/mergepace-usage.sh` in your repository.
 2. Merge `docs/agents/claude-code/settings.json` (its `env` and `hooks`) into your `.claude/settings.json`. Each hook has a `timeout`, so a slow Mergepace never holds the agent for long. Its `env` sets `MERGEPACE_URL` to an example address: the copy on **Setup** has your server's address in it, so copy it from there. For option B, replace that line with `"env": { "MERGEPACE_USAGE_MODE": "agent" },` (the option B snippet on **Setup** has it).
