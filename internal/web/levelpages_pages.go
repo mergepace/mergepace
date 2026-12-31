@@ -33,7 +33,9 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("POST "+joinPath, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { installedJoinPost(s, w, r) })) // after installing (#756)
 	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
-	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(s.ownerPage(orgTabDefaults)))
+	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(defaultsPage(s)))
+	mux.Handle("GET /w/{owner}/"+orgTabKnowledge, s.orgUI(s.ownerPage(orgTabKnowledge)))
+	mux.Handle("GET /w/{owner}/"+orgTabKnowledge+"/add", s.orgUI(workspaceKnowledgeAdd(s)))
 	mux.Handle("GET /w/{owner}/rules", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/team", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/projects", s.orgUI(oldProjectsPage(s)))
@@ -413,6 +415,7 @@ var soonPages = map[string]bool{
 	"GET /settings":                       true,
 	"GET /w/{owner}":                      true,
 	"GET /w/{owner}/defaults":             true,
+	"GET /w/{owner}/knowledge":            true,
 	"GET /w/{owner}/people":               true,
 	"GET /w/{owner}/settings":             true,
 	"GET /w/{owner}/model-key":            true,

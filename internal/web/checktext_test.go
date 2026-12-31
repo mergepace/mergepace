@@ -116,7 +116,7 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		{"1 person", app, base(outcome(mergerule.People, 1), github.ChecksPassing), nil, "Needs a person: approve it", "in_progress", "", "A person with write access approves it."},
 		{"2 people", app, twoPeople, nil, "Needs a person: 1 of 2 approved", "in_progress", "", ""},
 		{"nobody merges it", app, base(never, github.ChecksPassing), nil, "Blocked: your rules say nobody merges this", "completed", "failure", ""},
-		{"main moved", app, braked(checkmsg.FreshBase(false, "main", "folder internal/web", false)), nil, "Waiting: tests must run with the latest main", "in_progress", "", "Update the branch"},
+		{"main moved", app, braked(checkmsg.FreshBase(false, "main", "folder internal/web", false)), nil, "Waiting: tests must run with the latest main", "in_progress", "", "presses Update branch"},
 		{"another first", app, braked(checkmsg.FreshFirst(12, "folder internal/web")), nil, "Waiting: #12 merges first", "in_progress", "", ""},
 		{"in a merge train", app, braked(checkmsg.Train(3, "main", true)), nil, "Waiting: being tested together with 3 others", "in_progress", "", ""},
 		{"main broken", app, braked(checkmsg.MainRed(`"ci" failed`, "14:05 UTC", false)), nil, "Waiting: main is broken since 14:05 UTC", "in_progress", "", ""},
@@ -126,7 +126,7 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		{"which first unread", app, braked(checkmsg.FreshUnread), nil, "Can't tell: which one merges first", "in_progress", "", ""},
 		{"settings unread", app, braked(checkmsg.SettingsUnread), nil, "Can't tell: the settings couldn't be read", "in_progress", "", ""},
 		{"principle fails", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), principle(principleReport{Lines: []principleResult{block}}), "Blocked: fails “Tests come with code”", "completed", "failure", ""},
-		{"principle waits for review", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), principle(principleReport{Lines: []principleResult{review}}), "Waiting: a review of “Tests come with code”", "in_progress", "", ""},
+		{"principle waits for review", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), principle(principleReport{Lines: []principleResult{review}}), "Needs a person: start a reviewer", "in_progress", "", ""},
 		{"watching, would merge", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), watch, "Watching only: it would merge", "completed", "neutral", ""},
 		{"watching, would wait", app, waitsCI(github.ChecksPending), watch, "Watching only: it would wait", "completed", "neutral", ""},
 	} {
@@ -218,7 +218,7 @@ func TestCheckLeavesOutWhoApproved(t *testing.T) {
 			t.Errorf("the check names %q:\n%s", bad, run.Output.Summary)
 		}
 	}
-	if !strings.HasPrefix(run.Output.Summary, "A reviewer agent approved it and tests passed.") || !strings.Contains(run.Output.Summary, "Decided: No rule matches, so the default applies. Reviewer agent approves. It can be merged now.") {
+	if !strings.HasPrefix(run.Output.Summary, "It has the approval it needs and tests passed.") || !strings.Contains(run.Output.Summary, "Decided: No rule matches, so the default applies. Reviewer agent approves. It can be merged now.") {
 		t.Errorf("summary %q", run.Output.Summary)
 	}
 	if !strings.Contains(ans.Why, who) {

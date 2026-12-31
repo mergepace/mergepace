@@ -17,16 +17,16 @@ Coding agents open pull requests faster than you can check and merge them.
 Check each one yourself, and everything waits for you. Merge without
 checking, and one bad change breaks the main branch for everyone.
 
-On a real product run by a planner agent and two builder agents for 3 days,
-[`mergepace replay`](docs/replay.md) found 148 pull requests (up to 30 open at
-once), 11 other open pull requests editing the same file on average, 43% of
-test runs thrown away, and main broken for about 4 hours.
+On this repository, where agents build Mergepace, 560 changes merged from 21
+to 27 December 2026. Main broke 14 times, and 69 of the 1,503 agent runs that
+reported did nothing. [`mergepace replay`](docs/replay.md) shows the same kind
+of numbers for yours.
 
 ## How it decides
 
 **Your rules decide**, from facts: tests, files, size, labels, security alerts
-and approvals. Nothing merges while tests fail or haven't run, except in
-folders you list as needing no tests.
+and approvals. Nothing merges while tests fail or haven't run. Whoever runs
+the server can allow folders that need no tests, such as docs.
 
 **A reviewer agent's approval counts only where your rules say so.** It is a
 second AI agent, which you connect, that reads the change first. On the
@@ -42,13 +42,13 @@ rules, and you can turn it off.
 | | |
 |---|---|
 | **Merges by your rules** | [Merge rules](docs/merge-rules.md) decide who may merge each pull request (the agent, a reviewer agent, people or nobody) by files, size, labels, tests and security alerts. When they allow it, Mergepace merges the exact commit that passed. |
-| **Stops after a bad merge** | When a merge breaks main, new merges wait until it's green again, and a fixer agent is started. |
+| **Stops after a bad merge** | When a merge breaks main, new merges wait until tests pass again, and an agent is started to fix it. |
 | **Hands out tasks without clashes** | A task is an issue labelled `agent-ready` with a `Paths:` line. Each agent gets one whose files no other agent or open pull request is touching, and those files are held for it. `After: #31` makes a task wait for another. |
-| **Starts agents when there's work** | A new task, a pull request to review, requested changes, failing tests or a broken main: Mergepace starts the right agent through a launcher (Claude Code routines, Codex, GitHub Actions, Jules, a webhook, or a worker on your own computer). Nothing sits idle. |
-| **Sets the pace** | Decides how many agents run at once from how fast work actually merges, and slows down when the queue backs up or main is red. |
-| **Picks the right agent** | Tasks are light, standard or strong; small work goes to cheaper agents and risky files to stronger ones. |
+| **Starts agents when there's work** | When there is a new task, a pull request to review, requested changes, failing tests or a broken main, Mergepace starts the right agent: a Claude Code routine, a GitHub Actions job, Jules, a webhook, or a worker on your own computer that runs Claude Code, Codex or any other agent. |
+| **Sets the pace** | Decides how many agents run at once from how fast work actually merges, and slows down when changes wait to merge or tests fail on main. |
+| **Picks the right agent** | Tasks are small, normal or hard; small work goes to cheaper agents and risky files to stronger ones. |
 | **Shows what needs you** | **Today** says whether everything is fine and what needs you; **Work** has every task from idea to merged; **Agents** says who works here and how much they may do; **Knowledge** holds your house rules, documents and decisions; **Merging** holds the merge rules; the **Report** shows whether it helps. |
-| **Counts agent usage** | Records the tokens each agent run used, per task and per merged pull request. |
+| **Counts agent usage** | Shows the tokens your agents used, per task and per merged pull request, for the runs that report them. |
 | **Works with your agents** | Any coding agent. Claude sessions can also use Mergepace as an [MCP connector](docs/connector.md). |
 
 Works today with **GitHub** (repositories, issues and GitHub Actions or any CI
@@ -78,9 +78,10 @@ your agents' usage stays between you and their provider. Start with
 **Run it yourself:** the full code is here, free to run on your own servers
 (see [License](#license)). Each [release](docs/releases.md) has the server's
 image and the program for Linux and macOS.
-[docs/hosting.md](docs/hosting.md) starts it in one command, or puts it on
-Google Cloud Run (about US$53 a month); [docs/github-app.md](docs/github-app.md)
-connects it as your own GitHub App.
+[docs/hosting.md](docs/hosting.md) has one command to look around on your own
+machine, and the full setup with merging: a database, your own
+[GitHub App](docs/github-app.md), and Google Cloud Run if you want it (about
+US$53 a month).
 
 ## Try it locally
 
@@ -90,7 +91,7 @@ Go 1.27 or newer:
 go install github.com/mergepace/mergepace/cmd/mergepace@latest
 
 export GITHUB_TOKEN=...                       # read access is enough
-mergepace replay --repo owner/name --days 7   # read-only: where work collided, CI thrown away, main red
+mergepace replay --repo owner/name --days 7   # read-only: where work collided, test runs thrown away, how long main was broken
 mergepace serve                               # then open http://localhost:8080
 ```
 

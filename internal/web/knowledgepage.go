@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -675,22 +676,9 @@ func knowledgeAdd(s *Server) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		text, as := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField)), r.URL.Query().Get(knowledge.AsField)
-		id := "addrule"
-		switch meant := knowledge.Guess(text); {
-		case as == knowledge.AsDecides:
-			id = "dec"
-		case as == knowledge.AsRule:
-		case meant.Kind == knowledge.MeantPage:
-			id, text, as = knowledge.AddressID, meant.Address, "web"
-		case meant.Kind == knowledge.MeantFile:
-			id, text, as = knowledge.AddressID, meant.Address, "git"
-			text = knowledge.InRepo(text, repo)
-		}
-		q := url.Values{"open": {id}, knowledge.TextField: {text}}
-		if as != "" {
-			q.Set(knowledge.AsField, as)
-		}
+		id, fields := knowledge.Open(r.URL.Query().Get(knowledge.TextField), r.URL.Query().Get(knowledge.AsField), repo, true)
+		q := url.Values{"open": {id}}
+		maps.Copy(q, fields)
 		to := knowledgePath(repo) + "?" + q.Encode()
 		if !isHX(r) {
 			http.Redirect(w, r, to, http.StatusSeeOther)

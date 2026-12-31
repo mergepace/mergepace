@@ -89,14 +89,17 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 		state string
 		next  string
 	}{
-		{12, stats.PhaseReady, "Ready to merge", "The builder merges it on its next run, or merge it on GitHub now."},
-		{13, stats.PhaseReviewAgent, "Waiting for the reviewer", "A reviewer starts when tests pass."},
+		{12, stats.PhaseReady, "Ready to merge", "The agent merges it on its next run, or you can merge it on GitHub now."},
+		{13, stats.PhaseReviewAgent, "Waiting for the reviewer", "Tests passed. A reviewer agent reads it next."},
 		{14, stats.PhaseChangesAsked, "Changes asked", "The agent fixes what was asked on its next run."},
 		{11, stats.PhaseTestsFailed, "Tests failing", "The agent fixes the tests on its next run."},
 		{10, stats.PhaseTests, "Tests running", ""},
 		{15, stats.PhaseHeld, "Held by the rules", "A person to look."},
 		{16, stats.PhaseDraft, "Draft", "It is still a draft."},
 		{17, stateUnknown, "Couldn't check", "Mergepace couldn't check this one yet. Try again in a minute."},
+	}
+	if got := overviewNext(stats.PhaseReady, mergeAnswer{}, "", true); got != "It is ready. Mergepace merges it next." {
+		t.Errorf("ready, where Mergepace merges: %q", got)
 	}
 	if len(o.Pulls) != len(want) {
 		t.Fatalf("got %d pull requests, want %d: %+v", len(o.Pulls), len(want), o.Pulls)
@@ -204,10 +207,10 @@ func TestOverviewWaitsForPeople(t *testing.T) {
 	if len(o.ForYou) != 2 || o.ForYou[0].Number != 20 || o.ForYou[1].Number != 21 {
 		t.Fatalf("ForYou = %+v, want #20 and #21", o.ForYou)
 	}
-	if g := o.ForYou[0]; g.Needs != "needs 2 people" || g.People != 2 {
+	if g := o.ForYou[0]; g.Needs != "needs 2 people to approve it" || g.People != 2 {
 		t.Errorf("#20 needs = %q (%d)", g.Needs, g.People)
 	}
-	if g := o.ForYou[1]; g.Needs != "needs 1 person" {
+	if g := o.ForYou[1]; g.Needs != "needs 1 person to approve it" {
 		t.Errorf("#21 needs = %q", g.Needs)
 	}
 	if got, want := o.ForYou[0].Facts, "Tests pass and the reviewer agent approved."; got != want {
@@ -230,7 +233,7 @@ func TestOverviewPeopleWithoutNumber(t *testing.T) {
 		t.Fatalf("ForYou = %+v, want #30", o.ForYou)
 	}
 	g := o.ForYou[0]
-	if g.People != 1 || g.Needs != "needs 1 person" || g.Next != "It needs 1 person to approve it on GitHub." {
+	if g.People != 1 || g.Needs != "needs 1 person to approve it" || g.Next != "It needs 1 person to approve it on GitHub." {
 		t.Errorf("#30 = %d %q %q, want 1 person", g.People, g.Needs, g.Next)
 	}
 }

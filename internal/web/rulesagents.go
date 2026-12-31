@@ -337,7 +337,7 @@ func refSources(rows []refRow) []string {
 
 // docsSettingsLink is the address of Settings › Workspace › Documents of
 // the workspace whose page is page (/w/{slug}).
-func docsSettingsLink(page string) string { return page + "/defaults?open=d6" }
+func docsSettingsLink(page string) string { return page + "/knowledge?open=d6" }
 
 // repoNotConnected are the Rules lines of repo for the sources that read
 // through its workspace's connection, have none serving it and have a

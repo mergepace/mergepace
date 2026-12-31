@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -59,6 +60,7 @@ type panelSpot struct {
 var todaysPages = map[featurelist.Page]string{
 	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/merging", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/defaults", featurelist.People: "/people", featurelist.Workspace: "/settings",
+	featurelist.WorkspaceKnowledge: "/knowledge",
 }
 
 // todaysPlaces are where a feature is done while its panel only says what it
@@ -142,7 +144,7 @@ func (sp panelSpot) feature(ctx context.Context, s *Server, id string) (featurel
 		f.Asks, f.Switch, f.Line = nil, "", "This server doesn't make tasks from errors. A tool is still connected."
 	}
 	switch f.Page {
-	case featurelist.Home, featurelist.Defaults, featurelist.People, featurelist.Workspace:
+	case featurelist.Home, featurelist.Defaults, featurelist.WorkspaceKnowledge, featurelist.People, featurelist.Workspace:
 		return f, sp.owner != ""
 	case featurelist.Settings:
 		switch {
@@ -192,6 +194,9 @@ func (sp panelSpot) page(f featurelist.Feature) string {
 	case f.Page == featurelist.Settings:
 		return "/settings"
 	case sp.owner != "" && savesSetting(f):
+		if wspages.OnKnowledge(f.ID) {
+			return sp.base + todaysPages[featurelist.WorkspaceKnowledge]
+		}
 		return sp.base + todaysPages[featurelist.Defaults]
 	}
 	return sp.base + todaysPages[f.Page]

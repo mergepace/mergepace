@@ -256,7 +256,7 @@ func droppedWhy(w Why) string {
 	case "asked_up":
 		return "Reviews asked for more changes with it on."
 	case "tokens_up":
-		return "It used 20% or more tokens per merged pull request."
+		return "It used at least 20% more tokens per merged pull request."
 	}
 	return "The numbers couldn't be read, so it was dropped."
 }

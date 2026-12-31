@@ -30,7 +30,7 @@ func TestNoAgentReady(t *testing.T) {
 		"none, by hand":     {Ready{Known: true, ByHand: true}, true, "Nothing here starts an agent by itself", "Connect an agent", "", false},
 		"one paused":        {ReadyOf([]launcher.Launcher{builder("a", true)}, true), true, "The connection that starts agents is paused", "Resume", "/r/acme/app/agents/launcher-resume", true},
 		"paused, not yours": {ReadyOf([]launcher.Launcher{builder("a", true)}, true), false, "The connection that starts agents is paused", "Resume", "", true},
-		"two paused":        {ReadyOf([]launcher.Launcher{builder("a", true), builder("b", true)}, true), true, "Every connection that starts agents is paused", "Resume", "", true},
+		"two paused":        {ReadyOf([]launcher.Launcher{builder("a", true), builder("b", true)}, true), true, "All connections are paused", "Resume", "", true},
 	} {
 		if got := c.r.Title(); got != c.title || (got == "") != (c.r.Line() == "") {
 			t.Errorf("%s: title %q, line %q, want %q", name, got, c.r.Line(), c.title)
@@ -112,5 +112,18 @@ func TestNoAgentReviews(t *testing.T) {
 		if got := ReadyOf(c.ls, true).Reviews(c.asked, c.ls, c.here); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// The headline stays short enough for two lines at 1280 px; the rest goes
+// in the line under it.
+func TestReadyHeadlineIsShort(t *testing.T) {
+	t.Parallel()
+	r := ReadyOf([]launcher.Launcher{builder("a", true), builder("b", true)}, true)
+	if n := len(r.Title()); n == 0 || n > 40 {
+		t.Errorf("title %q is %d characters", r.Title(), n)
+	}
+	if r.Line() == "" {
+		t.Error("the line under the headline is empty")
 	}
 }

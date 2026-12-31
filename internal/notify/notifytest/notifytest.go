@@ -409,7 +409,7 @@ func looserByTwo(t *testing.T, st notify.Store) {
 		return out
 	}
 	for p, by := range map[int64]string{1: "bo", 2: "ann"} {
-		if got := asked(p); len(got) != 1 || !strings.HasPrefix(got[0].Text, by+" made this looser") {
+		if got := asked(p); len(got) != 1 || !strings.HasPrefix(got[0].Text, by+" made a rule less strict") {
 			t.Fatalf("%s is asked %+v, want %s's change", logins[p], got, by)
 		}
 	}

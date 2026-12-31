@@ -43,7 +43,7 @@ func TestOverviewLimitBanners(t *testing.T) {
 	for _, want := range []string{
 		"All 24 agent starts a day in acme/app are used up until ",
 		"Work in acme/app has waited 45 min: acme/app already has 2 reviewers at work",
-		"Every builder launcher is near its hourly limit. Fix or resume the connection on the Agents page.",
+		"Every builder launcher is near its hourly limit. Nothing to do: Mergepace starts agents again within the hour.",
 	} {
 		if !strings.Contains(body, html.EscapeString(want)) && !strings.Contains(body, want) {
 			t.Errorf("page doesn't show %q", want)
@@ -81,7 +81,7 @@ func TestLimitBannersNotAdmin(t *testing.T) {
 	if !strings.HasSuffix(got[0].Text, "To allow more, raise “Agent starts a day” on Agents › How much.") {
 		t.Errorf("budget text = %q", got[0].Text)
 	}
-	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once.") {
+	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or raise “How many at once?” under Reviewers on the Agents page.") {
 		t.Errorf("reviewers text = %q", got[1].Text)
 	}
 }

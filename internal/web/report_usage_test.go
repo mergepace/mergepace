@@ -119,8 +119,8 @@ func TestReportUsageSection(t *testing.T) {
 
 	body := usageReport(t, usageRows())
 	inBodyOrder(t, body, `<span id="agents-title">Agents`, `<span id="usage-title">Usage`, "about 1M tokens",
-		"Usage is counted in tokens, the units AI agents are measured in",
-		"Usage in all", "from 10 of 12 runs; 2 not known (7–13 Nov)",
+		"Usage is a weighted count of tokens, so it won't match your agent's own number.",
+		`<span class="lbl">Usage in all</span>`, "from 10 of 12 runs; 2 not known (7–13 Nov)",
 		"On work thrown away", "25% of usage",
 		"Runs not known", "2 of 12", "These agents don't report usage",
 		"Light, standard and strong agents compared", `Usage per merged</th><th scope="col">Usual time to merge`,
@@ -135,10 +135,10 @@ func TestReportUsageSection(t *testing.T) {
 		// Strong: 16's runs didn't all report, so its usage isn't known (never 0).
 		"Strong<br><span class=\"hint\">For big or risky tasks</span></th><td>1</td><td>1</td><td>1.0</td><td>not known</td><td>1 h</td>",
 		`<th scope="col">Given back</th><th scope="col">Usage</th><th scope="col">Reviews</th>`,
-		"<td>800k · about 200k per merged</td>",
+		"<td>800k · about 200k per merged, wasted work included</td>",
 		"<td>200k · about 50k per review</td>",
 		"<td>not known</td>",
-		"Usage is the total (the rows add up to the usage in all above)",
+		"Usage is the total (the rows add up to Usage in all, in Tokens)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)
@@ -169,7 +169,7 @@ func TestReportUsageNoReports(t *testing.T) {
 			t.Errorf("no %q in:\n%s", want, body)
 		}
 	}
-	for _, no := range []string{"Usage in all", "Light, standard and strong agents compared"} {
+	for _, no := range []string{`<span class="lbl">Usage in all</span>`, "Light, standard and strong agents compared"} {
 		if strings.Contains(body, no) {
 			t.Errorf("page says %q", no)
 		}

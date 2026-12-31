@@ -104,7 +104,7 @@ func TestTaskListPathsOptionalWording(t *testing.T) {
 			b := tp.pageAt("/r/acme/app/tasks?add=1")
 			add := b[strings.Index(b, `id="add-title"`):]
 			add = add[:strings.Index(add, "</form>")]
-			optional := strings.Contains(add, "Optional: we&#39;ll work it out") || strings.Contains(add, "Optional: we'll work it out")
+			optional := strings.Contains(add, "Optional: Mergepace works it out")
 			anyFile := strings.Contains(add, "none ticked: any file") || strings.Contains(add, "empty for any")
 			if optional != planner || anyFile == planner {
 				t.Fatalf("picker %v planner %v: optional %v, any-file %v:\n%s", picker, planner, optional, anyFile, add)

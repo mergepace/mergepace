@@ -267,14 +267,14 @@ var callerWords = map[string]string{
 	"merge check":  "merge checks",
 	"page":         "pages",
 	"rules page":   "pages",
-	"dispatcher":   "dispatcher",
+	"dispatcher":   "handing out work",
 	"report":       "report",
 	"webhook":      "GitHub events",
 	"connector":    "agents",
 	"api":          "API",
 	"agent checks": "agent checks",
 	"digest":       "digest",
-	"refresher":    "refreshes",
+	"refresher":    "background updates",
 	"app":          "GitHub App",
 	"stats":        "stats",
 	"other":        "other",
@@ -410,7 +410,7 @@ func reportCallsText(use github.HourUse, known bool, past []github.HourCalls, pa
 		}
 		return lines
 	}
-	line := "This hour: " + callsWord(total) + " to GitHub"
+	line := "This hour, for all your repositories on this GitHub account: " + callsWord(total)
 	if known && use.Limit > 0 {
 		line += ", against a limit of " + digits(use.Limit) + " an hour"
 		if use.Remaining >= 0 && now.Before(use.Reset) {

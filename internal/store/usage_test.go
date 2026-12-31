@@ -482,13 +482,17 @@ func TestUsageGroupTaskSamples(t *testing.T) {
 	}
 }
 
-// Runs and tasks go after keep, days after 3 years; rows just inside stay.
+// Runs and tasks go after keep, days after 400 days whatever keep is; rows
+// just inside stay.
 func TestDeleteOldUsageRollups(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
 	now := usageNow
-	keep := 400 * 24 * time.Hour
+	if KeepUsageDaily != 400*24*time.Hour {
+		t.Errorf("daily totals are kept %v, want 400 days", KeepUsageDaily)
+	}
+	keep := 90 * 24 * time.Hour
 	oldest, newest := now.Add(-KeepUsageDaily).AddDate(0, 0, -2), now
 	rows := UsageRollups{
 		Runs: []UsageRun{
@@ -502,7 +506,7 @@ func TestDeleteOldUsageRollups(t *testing.T) {
 		Days: []UsageDay{
 			{Day: dateOf(now.Add(-KeepUsageDaily)).AddDate(0, 0, -1), ComputedAt: now},
 			{Day: dateOf(now.Add(-KeepUsageDaily)), ComputedAt: now},
-			{Day: now.Add(-keep - 24*time.Hour), ComputedAt: now}, // older than keep, younger than 3 years
+			{Day: now.Add(-keep - 24*time.Hour), ComputedAt: now}, // older than keep, younger than 400 days
 		},
 	}
 	if err := db.ReplaceUsageRollups(ctx, "acme/app", oldest, newest, rows); err != nil {

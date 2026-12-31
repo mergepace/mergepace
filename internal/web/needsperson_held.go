@@ -29,7 +29,7 @@ import (
 const (
 	heldWhyFiles   = "Its files could change agent rules, .mergepace.yml or CI."
 	heldWhyNoPaths = "It has no Paths line."
-	heldWhyFix     = "Its Paths line can't be read, so Mergepace can't tell which files it changes. Correct the Paths line on the issue: allowing it wouldn't release it."
+	heldWhyFix     = "Mergepace can't read which files it may change. Correct the line that starts with Paths on the issue: allowing it wouldn't release it."
 )
 
 // What a person who can't allow sees instead of the button.

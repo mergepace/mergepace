@@ -18,7 +18,7 @@ func TestFindHeldFixes(t *testing.T) {
 		fix  string
 	}{
 		{dispatch.HoldBudget, "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."},
-		{dispatch.HoldHourlyLimit, "Fix or resume the connection on the Agents page."},
+		{dispatch.HoldHourlyLimit, "Nothing to do: Mergepace starts agents again within the hour."},
 		{dispatch.HeldFixMainStalled, "Fix that pull request yourself, or close it: while it is open Mergepace starts no other fixer for main. Once it is closed, a new fixer is started."},
 		{dispatch.HeldFixMainRefused, "Close that pull request, or move its change to the branch the fix-main task names: while main is broken, only that task's pull request may merge. Mergepace starts a fixer for main meanwhile."},
 		{dispatch.HeldOpenQuestion, "Answer the question on that task and remove the label: a builder is started at the next run."},
@@ -27,13 +27,13 @@ func TestFindHeldFixes(t *testing.T) {
 		{dispatch.HeldChangesAnswered, "It waits for a second review of the same commit: review the pull request yourself, or wait for a reviewer."},
 		{dispatch.HeldApprovedNoLine, "If the pull request can merge, post that line on it yourself; if not, ask for changes again."},
 		{dispatch.HeldReviewStands, "Ask whoever asked for changes on the pull request to review it again; if it still needs changes, fix it yourself."},
-		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Merging page."},
+		{dispatch.HoldWatchOnly, "Mergepace only watches here. An admin changes that on Merging, under “Who merges”."},
 		{dispatch.HoldCodeHostLimit, "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
-		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once."},
-		{dispatch.HeldMostAgents, "To allow more, an admin raises “Most agents at once” on Agents › How much."},
+		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or raise “How many at once?” under Reviewers on the Agents page."},
+		{dispatch.HeldMostAgents, "To allow more, an admin raises “Agents at once” on the Agents page."},
 		{dispatch.HoldPaused, "Wait a few minutes: agents start again once Mergepace can read the repository's settings."},
 		{dispatch.HoldMainBroken, MainBrokenFix},
-		{"", "See the dispatcher's log."},
+		{"", "Open Agents, then Connections, to see why it didn't start."},
 	} {
 		// Words that once picked another fix don't count.
 		for _, why := range []string{"something else", "Today's 5 starts are used up.", "no connection is working: each is paused"} {
@@ -136,7 +136,7 @@ func TestFindMergeConflictWords(t *testing.T) {
 }
 
 // #1517: every code the dispatcher holds work back with has its own fix:
-// none reaches "See the dispatcher's log.".
+// none reaches "Open Agents, then Connections, to see why it didn't start.".
 func TestHeldFixEveryCode(t *testing.T) {
 	for _, code := range dispatch.HoldCodes {
 		h := HeldReason{Why: "held", Since: now.Add(-time.Hour), Code: string(code)}
@@ -322,7 +322,7 @@ func TestFindMergeConflictFixerLeft(t *testing.T) {
 	if len(items) != 1 || items[0].Kind != MergeConflict {
 		t.Fatalf("items = %+v, want one merge_conflict", items)
 	}
-	want := "The builder Mergepace started 1 h 30 min ago to fix it left without a push, and Mergepace starts one for each commit. No builder will come for this head: merge main into the branch, or close the pull request so its task is handed out again."
+	want := "The builder Mergepace started 1 h 30 min ago to fix it left without a push, and Mergepace starts one for each commit. No agent will be started for this commit: merge main into the branch, or close the pull request so its task is handed out again."
 	if items[0].Fix != want {
 		t.Errorf("fix = %q, want %q", items[0].Fix, want)
 	}
@@ -479,8 +479,8 @@ func TestChecksMissingFix(t *testing.T) {
 		{"paused", PauseAll, true, "No builder is started while"},
 	}
 	for _, c := range cases {
-		if got := checksFix(c.paused, c.starting); !strings.Contains(got, c.want) || !strings.Contains(got, "report_checks") {
-			t.Errorf("%s: %q, want it to say %q and name report_checks", c.name, got, c.want)
+		if got := checksFix(c.paused, c.starting); !strings.Contains(got, c.want) || !strings.Contains(got, "a new commit") {
+			t.Errorf("%s: %q, want it to say %q and what to push", c.name, got, c.want)
 		}
 	}
 }
@@ -553,7 +553,7 @@ func TestFindHeldOrgMergeCapFix(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	checkHeldFixByUntil(t, now, map[time.Time]string{
-		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at 1 Jan 00:00 UTC. For the full pace sooner, change the organization's plan or ask whoever runs this server.",
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at 1 Jan 00:00 UTC. To go faster sooner, change the workspace's plan.",
 		{}: "Nothing to do: merges, reviews and fixes go on, and new work starts again by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server.",
 	}, dispatch.HoldOrgMergeCap)
 }

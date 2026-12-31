@@ -145,7 +145,7 @@ func (s *Server) noMergesProblem(ctx context.Context, repo string, evs []events.
 		waits = append(waits, fmt.Sprintf("%d %s", pulls, wording.Plural(pulls, "pull request", "pull requests")))
 	}
 	if st.Claims > 0 {
-		waits = append(waits, fmt.Sprintf("%d claimed %s", st.Claims, wording.Plural(st.Claims, "task", "tasks")))
+		waits = append(waits, wording.Count(st.Claims, "task an agent is working on", "tasks agents are working on"))
 	}
 	if len(waits) == 0 {
 		return alertProblem{}, false

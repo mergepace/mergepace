@@ -68,8 +68,8 @@ func TestReportSlowestPullRequests(t *testing.T) {
 	body := statsReport(t, f, true, 7)
 	_, body, _ = strings.Cut(body, "Slowest pull requests")
 	inBodyOrder(t, "Slowest pull requests"+body, "Slowest pull requests", ">#12</a>", "2 h", "Waiting for the reviewer agent 2 h",
-		">#10</a>", "builder-a", "Agent working 30 min · Waiting for the reviewer agent 30 min",
-		">#14</a>", "Approved, waiting to be merged 30 min", ">#30</a>", "Every pull request's parts are in the download.")
+		">#10</a>", "builder-a", "Writing 30 min · Waiting for the reviewer agent 30 min",
+		">#14</a>", "Waiting to merge 30 min", ">#30</a>")
 	if strings.Contains(body, ">#16</a>") || strings.Contains(body, ">#31</a>") {
 		t.Errorf("a pull request without time or an open one is listed:\n%s", body)
 	}
@@ -120,7 +120,7 @@ func TestReportStatsStates(t *testing.T) {
 		t.Parallel()
 		body := statsReport(t, newFakeStats(), true, 7)
 		for _, want := range []string{"Not enough yet: suggestions need at least 5 pull requests from agents in a repository. So far: 0.",
-			"Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent; until then, the numbers above come from GitHub's history.",
+			"Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent.",
 			"Counting starts now: runs that did nothing, tasks given back, pull requests redone and merges that broke main show here from tomorrow."} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
@@ -138,7 +138,7 @@ func TestReportStatsStates(t *testing.T) {
 		body := statsReport(t, f, true, 7)
 		for _, want := range []string{"Counting since Thu 12 Nov, so the 7 days show only 2. Only 3 pull requests from agents so far; the numbers get more useful with more.",
 			"Not enough yet: suggestions need at least 5 pull requests from agents in a repository. So far: 3.",
-			"Waiting in all: 10 min.", "Approved, waiting to be merged"} {
+			"Waiting in all: 10 min.", "Waiting to merge"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
 			}
@@ -340,7 +340,7 @@ func TestWastedMeansOneThing(t *testing.T) {
 
 	share := map[string]string{"Today": week.Tiles[3].Num + " " + week.Tiles[3].Hint, "the digest": digestWeek.Numbers[3].This}
 	for page, got := range share {
-		if !strings.Contains(got, "33%") || !strings.Contains(got, "6 of 18 runs did nothing") {
+		if !strings.Contains(got, "33%") || !strings.Contains(got, "6 of 18 runs") {
 			t.Errorf("%s says %q", page, got)
 		}
 	}

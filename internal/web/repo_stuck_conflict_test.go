@@ -406,7 +406,7 @@ func TestStuckConflictFixerLeft(t *testing.T) {
 		t.Fatalf("fixer left: %+v (listed %v)", p, ok)
 	}
 	items := stuck.Find(stuck.Facts{Now: dispatchNow, Repo: "acme/app", PRs: []stuck.PR{p}, MainTests: stuck.TestsPassing, Starting: true})
-	if len(items) == 0 || !strings.Contains(items[0].Fix, "No builder will come for this head: merge main into the branch, or close the pull request so its task is handed out again.") {
+	if len(items) == 0 || !strings.Contains(items[0].Fix, "No agent will be started for this commit: merge main into the branch, or close the pull request so its task is handed out again.") {
 		t.Fatalf("items %+v", items)
 	}
 	// The builder still holds the pull request's branch as its claim: it

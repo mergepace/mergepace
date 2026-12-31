@@ -484,7 +484,7 @@ func TestFirstFoldNeedsAdmin(t *testing.T) {
 func TestTaskBranchPassesOverLeftBranches(t *testing.T) {
 	t.Parallel()
 	granted := time.Date(2026, 11, 24, 21, 0, 0, 0, time.UTC)
-	const b = "fix/4220-a-builder-s-push-is-refused-when-an"
+	const b = "fix/4220-a-builder-s-push"
 	res := route.Result{Status: route.Assigned, Task: &route.Task{Ref: "#4220", Title: "Bug: a builder's push is refused when an earlier run left the task's branch without a pull request", Paths: []string{"a.go"}},
 		Lease: &lease.Lease{ID: "l1", Granted: granted}}
 	pushes := &fakeBranchPushes{}

@@ -150,7 +150,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 			green = eventTextAt(e, now)
 		}
 	}
-	if green != "Tests pass on main again. Tasks are handed out again." {
+	if green != "Tests pass on main again. Merging starts again." {
 		t.Errorf("main_green: %q", green)
 	}
 }
@@ -199,7 +199,7 @@ func TestOverviewThisWeek(t *testing.T) {
 	if got[0].Num != "0.6 a day" || got[1].Num != "Too few yet (4)" || got[4].Num != "Too few yet (4)" {
 		t.Errorf("with data: %+v", got)
 	}
-	if got[5].Label != "Biggest wait" || !strings.HasSuffix(got[4].Href, "#mainred") {
+	if got[5].Label != "Biggest wait, finished changes" || !strings.HasSuffix(got[4].Href, "#mainred") {
 		t.Errorf("tiles %+v", got)
 	}
 
@@ -217,7 +217,7 @@ func TestOverviewPageHasWhatHappenedAndThisWeek(t *testing.T) {
 	srv, app, _, c := signedInMergeSite(t)
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 5, At: time.Now()})
 	_, page := get(t, c, srv.URL+"/r/acme/app/today?show=merged")
-	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">This week</h2>", "Full report</strong>",
+	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">Last 7 days</h2>", "Full report</strong>",
 		`aria-current="true">✓ Merged`, `">Problems`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -255,7 +255,7 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 	if n := strings.Count(page, "<h2"); n > 7 {
 		t.Errorf("%d blocks on the Overview, want at most 7", n)
 	}
-	for _, gone := range []string{"Last 7 days", "Last 3 days", `report/part`, `class="tiles" aria-label="Now"`, `aria-label="Summary"`} {
+	for _, gone := range []string{"Last 3 days", `report/part`, `class="tiles" aria-label="Now"`, `aria-label="Summary"`} {
 		if strings.Contains(page+live, gone) {
 			t.Errorf("the Overview still has %q", gone)
 		}

@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -62,4 +63,31 @@ type Box struct {
 	To, Text string
 	// Pick opens the picker.
 	Pick *ui.Action
+}
+
+// Open is where the box's text goes on: the panel's id and the fields it is
+// opened with (the text, and as). as is what the person said a sentence is
+// (AsRule or AsDecides), or empty. repo is the repository the box is in, empty
+// at a workspace; decisions says whether there is a panel for a decision. A
+// file named without a repository, with none to put it in, is words.
+func Open(text, as, repo string, decisions bool) (string, url.Values) {
+	text = strings.TrimSpace(text)
+	id := "addrule"
+	switch meant := Guess(text); {
+	case as == AsDecides && decisions:
+		id = "dec"
+	case as == AsRule || as == AsDecides:
+		as = AsRule
+	case meant.Kind == MeantPage:
+		id, text, as = AddressID, meant.Address, "web"
+	case meant.Kind == MeantFile && (repo != "" || InRepo(meant.Address, "x") == meant.Address):
+		id, text, as = AddressID, InRepo(meant.Address, repo), "git"
+	default:
+		as = ""
+	}
+	q := url.Values{TextField: {text}}
+	if as != "" {
+		q.Set(AsField, as)
+	}
+	return id, q
 }

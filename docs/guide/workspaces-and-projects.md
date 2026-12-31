@@ -42,8 +42,9 @@ repository. You see only the repositories you can open on their code host.
 group**) below the repositories, for those who may.
 
 At its top are these tabs: **Home**, **Defaults** (what every repository
-starts with), **People** and **Workspace**. A workspace with fewer than two repositories
-shows no **Defaults** tab.
+starts with), **Knowledge** (what agents know in every repository), **People**
+and **Workspace**. A workspace with fewer than two repositories shows no
+**Defaults** or **Knowledge** tab.
 
 The repository's name in the header (**Switch**, on pages about no repository)
 lists the same workspaces and repositories from every page, the workspace you
@@ -257,7 +258,7 @@ rules for a workspace](how-to/set-rules-for-a-workspace.md) and
 
 ## Decisions
 
-**Decisions**, under **House rules for everyone** on the **Defaults** page
+**Decisions**, under **House rules for everyone** on the **Knowledge** page
 (`/w/<workspace>/decisions`), lists the
 decisions people recorded for the workspace's repositories, newest first,
 with the repository and the issue each one answers. It only lists: press a

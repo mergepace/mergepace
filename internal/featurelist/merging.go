@@ -6,10 +6,10 @@ import "github.com/mergepace/mergepace/internal/levels"
 var who = []Choice{{"people:1", "A person", ""}, {"reviewer:2", "2 reviewer agents", ""}, {"reviewer:1", "1 reviewer agent", ""}}
 
 var mergingFeatures = []Feature{
-	{ID: "level", Name: "How careful", Line: "Who reads a change before it joins main.", Page: Merging, Section: "Your choices",
+	{ID: "level", Name: "How careful", Line: "Who reads a change before it is merged.", Page: Merging, Section: "Your choices",
 		Words:    w("every change myself check review safer without tests prevent careful balanced fast solo owner merge rules levels strict safe preset cautious trust relaxed quality control loose tight risk reviews reviewed"),
 		Settings: one(levels.Merge),
-		Asks:     []Ask{pick("merge", "Pick one", "people_approve=Only people approve=A person approves every change. | only_docs=Careful=A reviewer reads every change, except docs. | small_changes=Balanced=Big or risky changes get a reviewer. | tests_pass=Fast=Green tests are enough, except for risky files.")}},
+		Asks:     []Ask{pick("merge", "Pick one", "people_approve=Only people approve=A person approves every change. | only_docs=Careful=A reviewer agent reads every change, except small document changes. Risky files need a person. | small_changes=Balanced=Small changes merge once tests pass. A reviewer agent reads bigger ones. Risky files need a person. | tests_pass=Fast=Changes merge once tests pass. Risky files need a person.")}},
 	{ID: "who", Name: "Who merges", Line: "Once these rules are met.", Page: Merging, Section: "Your choices",
 		Words:    w("myself approve allowed everything watch only mode people merge automatic turn merging off by hand what mergepace does human person manual automatically button permission press"),
 		Settings: one(levels.Mode), Routes: r("mode", "settings"),
@@ -109,7 +109,7 @@ var reportFeatures = []Feature{
 		Words: w("main green red broken health reliability stable uptime")},
 	{ID: "rp4", Name: "What each agent did", Line: "How much each one merged.", Page: Report, Section: "What happened",
 		Words: w("agents table who did what performance activity history work last night person")},
-	{ID: "rp5", Name: "Tokens", Line: "What was used, and what was wasted.", Page: Report, Section: "What happened",
+	{ID: "rp5", Name: "Tokens", Line: "What was used, and how many runs did nothing.", Page: Report, Section: "What happened",
 		Words: w("usage tokens cost wasted runs month spent consumption statistics"), Routes: r("team/lighter/dismiss", "usage-suggestions/{id}/apply", "usage-suggestions/{id}/skip", "usage/{id}/ignore")},
 	{ID: "rp6", Name: "What Mergepace learned", Line: "What it tries now, and what it kept.", Page: Report, Section: "What could be better",
 		Words: w("learning experiment suggestions improve learned smarter tries"), Routes: r("report/learn/stop", "report/learn/undo", "report/undo", "proposals/{id}/try")},

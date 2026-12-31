@@ -112,7 +112,7 @@ func TestMergeFlowLines(t *testing.T) {
 	for _, l := range lines {
 		keys[l.Key] = l
 	}
-	if l := keys[MoreReadyToMerged]; l.Value != "median 10 min, slowest 10% 10 min" || l.Of != "before: not known" {
+	if l := keys[MoreReadyToMerged]; l.Value != "median 10 min, 1 in 10 took over 10 min" || l.Of != "before: not known" {
 		t.Errorf("ready line %+v", l)
 	}
 	if l := keys[MoreRunsPerMerged]; l.Value != "1.0" {

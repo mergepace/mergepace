@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -389,6 +390,9 @@ type waitingLine struct {
 	// Action is the link's text: it names where it goes ("See what
 	// failed"). Empty reads "See details".
 	Action string
+	// FYI: nobody has to do anything (a limit that clears by itself, a
+	// change Mergepace already made), so it isn't counted.
+	FYI bool
 }
 
 // waitingLines is repo's Waiting-for-you list as the status issue shows
@@ -432,7 +436,10 @@ func (s *Server) waitingLines(ctx context.Context, repo string) (lines []waiting
 		}
 		lines = append(lines, waitingLine{Text: name + " " + heldWaits(h) + ".", Link: page})
 	}
-	lines = append(lines, s.appliedWaiting(ctx, repo, s.Now())...)
+	for _, l := range s.appliedWaiting(ctx, repo, s.Now()) {
+		l.FYI = true
+		lines = append(lines, l)
+	}
 	setup := s.mergepaceLink(setupAt(repo))
 	idStop := s.setupIDStop(ctx, repo) != nil
 	off := s.putOff(ctx, repo)
@@ -483,7 +490,7 @@ func stallLines(items []stuck.Item, now time.Time, page string) []waitingLine {
 		case stuck.CINotStarted:
 			out = append(out, waitingLine{Text: "Tests aren't starting on pull requests.", Link: page, Action: "See why"})
 		case stuck.StartBlocked:
-			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Agents"})
+			out = append(out, waitingLine{Text: "Some work can't start: no working connection fits it.", Link: page, Action: "See why"})
 		case stuck.MergeFailed:
 			ref := strings.TrimPrefix(it.Ref, "PR ")
 			if !strings.HasPrefix(ref, "#") {
@@ -503,10 +510,10 @@ var limitLineText = []struct {
 	code dispatch.HoldCode
 	text string
 }{
-	{dispatch.HoldBudget, "All agent starts of the day are used, so no agent starts. To allow more, raise “Agent starts a day”."},
-	{dispatch.HeldBudgetNear, "Most of the agent starts of the day are used."},
-	{dispatch.HeldMostAgents, "Work is waiting for a free agent: as many are working as “Most agents at once” allows."},
-	{dispatch.HoldReviewParallel, "Work is waiting for a free reviewer: as many are working as “Reviewers at once” allows."},
+	{dispatch.HoldBudget, "All agent starts of the last 24 hours are used, so no agent starts. To allow more, raise “Agent starts a day”."},
+	{dispatch.HeldBudgetNear, "Most agent starts of the last 24 hours are used."},
+	{dispatch.HeldMostAgents, "Work is waiting for a free agent: as many are working as “Agents at once” allows."},
+	{dispatch.HoldReviewParallel, "Work is waiting for a free reviewer: as many are working as “How many at once?” under Reviewers allows."},
 	{dispatch.HoldHourlyLimit, "Work is waiting: the connections are near their hourly limit."},
 	{dispatch.HoldCodeHostLimit, "Work is waiting for " + hostName + "'s request limit to reset."},
 }
@@ -521,7 +528,7 @@ func limitLines(holds []limitHold, page string) []waitingLine {
 	var out []waitingLine
 	for _, l := range limitLineText {
 		if slices.ContainsFunc(holds, func(h limitHold) bool { return h.Code == l.code }) {
-			out = append(out, waitingLine{Text: l.text, Link: page, Action: "See why"})
+			out = append(out, waitingLine{Text: l.text, Link: page, Action: "See why", FYI: true})
 		}
 	}
 	return out
@@ -547,17 +554,19 @@ func statusIssueBody(lines []waitingLine, overview string) string {
 	if len(lines) == 0 {
 		b.WriteString("**Nothing needs a person now.** Mergepace reopens this issue when something does.\n")
 	} else {
-		b.WriteString("**" + wording.Count(len(lines), "thing needs", "things need") + " a person.** Mergepace updates this list and closes the issue when nothing is left.\n\n")
-		for _, l := range lines {
-			b.WriteString("- " + l.Text)
-			if l.Link != "" {
-				action := l.Action
-				if action == "" {
-					action = "See details"
-				}
-				b.WriteString(" [" + action + "](" + l.Link + ")")
+		fyi := slices.DeleteFunc(slices.Clone(lines), func(l waitingLine) bool { return !l.FYI })
+		first := "Nothing needs a person now."
+		if n := len(lines) - len(fyi); n > 0 {
+			first = wording.Count(n, "thing needs", "things need") + " a person."
+		}
+		b.WriteString("**" + first + "** Mergepace updates this list and closes the issue when nothing is left.\n\n")
+		writeWaiting(&b, slices.DeleteFunc(slices.Clone(lines), func(l waitingLine) bool { return l.FYI }))
+		if len(fyi) > 0 {
+			if len(fyi) < len(lines) {
+				b.WriteString("\n")
 			}
-			b.WriteString("\n")
+			b.WriteString("**For your information.** You don't have to do anything about these.\n\n")
+			writeWaiting(&b, fyi)
 		}
 	}
 	if overview != "" {
@@ -565,6 +574,17 @@ func statusIssueBody(lines []waitingLine, overview string) string {
 	}
 	b.WriteString("\n<details><summary>For engineers</summary>\n\nTo stop these updates, remove `alerts` from `.mergepace.yml`.\n\n</details>\n")
 	return b.String()
+}
+
+// writeWaiting writes lines as a list, each with its link.
+func writeWaiting(b *strings.Builder, lines []waitingLine) {
+	for _, l := range lines {
+		b.WriteString("- " + l.Text)
+		if l.Link != "" {
+			b.WriteString(" [" + cmp.Or(l.Action, "See details") + "](" + l.Link + ")")
+		}
+		b.WriteString("\n")
+	}
 }
 
 // sameBody compares two issue bodies as the code host keeps them.
@@ -628,6 +648,9 @@ func (s *Server) putStatusIssue(ctx context.Context, repo string, lines []waitin
 		}
 	}
 	owner, name, _ := strings.Cut(repo, "/")
+	if !slices.ContainsFunc(lines, func(l waitingLine) bool { return !l.FYI }) {
+		lines = nil // only things to know: they don't open the issue or keep it open
+	}
 	body := statusIssueBody(lines, s.mergepaceLink(repoPath(repo)))
 	num, open, old, err := s.StatusIssues.FindIssue(ctx, owner, name, StatusIssueTitle)
 	if err != nil {

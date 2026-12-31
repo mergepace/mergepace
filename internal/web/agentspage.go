@@ -205,11 +205,12 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 	// connection that starts it, and an agent seen before does nothing for it.
 	// Builders and reviewers also come by themselves.
 	v.Facts.Ready = agentspage.ReadyOf(v.Launchers, v.Facts.Read && s.Launch.Store != nil)
-	v.Facts.Working, v.Facts.Has = map[launcher.Role]int{}, map[launcher.Role]bool{}
+	v.Facts.Working, v.Facts.NoNews, v.Facts.Has = map[launcher.Role]int{}, map[launcher.Role]int{}, map[launcher.Role]bool{}
 	v.Facts.Starts, v.Facts.Waits = map[launcher.Role]bool{}, map[launcher.Role]bool{}
 	for _, l := range v.Launchers {
-		if l.Kind != launcher.KindWorker {
-			v.Facts.Connected++
+		v.Facts.Connected++
+		if l.Paused {
+			v.Facts.Paused++
 		}
 		for _, role := range l.Serves() {
 			if agentspage.Starts(l, role) {
@@ -228,8 +229,11 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 			if role == launcher.RoleBuilder || role == launcher.RoleReviewer {
 				v.Facts.Has[role] = v.Facts.Has[role] || !a.Paused
 			}
-			if a.Status == statusWorking {
+			switch a.Status {
+			case statusWorking:
 				v.Facts.Working[role] += max(1, a.Runs)
+			case statusNoNews:
+				v.Facts.NoNews[role] += max(1, a.Runs)
 			}
 		}
 	}

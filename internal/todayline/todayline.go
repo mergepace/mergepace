@@ -195,7 +195,7 @@ func workRow(w Work, now time.Time) ui.LineRow {
 	case w.NeedsYou:
 		r.State, r.Words = ui.StateStop, needsYou
 	case w.Quiet:
-		r.State, r.Words = ui.StateHold, "Quiet"
+		r.State, r.Words = ui.StateHold, "No news"
 	case w.Starting:
 		r.Words = "Starting"
 	default:
@@ -260,4 +260,16 @@ func PlainTitle(title string) string {
 		return title
 	}
 	return rest
+}
+
+// MainUnknown says why nobody can say whether main's tests pass: its runs
+// couldn't be read, or there is none yet. "" when it can be said.
+func MainUnknown(unread, untested bool) string {
+	switch {
+	case unread:
+		return "Can't tell right now if tests pass on main"
+	case untested:
+		return "No tests have run on main yet"
+	}
+	return ""
 }

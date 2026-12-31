@@ -116,7 +116,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 			// page, which shows it (#1883).
 			// The reason is on the page this links to: a notification
 			// is one short sentence.
-			d.Text = fit("The "+launcherRoles(which)+" stopped starting in "+e.Repo+".", d.Text)
+			d.Text = fit("Mergepace can't start the "+launcherRoles(which)+" in "+e.Repo+".", d.Text)
 		}
 		if d.Link != "" {
 			d.Link += "/agents"
@@ -130,7 +130,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		which, _ := launcherOf(e.Detail)
 		d.Text = "Agents start again in " + e.Repo + "."
 		if which != "" {
-			d.Text = fit("The "+launcherRoles(which)+" starts again in "+e.Repo+".", d.Text)
+			d.Text = fit("The "+launcherRoles(which)+" works again in "+e.Repo+".", d.Text)
 		}
 		if d.Link != "" {
 			d.Link += "/agents"
@@ -158,7 +158,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		// An alert for writers, linking to the pull request: people merge
 		// in this mode, so an agent merging is news to all of them.
 		d.To, d.Kind, d.Link = Writers, KindAgentMerged, l.pr(e.Repo, e.PR)
-		d.Text = fmt.Sprintf("An agent merged %s in %s, where people merge.", ref, e.Repo)
+		d.Text = fmt.Sprintf("An agent merged %s in %s, but only people should merge there.", ref, e.Repo)
 		d.Key = fmt.Sprintf("%s:%d", KindAgentMerged, e.PR)
 	case events.AutoReverted:
 		revert, err := strconv.Atoi(e.Detail)
@@ -274,7 +274,7 @@ func FromStuck(repo string, it Stuck, l Links) (Draft, bool) {
 	case it.NoRunner:
 		// Not the code: nothing was tested, and no builder comes.
 		d.Kind = KindCINotRun
-		d.Text = fmt.Sprintf("Tests didn't run on #%d in %s: no machine was free.", pr, repo)
+		d.Text = fmt.Sprintf("Tests didn't run on #%d in %s: no machine picked them up.", pr, repo)
 		d.Key = fmt.Sprintf("%s:%d:%d", KindCINotRun, pr, it.Since.Unix())
 		return d, true
 	case it.OtherApp != "":
@@ -536,7 +536,7 @@ func FromHeldNotice(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 			d.Text = fit(d.Text+" More from "+resetOn(h.Resets)+".", d.Text)
 		}
 	case KindLimitHeld:
-		d.Text = fmt.Sprintf("Work in %s has waited %s for a free agent or limit.", repo, waited(now.Sub(h.Since)))
+		d.Text = fmt.Sprintf("Work in %s has waited %s because a limit is reached.", repo, waited(now.Sub(h.Since)))
 		if h.Code == heldCodeHostLimit && h.Resets.After(now) {
 			limit := "an API limit"
 			if h.Host != "" {

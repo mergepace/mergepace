@@ -89,14 +89,14 @@ func TestAgentsLauncherLastStart(t *testing.T) {
 		order = append(order, a.Name)
 	}
 	if got, want := strings.Join(order, ","), "octo/builder,octo/worker,l-quiet,l-conn"; got != want {
-		t.Errorf("sorted %s, want %s (a launcher's Quiet with Connected)", got, want)
+		t.Errorf("sorted %s, want %s (a launcher's Idle with Connected)", got, want)
 	}
 
 	// The page shows it, in the viewer's local time.
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
 	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
-	if !strings.Contains(body, `<span class="ui-pill idle">Quiet</span>`) || !strings.Contains(body, "Last start <time datetime=\""+old.Format(time.RFC3339)) {
-		t.Errorf("page lacks l-old's neutral Quiet row with its last start in local time")
+	if !strings.Contains(body, `<span class="ui-pill idle">Idle</span>`) || !strings.Contains(body, "Last start <time datetime=\""+old.Format(time.RFC3339)) {
+		t.Errorf("page lacks l-old's neutral Idle row with its last start in local time")
 	}
 
 	// A store that reads only the recent window still counts a start

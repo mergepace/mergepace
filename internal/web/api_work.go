@@ -298,6 +298,8 @@ func silentEndComment(words string, review, strong bool) string {
 		m.Next = "Mergepace starts another strong agent. If two stop this way, a person has to look."
 	case review:
 		m.Next = "Mergepace starts a stronger agent. If that one stops too, a person has to look."
+	default:
+		m.Next = "If no new commit follows, a person has to look at the failing test."
 	}
 	return message.Comment(m).Body
 }

@@ -130,7 +130,7 @@ func EndedPulls(evs []events.Event) map[int]time.Time {
 
 // How a settings_looser notice goes on after the name of who made it.
 const (
-	looserNamed = " made this looser in "
+	looserNamed = " made a rule less strict in "
 	looserShort = " loosened a setting in " // when the change doesn't fit
 )
 

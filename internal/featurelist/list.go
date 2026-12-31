@@ -37,6 +37,11 @@ const (
 	Cases     Page = "Cases"
 )
 
+// WorkspaceKnowledge is a workspace's Knowledge page: the tab says
+// "Knowledge", as a repository's does, and its rows are what every
+// repository of the workspace gets.
+const WorkspaceKnowledge Page = "Knowledge for everyone"
+
 // Feature is one feature: a row on its page that opens a side panel.
 type Feature struct {
 	ID, Name, Line string

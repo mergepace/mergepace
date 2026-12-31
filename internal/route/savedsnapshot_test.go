@@ -534,7 +534,7 @@ func TestSavedSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("run after saving:\n got %+v\nwant %+v", got, run)
 	}
 	snap := &snapshot{branch: "main", open: []codehost.Change{p}, failing: []codehost.Run{run}, lost: []codehost.Run{run},
-		merged: []mergedCloses{{pr: 4, closes: []int{5}, at: now}}, greenAt: now, redFrom: now.Add(time.Minute), mainKnown: true, mainFixRunning: true}
+		merged: []mergedCloses{{pr: 4, closes: []int{5}, at: now}}, greenAt: now, redFrom: now.Add(time.Minute), mainKnown: true, mainUntested: true, mainFixRunning: true}
 	snap.signals.MainRed, snap.signals.CIQueue, snap.signals.MergeHours = true, 4, 1.5
 	for part := range nParts {
 		data, err := encodePart(snap, part)
@@ -551,9 +551,47 @@ func TestSavedSnapshotRoundTrip(t *testing.T) {
 		if part == partRecent && (len(s.Merged) != 1 || !s.Merged[0].At.Equal(now)) {
 			t.Fatalf("recent part: %+v, want the merge time kept", s.Merged)
 		}
+		if part == partMain && (s.Main == nil || !s.Main.Known || !s.Main.Untested) {
+			t.Fatalf("main part: %+v, want that no tests have run kept", s.Main)
+		}
 		if part == partPulls && (len(s.Pulls) != 1 || !reflect.DeepEqual(s.Pulls[0].pull(), p)) {
 			t.Fatalf("pulls part: %+v", s.Pulls)
 		}
+	}
+}
+
+// The board says when no test has run on main and when its runs couldn't be
+// read, and a new copy that starts from the saved parts says the same (#1646).
+func TestStatusSaysWhenMainIsNotKnown(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	clock := now
+	st := &memSnapshots{}
+	untested := savedFake()
+	untested.runs = nil
+	host := &countHost{fake: untested}
+	a := savedRouter(t, host, st, &clock, &mu)
+	first := freshStatus(t, a)
+	if err := a.FlushSaved(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	host.reads()
+	again := freshStatus(t, savedRouter(t, host, st, &clock, &mu))
+	if n := host.reads(); n[4] != 0 {
+		t.Fatalf("the new copy read main's runs %d times, want the saved part", n[4])
+	}
+	for name, got := range map[string]Status{"read": first, "from the saved part": again} {
+		if !got.MainUntested || got.MainUnread || got.MainRed {
+			t.Errorf("no runs on main, %s: untested %v, unread %v, red %v", name, got.MainUntested, got.MainUnread, got.MainRed)
+		}
+	}
+	if got := freshStatus(t, newRouter(t, savedFake())); got.MainUntested || got.MainUnread {
+		t.Errorf("main has runs: untested %v, unread %v", got.MainUntested, got.MainUnread)
+	}
+	unread := newRouter(t, baseFake())
+	unread.Src = &runsFailFirst{fake: baseFake()}
+	if got := freshStatus(t, unread); !got.MainUnread || got.MainUntested {
+		t.Errorf("main's runs can't be read: unread %v, untested %v", got.MainUnread, got.MainUntested)
 	}
 }
 
