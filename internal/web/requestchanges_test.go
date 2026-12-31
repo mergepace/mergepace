@@ -252,40 +252,19 @@ func TestRequestChangesRefusals(t *testing.T) {
 	}
 }
 
-// asksBackend is a database every server copy shares, for approvals and
-// change requests; failing makes the requests unreadable.
+// asksBackend is a database every server copy shares, for approvals
+// (carryBackend's) and change requests; failing makes the requests
+// unreadable.
 type asksBackend struct {
-	mu      sync.Mutex
-	list    []approvals.Approval
+	carryBackend
+	amu     sync.Mutex
 	asks    []approvals.ChangeRequest
 	failing bool
 }
 
-func (b *asksBackend) Add(_ context.Context, a approvals.Approval) (approvals.Approval, bool, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	act, _, earlier, clash := approvals.Decide(b.list, a)
-	if act != approvals.Skip {
-		b.list = append(b.list, a)
-	}
-	return earlier, clash, nil
-}
-
-func (b *asksBackend) For(_ context.Context, repo string, pr int, sha string) ([]approvals.Approval, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	var out []approvals.Approval
-	for _, a := range b.list {
-		if strings.EqualFold(a.Repo, repo) && a.PR == pr && a.SHA == sha {
-			out = append(out, a)
-		}
-	}
-	return out, nil
-}
-
 func (b *asksBackend) AddChangeRequest(_ context.Context, r approvals.ChangeRequest) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.amu.Lock()
+	defer b.amu.Unlock()
 	if b.failing {
 		return errors.New("down")
 	}
@@ -294,8 +273,8 @@ func (b *asksBackend) AddChangeRequest(_ context.Context, r approvals.ChangeRequ
 }
 
 func (b *asksBackend) ChangeRequests(_ context.Context, repo string, pr int) ([]approvals.ChangeRequest, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.amu.Lock()
+	defer b.amu.Unlock()
 	if b.failing {
 		return nil, errors.New("down")
 	}
@@ -309,8 +288,8 @@ func (b *asksBackend) ChangeRequests(_ context.Context, repo string, pr int) ([]
 }
 
 func (b *asksBackend) ChangeRequestByID(_ context.Context, repo, id string) (approvals.ChangeRequest, bool, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.amu.Lock()
+	defer b.amu.Unlock()
 	for _, r := range b.asks {
 		if r.ID == id && strings.EqualFold(r.Repo, repo) {
 			return r, true, nil
@@ -346,9 +325,9 @@ func TestKindRequestSaved(t *testing.T) {
 	if out := can(42); out["allowed"] != false || !strings.Contains(out["why"].(string), "The Database reviewer asked for changes") {
 		t.Fatalf("after a restart: %v", out)
 	}
-	db.mu.Lock()
+	db.amu.Lock()
 	db.asks, db.failing = nil, true
-	db.mu.Unlock()
+	db.amu.Unlock()
 	if err := keys.approve("s-00000000e1"); err != nil {
 		t.Fatal(err)
 	}
