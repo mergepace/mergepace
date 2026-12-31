@@ -641,6 +641,8 @@ var orgDeleteStages = []orgDeleteStage{
 	// repository in lower case (#1235).
 	{table: "approval_kind_moves", key: "repo"},
 	{table: "approval_kind_versions", key: "repo"},
+	// Kinds' change requests, by the repository in lower case (#1514).
+	{table: "change_requests", key: "repo"},
 	{table: "agents_seen", key: "repo"},
 	{table: "dispatch_holds", key: "repo"},
 	{table: "found_entries", key: "repo"},

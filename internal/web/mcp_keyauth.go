@@ -208,6 +208,7 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 		"add_files":        postNoRepo("/api/v1/add-files", s.apiAddFiles),
 		"can_merge":        post("/api/v1/can-merge", s.apiCanMerge),
 		"approve_pr":       post("/api/v1/approve", s.apiApprove),
+		"request_changes":  post("/api/v1/request-changes", s.apiRequestChanges),
 		"report_checks":    post("/api/v1/checks", s.apiChecks),
 		"report_usage":     post("/api/v1/usage", s.apiUsage),
 		"pause_everything": post("/api/v1/pause", s.apiPause),

@@ -263,6 +263,10 @@ type prWho struct {
 	kinds     []reviewkinds.Kind
 	kindsErr  error
 	kindLines []approvals.KindLine
+	// kindAsks are the kinds' requests for changes the check shows
+	// (#1514): each needed kind's that holds the head, and each advice
+	// only kind's newest on the head.
+	kindAsks []approvals.ChangeRequest
 	// said: the pull request checklist's lines its description clears
 	// with a fixed "none" line (prchecks.SaidIn), read from the
 	// description the decision already read: nothing else in it is read.
@@ -1182,7 +1186,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// checks (its key, its account's write access, its claims, who built
 	// it, its base). A person's approval on the code host counts for each.
 	if who.kindsErr == nil && len(who.kinds) > 0 {
-		who.kindLines = s.kindLinesOn(ctx, repo, number, pr.Base.Ref, pr.Head.SHA, who.kinds, f, built, writer, onBase)
+		who.kindLines, who.kindAsks = s.kindLinesOn(ctx, repo, number, pr.Base.Ref, pr.Head.SHA, who.kinds, f, built, writer, onBase)
 	}
 
 	// The stats (ChangesAsked) come last, under their own short deadline: a
@@ -1528,6 +1532,7 @@ type mergeAnswer struct {
 	// it but a needed kind hasn't approved (or the kinds can't be read:
 	// kindsUnread), so it isn't allowed (kindsHold). Never sent.
 	kindLines   []approvals.KindLine
+	kindAsks    []approvals.ChangeRequest
 	kindsHeld   bool
 	kindsUnread bool
 	// rulesWait: a rule the reviewer checks (Block merge or Send back) has
@@ -1711,26 +1716,57 @@ const peopleKey = "\x00people"
 // write access and base checks), or one on an earlier commit that stays on
 // base (kindStays, #1235) does, or by a person when a person's approval
 // on the code host counts (f.Approvals). One that can't be checked just now
-// waits (fail closed).
+// waits (fail closed). A needed kind's saved request for changes
+// (request_changes, #1514) holds it unless an approval of that kind given
+// after it counts, or a person approved; while the requests can't be read,
+// every needed kind waits. shown are the requests the check lists: those
+// that hold, and each advice only kind's newest on the head.
 func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
-	writer func(string) (bool, error), onBase func(approvals.Approval) bool) []approvals.KindLine {
+	writer func(string) (bool, error), onBase func(approvals.Approval) bool) (_ []approvals.KindLine, shown []approvals.ChangeRequest) {
 	whole := !f.Partial
 	var called []approvals.NeededKind
+	var advice []string
 	byName := map[string]reviewkinds.Kind{}
 	for _, k := range reviewkinds.Called(kinds, reviewkinds.Changes{Files: f.Files, Labels: f.Labels, Whole: whole}) {
-		if k.Needed() {
+		switch {
+		case k.Needed():
 			called = append(called, approvals.NeededKind{Name: k.Name, Files: k.Files})
 			byName[k.Name] = k
+		case !k.NoReview:
+			advice = append(advice, k.Name)
+		}
+	}
+	if len(called)+len(advice) == 0 {
+		return nil, nil
+	}
+	// The kinds' change requests on the pull request (#1514), read once
+	// from what was saved: while they can't be read, no needed kind's
+	// approval counts (fail closed).
+	asks, askErr := s.Approvals.Requests(ctx, repo, pr)
+	if askErr != nil {
+		s.Log.Warn("couldn't read the kinds' change requests; the kinds hold the pull request", "repo", repo, "pr", pr, "err", askErr)
+	}
+	// An advice only kind's newest request on the head shows; it holds
+	// nothing.
+	for _, k := range advice {
+		if r, ok := approvals.NewestAsk(asks, k); ok && r.SHA == sha {
+			shown = append(shown, r)
 		}
 	}
 	if len(called) == 0 {
-		return nil
+		return nil, shown
 	}
-	return approvals.KindLines(called, f.Files, whole, f.Approvals > 0, func(kind string) (bool, string) {
+	approvedAt := map[string]time.Time{} // by kind: its newest approval that counts
+	kindApproved := func(kind string) (bool, string) {
 		counts := func(at string, ok func(approvals.Approval) bool) (approved bool) {
 			s.mergepaceApprovalsWhy(ctx, repo, pr, at, carryFrom{kind: kind}, built, writer, onBase, func(a approvals.Approval) bool {
-				approved = approved || ok(a)
-				return approved
+				if ok(a) {
+					approved = true
+					if a.At.After(approvedAt[kind]) {
+						approvedAt[kind] = a.At
+					}
+				}
+				return false // every one, for the newest time
 			}, nil)
 			return approved
 		}
@@ -1739,7 +1775,38 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 		}
 		at := s.kindStays(ctx, repo, pr, base, sha, byName[kind], counts)
 		return at != "", at
+	}
+	type kindVerdict struct {
+		ok bool
+		at string
+	}
+	// Each kind's approvals are read once; while the requests can't be
+	// read, none counts, so the kind waits.
+	memo := map[string]kindVerdict{}
+	verdict := func(kind string) (bool, string) {
+		if v, done := memo[kind]; done {
+			return v.ok, v.at
+		}
+		v := kindVerdict{}
+		if askErr == nil {
+			v.ok, v.at = kindApproved(kind)
+		}
+		memo[kind] = v
+		return v.ok, v.at
+	}
+	lines := approvals.KindLinesAsked(called, f.Files, whole, f.Approvals > 0, verdict, func(kind string) (approvals.ChangeRequest, bool) {
+		r, ok := approvals.NewestAsk(asks, kind)
+		if !ok || r.Advice {
+			return approvals.ChangeRequest{}, false
+		}
+		verdict(kind) // its newest approval's time
+		if !r.Stands(approvedAt[kind]) {
+			return approvals.ChangeRequest{}, false
+		}
+		shown = append(shown, r)
+		return r, true
 	})
+	return lines, shown
 }
 
 // kindsHold holds ans, decided with who, while a needed kind of reviewer
@@ -1748,7 +1815,7 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 // The rules' own outcome and needs stay, so no general reviewer is started
 // again for it: the dispatcher starts the waiting kinds (kindsWaiting).
 func kindsHold(ans *mergeAnswer, who *prWho) {
-	ans.kindLines = who.kindLines
+	ans.kindLines, ans.kindAsks = who.kindLines, who.kindAsks
 	if who.kindsErr != nil {
 		ans.kindsUnread = true
 		if ans.Allowed {
@@ -1762,7 +1829,23 @@ func kindsHold(ans *mergeAnswer, who *prWho) {
 		return
 	}
 	ans.Allowed, ans.kindsHeld = false, true
+	if asked := approvals.Asked(who.kindLines); len(asked) > 0 {
+		ans.Why += " " + KindsAskedWhy(asked)
+		if len(asked) == len(waiting) {
+			return
+		}
+		waiting = slices.DeleteFunc(waiting, func(k string) bool { return slices.Contains(asked, k) })
+	}
 	ans.Why += " " + KindsWaitWhy(waiting)
+}
+
+// KindsAskedWhy is the sentence a decision held by needed kinds of
+// reviewers that asked for changes adds (#1514): who asked, and what lifts
+// it.
+func KindsAskedWhy(kinds []string) string {
+	return fmt.Sprintf("The %s %s asked for changes: a builder fixes them, then the same %s again, or a person with write access approves it.",
+		wording.AndList(kinds), wording.Plural(len(kinds), "reviewer", "reviewers"),
+		wording.Plural(len(kinds), "reviewer approves", "reviewers approve"))
 }
 
 // kindsUnreadWhy is what a decision held because the kinds of reviewers

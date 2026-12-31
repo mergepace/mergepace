@@ -322,7 +322,7 @@ func buildWorkBoard(in workIn) workBoard {
 	// The pull requests, by where they are.
 	for _, p := range d.Over.Pulls {
 		col, state, note := d.pullPlace(p)
-		c := workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
+		c := workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(repo, p.Number), Note: changeRefOf(d.host, p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
 			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
 		}
@@ -362,8 +362,7 @@ func mergedCards(in workIn) (out []workCard) {
 		if m.At.Before(day) {
 			break
 		}
-		n := strconv.Itoa(m.PR)
-		out = append(out, workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(m.Title, m.PR), Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
+		out = append(out, workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(m.Title, m.PR), Href: whyPRPath(in.d.Repo, m.PR), Note: changeRefOf(in.d.host, m.PR) + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
 	}
 	return out
 }

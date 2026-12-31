@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 )
 
 // undoable is otherHost with GitLab's words that says when its repositories were
@@ -127,4 +129,79 @@ func TestUndoAndReportOnAnotherHost(t *testing.T) {
 	says("/merging?open=enforce", "Enforced on GitLab", "Pipelines must succeed", "Open on GitLab")
 	says("/settings?repo="+repo+"&open=setup", "Setup can't check GitLab yet")
 	says("/report.json?days=7", `"pulls_merged": 1`)
+}
+
+// The whole server counts a merge request an agent made for a claimed task as
+// an agent's on the Report, also when its opening was never heard of, and one
+// by a person as nobody's (#1617).
+func TestReportCountsAgentsOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	const repo = "gitlab.com:acme/web"
+	clock := &fakeClock{t: time.Now().UTC()}
+	p := hostServer(t, freshDB(t), func(in *serverInputs) {
+		env := in.Getenv
+		in.Now, in.Getenv = clock.Now, func(k string) string {
+			if k == tickSecretEnv {
+				return reqsTick
+			}
+			return env(k)
+		}
+	})
+	fake := codehosttest.NewFake("79")
+	fake.AddRepo("70", "acme/web")
+	repos := p.App.MoreSignIns.Repos
+	repos.Hosts["gitlab.com"] = undoable{otherHost: otherHost{fake, repos.Token("gitlab.com")}, created: clock.Now().Add(-24 * time.Hour)}
+	hooks := p.App.MoreSignIns.Hooks
+	for i := range hooks.Hosts { // the job that looks at the webhooks must not call the real one
+		hooks.Hosts[i].Open = func(string) (hosthooks.Hooks, error) { return nil, errors.New("not here") }
+	}
+	connectAcme(t, p)
+	ana := signedIn(t, p, 1, "ana", "79", "ana's")
+	p.App.Events.Add(events.Event{At: clock.Now(), Repo: repo, Kind: events.ClaimGranted, Agent: "ana/b1", MakerID: 1, Task: "mp-5"})
+
+	happens := func(n int, what codehost.StepKind, task string) {
+		t.Helper()
+		step := codehost.Step{What: what, Title: "Greet", Body: "Fixes " + task, Head: task + "-greet", HeadSHA: strings.Repeat("b", 40), Base: "main", DefaultBranch: "main", At: clock.Now()}
+		if err := hooks.Arrived(t.Context(), repo, codehost.Event{Change: n, Step: &step}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	happens(5, codehost.StepOpened, "mp-5")
+	happens(6, codehost.StepOpened, "nobody-1")
+	clock.Advance(time.Minute)
+	happens(5, codehost.StepMerged, "mp-5")
+	happens(6, codehost.StepMerged, "nobody-1")
+	happens(7, codehost.StepMerged, "mp-5") // its opening was missed
+
+	for range 3 { // the count
+		clock.Advance(time.Minute)
+		p.tick(t)
+	}
+	page := func(path string) string {
+		_, body := p.do(t, http.MethodGet, "/r/"+repo+path, map[string]string{"Cookie": ana.String()}, nil)
+		return body
+	}
+	eventually(t, "the read of the last days", func() bool { return strings.Contains(page("/report.json?days=7"), `"pulls_merged"`) })
+	body := page("/report")
+	for _, want := range []string{"Agents merged 2 changes", "Only 2 pull requests from agents so far"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the Report doesn't say %q", want)
+		}
+	}
+	// The change's page and the Work page are in its host's words (#1618).
+	for path, wants := range map[string][]string{
+		"/pr/5":  {"Merge request opened", "A merge request was opened for this work."},
+		"/tasks": {"!5 · merged"},
+	} {
+		body := ""
+		for _, want := range wants { // a page can come before what its code host answers
+			eventually(t, path+" says "+want, func() bool {
+				body = page(path)
+				return strings.Contains(html.UnescapeString(body), want)
+			})
+		}
+		if strings.Contains(strings.ToLower(body), "pull request") || strings.Contains(body, "#5") {
+			t.Errorf("%s has GitHub's words", path)
+		}
+	}
 }

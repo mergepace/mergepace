@@ -36,6 +36,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/attachments"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/principles"
@@ -68,15 +69,25 @@ const (
 // open; the ones before are folded.
 const taskStoryShown = 8
 
-// taskStepLabels are the step track's steps: the Work board's columns,
-// with "Merged" for "Merged today".
-func taskStepLabels() []string {
+// taskStepLabels are the step track's steps in host's words: the Work board's
+// columns, with "Merged" for "Merged today".
+func taskStepLabels(host *codehost.Info) []string {
 	out := make([]string, len(workColumns))
 	for i, c := range workColumns {
-		out[i] = c.Name
+		out[i] = inWordsOf(host, c.Name)
 	}
 	out[colMerged] = "Merged"
 	return out
+}
+
+// stepInWordsOf is inWordsOf for a line of "What happened", which can also name
+// the change that undid this one, or the one it undoes, by its number.
+func stepInWordsOf(host *codehost.Info, text string) string {
+	if host == nil {
+		return text
+	}
+	ref := host.Nouns.ChangePrefix
+	return inWordsOf(host, strings.NewReplacer("Undoes #", "Undoes "+ref, "reverts #", "reverts "+ref, "Pull request #", "Pull request "+ref).Replace(text))
 }
 
 // taskAction is the one action the page asks for.
@@ -722,6 +733,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	}
 	lines := why.ForTaskAndPR(evs, task, pr, failedRuns(ctx, s.Launch.Store, s.Log, repo, pr, histRead)...)
 	for _, l := range lines {
+		l.Title, l.Reason = stepInWordsOf(host, l.Title), stepInWordsOf(host, l.Reason)
 		state := ui.StateDone
 		if l.Waits {
 			state = ui.StateHold
@@ -790,7 +802,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	}
 
 	starts := stepStarts(evs, task, pr)
-	labels := taskStepLabels()
+	labels := taskStepLabels(host)
 	switch {
 	case merged:
 		v.Steps = ui.NewStepTrack(labels, len(labels), false)
@@ -872,7 +884,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				place.Note, place.Approvers = "it needs an approval", who
 				place.Pull.State = "Needs an approval" // placeTask's own copy
 			}
-			line = pullLine(place)
+			line = inWordsOf(host, pullLine(place))
 		}
 	case v.Loading:
 		line = taskReading
