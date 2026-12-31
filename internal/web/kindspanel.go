@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/featurelist"
@@ -13,6 +15,8 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
@@ -85,7 +89,11 @@ func kindsBlock(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 	at := sp.at(f)
 	panel := at.Panel
 	at.Panel = func(id string) string { return panel(id) + "?" + fromField + "=" + f.ID }
-	block, err := s.partial("agents", "mp-features", kindsDesk(ctx, s, v, at, false).Block(may))
+	features := kindsDesk(ctx, s, v, at, false).Block(may)
+	if f.ID == "reviewers" { // what each kind found is the reviewers' (#1237)
+		features = withFound(features, kindsFound(ctx, s, sp.repo))
+	}
+	block, err := s.partial("agents", "mp-features", features)
 	if err != nil {
 		s.Log.Error("drawing the kinds of work", "repo", sp.repo, "err", err)
 		return
@@ -115,7 +123,11 @@ func kindPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f 
 		p.Title, p.About = "Add a kind of work", "Builders are told what to mind before they start, and a reviewer of its own reads the change. You can turn either off."
 		p.Cost = "One more run for each pull request its reviewer reads, from your own agent plan."
 		d.Add(p)
-	} else if d.Connections = kindsConnections(ctx, s, sp.repo); !d.Show(p) {
+	} else if d.Connections = kindsConnections(ctx, s, sp.repo); d.Show(p) {
+		if about := foundAbout(kindsFound(ctx, s, sp.repo), p.Title); about != "" && from == "reviewers" {
+			p.About += " " + about
+		}
+	} else {
 		p.Title, p.About, p.Locked = "This kind is off", "", ""
 		if res.Saved == "" {
 			p.Note = "It isn't on any more. Go back to see the ones that are."
@@ -198,4 +210,75 @@ func askKindFiles(ctx context.Context, s *Server, repo, kind string) (panels.Res
 		why = "the agent wasn't started."
 	}
 	return panels.Result{Problem: "Nothing was started: " + why}, http.StatusConflict
+}
+
+// What each kind of reviewer found (#1237; docs/design/kinds/README.md, "Who
+// reviews what"): on the Reviewers panel, each kind's row says how many pull
+// requests it read and how often it asked for a change in 30 days, and a kind
+// that found nothing in 50 says Turn off is there. The numbers are saved
+// starts and saved change requests: nothing is read from the git host or
+// worked out again on the page's way.
+
+// KindsFoundReader is a LauncherStore that counts what each kind of reviewer
+// found (store.DB.KindsFound). Without one the rows say nothing about it.
+type KindsFoundReader interface {
+	KindsFound(ctx context.Context, repo string, since time.Time) (map[string]store.KindFound, error)
+}
+
+var _ KindsFoundReader = (*store.DB)(nil)
+
+// kindsFoundWait bounds the read of the saved counts.
+const kindsFoundWait = 2 * time.Second
+
+// kindsFound is what each kind (by lower-case name) did in repo in the last
+// stats.KindWindowDays days; nil when the store can't say.
+func kindsFound(ctx context.Context, s *Server, repo string) map[string]stats.KindFound {
+	r, ok := s.Launch.Store.(KindsFoundReader)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(kindsFoundWait))
+	defer cancel()
+	got, err := r.KindsFound(ctx, repo, s.now().AddDate(0, 0, -stats.KindWindowDays))
+	if err != nil {
+		s.Log.Warn("kinds: what each kind found", "repo", repo, "err", err)
+		return nil
+	}
+	out := make(map[string]stats.KindFound, len(got))
+	for k, f := range got {
+		out[k] = stats.KindFound{Read: f.Read, Asked: f.Asked}
+	}
+	return out
+}
+
+// kindFoundOf is the numbers of the kind called name, none when they are
+// unknown (ok false): a kind with no saved start has read nothing.
+func kindFoundOf(found map[string]stats.KindFound, name string) (stats.KindFound, bool) {
+	if found == nil {
+		return stats.KindFound{}, false
+	}
+	return found[strings.ToLower(strings.TrimSpace(name))], true
+}
+
+// withFound adds each kind's numbers to its row's line.
+func withFound(f ui.Features, found map[string]stats.KindFound) ui.Features {
+	for i, row := range f.Rows {
+		if k, ok := kindFoundOf(found, row.Title); ok && row.Panel != "" && !strings.HasSuffix(row.ID, "z_kinds") {
+			f.Rows[i].Line = row.Line + " · " + k.Line()
+		}
+	}
+	return f
+}
+
+// foundAbout is a kind's panel sentence: the numbers, and, for one that found
+// nothing in 50 pull requests, the offer to turn it off.
+func foundAbout(found map[string]stats.KindFound, name string) string {
+	k, ok := kindFoundOf(found, name)
+	if !ok {
+		return ""
+	}
+	if k.Idle() {
+		return k.IdleAdvice(name)
+	}
+	return upperFirst(k.Line()) + "."
 }
