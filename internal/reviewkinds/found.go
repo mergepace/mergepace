@@ -109,3 +109,16 @@ func WithFiles(ks []Kind, name string, files []string) (out []Kind, on bool) {
 	}
 	return out, on
 }
+
+// FilesFor is the name of the kind of work name means, as files can be
+// proposed for it: one of the ready-made kinds with a reviewer, or one of on
+// (the kinds in force) that reads files. ok is false for any other name, and
+// for a kind only builders use (it is called by a label).
+func FilesFor(name string, on []Kind) (string, bool) {
+	for _, k := range append(ReadyMade(), on...) {
+		if key(k.Name) == key(name) && !k.NoReview {
+			return k.Name, true
+		}
+	}
+	return "", false
+}

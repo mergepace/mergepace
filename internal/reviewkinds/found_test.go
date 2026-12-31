@@ -52,3 +52,18 @@ func TestCheckProposedRefuses(t *testing.T) {
 		t.Errorf("good patterns refused: %v", err)
 	}
 }
+
+func TestFilesFor(t *testing.T) {
+	t.Parallel()
+	on := []Kind{{Name: "Reports", Files: []string{"r/**"}, Text: "x", Size: SizeStandard}, {Name: "Clean-up", NoReview: true, Labels: []string{"clean-up"}}}
+	for in, want := range map[string]string{" database ": "Database", "reports": "Reports", "API compatibility": "API compatibility"} {
+		if got, ok := FilesFor(in, on); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"Clean-up", "Bug fix", "", "Anything else"} {
+		if got, ok := FilesFor(in, on); ok {
+			t.Errorf("%q: files can't be proposed for it, got %q", in, got)
+		}
+	}
+}
