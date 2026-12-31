@@ -127,7 +127,7 @@ func TestKindCantApprove(t *testing.T) {
 	if err != nil || why != KindCantApprove("Database", "s-00000000e1") {
 		t.Fatalf("advice kind's approval: %q %v", why, err)
 	}
-	if !strings.Contains(why, "Post your findings as one comment on the pull request") {
+	if !strings.Contains(why, "Send your findings with request_changes") {
 		t.Fatalf("the refusal doesn't say what to do: %q", why)
 	}
 	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a", "s-00000000e1", "", useApprove); err != nil || why == "" {

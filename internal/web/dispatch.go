@@ -1043,6 +1043,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		waiting := -1 // its place in f.WaitingReview, if it waits for a reviewer
 		ready := -1   // its place in f.ReadyToMerge, if it is ready to merge
+		kinds := -1   // its place in f.WaitingKinds, if only kinds hold it
 		if ok && !ans.Draft && ans.testsPass() {
 			if stay := approvals.Staying(ans.kindLines); len(stay) > 0 && ans.Head == p.HeadSHA {
 				if f.KindsStay == nil {
@@ -1103,6 +1104,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 					f.WaitingReview = append(f.WaitingReview, w)
 				}
 			case ans.kindsHeld && !ans.kindsUnread:
+				kinds = len(f.WaitingKinds)
 				// The rules allow it and only needed kinds of reviewers
 				// hold it (#1234): only their reviewers are started
 				// (dispatch.RepoFacts.WaitingKinds), not the general one.
@@ -1146,6 +1148,20 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			s.Log.Warn("dispatch: couldn't read a pull request's reviews or comments; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			continue
 		}
+		// A needed kind of reviewer asked for changes on this head with
+		// request_changes (#1514): saved, so no read. It starts a fixer as
+		// a review does, when nothing else asks.
+		if kc := kindChangeRequest(ans, p.Number, p.HeadSHA, ""); cr == nil && ok && kc != nil {
+			task, err := s.prTask(ctx, owner, name, p)
+			if err != nil {
+				if ctx.Err() != nil {
+					return dispatch.RepoFacts{}, ctx.Err()
+				}
+				s.Log.Warn("dispatch: couldn't read a pull request's task; trying next time", "repo", repo, "pr", p.Number, "err", err)
+				continue
+			}
+			kc.Task, cr, unchecked = task, kc, false
+		}
 		if waiting >= 0 {
 			// The merge check's reading is best-effort (a short deadline,
 			// a lookup cap, and kept until something re-runs the check),
@@ -1160,6 +1176,11 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				// more reviewer looks at the same head (#895).
 				f.WaitingReview[waiting].AnsweredAt = cr.AnsweredAt
 			}
+		}
+		if kinds >= 0 && cr != nil && cr.Writer {
+			// A kind's request on this head (or a writer's review) holds
+			// its kinds' reviewers too, until the builder's push (#1514).
+			f.WaitingKinds[kinds].ChangesAsked = true
 		}
 		if ready >= 0 {
 			// Both readings, as can_merge holds it (changesHeld): a
