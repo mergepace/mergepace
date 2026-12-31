@@ -56,7 +56,7 @@ into a private report there.
 ## Dismiss a finding
 
 When a finding is handled, or isn't a problem, press **Dismiss**. It is gone
-for everyone, and Settings › What changed here shows who dismissed it, with its
+for everyone, and Setup › What changed here shows who dismissed it, with its
 severity, never its text. A dismissed finding can't be brought back.
 
 ## When a finding comes

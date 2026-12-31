@@ -92,10 +92,7 @@ func TestUndoAndReportOnAnotherHost(t *testing.T) {
 	}
 
 	do := func(method, path string) (int, string) {
-		if !strings.HasPrefix(path, "/settings") {
-			path = "/r/" + repo + path
-		}
-		r := httptest.NewRequest(method, "https://mergepace.example"+path, strings.NewReader(url.Values{}.Encode()))
+		r := httptest.NewRequest(method, "https://mergepace.example/r/"+repo+path, strings.NewReader(url.Values{}.Encode()))
 		r.Header.Set("Origin", "https://mergepace.example")
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.AddCookie(ana)
@@ -127,7 +124,7 @@ func TestUndoAndReportOnAnotherHost(t *testing.T) {
 	}
 	says("/undo/5", "Open !51 on GitLab")
 	says("/merging?open=enforce", "Enforced on GitLab", "Pipelines must succeed", "Open on GitLab")
-	says("/settings?repo="+repo+"&open=setup", "Setup can't check GitLab yet")
+	says("/setup?open=setup", "Setup can't check GitLab yet")
 	says("/report.json?days=7", `"pulls_merged": 1`)
 }
 

@@ -440,7 +440,7 @@ func TestRuleEditorOpensFromFolders(t *testing.T) {
 	for from, want := range map[string]string{
 		"/rules": "/r/acme/app/merging", "/rules/customize": "/r/acme/app/merging?open=folders", "/rules/customize?saved=1": "/r/acme/app/merging/rules?saved=1",
 		"/rules/merge": "/r/acme/app/merging?open=level", "/rules/loaded": "/r/acme/app/merging?open=eng", "/rules?open=tasks": "/r/acme/app/tasks",
-		"/rules?open=agent-rules": "/r/acme/app/knowledge?open=addrule", "/rules?open=recent": "/settings?repo=acme/app&open=changes", "/rules?open=no-tests": "/r/acme/app/merging?open=notests",
+		"/rules?open=agent-rules": "/r/acme/app/knowledge?open=addrule", "/rules?open=recent": "/r/acme/app/setup?open=changes", "/rules?open=no-tests": "/r/acme/app/merging?open=notests",
 	} {
 		resp, err := c.Get(p.srv.URL + "/r/acme/app" + from)
 		if err != nil {

@@ -6,7 +6,7 @@ Saving writes to your repository, so it is off until an admin turns it on. With 
 
 ## Turn it on
 
-On **Settings › Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
+On **Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
 
 To do it by hand instead, two things are needed: the setting, and the script where your agents run.
 

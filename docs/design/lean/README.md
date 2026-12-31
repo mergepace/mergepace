@@ -38,7 +38,8 @@ A repository has six pages, and all six are tabs, the Report last (owner, 28 Dec
 | **Merging** (was Rules) | How careful before a change joins main, and what when it goes wrong? | Your choices, When something goes wrong, For engineers |
 | Report | How did the week go, and what could be better? | 7 rows that open their details |
 | **Needs you** (was Notifications) | What waits for you, everywhere? | The items, by repository, with their buttons |
-| Settings (with Account and Setup) | What reaches you, and how do you sign in? | You, this repository, help |
+| Settings | What reaches you, and how do you sign in? | You (what reaches you, how you sign in, your plan), help. One line leads to the repository's page |
+| Repository's Setup page (`/r/{owner}/{name}/setup`; owner, 31 Dec) | What is left to set up here, and how do I stop? | Setup, What changed here, Download its data, Stop using Mergepace. No tab: the repository menu leads to it from every page, and each repository on a workspace's Home has a Setup button that says how many steps are left and opens its Setup panel beside the list |
 | Workspace Home | Which of your repositories needs someone? | Repositories, groups, New workspace |
 | Workspace Defaults | What does every repository start with? | Agents, Merging; each panel shows who differs. Hidden with one repository (owner, 18 Dec) |
 | Workspace Knowledge | What do agents know in every repository? | The same page as a repository's ([`knowledge`](../knowledge/README.md), owner, 27 Dec). It was a part of Defaults. Hidden with one repository |
@@ -79,7 +80,7 @@ All 67 settings in `internal/levels` have a place: in a panel, or under "Changed
 | `recovery.mode` | Merging › Work gets stuck | `recovery.after_minutes`, `recovery.actions_a_day` |
 | `agent_detection`, `branch_name`, `branch_types`, `ci.trusted_statuses` | Merging › For engineers, which also lists every rare value and opens the settings file | |
 
-Recent changes have one home, Settings › What changed here, with Undo. The status issue on GitHub is under What reaches you. "Needs no tests" shows on Merging only on a server that allows it. Only whoever runs the server sets public live pages, plans, limits for each workspace, code hosts and how long data is kept.
+Recent changes have one home, the repository's Setup page › What changed here, with Undo. The status issue on GitHub is under What reaches you. "Needs no tests" shows on Merging only on a server that allows it. Only whoever runs the server sets public live pages, plans, limits for each workspace, code hosts and how long data is kept.
 
 ## Built, but no one can turn it on in the app today
 | Feature | Today |

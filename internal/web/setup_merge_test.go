@@ -80,7 +80,7 @@ func TestSetupNothingToDo(t *testing.T) {
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	browser, site, _ := doneApp(t, "admin", append(requiredDone(), f.rows[0]), true, true)
-	_, body := get(t, browser, site+"/settings?repo=acme/app&open=setup")
+	_, body := get(t, browser, site+"/r/acme/app/setup?open=setup")
 	for _, want := range []string{"All set", "Nothing is waiting for you. If something breaks, it shows up here and on Today."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -104,7 +104,7 @@ func TestSetupBeforeFirstCheckAndNoApp(t *testing.T) {
 	site, app := connectorApp(t, "admin")
 	app.Setup = nil
 	browser, _ := signIn(t, site, "good")
-	code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	code, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if code != http.StatusOK || !strings.Contains(body, "needs the Mergepace GitHub App") {
 		t.Fatalf("no app: %d\n%s", code, body)
 	}
@@ -132,8 +132,8 @@ func TestSetupRowSaysWhatIsLeft(t *testing.T) {
 	p := row(setupcheck.KeyTests, setupcheck.Problem, "Tests")
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{p, p, row(setupcheck.KeyInstalled, setupcheck.Done, "x")}}
 	browser, _ := signIn(t, site, "good")
-	_, body := get(t, browser, site.URL+"/settings?repo=acme/app")
-	if at := between(body, `id="feature-setup"`, `</a>`); !strings.Contains(at, `href="/settings?repo=acme/app&amp;open=setup"`) || !strings.Contains(at, ">4 left<") {
+	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	if at := between(body, `id="feature-setup"`, `</a>`); !strings.Contains(at, `href="/r/acme/app/setup?open=setup"`) || !strings.Contains(at, ">4 left<") {
 		t.Fatalf("Settings doesn't say 4 steps are left\n%s", at)
 	}
 }
@@ -207,7 +207,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 
 	f := &refreshingSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: rows}}
 	srv, app, _, c := setupSite(t, f)
-	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
+	_, body := get(t, c, srv.URL+"/r/acme/app/setup?open=setup")
 	for _, want := range []string{"Still checking: two needed steps left", `aria-valuetext="2 of 6 needed steps done · 2 still being read · 1 blocked by your plan"`, `<span class="hint">2 of 6 needed steps done · 2 still being read · 1 blocked by your plan</span>`, `/organizations/acme/settings/billing" rel="noopener noreferrer">GitHub Team for this organization ↗</a>`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -328,7 +328,7 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 		row(setupcheck.KeyReviewers, setupcheck.Problem, "A rule needs 2 reviewer agents"),
 	}}
 	browser, _ := signIn(t, site, "good")
-	_, setup := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, setup := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	// The tabs at the top are pages, not fixes.
 	_, afterTabs, _ := strings.Cut(setup, "</nav>")
 	links := regexp.MustCompile(`href="(/r/acme/app/(?:rules|agents)[^"#]*)(#[^"]*)?"`).FindAllStringSubmatch(afterTabs, -1)
@@ -381,7 +381,7 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 		row(setupcheck.KeyTests, setupcheck.Problem, "Tests"), plan, unknown,
 	}}
 	browser, _ := signIn(t, site, "good")
-	_, setup := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, setup := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	_, over := get(t, browser, site.URL+"/r/acme/app/live")
 	_, agents := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	for name, w := range map[string][2]string{
@@ -413,7 +413,7 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 
 	// Done: 0 everywhere.
 	browser, done, _ := doneApp(t, "admin", requiredDone(), true, true)
-	_, setup = get(t, browser, done+"/settings?repo=acme/app&open=setup")
+	_, setup = get(t, browser, done+"/r/acme/app/setup?open=setup")
 	_, over = get(t, browser, done+"/r/acme/app/today")
 	if !strings.Contains(setup, "All set") || strings.Contains(setup, "Setup (") || strings.Contains(over, "Finish setup") {
 		t.Error("a finished repository still shows Setup steps left")
@@ -640,7 +640,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 	usage.Problem = "usage_none"
 	pages := func(rows []setupcheck.Row) (setup, team, today string) {
 		browser, site, app := doneApp(t, "admin", rows, true, true)
-		_, setup = get(t, browser, site+"/settings?repo=acme/app&open=setup")
+		_, setup = get(t, browser, site+"/r/acme/app/setup?open=setup")
 		_, today = get(t, browser, site+"/r/acme/app/live")
 		// Team's card with every agent it needs connected.
 		d := pageData{Repo: "acme/app", Tab: tabAgents}
@@ -653,7 +653,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 		return setup, w.Body.String(), today
 	}
 
-	const optional = `Optional, when you like: <a href="/settings?repo=acme/app&amp;open=setup#setup-step-7">Usage reports</a>.`
+	const optional = `Optional, when you like: <a href="/r/acme/app/setup?open=setup#setup-step-7">Usage reports</a>.`
 	setup, team, today := pages(append(requiredDone(), usage))
 	has(t, setup, "One optional step left")
 	has(t, today, optional)
@@ -664,7 +664,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 	// The choice of rules is optional: nothing to look at.
 	has(t, setup, `One optional step, and <a href="#setup-other">one other check to look at</a>`, "Other checks · 1 to look at")
 	has(t, today, broken.Title)
-	has(t, team, `<a href="/settings?repo=acme/app&amp;open=setup">1 Setup step left</a>`)
+	has(t, team, `<a href="/r/acme/app/setup?open=setup">1 Setup step left</a>`)
 	if strings.Contains(setup, "things left") || strings.Contains(team, "Everything it needs") {
 		t.Errorf("a page still says it another way: Setup %v, Team:\n%s", strings.Contains(setup, "things left"), team)
 	}
@@ -727,7 +727,7 @@ func TestSetupShowsPendingLinksToServerAdmins(t *testing.T) {
 		}
 		db := &fakePendingLinks{list: list}
 		app.LevelsDB = func() LevelsStore { return db }
-		_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
+		_, body := get(t, c, srv.URL+"/r/acme/app/setup?open=setup")
 		return body
 	}
 	list := func() []store.PendingLink {

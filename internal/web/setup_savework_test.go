@@ -92,7 +92,7 @@ func TestSetupSavedWorkSaysWhatIsMissing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			site, app, browser, _, _ := saveWorkApp(t, "admin", c.setting, c.files)
-			_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+			_, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 			body = html.UnescapeString(body)
 			if c.state == setupcheck.Problem { // a step that is done isn't listed
 				inOrder(t, body, "<strong>Saved work</strong>", c.want)
@@ -114,7 +114,7 @@ func TestSetupSavedWorkSaysWhatIsMissing(t *testing.T) {
 		t.Errorf("unread: %+v, %v", row, ok)
 	}
 	app.BranchPushes = nil
-	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); strings.Contains(body, "Saved work") {
+	if _, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup"); strings.Contains(body, "Saved work") {
 		t.Error("a server without a database offers the step")
 	}
 }
@@ -134,7 +134,7 @@ func TestSetupSaveWorkButton(t *testing.T) {
 }
 `})
 	app.RepoPublic = func(context.Context, string) (bool, error) { return true, nil }
-	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	inOrder(t, html.UnescapeString(body), `action="/r/acme/app/setup/save-work"`, ">Save work as it goes</button>",
 		"agents push their unfinished edits to side branches of this repository. This repository is public, so anyone can read them there.")
 	code, body := pressSaveWork(t, browser, site.URL)
@@ -190,7 +190,7 @@ func TestSaveWorkLine(t *testing.T) {
 func TestSetupSaveWorkRefused(t *testing.T) {
 	t.Parallel()
 	site, _, browser, f, fl := saveWorkApp(t, "write", "", map[string]string{})
-	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, `<button type="button" disabled>Save work as it goes</button> <span class="hint">Ask a repository admin.</span>`) {
+	if _, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup"); !strings.Contains(body, `<button type="button" disabled>Save work as it goes</button> <span class="hint">Ask a repository admin.</span>`) {
 		t.Errorf("a writer's button:\n%s", body)
 	}
 	if code, _ := pressSaveWork(t, browser, site.URL); code != http.StatusForbidden || len(f.written()) != 0 || len(heldWritten(fl)) != 0 {

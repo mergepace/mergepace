@@ -1321,3 +1321,7 @@ fieldset.mp-panel-field { border: 0; padding: 0; min-width: 0; }
 .in-page > .mp-panel-box { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
 @media (max-width: 599px) { .mp-panel-box { width: 100%; border-left: 0; padding: var(--sp-4); } }
 .mp-panel-open { overflow: hidden; } /* the page behind stays where it is */
+
+/* A repository's row on a workspace's Home with its Setup button beside it (wspages.Repo). */
+.mp-features li.has-act { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.mp-features li.has-act > .mp-feature { flex: 1 1 14rem; min-width: 0; }
