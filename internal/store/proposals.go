@@ -210,6 +210,30 @@ func (db *DB) NewProposals(ctx context.Context, repo string, limit int) ([]Propo
 	return out, rows.Err()
 }
 
+// AppliedProposals lists up to limit of repo's applied proposals of kind,
+// newest decision first. Decided proposals are kept for their KeepDecided
+// (90 days for improver proposals), so older ones are gone.
+func (db *DB) AppliedProposals(ctx context.Context, repo, kind string, limit int) ([]Proposal, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT `+proposalCols+` FROM proposals
+		WHERE repo = $1 AND state = 'applied' AND kind = $2 ORDER BY decided_at DESC, id DESC LIMIT $3`, strings.ToLower(repo), kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Proposal
+	for rows.Next() {
+		p, err := scanProposal(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // DecideProposal marks repo's new proposal id applied or skipped (state)
 // by by at now, and returns it as decided. A looser proposal is applied
 // only when confirmedLooser is true (ErrProposalLooser); skipping needs
