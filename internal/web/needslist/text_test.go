@@ -4,17 +4,21 @@ import "testing"
 
 func TestCapital(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{
-		"may this task also change": "May this task also change",
-		"“no connection works”":     "“No connection works”",
-		"Already":                   "Already",
-		"":                          "",
-		"12 waiting":                "12 waiting",
-		"élan":                      "Élan",
-	} {
-		if got := Capital(in); got != want {
-			t.Errorf("Capital(%q) = %q, want %q", in, got, want)
-		}
+	cases := []struct{ in, want string }{
+		{"may this task also change", "May this task also change"},
+		{"“no connection works”", "“No connection works”"},
+		{"Already", "Already"},
+		{"", ""},
+		{"12 waiting", "12 waiting"},
+		{"élan", "Élan"},
+	}
+	for _, c := range cases {
+		t.Run(c.in, func(t *testing.T) {
+			t.Parallel()
+			if got := Capital(c.in); got != c.want {
+				t.Errorf("Capital(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
 	}
 }
 
