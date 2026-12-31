@@ -24,11 +24,11 @@ func TimeToFirstMerge(code, taken, firstMerge time.Time) (d time.Duration, ok bo
 }
 
 // FirstMergeLine words the figure for the Report ("First agent pull request
-// merged 2.2 h after the first run."), or "" when it isn't counted.
+// merged 2.2 h after Mergepace was set up."), or "" when it isn't counted.
 func FirstMergeLine(code, taken, firstMerge time.Time) string {
 	d, ok := TimeToFirstMerge(code, taken, firstMerge)
 	if !ok {
 		return ""
 	}
-	return "First agent pull request merged " + Duration(d) + " after the first run."
+	return "First agent pull request merged " + Duration(d) + " after Mergepace was set up."
 }

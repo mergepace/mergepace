@@ -141,7 +141,7 @@ func FlakyIssueBody(name string, jobOnly bool, detail, run, file string) string 
 		next = "look at the job's failed runs to find the test, then fix why it fails at random. Don't skip it or add retries."
 		detailLines[0] = "Commit: `" + commit + "`."
 	}
-	t := taskform.Task{Title: FlakyIssueTitle(name), DoneWhen: []string{"The test passes 50 times in a row under the repository's own stress check."}}
+	t := taskform.Task{Title: FlakyIssueTitle(name), DoneWhen: []string{"The test passes 50 times in a row."}}
 	if file = events.SafeRepoFile(file); file != "" {
 		t.Paths = []taskform.Path{{Name: file}}
 	}
@@ -204,7 +204,7 @@ func FlakyGroupBody(job string, names []string, total int, detail, run string) s
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
 	why := wording.Count(total, "test", "tests") + " of the test job `" + job + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. Nothing changed in between, so they are unreliable. So many at once likely share one cause, such as a data race, so this is one issue and not one per test.\n\nThe tests:\n\n" + strings.TrimRight(flakyNameList(names, total), "\n")
 	next := "find the shared cause and fix that. Don't skip the tests or add retries."
-	t := taskform.Task{Title: FlakyGroupTitle(job, names), DoneWhen: []string{"The job's tests pass 50 times in a row under the repository's own stress check."}}
+	t := taskform.Task{Title: FlakyGroupTitle(job, names), DoneWhen: []string{"The job's tests pass 50 times in a row."}}
 	return flakyTaskIssue(message.Message{Why: why, Next: next, Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff + " Close it when the cause is fixed."}}, run, t)
 }
 

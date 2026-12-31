@@ -80,7 +80,7 @@ func TestMoreBusyMinutesTokens(t *testing.T) {
 		t.Errorf("tokens at 70%% = %+v", l)
 	}
 	in.RunsReported = 6
-	if l := moreByKey(More(in, moreFrom, moreTo))[MoreTokens]; !l.Unknown || !l.SetupButton || l.Of != "Not known: 6 of 10 runs report" {
+	if l := moreByKey(More(in, moreFrom, moreTo))[MoreTokens]; !l.Unknown || !l.SetupButton || l.Of != "only 6 of 10 runs reported usage" {
 		t.Errorf("tokens under 70%% = %+v", l)
 	}
 	in.TestMinutes, in.MostAgents = nil, 0
@@ -90,5 +90,14 @@ func TestMoreBusyMinutesTokens(t *testing.T) {
 	}
 	if _, ok := m[MoreBusy]; ok {
 		t.Error("busy shown without most agents")
+	}
+}
+
+// Reverts that couldn't be read are "Not known", never 0 (#1646).
+func TestMoreUndoneNotKnownWhenUnread(t *testing.T) {
+	t.Parallel()
+	in := MoreInput{Pulls: []Pull{morePull(1, 1, nil)}, RevertsUnread: true}
+	if l := moreByKey(More(in, moreFrom, moreTo))[MoreUndone]; l.Value != "Not known" || !l.Unknown {
+		t.Errorf("undone with unread reverts = %+v", l)
 	}
 }

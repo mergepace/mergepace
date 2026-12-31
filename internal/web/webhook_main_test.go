@@ -404,7 +404,7 @@ func TestWebhookRecordsMainBreaks(t *testing.T) {
 	if s := eventText(got[1]); s != "The tests on main started failing after #190 merged (commit c417c0a00000)" {
 		t.Errorf("red text: %q", s)
 	}
-	if s := eventText(got[0]); s != "Tests pass on main again. Tasks are handed out again." {
+	if s := eventText(got[0]); s != "Tests pass on main again. Merging starts again." {
 		t.Errorf("green text: %q", s)
 	}
 	if s := eventText(events.Event{Kind: events.MainRed, Detail: "c417c0a00000"}); s != "The tests on main started failing (commit c417c0a00000)" {

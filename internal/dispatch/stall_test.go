@@ -142,7 +142,7 @@ func TestDecideMergeLimitHold(t *testing.T) {
 	for _, h := range got.Held {
 		if h.Reason == HeldMergeLimit {
 			found = true
-			if h.Why != "Merging is the limit: about 12 an hour. More agents would wait." || h.Role != RoleBuilder {
+			if h.Why != "About 12 changes merge an hour here, so more agents would only wait to merge." || h.Role != RoleBuilder {
 				t.Fatalf("hold %+v", h)
 			}
 		}

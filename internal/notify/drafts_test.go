@@ -27,7 +27,7 @@ func TestFromEventLauncherBrokenNamesIt(t *testing.T) {
 		return d
 	}
 	a := ev("l-1a (webhook builder, hooks.example:8443): Its last 3 starts never called Mergepace.")
-	if want := "The builder agent stopped starting in acme/app."; a.Text != want {
+	if want := "Mergepace can't start the builder agent in acme/app."; a.Text != want {
 		t.Errorf("text %q, want %q", a.Text, want)
 	}
 	if a.Link != "/r/acme/app/agents?open=connections#launcher-l-1a" || a.To != Writers || a.Kind != KindLauncherBroken {
@@ -43,7 +43,7 @@ func TestFromEventLauncherBrokenNamesIt(t *testing.T) {
 	if d := ev(""); d.Text != "Mergepace stopped starting agents in acme/app." || d.Link != "/r/acme/app/agents" {
 		t.Errorf("no launcher named: got %+v", d)
 	}
-	if d := ev("l-3c (webhook builder, h)"); d.Text != "The builder agent stopped starting in acme/app." {
+	if d := ev("l-3c (webhook builder, h)"); d.Text != "Mergepace can't start the builder agent in acme/app." {
 		t.Errorf("no reason: text %q", d.Text)
 	}
 }

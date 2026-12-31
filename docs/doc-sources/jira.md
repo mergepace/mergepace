@@ -11,9 +11,9 @@ one `jira-docs`, so neither is ever used for the other.
 
 ## How to connect it
 
-An admin of the workspace connects it on the workspace's **Defaults** page:
+An admin of the workspace connects it on the workspace's **Knowledge** page:
 
-1. Open the workspace, then its **Defaults** tab. (A workspace with one
+1. Open the workspace, then its **Knowledge** tab. (A workspace with one
    repository shows no tab: go to `/w/<workspace>/defaults`.)
 2. Under **Documents**, press **Connect** on Jira.
 3. When Confluence is already connected for the workspace on the same
@@ -41,7 +41,7 @@ to `/api/v1/workspaces/{slug}/integrations/jira-docs`:
    which it read, or what to fix.
 
 Then Jira shows in the list of documents in the workspace's house rules
-(**Defaults › House rules for everyone**), and in each repository it may serve
+(**Knowledge › House rules for everyone**), and in each repository it may serve
 (**Knowledge › Documents and skills**). Elsewhere it isn't offered.
 `DELETE .../jira-docs` removes the connection and its token.
 

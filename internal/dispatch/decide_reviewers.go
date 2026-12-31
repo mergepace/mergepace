@@ -275,7 +275,7 @@ func (d *decider) reviewer() {
 			continue
 		}
 		if busy >= limit {
-			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): #%d waits for one of them.",
+			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): #%d waits for one of them.",
 				f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, w.PR), Role: RoleReviewer, PR: w.PR})
 			return
 		}
@@ -385,7 +385,7 @@ func (d *decider) reviewKinds() {
 				continue
 			}
 			if busy := d.reviewersBusy(); busy >= limit {
-				d.holdCode(HoldReviewParallel, d.about(req, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the %s review of #%d waits for one of them.",
+				d.holdCode(HoldReviewParallel, d.about(req, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): the %s review of #%d waits for one of them.",
 					f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, k.Name, w.PR)}))
 				return
 			}
@@ -661,7 +661,7 @@ func (d *decider) doneChecks() {
 			continue
 		}
 		if limit := ReviewParallel(d.f.ReviewParallel); busy >= limit {
-			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the check that task %s is already done waits for one of them.",
+			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): the check that task %s is already done waits for one of them.",
 				d.f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, c.Task), Role: RoleReviewer, Task: c.Task})
 			return
 		}

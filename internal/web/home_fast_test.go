@@ -191,7 +191,7 @@ func TestHomeAnswersFromSavedListWhileHostHangs(t *testing.T) {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
 	for _, want := range []string{`href="/r/acme/app"`, `href="/r/acme/web"`, "Checking you can still open each one",
-		`datetime="` + at.UTC().Format(time.RFC3339) + `"`, `hx-trigger="load delay:3s"`} {
+		`datetime="` + at.UTC().Format(time.RFC3339) + `"`, `hx-trigger="load"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Home doesn't show %q", want)
 		}

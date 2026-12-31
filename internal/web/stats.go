@@ -83,13 +83,13 @@ const msgStatsDays = `"days" must be 3, 7, 14 or 30, for example ?days=7.`
 var partNames = []struct{ part, name string }{
 	{stats.PartAgent, "Waiting for an agent"},
 	{stats.PartFreeTask, "Waiting for a free task"},
-	{stats.PartWorking, "Agent working"},
+	{stats.PartWorking, "Writing"},
 	{stats.PartTests, "Waiting for tests"},
 	{stats.PartFixTests, "Fixing failed tests"},
 	{stats.PartFixReview, "Fixing after changes were asked"},
 	{stats.PartReviewAgent, "Waiting for the reviewer agent"},
 	{stats.PartReviewPeople, "Waiting for people to approve"},
-	{stats.PartMerge, "Approved, waiting to be merged"},
+	{stats.PartMerge, "Waiting to merge"},
 	{stats.PartHeld, "Held by the rules"},
 	{stats.PartUnknown, "Not known (Mergepace's check isn't running here)"},
 }

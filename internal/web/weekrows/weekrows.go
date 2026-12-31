@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -106,6 +107,11 @@ type Facts struct {
 	// Red is how long main's tests failed in Length, and Breaks how often.
 	Red, Length time.Duration
 	Breaks      int
+	// GreenText and Green are main's share of the period as the headline
+	// numbers say it ("99.9%", 0.999), the same one Today shows: when set,
+	// the line says it and not a share worked out again from Red and Length.
+	GreenText string
+	Green     float64
 
 	Agents []Agent
 	// Others are the merged pull requests of no known agent.
@@ -242,12 +248,31 @@ func (f Facts) time() (line, value, tone string) {
 	return stats.Duration(total) + " a change. " + stats.Duration(of) + " of it: " + lower(most.Label) + ".", most.Label, ""
 }
 
+// MainShare is main's share of h's period for Facts' GreenText and Green,
+// as the headline's "Main green" row says it (the one Today shows). While
+// too few pull requests have ended that row reads "Too few yet (N)", which
+// is no share: then it is empty, and the row works out the share itself.
+func MainShare(h stats.HeadlineNumbers) (text string, green float64) {
+	if h.This.Few {
+		return "", 0
+	}
+	for _, r := range digest.HeadlineRows(h) {
+		if r.Key == digest.HeadlineMain {
+			return r.Value, h.This.MainGreen
+		}
+	}
+	return "", 0
+}
+
 func (f Facts) main() (line, value, tone string) {
 	pct := 100
 	if f.Length > 0 {
 		pct = max(0, 100-int((100*f.Red+f.Length-1)/f.Length)) // any break shows: never rounded up to 100%
 	}
 	value = strconv.Itoa(pct) + "%"
+	if f.GreenText != "" {
+		value, pct = f.GreenText, int(f.Green*100)
+	}
 	tone = ui.ToneOK
 	if pct < 90 {
 		tone = ui.ToneWarn

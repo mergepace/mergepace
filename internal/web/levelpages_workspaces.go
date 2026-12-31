@@ -202,7 +202,7 @@ func noCodeOrgOf(r *http.Request) *levelWorkspace {
 // (what follows /w/{slug}; "" is the page itself), and noCodeOrgForms its
 // forms. The panels that need no account are noCodePanels.
 var (
-	noCodeOrgReads = []string{"", "/projects", "/settings", "/people", "/defaults", "/rules", "/team"}
+	noCodeOrgReads = []string{"", "/projects", "/settings", "/people", "/defaults", "/knowledge", "/rules", "/team"}
 	noCodeOrgForms = []string{"/settings", "/name", "/delete"}
 	noCodePanels   = []string{"ws1", "ws2", "plan", "improve", "ws5", "newws"}
 )
@@ -281,7 +281,7 @@ func (s *Server) renderOrgOwn(w http.ResponseWriter, r *http.Request, mo *levelW
 	}
 	tab := orgTabLinked
 	if res.panel() == "d6" {
-		tab = orgTabDefaults
+		tab = orgTabKnowledge
 	}
 	s.renderLevelTab(w, r, sp, tab, code, nil, res.panel(), nil, nil, res)
 }
@@ -640,7 +640,7 @@ func (s *Server) orgPageRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/settings", s.orgUI(func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Has("connect") || q.Has("signin") { // an old link to Documents, or back from its sign-in
 			q.Set("open", "d6")
-			movedTo(w, r, orgPageAt(r)+"/"+orgTabDefaults, q)
+			movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, q)
 			return
 		}
 		s.ownerPage(orgTabLinked)(w, r)

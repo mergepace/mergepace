@@ -308,7 +308,7 @@ minutes: what it hadn't merged yet goes into a new train.
   in a train. A workspace's **Defaults** page has the same two, with
   the usual lock for the repositories below. Turning the train off saves at
   once; turning it on lists what gets looser first.
-- **Report:** **CI runs saved by trains**: the pull requests trains merged in
+- **Report:** **Test runs saved by testing together**: the pull requests trains merged in
   the period, the train runs they took, and the difference. A train whose pull
   requests all merged counts; a red train counts as a run and merges nothing.
   Mergepace keeps a repository's newest 50 ended trains, so a very busy

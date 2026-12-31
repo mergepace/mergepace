@@ -28,7 +28,7 @@ func TestHeadlineRows(t *testing.T) {
 			t.Errorf("row %d (%s): %q, want %q", i, r.Label, got, want[i])
 		}
 	}
-	if rows[1].Sub != "slowest 10%: 9 h" || rows[3].Sub != "9 of 50 runs did nothing" || rows[4].Sub != "1 break" || rows[0].Last != "0.7 a day" {
+	if rows[1].Sub != "1 in 10 took over 9 h" || rows[3].Sub != "9 of 50 runs" || rows[4].Sub != "1 break" || rows[0].Last != "0.7 a day" {
 		t.Errorf("rows %+v", rows)
 	}
 	h.This.Closed = 2 // closed changes are said beside the merged ones, and no run is wasted for them

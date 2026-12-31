@@ -71,9 +71,9 @@ func TestOverviewMainFailingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	week := b.String()
-	// Main's tests are one headline number, "Main green", that opens the
+	// Main's tests are one headline number, "Main was working", that opens the
 	// Report's part on main; the hours stay on the Report.
-	if !strings.Contains(week, `<a href="/r/acme/app/report?days=7&amp;open=rp3#mainred">Main green</a>`) || strings.Contains(week, "main was broken") {
+	if !strings.Contains(week, `<a href="/r/acme/app/report?days=7&amp;open=rp3#mainred">Main was working</a>`) || strings.Contains(week, "main was broken") {
 		t.Errorf("This week:\n%s", week)
 	}
 	// The Report's Wasted work says the same time, from the same numbers.

@@ -13,9 +13,9 @@
 </ul>
 {{else}}
 {{if .NoApp}}
-<p class="lede">Type a repository {{if .Admin}}your GITHUB_TOKEN{{else}}this server{{end}} can read. Mergepace reads its pull requests and CI, and hands agents tasks that don't collide.</p>
+<p class="lede">Type a repository {{if .Admin}}your GITHUB_TOKEN{{else}}this server{{end}} can read. Mergepace merges its agents' pull requests by your rules, and can hand agents tasks that don't touch the same files.</p>
 {{else}}
-<p class="lede">Install the Mergepace GitHub App on a repository, then open it here. Mergepace reads its pull requests and CI, and hands agents tasks that don't collide.</p>
+<p class="lede">Install the Mergepace GitHub App on a repository, then open it here. Mergepace merges its agents' pull requests by your rules, and can hand agents tasks that don't touch the same files.</p>
 {{end}}
 {{end}}
 {{range .LeftOut}}<p class="hint">{{if .Org}}{{.Org}}{{else}}An organization{{end}} requires single sign-on, so its repositories aren't listed here. {{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.</p>{{end}}
@@ -49,9 +49,12 @@
     {{else}}{{if .Waiting}}<p class="hint">Nothing to do here meanwhile.</p>{{else}}<p>Install Mergepace on the repositories agents work on. {{hostName}} brings you back here.</p>
     {{with .Install}}<p class="actions"><a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.}}" rel="noopener noreferrer">Install on {{hostName}} ↗</a></p>{{end}}{{end}}{{end}}
   {{else if eq .Open "agent"}}
-    {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your agent" "Text" .Copy)}}
     <p role="status">{{if .Agent}}{{.Agent}} is connected.{{else}}Waiting for your agent to connect…{{end}}</p>
-    <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">{{if .Agent}}Next{{else}}My agent is running{{end}}</a> <a href="{{.Guide}}">Step-by-step guide</a> <a href="/r/{{.Repo}}/agents?open=addagent">Other ways to connect</a> <a href="{{.PickHref}}">Another repository</a></p>
+    <p class="actions">{{if .Agent}}<a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">Next</a> <a href="/r/{{.Repo}}/agents?open=addagent">Pick another agent</a>{{else}}<a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Pick your agent</a> <a href="{{.NextHref}}">My agent is running</a>{{end}} <a href="{{.Guide}}">Step-by-step guide</a> <a href="{{.PickHref}}">Another repository</a></p>
+    <details><summary>I run my own script</summary>
+    <p>Run this where your script starts. It asks for the next task each time. It needs the mergepace program, a name for each agent, this server's address in MERGEPACE_URL and an access key in MERGEPACE_TOKEN.</p>
+    {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your script" "Text" .Copy)}}
+    </details>
     <p><a class="button" href="{{.LandHref}}">My agents already open pull requests</a> <span class="hint">No agent or key to connect.</span></p>
   {{else if eq .Open "land"}}{{with .Land}}
     {{with .Problem}}<div class="ui-notice bad" role="alert" tabindex="-1" data-focus><p>{{localTimes .}}</p></div>{{end}}
@@ -124,7 +127,7 @@
 </section>{{end}}
 
 {{define "org"}}{{with .Org}}{{$o := .}}
-<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="load delay:{{.Refresh}}s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
+<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="{{.Ask}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
 {{$many := or .Several (gt (len $.Head.Owners) 1)}}
 <div class="org-head">
   <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
@@ -198,7 +201,7 @@
   <div class="tile"><span class="lbl">Agents working</span><span class="num">{{if not .Loading}}{{.Agents}}{{else if .Agents}}at least {{.Agents}}{{else}}—{{end}}</span></div>
   <div class="tile"><span class="lbl">Merged this week</span><span class="num">{{if not .MergedLoading}}{{.Merged}}{{else if .Merged}}at least {{.Merged}}{{else}}—{{end}}</span></div>
   {{/* the two tiles link to Needs you only when it's shown and their count is above 0 */}}
-  {{if and .Needs .NeedsYou}}<a class="tile warn" href="#needs-you">{{else}}<div class="tile{{if .Needs}} warn{{end}}">{{end}}<span class="lbl">Waiting for you</span><span class="num">{{if not .Loading}}{{.Needs}}{{else if .Needs}}at least {{.Needs}}{{else}}—{{end}}</span>{{if and .Needs .NeedsYou}}</a>{{else}}</div>{{end}}
+  {{if and .Needs .NeedsYou}}<a class="tile warn" href="#needs-you">{{else}}<div class="tile{{if .Needs}} warn{{end}}">{{end}}<span class="lbl">Needs you</span><span class="num">{{if not .Loading}}{{.Needs}}{{else if .Needs}}at least {{.Needs}}{{else}}—{{end}}</span>{{if and .Needs .NeedsYou}}</a>{{else}}</div>{{end}}
   {{if and .Red .NeedsYou}}<a class="tile bad" href="#needs-you">{{else}}<div class="tile{{if .Red}} bad{{end}}">{{end}}<span class="lbl">Tests failing on main</span><span class="num">{{if not .Loading}}{{.Red}}{{else if .Red}}at least {{.Red}}{{else}}—{{end}}</span>{{if and .Red .NeedsYou}}</a>{{else}}</div>{{end}}
   {{with .Usage}}<div class="tile"><span class="lbl">Usage, last 7 days</span><span class="num">{{.Total}}</span><span class="sub">{{localTimes .Note}}</span></div>{{end}}
 </section>
@@ -212,7 +215,7 @@
 </section>
 {{end}}
   {{template "org-stats" .Stats}}
-  {{with .Usage}}<p class="hint">Usage is counted in tokens, the units AI agents are measured in. Numbers come from your agents' own reports; runs that don't report are counted apart as "not known".{{if .Hidden}} Usage is shown to people with write access.{{end}}</p>{{end}}
+  {{with .Usage}}<p class="hint">Usage is a weighted count of tokens, so it won't match your agent's own number. Numbers come from your agents' own reports; runs that don't report are counted apart as "not known".{{if .Hidden}} Usage is shown to people with write access.{{end}}</p>{{end}}
 </details>
 </div>
 {{end}}

@@ -80,9 +80,9 @@ func TestStatusTextAndJSON(t *testing.T) {
 	if code, err := runStatus([]string{"--repo", "acme/app"}); code != 0 || err != nil {
 		t.Fatalf("%d %v", code, err)
 	}
-	for _, want := range []string{"acme/app\n", "Agents: 1 working, 2 wanted. Main is green.\n", "Main: green.\n",
-		"Time to merge: 1.5 hours", "Open agent pull requests: 3\n", "Claim: #5  octo/b1  api/x.go, api/y.go  until ",
-		"In flight: PR #9  web/**\n", "Stuck: PR #9: No review for 2 hours. Start the reviewer.\n", "Held: Today's 24 starts are used up.\n"} {
+	for _, want := range []string{"acme/app\n", "Agents: 1 working, 2 wanted. Main is green.\n", "No failing tests on main.\n",
+		"Time to merge: 1.5 hours", "Open agent pull requests: 3\n", "Working on #5: octo/b1, until ", "  api/x.go, api/y.go\n",
+		"Files in use by PR #9: web/**\n", "Stuck: PR #9: No review for 2 hours. Start the reviewer.\n", "Waiting: Today's 24 starts are used up.\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
@@ -96,7 +96,7 @@ func TestStatusTextAndJSON(t *testing.T) {
 func TestStatusMainRed(t *testing.T) {
 	fakeReads(t, "", strings.Replace(statusBody, `"main_red":false`, `"main_red":true`, 1), 200)
 	out := captureOut(t)
-	if _, err := runStatus([]string{"--repo", "acme/app"}); err != nil || !strings.Contains(out.String(), "Main: red.") {
+	if _, err := runStatus([]string{"--repo", "acme/app"}); err != nil || !strings.Contains(out.String(), "Tests fail on main.") {
 		t.Fatalf("%v %q", err, out.String())
 	}
 }
@@ -113,7 +113,7 @@ func TestStatusTargetUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	if !strings.Contains(got, "Agents: 1 working, how many wanted unknown. Mergepace can't read this repository's settings just now.\n") ||
+	if !strings.Contains(got, "Agents: 1 working. Mergepace can't tell yet how many it needs. Mergepace can't read this repository's settings just now.\n") ||
 		strings.Contains(got, "0 wanted") {
 		t.Fatalf("got %q", got)
 	}
@@ -157,8 +157,8 @@ func TestStatusDropsControlCharacters(t *testing.T) {
 		}
 	}
 	// Escape sequences go whole, not just their ESC (#1930).
-	for _, want := range []string{"Agents: 0 working, 0 wanted. ok\n", "Claim: #5  octo/b1  api/x.go  until ",
-		"In flight: PR #9  web/**\n", "Stuck: PR #9: Why Fix\n", "Held: Held\n", "#5  octo/b1  api/x.go  until "} {
+	for _, want := range []string{"Agents: 0 working, 0 wanted. ok\n", "Working on #5: octo/b1, until ", "  api/x.go\n",
+		"Files in use by PR #9: web/**\n", "Stuck: PR #9: Why Fix\n", "Waiting: Held\n", "#5  octo/b1  api/x.go  until "} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%q", want, got)
 		}
@@ -173,7 +173,7 @@ func TestStatusClaimWithSamePathsAsPR(t *testing.T) {
 	if code, err := runStatus([]string{"--repo", "acme/app"}); code != 0 || err != nil {
 		t.Fatalf("%d %v", code, err)
 	}
-	if want := "Claim: #5  octo/b1  the files of PR #9  until "; !strings.Contains(out.String(), want) {
+	if want := "  the files of PR #9\n"; !strings.Contains(out.String(), want) {
 		t.Errorf("missing %q in:\n%s", want, out.String())
 	}
 }

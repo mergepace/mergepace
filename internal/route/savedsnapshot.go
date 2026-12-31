@@ -207,6 +207,7 @@ type savedMain struct {
 	RedFrom    time.Time  `json:"red_from"`
 	Red        bool       `json:"red,omitempty"`
 	Known      bool       `json:"known,omitempty"`
+	Untested   bool       `json:"untested,omitempty"`
 	Lost       []savedRun `json:"lost,omitempty"`
 	FixRunning bool       `json:"fix_running,omitempty"`
 }
@@ -410,7 +411,7 @@ func encodePart(snap *snapshot, part int) ([]byte, error) {
 	case partMain:
 		s.Branch = snap.branch
 		s.Main = &savedMain{Failing: toSavedRuns(snap.failing), GreenAt: snap.greenAt, RedFrom: snap.redFrom,
-			Red: snap.signals.MainRed, Known: snap.mainKnown, Lost: toSavedRuns(snap.lost), FixRunning: snap.mainFixRunning}
+			Red: snap.signals.MainRed, Known: snap.mainKnown, Untested: snap.mainUntested, Lost: toSavedRuns(snap.lost), FixRunning: snap.mainFixRunning}
 	default:
 		return nil, errors.New("route: no such snapshot part")
 	}
@@ -533,6 +534,7 @@ func (r *Router) loadSaved(ctx context.Context, repo string, ttl time.Duration) 
 		seed.partAt[partMain], found = at[partMain], true
 		seed.failing, seed.greenAt, seed.redFrom = savedRuns(m.Failing), m.GreenAt, m.RedFrom
 		seed.signals.MainRed, seed.mainKnown, seed.lost, seed.mainFixRunning = m.Red, m.Known, savedRuns(m.Lost), m.FixRunning
+		seed.mainUntested = m.Untested
 	}
 	if !found {
 		seed = nil

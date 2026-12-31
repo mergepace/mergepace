@@ -21,9 +21,6 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, rd *reportRead,
 	repo := rd.repo
 	end := to.AddDate(0, 0, 1)
 	in := stats.MoreInput{Pulls: headlinePulls(rows.pulls)}
-	if s.Events != nil {
-		in.Reverts = revertsOf(s.Events.KeptLonger(repo))
-	}
 	if st, ok := s.settingsShown(ctx, repo); ok {
 		in.MostAgents = st.MaxAgents
 	}
@@ -43,16 +40,36 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, rd *reportRead,
 			}
 		}
 	}
-	var eventReader teamEventReader
-	if r, ok := s.Usage.(teamEventReader); ok {
-		eventReader = r
-	}
-	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, rd, eventReader, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
+	// The events of this period and the one before, as saved: the ones in
+	// memory are only the newest few, so a busy repository's reverts could be
+	// missed.
+	before := from.Add(-end.Sub(from))
+	saved, read := savedEvents(ctx, s.Usage, s.Events, s.Log, repo, before, end)
+	in.Reverts, in.RevertsUnread = revertsOf(saved), !read
+	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, rd, saved, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
 		return s.trainHistoryFor(ctx, repo, since)
 	}, from, end)...)
 	if l, ok := attachedMoreLine(ctx, s.Launch.Store, s.Log, repo, s.Now()); ok {
 		v.MoreLines = append(v.MoreLines, l)
 	}
+}
+
+// savedEvents are repo's events in [from, end) from the database (usage);
+// without one, those in memory. read is false when neither holds the whole period.
+func savedEvents(ctx context.Context, usage any, memory *events.Log, log *slog.Logger, repo string, from, end time.Time) (evs []events.Event, read bool) {
+	er, ok := usage.(teamEventReader)
+	if !ok {
+		return memory.KeptLonger(repo), memory != nil
+	}
+	got, err := er.StatsEventsBetween(ctx, repo, from, end, nil, nil)
+	if err != nil {
+		log.Warn("report: the saved events", "repo", repo, "err", err)
+		return nil, false
+	}
+	for _, e := range got {
+		evs = append(evs, e.Event)
+	}
+	return evs, true
 }
 
 // attachedMoreLine is the line on files attached to the tasks handed out
@@ -107,7 +124,7 @@ func revertsOf(evs []events.Event) []stats.Revert {
 // pull request rows, saved events and ended trains only, no read of the code
 // host. A part that can't be read leaves its numbers out, never shown as 0.
 // [from, end) is the period; trains reads the ended trains since a time.
-func mergeFlowLines(ctx context.Context, log *slog.Logger, rd *reportRead, er teamEventReader, trains func(time.Time) ([]store.EndedMergeTrain, bool, error), from, end time.Time) []stats.MoreLine {
+func mergeFlowLines(ctx context.Context, log *slog.Logger, rd *reportRead, evs []events.Event, trains func(time.Time) ([]store.EndedMergeTrain, bool, error), from, end time.Time) []stats.MoreLine {
 	repo := rd.repo
 	before := from.Add(-end.Sub(from))
 	rows, err := rd.within(ctx, before, end.AddDate(0, 0, -1))
@@ -115,17 +132,7 @@ func mergeFlowLines(ctx context.Context, log *slog.Logger, rd *reportRead, er te
 		log.Warn("report merge flow", "repo", repo, "err", err)
 		return nil
 	}
-	in := stats.MergeFlowInput{Pulls: headlinePulls(rows.pulls)}
-	if er != nil {
-		if got, err := er.StatsEventsBetween(ctx, repo, before, end, nil, nil); err == nil {
-			in.Events = make([]events.Event, 0, len(got))
-			for _, e := range got {
-				in.Events = append(in.Events, e.Event)
-			}
-		} else {
-			log.Warn("report merge flow: the events", "repo", repo, "err", err)
-		}
-	}
+	in := stats.MergeFlowInput{Pulls: headlinePulls(rows.pulls), Events: evs}
 	if ended, ok, err := trains(before); err == nil && ok {
 		in.TrainsRead = true
 		for _, t := range ended {

@@ -100,7 +100,7 @@ func TestNeedsAreFoldedAndSentOnce(t *testing.T) {
 	s.want(t, start.Add(20*time.Minute), 1)
 	s.add(4, start.Add(time.Hour))
 	s.want(t, start.Add(time.Hour+FoldFor), 2)
-	if m := s.mail.msgs[1]; m.Subject != "Mergepace: something needs you in acme/app" || strings.Contains(m.Body, "Thing 3") {
+	if m := s.mail.msgs[1]; m.Subject != "Mergepace: Thing 4 happened in acme/app" || strings.Contains(m.Body, "Thing 3") {
 		t.Errorf("the next one: %q\n%s", m.Subject, m.Body)
 	}
 }
@@ -237,7 +237,7 @@ func TestNeedsWithoutARepository(t *testing.T) {
 	s.needs = []notify.Item{{ID: 7, Text: "A new case needs you.", Link: "https://m.example.com/admin/case/7", At: start.Add(10 * time.Minute)}}
 	s.want(t, start.Add(10*time.Minute+FoldFor), 1)
 	m := s.mail.msgs[0]
-	if m.Subject != "Mergepace: something needs you" {
+	if m.Subject != "Mergepace: A new case needs you" {
 		t.Errorf("subject %q", m.Subject)
 	}
 	if !strings.HasPrefix(m.Body, "A new case needs you.\nOpen it: https://m.example.com/admin/case/7\n") {

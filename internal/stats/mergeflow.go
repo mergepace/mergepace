@@ -229,13 +229,13 @@ func MergeFlowLines(in MergeFlowInput, from, to time.Time) []MoreLine {
 	prev := MergeFlowOf(in, from.Add(-to.Sub(from)), from)
 	var out []MoreLine
 	if cur.ReadyKnown {
-		l := MoreLine{Key: MoreReadyToMerged, Label: "Ready to merged", Value: "median " + flowDur(cur.ReadyToMergedMedian) + ", slowest 10% " + flowDur(cur.ReadyToMergedSlow),
-			Why: "From the moment a pull request could merge (tests passed and approved) to its merge, for the agents' pull requests merged in the period. Slowest 10% is the time 9 in 10 were faster than."}
+		l := MoreLine{Key: MoreReadyToMerged, Label: "From approved to merged", Value: "median " + flowDur(cur.ReadyToMergedMedian) + ", 1 in 10 took over " + flowDur(cur.ReadyToMergedSlow),
+			Why: "From the moment a pull request could merge (tests passed and approved) to its merge, for the agents' pull requests merged in the period. 9 in 10 were faster than the second time."}
 		l.Of = flowBefore(prev.ReadyKnown, flowDur(prev.ReadyToMergedMedian)+" median")
 		out = append(out, l)
 	}
 	if cur.RunsKnown {
-		out = append(out, MoreLine{Key: MoreRunsPerMerged, Label: "Test runs per merged",
+		out = append(out, MoreLine{Key: MoreRunsPerMerged, Label: "Test runs per merged pull request",
 			Value: strconv.FormatFloat(float64(cur.TestRuns)/float64(cur.Merged), 'f', 1, 64),
 			Of:    flowBefore(prev.RunsKnown && prev.Merged > 0, strconv.FormatFloat(float64(prev.TestRuns)/float64(max(prev.Merged, 1)), 'f', 1, 64)),
 			Why:   "Test runs on the heads of the agents' merged pull requests, plus the merge trains that ended, divided by the pull requests merged. Fewer is cheaper."})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,7 +64,7 @@ func TestDigestFacts(t *testing.T) {
 	}}
 	app.Router.Src = src
 	f := app.digestFacts(context.Background(), "acme/app", now.Add(-24*time.Hour), now, false, false)
-	if len(f.Unread) != 0 || len(f.Merged) != 1 || f.Merged[0].Number != 2 || f.Running != "unknown" {
+	if !slices.Equal(f.Unread, []string{"main"}) || len(f.Merged) != 1 || f.Merged[0].Number != 2 || f.Running != "unknown" {
 		t.Fatalf("facts: %+v", f)
 	}
 	app.digestFacts(context.Background(), "acme/app", now.Add(-24*time.Hour), now, false, false)
@@ -78,7 +79,7 @@ func TestDigestFacts(t *testing.T) {
 	src.err = io.ErrUnexpectedEOF
 	src.mu.Unlock()
 	f = app.digestFacts(context.Background(), "acme/app", now.Add(-24*time.Hour), now, true, false)
-	if len(f.Merged) != 0 || len(f.Unread) != 1 || f.Unread[0] != "merged" || digest.Build(f).Quiet() {
+	if len(f.Merged) != 0 || !slices.Equal(f.Unread, []string{"merged", "main"}) || digest.Build(f).Quiet() {
 		t.Errorf("merged unreadable: %+v", f)
 	}
 	app.Router = nil

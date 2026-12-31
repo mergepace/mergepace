@@ -263,7 +263,7 @@ func (d *decider) changes(which prs) {
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, UnclaimedChangesWhy(d.unclaimedChanges(c.PR, c.ReviewID), c.PR))
 			continue
 		case d.refusedTries(c.PR, c.ReviewID) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d builders were started for #%d's requested changes and none got a claim (its files were held, or the pace target said to wait), so none more is started for that review.", d.refusedTries(c.PR, c.ReviewID), c.PR))
+			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d agents tried to fix the changes asked on #%d, but other work was using its files or enough agents were working. Mergepace won't start another by itself.", d.refusedTries(c.PR, c.ReviewID), c.PR))
 			continue
 		case silent:
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, fmt.Sprintf("The builder started for #%d's requested changes never called Mergepace, so none is started again for that review.", c.PR))
@@ -656,7 +656,7 @@ func ClaimHoldsWhy(task, file string, pr int) string {
 // it on Today doesn't release a task whose Paths line can't be read, so the
 // sentence doesn't promise that it does.
 func PersonHoldsWhy(task string, pr int) string {
-	return fmt.Sprintf("#%d's fixer waits: %s is held for a person on Today. A builder is started once a person allows it there, or corrects its Paths line when Today says it can't be read.", pr, cmp.Or(task, "its task"))
+	return fmt.Sprintf("The fix for #%d waits: a person has to allow %s on Today first. An agent starts once they do, or once its Paths line is corrected when Today says it can't be read.", pr, cmp.Or(task, "its task"))
 }
 
 // refusedFor is the newest builder start for review reviewID on pull

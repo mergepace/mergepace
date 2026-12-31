@@ -209,7 +209,7 @@ const mergedTitleMax = 48
 
 // mainBlock is main at the end of the line.
 func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.MainBlock {
-	m := ui.MainBlock{Red: d.Status.MainRed, State: "Tests pass", Known: d.MergesKnown}
+	m := ui.MainBlock{Red: d.Status.MainRed, State: cmp.Or(todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested), "Tests pass"), Known: d.MergesKnown}
 	day := todayline.Midnight(now, zone)
 	switch {
 	case m.Red:
@@ -496,7 +496,7 @@ func (d liveData) publicFacts(now time.Time, webBase changeLinks) livepage.Facts
 		}
 	}
 	c := d.changes(now)
-	f := livepage.Facts{TestsPass: !d.Status.MainRed}
+	f := livepage.Facts{TestsPass: !d.Status.MainRed, TestsWords: todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested)}
 	for _, r := range c.Rows {
 		f.Changes = append(f.Changes, livepage.Change{Title: r.Title, Place: ui.Places[r.Place], Words: r.Words})
 	}

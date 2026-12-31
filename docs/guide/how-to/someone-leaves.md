@@ -53,7 +53,7 @@ it away there: the **People** page says who still has it.
 7. **Connect documents again.** A document connection they made with
    **Connect with Google** reads with their own Google account, so it
    stops once they have no role left in the workspace (removed on the **People** page, or from the organization on GitHub). Today and
-   the workspace's **Defaults › Documents** say so; an admin presses
+   the workspace's **Knowledge › Documents** say so; an admin presses
    **Choose documents in Google** on its row there. Until then agents get the text read
    before ([details](../../doc-sources/googledocs.md)).
 8. **Their own computer.** If they ran a worker on it, that key is theirs:

@@ -200,7 +200,7 @@ func TestLandedMergeSaysSo(t *testing.T) {
 	app.recordMerge("acme/app", pr, "person", nil)
 	for _, e := range app.Events.Recent("acme/app", 50) {
 		if e.Kind == events.MergeRecorded {
-			if m := events.ParseMerge(e.Detail); !m.ByLabel || !strings.Contains(mergeRecordedText("#42", e), "by Mergepace, with its landing label on") {
+			if m := events.ParseMerge(e.Detail); !m.ByLabel || !strings.Contains(mergeRecordedText("#42", e), "by Mergepace, because it has the label") {
 				t.Errorf("saved %q, read as %q", e.Detail, mergeRecordedText("#42", e))
 			}
 			return

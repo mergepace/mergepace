@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in a worker · Mergepace</title>
+<title>Connect this computer · Mergepace</title>
 {{template "headcommon"}}
 </head>
 <body class="plain">
 {{/* Each step swaps in the next without a reload (#3106). Approving a mergepace login sends the browser to the terminal's own address, so that form isn't boosted. */}}
 <main hx-boost="true">
-  <h1>Sign in a worker</h1>
+  <h1>Connect this computer</h1>
   {{if .Problem}}{{template "notice" (.Bad .Problem)}}{{end}}
   {{if .Off}}{{if .Admin}}{{template "notice" (.Bad "This server doesn't make access keys: set MERGEPACE_TOKEN_KEY and restart it.")}}{{else}}{{template "notice" (.Bad "This server doesn't make access keys yet. Ask whoever runs it to turn them on.")}}{{end}}
   {{else if .Done}}{{template "notice" (.Notice "Approved. Go back to your terminal: it finishes signing in within a few seconds.")}}
@@ -39,8 +39,8 @@
     {{if .Both}}<input type="hidden" name="both" value="1">{{end}}
     {{if .Planner}}<input type="hidden" name="planner" value="1">{{end}}{{end}}
     <fieldset>
-      <legend>{{if .Both}}Its role{{else}}Its one role{{end}}</legend>
-      <div class="choices" role="radiogroup" aria-label="Its role">
+      <legend>What may it do?</legend>
+      <div class="choices" role="radiogroup" aria-label="What may it do?">
         <label class="choice"><input type="radio" name="role" value="builder" required{{if eq .Role "builder"}} checked{{end}}><span class="choice-title">Builder</span><span class="choice-line">Takes tasks and opens pull requests</span></label>
         <label class="choice"><input type="radio" name="role" value="reviewer"{{if eq .Role "reviewer"}} checked{{end}}><span class="choice-title">Reviewer</span><span class="choice-line">Reviews and merges pull requests, never takes tasks</span></label>
         {{if .Both}}<label class="choice"><input type="radio" name="role" value="both"{{if eq .Role "both"}} checked{{end}}><span class="choice-title">Builder and reviewer</span><span class="choice-line">One approval, one key for each</span></label>{{end}}

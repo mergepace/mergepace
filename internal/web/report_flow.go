@@ -93,7 +93,7 @@ func flowStripFrom(f stats.FlowStrip) *reportFlow {
 	for _, s := range f.Steps {
 		st := reportFlowStep{Name: s.Name, Usual: s.Usual, Detail: s.Detail, Slowest: s.Slowest}
 		if s.Slowest {
-			st.Pill = uiPill{Text: "Slowest", Tone: toneAmber}
+			st.Pill = uiPill{Text: "Most time", Tone: toneAmber}
 		}
 		out.Steps = append(out.Steps, st)
 	}

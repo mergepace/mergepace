@@ -49,8 +49,8 @@ func TestOrgUsage(t *testing.T) {
 		t.Errorf("beta's header %q", got)
 	}
 	body := renderOrg(t, app, d)
-	for _, w := range []string{"Usage, last 7 days", "about 4.8M", "From 2 of 4 repositories", `<th scope="col">Tokens per merged PR</th>`,
-		`<td data-label="Tokens per merged PR">about 380k</td>`, "Usage is counted in tokens, the units AI agents are measured in."} {
+	for _, w := range []string{"Usage, last 7 days", "about 4.8M", "From 2 of 4 repositories", `<th scope="col">Usage of a merged pull request</th>`,
+		`<td data-label="Usage of a merged pull request">about 380k</td>`, "Usage is a weighted count of tokens, so it won't match your agent's own number."} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
 		}

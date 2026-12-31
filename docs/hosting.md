@@ -34,7 +34,7 @@ always on (1 CPU, 512 MiB, about $43) and the smallest Cloud SQL database
 Check Google's price list; it changes.
 
 **What you need:**
-- a GitHub account that owns the `mergepace` GitHub organization;
+- a GitHub organization you own (called `<your org>` below);
 - a Google Cloud project with billing turned on;
 - a domain whose DNS you can change;
 - a terminal with `git` and the GitHub CLI (`gh`), and
@@ -61,7 +61,7 @@ which is harmless.
 
 ## 3. Create the GitHub App
 
-Open **github.com/organizations/mergepace/settings/apps/new** and fill in:
+Open **github.com/organizations/`<your org>`/settings/apps/new** and fill in:
 
 | Field | Value |
 | --- | --- |
@@ -77,12 +77,13 @@ Open **github.com/organizations/mergepace/settings/apps/new** and fill in:
 **Repository permissions** (use exactly these, the same as
 [github-app.md](github-app.md) section 1; everything else stays "No
 access"):
-- Actions, Contents, Issues, Metadata and Pull requests: **Read-only**.
+- Contents and Pull requests: **Read and write**. Mergepace needs both to
+  merge. With read-only, nothing merges.
+- Actions, Issues and Metadata: **Read-only**.
 - Dependabot alerts and Code scanning alerts: **Read-only**. Without them
   the merge rules can't read alerts, treat them as open, and ask a person
   to approve every pull request.
-- Checks: **Read and write**. This posts the "Mergepace merge rules" check,
-  the only thing Mergepace writes on its own.
+- Checks: **Read and write**. This posts the "Mergepace merge rules" check.
 - Commit statuses: **Read-only** (optional: lets Mergepace see the results
   of CI that reports commit statuses, such as Jenkins or Buildkite, and
   re-checks as soon as one changes; without it, only checks and GitHub
@@ -416,7 +417,7 @@ until a later commit passes.
 ## 6. Install the app and sign in
 
 1. In the app's settings on GitHub, click **Install App**, choose the
-   `mergepace` GitHub organization, and pick the repositories. Only repositories
+   `<your org>` GitHub organization, and pick the repositories. Only repositories
    in that GitHub organization can be added.
 2. Open `https://<your domain>`. It sends you to GitHub to sign in;
    approve, and you're back on Mergepace.

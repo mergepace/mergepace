@@ -77,7 +77,62 @@ func TestSlowedKeepsMerging(t *testing.T) {
 	}
 }
 
-// The Low pace takes the smaller of the repository's own values and Low's.
+// Over the cap, Low's starts a day limit new work only: once that many
+// agents were started for it, more new work waits with the cap's hold, and
+// reviews and fixes start all the same. Reviews and fixes use up none of
+// them, and neither does a start older than a day.
+func TestSlowedReviewsAndFixesUseNoStarts(t *testing.T) {
+	t.Parallel()
+	end := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	most := slowedSize().DailyStarts
+	facts := func(rule Rule, n int, at time.Time) Facts {
+		f := base()
+		f.FreeTask = true
+		f.OrgCap = orglimits.CapState{Org: "acme", Used: 320, Cap: 300, Slowed: true, MonthEnd: end}
+		f.Launchers = map[Role]int{RoleBuilder: 3, RoleReviewer: 1}
+		f.Budget = 100
+		for i := range n {
+			f.Starts = append(f.Starts, Start{Role: RoleBuilder, Rule: rule, PR: 100 + i, Task: "#1", At: at, CalledIn: true, Ended: true, EndedAt: at.Add(time.Minute)})
+		}
+		return f
+	}
+
+	open := facts(RuleNewWork, most, ago(5*time.Hour))
+	open.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}}
+	open.ChangesRequested = []ChangeRequest{{PR: 9, ReviewID: "r1", ReviewAt: ago(time.Hour), Task: "#3"}}
+	if got := startRules(Decide(open)); !got[RuleReview] || !got[RuleChanges] || got[RuleNewWork] {
+		t.Errorf("%d starts for new work: started %v; want the review and the fix only", most, got)
+	}
+
+	d := Decide(facts(RuleNewWork, most, ago(5*time.Hour)))
+	if startRules(d)[RuleNewWork] {
+		t.Errorf("%d starts for new work: one more started", most)
+	}
+	want := "Slower until 1 Feb: acme's merged agent pull requests this month are over its 300. Merges, reviews and fixes go on; new work waits, because 10 agents were started for it in the last 24 hours."
+	if h := capHold(d); h == nil || h.Why != want || !h.Resets.Equal(end) {
+		t.Errorf("held %+v; want %q", d.Held, want)
+	}
+
+	for name, f := range map[string]Facts{
+		"fixes":     facts(RuleChanges, 3*most, ago(5*time.Hour)),
+		"reviews":   facts(RuleReview, 3*most, ago(5*time.Hour)),
+		"day-old":   facts(RuleNewWork, most, ago(25*time.Hour)),
+		"one fewer": facts(RuleNewWork, most-1, ago(5*time.Hour)),
+	} {
+		if got := startRules(Decide(f)); !got[RuleNewWork] {
+			t.Errorf("%s: no new work started (%v, held %+v)", name, got, Decide(f).Held)
+		}
+	}
+
+	under := facts(RuleNewWork, 3*most, ago(5*time.Hour))
+	under.OrgCap = orglimits.CapState{Org: "acme", Used: 10, Cap: 300, MonthEnd: end}
+	if got := startRules(Decide(under)); !got[RuleNewWork] {
+		t.Errorf("under the cap: no new work started (%v)", got)
+	}
+}
+
+// The Low pace takes the smaller of the repository's own values and Low's,
+// but leaves its starts a day alone: reviews and fixes count there too.
 func TestSlowedSizeMin(t *testing.T) {
 	t.Parallel()
 	low := slowedSize()
@@ -86,7 +141,7 @@ func TestSlowedSizeMin(t *testing.T) {
 	}
 	f := RepoFacts{MaxAgents: 20, PaceTarget: 8, MinAgents: 4, DailyStarts: 200, ReviewParallel: 3}
 	slowFacts(&f)
-	if f.MaxAgents != 2 || f.PaceTarget != 2 || f.MinAgents != 2 || f.DailyStarts != 10 || f.ReviewParallel != 1 {
+	if f.MaxAgents != 2 || f.PaceTarget != 2 || f.MinAgents != 2 || f.DailyStarts != 200 || f.ReviewParallel != 1 {
 		t.Fatalf("a large repository slowed: %+v", f)
 	}
 	own := RepoFacts{MaxAgents: 1, PaceTarget: 1, MinAgents: 1, DailyStarts: 5, ReviewParallel: 1}
@@ -96,7 +151,7 @@ func TestSlowedSizeMin(t *testing.T) {
 	}
 	unset := RepoFacts{}
 	slowFacts(&unset)
-	if unset.MaxAgents != 2 || unset.DailyStarts != 10 || unset.ReviewParallel != 1 {
+	if unset.MaxAgents != 2 || unset.DailyStarts != 0 || unset.ReviewParallel != 1 {
 		t.Fatalf("unset values (0: defaults) slowed: %+v; want Low's", unset)
 	}
 }

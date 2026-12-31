@@ -156,14 +156,14 @@ func TestConnectionListsWhatItReads(t *testing.T) {
 	t.Parallel()
 	o, db, refs := widenSite(t)
 	refs.repo = []store.StoredReference{{Reference: agentrules.Reference{Source: "confluence", Address: "OPS:12", Title: "Ops runbook"}}}
-	_, page := o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
+	_, page := o.get("/w/fabrikam/knowledge?open=d6&connect=confluence")
 	wantIn(t, "listed", page, "What Confluence may read", "Ops runbook", "Spaces: OPS", `aria-label="Remove OPS"`, `name="act" value="docs-unread"`)
 	code, page := o.post("/w/fabrikam/settings", map[string][]string{"act": {"docs-unread"}, "integration": {"confluence"}, "key": {"spaces"}, "entry": {"OPS"}})
 	if code != http.StatusOK || spacesOf(t, db) != "" {
 		t.Fatalf("remove: %d, spaces %q\n%s", code, spacesOf(t, db), page)
 	}
 	wantIn(t, "removed", page, "Confluence for FABRIKAM no longer reads OPS.")
-	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
+	_, page = o.get("/w/fabrikam/knowledge?open=d6&connect=confluence")
 	wantIn(t, "empty", page, "Confluence reads nothing yet. Add a document on Rules, and let it read it there.")
 	if code, _ := o.post("/w/fabrikam/settings", map[string][]string{"act": {"docs-unread"}, "integration": {"confluence"}, "key": {"spaces"}, "entry": {"OPS"}}); code != http.StatusConflict {
 		t.Errorf("removing what isn't there: %d, want 409", code)

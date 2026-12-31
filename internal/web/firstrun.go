@@ -545,12 +545,12 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 	switch fr.Open {
 	case stepRepo:
 		fr.Title = "Pick the repository your agents work in"
-		fr.Line = "Mergepace hands each agent one task at a time and lands their pull requests one by one, so main stays green."
+		fr.Line = "Mergepace hands each agent one task at a time and merges their pull requests when your rules allow it."
 		fr.Install = s.installURLCached()
 	case stepAgent:
 		fr.Title = "Connect your first agent"
-		fr.Line = "Any agent that can run a command works, even a script. Paste this where it starts; it asks Mergepace for the next task each time."
-		fr.Copy = "mergepace next --repo " + fr.Repo
+		fr.Line = "Pick your agent by name, and its steps show what to paste."
+		fr.Copy = "mergepace next --repo " + fr.Repo + " --agent builder-1"
 		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
 		fr.PickHref, fr.LandHref = firstRunHref(fr.Repo, stepRepo), firstRunHref(fr.Repo, stepLand)
 		if f.agent != "" {
@@ -572,23 +572,27 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		for _, c := range repoTabs {
 			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.Name, Note: c.Tour, Href: repoPath(fr.Repo) + c.Path})
 		}
+		mode, known := s.modeOf(fr.Repo)
 		switch {
 		case f.gave != "" && f.took == "" && !f.tookSaved:
 			fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
 		case f.land != "":
 			fr.Line = "Mergepace merges a pull request that has the label " + f.land + ", once your rules allow it."
 		case f.taken():
-			fr.Line = "Your first task is already Up next."
+			fr.Line = "An agent already took your first task. See it on Work."
 		case !f.labelOK:
 			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
 			fr.TourLink = &setupLink{Text: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}
+		case known && mode == settings.ModeWatch: // a new repository starts so
+			fr.Line = "Mergepace is only watching for now, so agents get no tasks yet. Turn it on from Today, then label an issue " + f.label + "."
+			fr.TourLink = &setupLink{Text: "Open Today", Href: repoPath(fr.Repo) + "/today"}
 		default:
 			fr.Line = "Label an issue " + f.label + " and an agent takes it."
 			fr.TourLink = &setupLink{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(fr.Repo)}
 		}
 	default:
 		fr.Title = "Every step is done"
-		fr.Line = "Agents take tasks here and Mergepace keeps them apart."
+		fr.Line = "Today shows what is happening and what needs you."
 	}
 }
 

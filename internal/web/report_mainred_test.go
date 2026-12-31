@@ -40,8 +40,8 @@ func TestReportShowsMainRedEpisodes(t *testing.T) {
 	}
 	body := reportWithFlaky(t, redDec12(at)...)
 	for _, want := range []string{
-		`<span id="mainred">Main red time`, "3 times",
-		"Main's tests failed 3 times in this period.",
+		`<span id="mainred">Time the default branch was broken`, "3 times",
+		"Tests on the default branch failed 3 times in this period.",
 		"33% passed on a re-run (flaky).",
 		"The usual time until the tests passed again was 40 min.",
 		"Fixed by a pull request", "Passed on a re-run", "Mergepace reverted the merge",

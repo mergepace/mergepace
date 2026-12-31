@@ -65,7 +65,7 @@ mergepace login --server https://mergepace.example.com --role both
 
 Without `--server` and `MERGEPACE_URL`, `mergepace login` asks "Which Mergepace server?" (press Enter to take the suggested one, if your build has one: whoever ships the binary sets it with `-ldflags "-X main.defaultServer=https://mergepace.example.com"`; plain builds have none). An answer that isn't an address (starting with `http://` or `https://`) is explained and asked once more. With no terminal to ask on (its input or output is piped or redirected), it stops and tells you to give `--server`.
 
-1. Your browser opens Mergepace's "Sign in a worker" page. If it doesn't, open the address `mergepace login` prints.
+1. Your browser opens Mergepace's "Connect this computer" page. If it doesn't, open the address `mergepace login` prints.
 2. Sign in if asked. Only approve if you just ran `mergepace login` yourself.
 3. Pick the **role** (builder, reviewer, or builder and reviewer: one key for each) and the **repositories**. You need write access to each one; Mergepace checks it again when you press Approve.
 4. Press **Approve**. Your terminal says "Signed in as a builder worker for …".

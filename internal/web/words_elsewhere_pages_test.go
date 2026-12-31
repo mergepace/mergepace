@@ -159,7 +159,7 @@ func TestReportNamesTheRepositorysOwnHost(t *testing.T) {
 	app, _ := ownHostSite(t, nil)
 	lab := (&gitlab.Adapter{}).Info()
 	for title, host := range map[string]*codehost.Info{"GitLab": &lab, "GitHub": nil, "its code host": {Title: "its code host"}} {
-		noDB, noData := &reportStatsView{host: host, NoDatabase: true}, &reportStatsView{host: host, NoData: true}
+		noDB := &reportStatsView{host: host, NoDatabase: true}
 		body := func(state string) *reportBody {
 			return &reportBody{Repo: "acme/web", Days: 7, State: state, host: host}
 		}
@@ -173,7 +173,6 @@ func TestReportNamesTheRepositorysOwnHost(t *testing.T) {
 			"reading from %s · About a minute":          {"report-download", body("reading")},
 			"reading the newest numbers from %s ·":      {"report-download", newer},
 			"The numbers below come from %s's history.": {"report-notes", noDB},
-			"the numbers above come from %s's history.": {"report-time", noData},
 		} {
 			var b strings.Builder
 			if err := app.pageTemplates("report").ExecuteTemplate(&b, part.name, part.data); err != nil {

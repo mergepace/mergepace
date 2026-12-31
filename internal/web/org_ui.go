@@ -114,7 +114,7 @@ func (o orgSuggestion) Pill() *uiPill { return &uiPill{Text: o.Label, Tone: pill
 // UI is the group's table of repositories for the shared table.
 func (t orgTable) UI() *uiTable {
 	u := &uiTable{Label: t.Label, Caption: "Slowest first · this week", Stack: true, RowHead: true,
-		Head: []string{"Repository", "Needs you", "Working", "Time to merge", "Biggest wait", "Tokens per merged PR"}}
+		Head: []string{"Repository", "Needs you", "Working", "Time to merge, rounded up", "Biggest wait", "Usage of a merged pull request"}}
 	if t.Rules {
 		u.Head = append(u.Head, "Rules")
 	}
@@ -332,17 +332,17 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 	}
 	var parts []string
 	for _, p := range []struct {
-		name string
+		from string
 		n    int
-	}{{"Org", org}, {"Group", project}, {"Here", here}} {
+	}{{"from the workspace", org}, {"from the group", project}, {"of its own", here}} {
 		if p.n > 0 {
-			parts = append(parts, p.name+" "+strconv.Itoa(p.n))
+			parts = append(parts, strconv.Itoa(p.n)+" "+p.from)
 		}
 	}
 	if len(parts) == 0 {
 		return "Basic rules only"
 	}
-	return strings.Join(parts, " · ")
+	return "Rules: " + strings.Join(parts, ", ")
 }
 
 // orgGroupGaps is the group's "N repositories miss required files" line

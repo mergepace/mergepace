@@ -79,6 +79,8 @@ type pullHost struct {
 	committed time.Time
 	// merged is when each branch's pull request merged.
 	merged map[string]time.Time
+	// title is task #5's title; "" means "Add the API page".
+	title string
 }
 
 func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +130,11 @@ func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/repos/acme/app/labels":
 		io.WriteString(w, `[]`)
 	case path == "/repos/acme/app/issues":
-		io.WriteString(w, `[{"number":5,"title":"Add the API page","body":"Paths: api/openapi.yaml","author_association":"MEMBER"}]`)
+		title := p.title
+		if title == "" {
+			title = "Add the API page"
+		}
+		io.WriteString(w, `[{"number":5,"title":"`+title+`","body":"Paths: api/openapi.yaml","author_association":"MEMBER"}]`)
 	case path == "/repos/acme/app/issues/5":
 		io.WriteString(w, `{"number":5,"state":"open","labels":[{"name":"agent-ready"}]}`)
 	case path == "/repos/acme/app/actions/runs":

@@ -14,7 +14,7 @@
 {{with .AgentsPage}}<div id="agents" data-parts="{{.Parts}}">
 {{with .First}}<section class="mp-section agents-first" aria-labelledby="agents-first-title">
   <h2 id="agents-first-title">No agent is connected</h2>
-  <p>An agent takes a task, writes the code and opens a pull request. Mergepace starts it when there is work.</p>
+  <p>An agent takes a task, writes the code and opens a pull request. Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task.</p>
   <p class="actions">{{template "ui-action" .}}</p>
 </section>
 {{with howStrip $.Repo}}{{template "howitworks-plain" .}}{{end}}{{end}}
@@ -126,7 +126,7 @@
 {{/* add-machine is the steps for a worker on a computer, or for the repository's CI (Add.Where). */}}
 {{define "add-machine"}}
   {{if eq .Add.Where "ci"}}
-  <p>Your CI starts the agents: Mergepace sends it an event, and a workflow file in the repository runs the agent{{if .Add.CIRoles}} ({{.Add.CIRoles}}){{end}}. The only secret left is the agent's own sign-in, which its page names.</p>
+  <p>Your CI starts the agents: Mergepace sends it an event, and a workflow file in the repository runs the agent{{if .Add.CIRoles}} ({{.Add.CIRoles}}){{end}}. You add two secrets to your CI: the agent's own key and a token for {{hostName}}. The next page names both.</p>
   {{template "cicard" .}}
   {{else}}
   <div id="setup-here">
@@ -313,11 +313,11 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       {{with .RunsAs}}<p class="hint">Runs as {{.}}.</p>{{end}}
       {{with .Serves}}<p class="hint">Starts: {{.}}.</p>{{end}}
       {{if and .Tier $f.CanAdd}}
-      <p class="field"><label for="{{$f.ID}}-tier">Task size it takes</label><br>
+      <p class="field"><label for="{{$f.ID}}-tier">Hardest task it takes</label><br>
       <select id="{{$f.ID}}-tier" name="tier" aria-describedby="{{$f.ID}}-tier-hint">
-        {{range $f.Tiers}}<option value="{{.}}"{{if eq . $f.Tier}} selected{{end}}>{{.}}</option>{{end}}
+        {{range $f.Tiers}}<option value="{{.}}"{{if eq . $f.Tier}} selected{{end}}>{{if eq . "light"}}Small{{else if eq . "strong"}}Hard{{else}}Normal{{end}}</option>{{end}}
       </select></p>
-      <p class="hint" id="{{$f.ID}}-tier-hint">It takes tasks of this size and smaller. Now: {{$f.Tier}}.</p>
+      <p class="hint" id="{{$f.ID}}-tier-hint">It takes tasks up to this size.</p>
       {{end}}
       {{if .Test}}
       {{if $f.CanAdd}}<p><button type="submit" class="primary">{{if $f.NoTest}}Save{{else}}Save and test{{end}}</button></p>{{end}}
