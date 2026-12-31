@@ -35,7 +35,7 @@ const (
 // What a question of theirs answers.
 const (
 	byFiles, byEvery, byAsk, byLabel = "files", "every", "ask", "label"
-	on, off, needed, advice = "on", "off", "needed", "advice"
+	on, off, needed, advice          = "on", "off", "needed", "advice"
 )
 
 // Is reports whether panel id is one of these.
