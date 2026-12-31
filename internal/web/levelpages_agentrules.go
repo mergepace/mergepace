@@ -78,7 +78,7 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 	a.fillAbove(rules, ownLevel, levelRulesLockName(c, eff, levels.AgentRules), see, see)
 	s.levelReferences(ctx, r, a, c, eff, repos)
 	if a.CanEdit {
-		a.SkillReviews = s.levelSkillRows(ctx, a, c)
+		a.SkillReviews = s.levelSkillRows(ctx, a, c, r.URL.Query().Get(skillEachParam) == "each")
 	}
 	a.fillReadOnly()
 	if v.Res != nil && v.Res.agentRules != nil {
@@ -298,7 +298,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(code, "Nothing was saved"+why)
 		return
 	}
-	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction {
+	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction || act == skillKeepAllAction {
 		s.levelSkillDecide(ctx, r, c, act == skillRemoveAction, show)
 		return
 	}

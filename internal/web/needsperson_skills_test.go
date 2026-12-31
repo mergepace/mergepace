@@ -467,3 +467,161 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 		t.Fatalf("audit after remove: %+v", audit)
 	}
 }
+
+// skillsAt are open reviews of added skills, all in one save by octo at
+// made, the names given; scripty ones bring scripts (skillPinned).
+func skillsAt(made time.Time, by string, names ...string) []store.SkillReview {
+	var out []store.SkillReview
+	for i, n := range names {
+		out = append(out, store.SkillReview{ID: int64(i + 1), Name: n, RefKey: n, Roles: []string{"builder"}, Change: store.SkillAdded, By: by, Made: made})
+	}
+	return out
+}
+
+// Skills added in one save are one item; one that brings scripts, one
+// changed or updated, and one added in another save are asked on their
+// own. Counting the items counts a group once.
+func TestGroupSkillReviews(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	rs := skillsAt(at, "octo", "a", "b", "scripty", "c")
+	rs = append(rs, skillsAt(at.Add(time.Minute), "octo", "d")...)
+	rs[4].ID = 5
+	changed := skillsAt(at, "octo", "e")[0]
+	changed.ID, changed.Change = 6, store.SkillChanged
+	rs = append(rs, changed)
+	other := skillsAt(at, "hubot", "f")[0]
+	other.ID = 7
+	rs = append(rs, other)
+	alone := func(r store.SkillReview) bool { return r.Name == "scripty" }
+
+	var sizes []int
+	for _, g := range groupSkillReviews(rs, alone) {
+		sizes = append(sizes, len(g))
+	}
+	if want := []int{3, 1, 1, 1, 1}; !slices.Equal(sizes, want) {
+		t.Fatalf("group sizes %v, want %v", sizes, want)
+	}
+	// a, b and c are one group, the scripts' one is its own item.
+	if g := skillGroupOf(rs, alone, 4); len(g) != 3 || slices.ContainsFunc(g, func(x store.SkillReview) bool { return x.Name == "scripty" }) {
+		t.Fatalf("group of c: %+v", g)
+	}
+	if g := skillGroupOf(rs, alone, 3); g != nil {
+		t.Fatalf("a skill with scripts is in a group: %+v", g)
+	}
+	if n := len(skillNeedItems(rs, alone, false)); n != 5 {
+		t.Errorf("%d items, want 5 (a group counts once)", n)
+	}
+	if n := len(skillNeedItems(rs, alone, true)); n != len(rs) {
+		t.Errorf("one by one: %d items, want %d", n, len(rs))
+	}
+	if got := skillGroupTitle(rs[:3]); got != "3 skills added for builders by octo" {
+		t.Errorf("title %q", got)
+	}
+}
+
+// pinnedSkillsDB is the database with the repository's saved references
+// given, as read.
+type pinnedSkillsDB struct {
+	*store.DB
+	refs []store.StoredReference
+}
+
+func (d *pinnedSkillsDB) References(context.Context, string, string) ([]store.StoredReference, error) {
+	return d.refs, nil
+}
+
+// Keep all on a repository's Today keeps the skills added together and
+// leaves the one with scripts, which is asked on its own; until kept, each
+// is an item as a new skill is. Open them one by one with ?skills=each.
+func TestTodaySkillKeepAll(t *testing.T) {
+	t.Parallel()
+	real := sharedDB(t)
+	db := &pinnedSkillsDB{DB: real}
+	srv, app, c, _ := heldSite(t, "admin")
+	app.Launch.Store = db
+	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+		return store.Repository{Host: "github.com", OwnerID: "50", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
+	}
+	ctx := context.Background()
+	made := app.Now()
+	var refs []store.StoredReference
+	for _, n := range []string{"one", "two", "three", "scripty"} {
+		ref := refSkill
+		ref.Address, ref.Name, ref.Title = "acme/skills:"+n, n, n
+		text := "## SKILL.md\n\nHow."
+		if n == "scripty" {
+			text += "\n\n## scripts/check.sh\n\necho ok"
+		}
+		refs = append(refs, store.StoredReference{ID: int64(len(refs) + 1), Reference: ref, Pinned: agentrules.Pinned{Pin: "pin", PinnedText: text}})
+		if err := db.AskSkillReview(ctx, store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: n, RefKey: ref.Key(), Roles: ref.Roles, Change: store.SkillAdded, By: "octo", Made: made}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.refs = refs
+	live := func(q string) string {
+		t.Helper()
+		_, body := get(t, c, srv.URL+"/r/acme/app/live"+q)
+		return html.UnescapeString(body)
+	}
+	body := live("")
+	wantIn(t, "group", body, "Keep or remove: 3 skills added for builders by octo", "Keep all", "Keep or remove: skill scripty added for builders by octo")
+	wantNotIn(t, "group", body, "skill one added", "skill two added")
+	open, _ := real.SkillReviews(ctx, store.RefLevelRepository, "acme/app")
+	if len(open) != 4 {
+		t.Fatalf("nothing is kept until pressed: %+v", open)
+	}
+	wantIn(t, "one by one", live("?skills=each"), "skill one added for builders", "skill two added for builders", "skill three added for builders")
+
+	var id int64
+	for _, r := range open {
+		if r.Name == "two" {
+			id = r.ID
+		}
+	}
+	code, _, out := postHX(t, c, srv.URL, "/r/acme/app"+skillReviewPath, form("skill", strconv.FormatInt(id, 10), "decision", "keep_all"))
+	if code != http.StatusOK {
+		t.Fatalf("keep all: %d\n%s", code, out)
+	}
+	open, _ = real.SkillReviews(ctx, store.RefLevelRepository, "acme/app")
+	if len(open) != 1 || open[0].Name != "scripty" {
+		t.Fatalf("after Keep all: open %+v", open)
+	}
+	// The one with scripts is never in Keep all, even asked for by its ID.
+	code, _, out = postHX(t, c, srv.URL, "/r/acme/app"+skillReviewPath, form("skill", strconv.FormatInt(open[0].ID, 10), "decision", "keep_all"))
+	if after, _ := real.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); len(after) != 1 || !strings.Contains(html.UnescapeString(out), skillReviewGone) {
+		t.Errorf("Keep all on a skill with scripts: %d, open %+v\n%s", code, after, out)
+	}
+}
+
+// A level's Rules for agents section does the same: skills added together
+// are one row with Keep all, and a skill whose files weren't read yet is
+// asked on its own (fail closed).
+func TestLevelSkillKeepAll(t *testing.T) {
+	t.Parallel()
+	o, db := skillLevelSite(t)
+	ctx := context.Background()
+	orgAt := store.RefLevelOrganization + " " + store.RefAt("acme", apiOrg.ID)
+	made := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	var refs []store.StoredReference
+	for i, n := range []string{"one", "two", "unread"} {
+		ref := refSkill
+		ref.Address, ref.Name, ref.Title = "acme/skills:"+n, n, n
+		pin := "pin"
+		if n == "unread" {
+			pin = ""
+		}
+		refs = append(refs, store.StoredReference{ID: int64(i + 1), Reference: ref, Pinned: agentrules.Pinned{Pin: pin, PinnedText: "## SKILL.md\n\nHow."}})
+		if err := db.AskSkillReview(ctx, store.SkillReview{Level: store.RefLevelOrganization, At: store.RefAt("acme", apiOrg.ID), Name: n, RefKey: ref.Key(), Change: store.SkillAdded, By: "octo", Made: made}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.at = map[string][]store.StoredReference{orgAt: refs}
+	_, page := o.get(agentRulesPanel)
+	wantIn(t, "group", agentRulesFold(t, page), "Keep or remove: 2 skills added for every role by octo", `value="skill_keep_all"`, "Keep or remove: skill unread added")
+	code, page := o.post("/w/acme/rules", form("setting", "agent_rules", "action", skillKeepAllAction, "skill", "1"))
+	open, decided := db.reviews()
+	if code != http.StatusOK || len(open) != 1 || open[0].Name != "unread" || len(decided) != 2 {
+		t.Fatalf("keep all: %d, open %+v, decided %+v\n%s", code, open, decided, agentRulesFold(t, page))
+	}
+}
