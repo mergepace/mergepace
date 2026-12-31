@@ -4,18 +4,16 @@ import (
 	"context"
 	"strings"
 	"time"
-)
 
-// KindFound is what one kind of reviewer did in a window: how many pull
-// requests it read and how many times it asked for a change (#1237).
-type KindFound struct{ Read, Asked int }
+	"github.com/mergepace/mergepace/internal/stats"
+)
 
 // KindsFound are, for each kind of reviewer (its name in lower case), the
 // pull requests of repo (any case) it was started for since `since` and the
 // change requests it made since then. Both come from saved starts and saved
 // requests: nothing is read from the git host, so a page may call it.
-func (db *DB) KindsFound(ctx context.Context, repo string, since time.Time) (map[string]KindFound, error) {
-	out := map[string]KindFound{}
+func (db *DB) KindsFound(ctx context.Context, repo string, since time.Time) (map[string]stats.KindFound, error) {
+	out := map[string]stats.KindFound{}
 	rows, err := db.pool.Query(ctx, `SELECT lower(kind), count(DISTINCT pr) FROM launcher_starts
 		WHERE lower(repo) = lower($1) AND kind <> '' AND pr > 0 AND at >= $2 AND result NOT IN ('failed', 'limited')
 		GROUP BY lower(kind)`, repo, since.UTC())

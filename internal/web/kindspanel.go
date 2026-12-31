@@ -124,8 +124,10 @@ func kindPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f 
 		p.Cost = "One more run for each pull request its reviewer reads, from your own agent plan."
 		d.Add(p)
 	} else if d.Connections = kindsConnections(ctx, s, sp.repo); d.Show(p) {
-		if about := foundAbout(kindsFound(ctx, s, sp.repo), p.Title); about != "" && from == "reviewers" {
-			p.About += " " + about
+		if from == "reviewers" {
+			if about := foundAbout(kindsFound(ctx, s, sp.repo), p.Title); about != "" {
+				p.About += " " + about
+			}
 		}
 	} else {
 		p.Title, p.About, p.Locked = "This kind is off", "", ""
@@ -222,7 +224,7 @@ func askKindFiles(ctx context.Context, s *Server, repo, kind string) (panels.Res
 // KindsFoundReader is a LauncherStore that counts what each kind of reviewer
 // found (store.DB.KindsFound). Without one the rows say nothing about it.
 type KindsFoundReader interface {
-	KindsFound(ctx context.Context, repo string, since time.Time) (map[string]store.KindFound, error)
+	KindsFound(ctx context.Context, repo string, since time.Time) (map[string]stats.KindFound, error)
 }
 
 var _ KindsFoundReader = (*store.DB)(nil)
@@ -244,11 +246,7 @@ func kindsFound(ctx context.Context, s *Server, repo string) map[string]stats.Ki
 		s.Log.Warn("kinds: what each kind found", "repo", repo, "err", err)
 		return nil
 	}
-	out := make(map[string]stats.KindFound, len(got))
-	for k, f := range got {
-		out[k] = stats.KindFound{Read: f.Read, Asked: f.Asked}
-	}
-	return out
+	return got
 }
 
 // kindFoundOf is the numbers of the kind called name, none when they are
@@ -263,7 +261,7 @@ func kindFoundOf(found map[string]stats.KindFound, name string) (stats.KindFound
 // withFound adds each kind's numbers to its row's line.
 func withFound(f ui.Features, found map[string]stats.KindFound) ui.Features {
 	for i, row := range f.Rows {
-		if k, ok := kindFoundOf(found, row.Title); ok && row.Panel != "" && !strings.HasSuffix(row.ID, "z_kinds") {
+		if k, ok := kindFoundOf(found, row.Title); ok && row.Panel != "" && row.ID != "feature-"+reviewkindsui.AddID {
 			f.Rows[i].Line = row.Line + " · " + k.Line()
 		}
 	}

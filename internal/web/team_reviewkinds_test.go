@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 )
 
@@ -16,12 +16,12 @@ import (
 // saved facts: it counts its calls and the window it was asked for.
 type foundStore struct {
 	fakeLaunchers
-	found map[string]store.KindFound
+	found map[string]stats.KindFound
 	calls int
 	since time.Time
 }
 
-func (f *foundStore) KindsFound(_ context.Context, _ string, since time.Time) (map[string]store.KindFound, error) {
+func (f *foundStore) KindsFound(_ context.Context, _ string, since time.Time) (map[string]stats.KindFound, error) {
 	f.calls++
 	f.since = since
 	return f.found, nil
@@ -34,7 +34,7 @@ func (f *foundStore) KindsFound(_ context.Context, _ string, since time.Time) (m
 func TestReviewersPanelShowsWhatKindsFound(t *testing.T) {
 	t.Parallel()
 	p, _ := kindSite(t)
-	fs := &foundStore{fakeLaunchers: fakeLaunchers{saved: map[string]launcher.Launcher{}}, found: map[string]store.KindFound{"database": {Read: 12, Asked: 2}}}
+	fs := &foundStore{fakeLaunchers: fakeLaunchers{saved: map[string]launcher.Launcher{}}, found: map[string]stats.KindFound{"database": {Read: 12, Asked: 2}}}
 	p.app.Launch.Store = fs
 	p.raw(http.MethodPost, "/panel/"+reviewkindsui.AddID, databaseOn(p))
 
@@ -47,10 +47,10 @@ func TestReviewersPanelShowsWhatKindsFound(t *testing.T) {
 	wantNotIn(t, "kind panel", body, "asked for no change")
 
 	// Found nothing in 50: the panel says why Turn off is there, and the press asks first.
-	fs.found = map[string]store.KindFound{"database": {Read: 50}}
+	fs.found = map[string]stats.KindFound{"database": {Read: 50}}
 	_, _, panel := p.hx(http.MethodGet, "/r/acme/app/panel/"+reviewkindsui.ID("Database")+"?from=reviewers", nil)
 	wantIn(t, "idle kind", panelText(panel), "Database read 50 pull requests in 30 days and asked for no change", "Turn off")
-	fs.found = map[string]store.KindFound{"database": {Read: 49}}
+	fs.found = map[string]stats.KindFound{"database": {Read: 49}}
 	_, _, panel = p.hx(http.MethodGet, "/r/acme/app/panel/"+reviewkindsui.ID("Database")+"?from=reviewers", nil)
 	wantNotIn(t, "49 reads", panelText(panel), "asked for no change")
 	off := p.form(reviewkindsui.ID("Database"))

@@ -7,6 +7,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/stats"
 )
 
 // KindsFound counts, per kind and in any case, the pull requests it was
@@ -53,7 +54,7 @@ func TestKindsFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["database"] != (KindFound{Read: 2, Asked: 2}) || got["tests"] != (KindFound{Read: 1}) {
+	if len(got) != 2 || got["database"] != (stats.KindFound{Read: 2, Asked: 2}) || got["tests"] != (stats.KindFound{Read: 1}) {
 		t.Fatalf("found: %+v", got)
 	}
 }
