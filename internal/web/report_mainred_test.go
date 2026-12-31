@@ -45,7 +45,7 @@ func TestReportShowsMainRedEpisodes(t *testing.T) {
 		"33% passed on a re-run (flaky).",
 		"The usual time until the tests passed again was 40 min.",
 		"Fixed by a pull request", "Passed on a re-run", "Mergepace reverted the merge",
-		"#60", "Main red time per day",
+		"#60", "Time the default branch was broken, by day",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)

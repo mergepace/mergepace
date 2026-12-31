@@ -1551,11 +1551,11 @@ func (d *decider) run() Decision {
 		return d.out
 	}
 	if f.StartsToday >= f.Budget {
-		d.holdCode(HoldBudget, d.budget(Hold{Why: fmt.Sprintf("Today's %d starts are used up.", f.Budget)}, f.StartsToday, nil))
+		d.holdCode(HoldBudget, d.budget(Hold{Why: fmt.Sprintf("All %d agent starts of the last 24 hours are used.", f.Budget)}, f.StartsToday, nil))
 		return d.out
 	}
 	if f.StartsToday*100 >= f.Budget*BudgetNearShare {
-		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%d of today's %d starts are used.", f.StartsToday, f.Budget),
+		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%d of the %d agent starts of the last 24 hours are used.", f.StartsToday, f.Budget),
 			Reason: HeldBudgetNear, Used: f.StartsToday, Limit: f.Budget})
 	}
 

@@ -150,7 +150,7 @@ func flakyItems(f Facts) []Item {
 		}
 		why := fmt.Sprintf("%s %s failed, then passed on the same commit, %d %s in the last 7 days (%d on main, %d on pull requests).%s",
 			what, u.name, times, wording.Plural(times, "time", "times"), u.main, u.prs, only)
-		task := fmt.Sprintf("Flaky test: %s. It failed and then passed on the same commit %d %s in the last 7 days. Find why it is not reliable and fix that; don't skip it or add retries. Done when: it passes 50 times in a row under the repository's own stress check.",
+		task := fmt.Sprintf("Flaky test: %s. It failed and then passed on the same commit %d %s in the last 7 days. Find why it is not reliable and fix that; don't skip it or add retries. Done when: it passes 50 times in a row.",
 			u.name, times, wording.Plural(times, "time", "times"))
 		if u.jobOnly {
 			task += " Matched by job only: look at the job's failed runs to find the test."

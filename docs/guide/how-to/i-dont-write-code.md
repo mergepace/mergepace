@@ -10,19 +10,19 @@ To get told when something does, see [How to get told on GitHub when something n
 
 ## Answer questions
 
-Agents sometimes ask a question on a task. It shows under **Needs you** with one button per option: press the one you pick. Or open the issue, answer in your own words, and remove the **needs-answer** label. The agent carries on. See [How to answer a question](answer-a-question.md).
+Agents sometimes ask a question on a task. It shows under **Needs you**. If you have write access to the repository, there is one button per option: press the one you pick. No buttons? Open the issue and answer there in your own words. Someone with write access then removes the **needs-answer** label, and an agent can go on. See [How to answer a question](answer-a-question.md).
 
 Not sure how to word a task in the first place? See [How to write a good task](write-a-good-task.md).
 
 ## Pause when you're unsure
 
-You can always stop work and think:
+If you have write access to the repository, you can stop work and think:
 
-- [Pause everything](pause-everything.md) stops all merging and all new work at once.
+- [Pause everything](pause-everything.md) stops Mergepace from merging and from starting new work. People can still merge by hand on GitHub.
 - [Pause one agent](pause-one-agent.md) stops just one.
 - [Pause for a holiday](pause-for-a-holiday.md) does it for a set time.
 
-Pausing loses nothing. Work picks up when you turn it back on.
+Pausing loses nothing. An admin of the repository turns work back on with **Resume**, or you pick when the pause ends by itself.
 
 ## Next
 

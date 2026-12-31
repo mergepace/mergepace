@@ -72,7 +72,7 @@ func TestDecideAsked(t *testing.T) {
 				asked(f)
 				f.StartsToday = f.Budget
 			},
-			want: want{held: []string{"starts are used up"}},
+			want: want{held: []string{"agent starts of the last 24 hours are used"}},
 		},
 		{
 			name: "the ask is older than AskedLasts: it lapsed",

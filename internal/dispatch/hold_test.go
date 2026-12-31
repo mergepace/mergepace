@@ -172,8 +172,8 @@ func TestDecideHeldReasonCodes(t *testing.T) {
 		reason    bool // in Hold.Reason, not a start held back
 		whyPrefix string
 	}{
-		{"budget used up", func(f *Facts) { f.StartsToday = 24 }, HoldBudget, false, "Today's 24 starts are used up."},
-		{"budget used up by this run", func(f *Facts) { newWork(f); f.StartsToday = 23; f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}} }, HoldBudget, false, "Today's 24 starts are used up."},
+		{"budget used up", func(f *Facts) { f.StartsToday = 24 }, HoldBudget, false, "All 24 agent starts of the last 24 hours are used."},
+		{"budget used up by this run", func(f *Facts) { newWork(f); f.StartsToday = 23; f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}} }, HoldBudget, false, "All 24 agent starts of the last 24 hours are used."},
 		{"hourly limit", func(f *Facts) {
 			newWork(f)
 			f.Launchers = map[Role]int{}

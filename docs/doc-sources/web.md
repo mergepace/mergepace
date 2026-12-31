@@ -1,7 +1,8 @@
-# Web page doc source
+# Web pages
 
-The `web` source reads one public page on the web as text, so an agent can be
-given it as a reference. It is built in; there is nothing to connect.
+Give your agents a public web page to read, such as a style guide. Add it under
+**Knowledge › Documents and skills**. Mergepace reads the page as text. There is
+nothing to connect.
 
 ## Address
 
@@ -28,5 +29,5 @@ password in it is refused.
 
 Nothing is written to the page, and Mergepace keeps no secret for this source.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `web`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

@@ -1,4 +1,4 @@
-# Workspaces and projects
+# Workspaces and groups
 
 A **workspace** is the top level of Mergepace: it holds your
 **groups**, the **people** who may change them, and the **code and work**
@@ -33,8 +33,7 @@ under its repositories. With one workspace, the home page is **All
 repositories**.
 
 A workspace opens on its **Home**: first what needs you, three lines and the
-rest behind **more**, then its repositories as cards under their groups
-(groups),
+rest behind **more**, then its repositories as cards under their groups,
 then the week. A card says how the repository is going and how much it merged
 this week, the same number its own Today shows; press it to open the
 repository. You see only the repositories you can open on their code host.
@@ -59,7 +58,7 @@ Escape takes you back to where you were. On a phone it is the magnifying glass.
 
 Press **New workspace** in the header's switcher, or on the home page.
 Type its name and press **Make workspace**. No account is picked in advance:
-pick one to connect it right away, or leave **Skip for now**. Before an
+pick one to connect it right away, or leave **I'll add it later**. Before an
 account is connected you see what that changes in its repositories, and
 nothing is made until you press **Make and connect**.
 
@@ -68,7 +67,7 @@ Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now**, picked at first, makes the workspace without code: its page opens on its
+**I'll add it later**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
 
 ## Settings › Workspace
@@ -131,14 +130,14 @@ old workspace stay there: nobody gets a role in the new one by the move. If
 something changed since the question was shown, nothing moves and you get
 the new one.
 
-## Projects
+## Groups
 
 The workspace's **Home** shows its repositories under their groups. **Group repositories** opens a panel with them, where **Make a group**
 makes one inside the workspace. A group belongs to exactly one
 workspace, and it can hold repositories from any code account connected to
 it, on any host.
 
-### A project's page
+### A group's page
 
 A group's page is the workspace's **Home** for just its repositories: how
 many there are and how many need you, what needs you, each repository as a
@@ -158,58 +157,9 @@ Members, Admins and Owners of the workspace get:
 
 **Everything changed here** at the bottom keeps the group's history.
 
-### Shared budgets
-
-A group no longer holds a usage budget. A budget a group had became a
-**shared budget** of its workspace, for exactly the repositories that were in
-the group then: what they had used this period, and the work already
-running, still count in it. Work in one of those repositories needs room in
-its own budget, in the shared budget and in the workspace's budget.
-
-The workspace's **Defaults** page lists each shared budget under **How much**
-(**Shared budgets**), with the repositories that share it. A repository added to the
-group later doesn't join the shared budget, and a repository whose code
-account leaves the workspace leaves it. Saving a budget on a group is
-refused: set it on the workspace or on the repository.
-
-### Shared connections
-
-A group no longer holds agent connections. Each connection a group had now
-serves exactly the repositories that were in the group then: it is still one
-connection, with the same secret, so nothing has to be set up again. A paused
-one stays paused, and a repository that paused it for itself with **Pause
-here** keeps that pause. If the group allowed only its own connections, its
-repositories still do: their own connections don't start agents while the
-shared ones serve them.
-
-On a repository's **Agents** page, a shared connection shows **From workspace
-acme**: the workspace's admins look after it, as for one set on the workspace.
-A repository added to the group later doesn't get it. A tracker connected to
-a group moved the same way.
-
-### Settings, rules and pauses
-
-A group no longer holds settings. Each setting a group had, its rules for
-agents and their references, and its pause, are now **set by the workspace**
-on each repository that was in the group then, with the group's lock:
-
-- a locked value can't be changed on the repository;
-- an only-stricter value can only be made stricter there;
-- an open value is the repository's default, which it can change.
-
-A repository's own values stay as they were, so every repository works
-exactly as before. The group's rules for agents are still shown and sent as
-**Rules from project Mobile app**, with the same names, so a principle you let
-merge still matches. Their references stay as they were, read once for all of
-the group's repositories. They don't count in the repository's own list: its
-own limit of 10 references and 10 rules doesn't change. A paused group's
-repositories stay paused, from the same time.
-
-Each copied value is in the repository's history ("Copied from project Mobile
-app when projects became groups"), and open pull requests are checked again.
-A repository added to the group later gets none of this, and one moved out
-keeps it. Saving a setting on a group is refused: set it on the workspace
-or on the repository.
+A group holds no settings, budgets, agents or roles: those are on the workspace and
+on each repository. If you had a group before that, see [What changed for groups made
+earlier](#what-changed-for-groups-made-earlier).
 
 ## Who can do what
 
@@ -235,18 +185,6 @@ can be given a role there too.
 Roles are given on the workspace only, never on a group: everyone with a
 role on the workspace sees all its groups. A group's old **People**
 address leads to the group's page.
-
-### Roles that were given on a project
-
-A role given on a group became a role on its workspace, at most
-**Member**: a group Admin, Owner or Member is now a Member, and a Viewer stays
-a Viewer. Someone who already had the same or a higher role on the workspace
-keeps theirs. Open invite links of a group and roles given to an identity
-provider group moved the same way, and an emailed invite still shows who it
-is for. Nobody can see less than before; people who had a role on one group
-only now see every group of the workspace. Each Owner sees this once on
-**People** ("3 people now see every group here; 1 group Admin or Owner now
-has a lower role."), and each moved role is in the group's history.
 
 ## Rules and limits
 
@@ -311,3 +249,73 @@ it. If two accounts pay, the workspace keeps using the plan it had, and
 both rows say "You pay twice" with the one to cancel under **Manage
 plan**. When the plan in use ends while another account still pays, the
 other one takes over, so the workspace doesn't drop to Free.
+
+## What changed for groups made earlier
+
+Groups were once called projects and held settings of their own. This is where each
+of those went. If you made your first group after that, you can skip this part.
+
+### Shared budgets
+
+A group no longer holds a usage budget. A budget a group had became a
+**shared budget** of its workspace, for exactly the repositories that were in
+the group then: what they had used this period, and the work already
+running, still count in it. Work in one of those repositories needs room in
+its own budget, in the shared budget and in the workspace's budget.
+
+The workspace's **Defaults** page lists each shared budget under **How much**
+(**Shared budgets**), with the repositories that share it. A repository added to the
+group later doesn't join the shared budget, and a repository whose code
+account leaves the workspace leaves it. Saving a budget on a group is
+refused: set it on the workspace or on the repository.
+
+### Shared connections
+
+A group no longer holds agent connections. Each connection a group had now
+serves exactly the repositories that were in the group then: it is still one
+connection, with the same secret, so nothing has to be set up again. A paused
+one stays paused, and a repository that paused it for itself with **Pause
+here** keeps that pause. If the group allowed only its own connections, its
+repositories still do: their own connections don't start agents while the
+shared ones serve them.
+
+On a repository's **Agents** page, a shared connection shows **From workspace
+acme**: the workspace's admins look after it, as for one set on the workspace.
+A repository added to the group later doesn't get it. A tracker connected to
+a group moved the same way.
+
+### Settings, rules and pauses
+
+A group no longer holds settings. Each setting a group had, its rules for
+agents and their references, and its pause, are now **set by the workspace**
+on each repository that was in the group then, with the group's lock:
+
+- a locked value can't be changed on the repository;
+- an only-stricter value can only be made stricter there;
+- an open value is the repository's default, which it can change.
+
+A repository's own values stay as they were, so every repository works
+exactly as before. The group's rules for agents are still shown and sent as
+**Rules from project Mobile app**, with the same names, so a principle you let
+merge still matches. Their references stay as they were, read once for all of
+the group's repositories. They don't count in the repository's own list: its
+own limit of 10 references and 10 rules doesn't change. A paused group's
+repositories stay paused, from the same time.
+
+Each copied value is in the repository's history ("Copied from project Mobile
+app when projects became groups"), and open pull requests are checked again.
+A repository added to the group later gets none of this, and one moved out
+keeps it. Saving a setting on a group is refused: set it on the workspace
+or on the repository.
+
+### Roles that were given on a group
+
+A role given on a group became a role on its workspace, at most
+**Member**: a group Admin, Owner or Member is now a Member, and a Viewer stays
+a Viewer. Someone who already had the same or a higher role on the workspace
+keeps theirs. Open invite links of a group and roles given to an identity
+provider group moved the same way, and an emailed invite still shows who it
+is for. Nobody can see less than before; people who had a role on one group
+only now see every group of the workspace. Each Owner sees this once on
+**People** ("3 people now see every group here; 1 group Admin or Owner now
+has a lower role."), and each moved role is in the group's history.

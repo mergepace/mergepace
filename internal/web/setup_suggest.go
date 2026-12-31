@@ -110,10 +110,10 @@ func (s *Server) setupSuggestPress(w http.ResponseWriter, r *http.Request) {
 	case dispatch.SetupStarted, dispatch.SetupIsWorking:
 		http.Redirect(w, r, setupAt(repo)+"#setup-suggest", http.StatusSeeOther)
 	case dispatch.SetupBudget:
-		msg := "Today's agent starts are used up, so nothing started."
+		msg := "The agent starts of the last 24 hours are used up, so nothing started."
 		if !res.Next.IsZero() {
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(res.Next.Sub(s.Now()).Seconds()))))
-			msg = fmt.Sprintf("Today's agent starts are used up, so nothing started. The next start is allowed at %s. Press the button again then.", res.Next.UTC().Format("15:04 UTC on 2 Jan"))
+			msg = fmt.Sprintf("The agent starts of the last 24 hours are used up, so nothing started. The next start is allowed at %s. Press the button again then.", res.Next.UTC().Format("15:04 UTC on 2 Jan"))
 		}
 		http.Error(w, msg, http.StatusTooManyRequests)
 	case dispatch.SetupNoConnection:

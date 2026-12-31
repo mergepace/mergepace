@@ -59,7 +59,7 @@ func TestTodayAndDigestShowTheSameHeadline(t *testing.T) {
 	}
 }
 
-// Under 5 ended pull requests numbers 2 to 5 read "Too few yet (N)" and no
+// Under 5 ended pull requests numbers 2 to 5 say how many it takes and no
 // arrow shows.
 func TestHeadlineTooFewYet(t *testing.T) {
 	t.Parallel()
@@ -80,8 +80,14 @@ func TestHeadlineTooFewYet(t *testing.T) {
 	}
 	rows := digest.HeadlineRows(h)
 	for _, r := range rows[1:5] {
-		if r.Value != "Too few yet (2)" || r.Change != "" {
+		if r.Value != "Shows after 5 finished pull requests from agents (2 so far)" || r.Change != "" {
 			t.Errorf("%s: %q, change %q", r.Label, r.Value, r.Change)
+		}
+	}
+	// On a tile the sentence is the small line, never the big number.
+	for _, tile := range headlineTiles("acme/app", h)[1:5] {
+		if tile.Num != "–" || tile.Hint != "Shows after 5 finished pull requests from agents (2 so far)" {
+			t.Errorf("tile %s: %q, %q", tile.Label, tile.Num, tile.Hint)
 		}
 	}
 }

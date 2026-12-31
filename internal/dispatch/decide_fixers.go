@@ -328,7 +328,7 @@ func (d *decider) sendBack(which prs) {
 			continue
 		}
 		if b.TaskHeld {
-			d.holdReason(HeldAgentWorking, b.PR, "", fmt.Sprintf("An agent already holds the task for #%d, which fails a principle.", b.PR))
+			d.holdReason(HeldAgentWorking, b.PR, "", fmt.Sprintf("An agent already has the task for #%d, which breaks a house rule.", b.PR))
 			continue
 		}
 		if d.waitsForAnswer(b.PR, b.Task) || d.emptyPR(b.PR, b.Task) {
@@ -339,7 +339,7 @@ func (d *decider) sendBack(which prs) {
 			continue
 		}
 		if b.EarlierUnread {
-			d.holdReason(HeldFactsUnread, b.PR, "", fmt.Sprintf("Couldn't read how many times #%d was sent back for its principles, so no builder is started for it this run; Mergepace reads it again next run.", b.PR))
+			d.holdReason(HeldFactsUnread, b.PR, "", fmt.Sprintf("Mergepace couldn't read how many times #%d was sent back for a house rule, so it starts no agent for it yet. It reads it again soon.", b.PR))
 			continue
 		}
 		id := SendBackID(b.Head, b.Failing)
@@ -359,10 +359,10 @@ func (d *decider) sendBack(which prs) {
 		tries, silent := d.changesTries(b.PR, id)
 		switch {
 		case d.refusedTries(b.PR, id) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none got a claim (its files were held, or the pace target said to wait), so none more is started for that commit.", d.refusedTries(b.PR, id), b.PR))
+			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d agents tried to fix the house rules #%d breaks, but other work was using its files or enough agents were working. Mergepace won't start another for that commit by itself.", d.refusedTries(b.PR, id), b.PR))
 			continue
 		case silent:
-			d.holdReason(HeldSilentFixer, b.PR, b.Task, fmt.Sprintf("The builder started to fix #%d's failing principles never called Mergepace, so none is started again for that commit.", b.PR))
+			d.holdReason(HeldSilentFixer, b.PR, b.Task, fmt.Sprintf("The agent started to fix the house rules #%d breaks never called Mergepace, so none is started again for that commit.", b.PR))
 			continue
 		case tries >= ChangesTries:
 			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none pushed a fix, so none more is started for that commit.", tries, b.PR))

@@ -32,6 +32,7 @@ import (
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // workRun is how long one agent run may take: a little under a start
@@ -377,7 +378,7 @@ func runWork(args []string) error {
 				kw.key.Repos, kw.only = good, ""
 			}
 		}
-		fmt.Fprintf(w.out, "Working as a %s on %s (tiers: %s, %d slot(s) shared by %d role(s)). Asking for work every %s.\n", k.Role, strings.Join(kw.repos(), ", "), strings.Join(kw.served(), ", "), *nslots, len(keys), *every)
+		fmt.Fprintf(w.out, "Working as a %s on %s (tiers: %s, %s shared by %s). Asking for work every %s.\n", k.Role, strings.Join(kw.repos(), ", "), strings.Join(kw.served(), ", "), wording.Count(*nslots, "slot", "slots"), wording.Count(len(keys), "role", "roles"), *every)
 		kwg.Add(1)
 		go func() {
 			defer kwg.Done()

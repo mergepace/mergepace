@@ -683,6 +683,9 @@ func TestEveryHoldHasWords(t *testing.T) {
 		t.Fatalf("found %d hold codes in internal/dispatch/decide.go", len(codes))
 	}
 	for _, c := range codes {
+		if string(c[1]) == "main_broken" {
+			continue // only merges wait then: no start is held, so the Report doesn't count it
+		}
 		if startHeldWords[string(c[1])] == "" {
 			t.Errorf("no words for a start held for %q", c[1])
 		}

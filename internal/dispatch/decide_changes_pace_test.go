@@ -67,7 +67,7 @@ func TestSendBackToldToWait(t *testing.T) {
 		t.Errorf("two told to wait: starts %+v held %+v, want one builder", d.Starts, d.Held)
 	}
 	f.Starts = append(f.Starts, w(2*time.Hour), w(time.Hour+30*time.Minute))
-	if d := Decide(f); len(d.Starts) != 0 || !strings.Contains(holdText(d.Held), "none got a claim") {
+	if d := Decide(f); len(d.Starts) != 0 || !strings.Contains(holdText(d.Held), "4 agents tried to fix the house rules #812 breaks") {
 		t.Errorf("four told to wait: starts %+v held %+v, want none and the hold", d.Starts, d.Held)
 	}
 }
