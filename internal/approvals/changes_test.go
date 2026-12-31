@@ -93,3 +93,29 @@ func TestRequestsInMemory(t *testing.T) {
 		t.Fatal("a nil store saved a request")
 	}
 }
+
+// onlyApprovals is a database that keeps approvals but no change requests.
+type onlyApprovals struct{}
+
+func (onlyApprovals) Add(context.Context, Approval) (Approval, bool, error) {
+	return Approval{}, false, nil
+}
+
+func (onlyApprovals) For(context.Context, string, int, string) ([]Approval, error) { return nil, nil }
+
+// A database that can't keep change requests refuses to save one, so it
+// holds none (#1514).
+func TestRequestsWithoutTheirStore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := &Store{}
+	if err := s.UseBackend(ctx, onlyApprovals{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AskChanges(ctx, ChangeRequest{ID: "x", Repo: "acme/app", PR: 1}); err == nil {
+		t.Fatal("saved where it can't be kept")
+	}
+	if list, err := s.Requests(ctx, "acme/app", 1); err != nil || len(list) != 0 {
+		t.Fatalf("requests: %v %v", list, err)
+	}
+}

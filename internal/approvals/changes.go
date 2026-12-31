@@ -193,7 +193,8 @@ func (s *Store) AskChanges(ctx context.Context, r ChangeRequest) error {
 
 // Requests are the change requests saved for a pull request, newest
 // first. An error means they can't be read: the caller holds the pull
-// request (fail closed).
+// request (fail closed). A database that can't keep them has none, as
+// AskChanges refuses to save one there.
 func (s *Store) Requests(ctx context.Context, repo string, pr int) ([]ChangeRequest, error) {
 	if s == nil {
 		return nil, nil
@@ -203,7 +204,7 @@ func (s *Store) Requests(ctx context.Context, repo string, pr int) ([]ChangeRequ
 		s.mu.Unlock()
 		rs, ok := b.(RequestStore)
 		if !ok {
-			return nil, errNoStore
+			return nil, nil // nowhere to save one: AskChanges refuses
 		}
 		return rs.ChangeRequests(ctx, repo, pr)
 	}
@@ -224,7 +225,7 @@ func (s *Store) RequestByID(ctx context.Context, repo, id string) (ChangeRequest
 		s.mu.Unlock()
 		rs, ok := b.(RequestStore)
 		if !ok {
-			return ChangeRequest{}, false, errNoStore
+			return ChangeRequest{}, false, nil
 		}
 		return rs.ChangeRequestByID(ctx, repo, id)
 	}
