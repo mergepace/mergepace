@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Desk is where a panel's forms go and what they send along.
@@ -35,6 +36,12 @@ type Desk struct {
 	// Posted is a form that asked something or was refused, shown again as
 	// it was filled in; nil shows what is saved.
 	Posted url.Values
+	// Reviews: "Add a house rule" was opened from repeated review findings
+	// (Today's "Make this a rule?", the Report's suggestion): their files
+	// fill in "Only for these files" and their pull requests are linked,
+	// each at Pull's address. nil: opened as usual.
+	Reviews *FromReviews
+	Pull    func(n int) string
 }
 
 // TestsKnown is which of a repository's files Mergepace counts as tests.
@@ -193,6 +200,44 @@ func (d Desk) Add(p *ui.Panel) {
 		{Value: "yes", Title: "Yes", Line: "Next, you pick what happens when a change breaks it.", On: check == "yes"},
 		{Value: "no", Title: "No, only tell them", On: check != "yes"}}}}
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Told)}
+	d.fromReviews(p)
+}
+
+// fromReviews is what Add shows when it was opened from repeated review
+// findings: what reviewers kept asking about, their pull requests to read,
+// and "Only for these files" filled in with their files, which a check
+// then looks at. Only the files and the numbers are given: the reviews'
+// words stay on the pull requests, and the person writes the rule.
+func (d Desk) fromReviews(p *ui.Panel) {
+	f := d.Reviews
+	if f == nil {
+		return
+	}
+	n := len(f.Pulls)
+	p.About = "Reviewers asked for changes on " + f.Files + " in " + wording.Count(n, "pull request", "pull requests") +
+		". Read what they asked for, then say the fix in your own words."
+	if n == 0 {
+		p.About = "Reviewers kept asking for changes on " + f.Files + ". Say the fix they asked for in your own words."
+	}
+	for _, pr := range f.Pulls {
+		row := ui.Row{Title: "Pull request #" + strconv.Itoa(pr), Line: "Its review asked for changes on these files."}
+		if d.Pull != nil {
+			row.Href = d.Pull(pr)
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	p.Fields = append(p.Fields, ui.PanelField{Name: AppliesField, Label: "Only for these files", Value: d.was(AppliesField, f.Files),
+		Hint: "From the reviews. A check looks only at these. Clear it for every file."})
+	p.Save.Fields = append(p.Save.Fields, hidden(FilesField, f.Files, PullsField, pullsText(f.Pulls))...)
+}
+
+// pullsText is pull request numbers as PullsField carries them.
+func pullsText(prs []int) string {
+	out := make([]string, len(prs))
+	for i, n := range prs {
+		out[i] = strconv.Itoa(n)
+	}
+	return strings.Join(out, ",")
 }
 
 const agentrulesSecret = "Never put a password or a key in a rule: every agent reads it."
@@ -201,6 +246,9 @@ const agentrulesSecret = "Never put a password or a key in a rule: every agent r
 func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	offer, ok := Match(words)
 	c, fails := offer.Check, offer.Fails
+	if only := strings.TrimSpace(d.was(AppliesField, "")); only != "" && len(offer.AppliesTo) == 0 {
+		offer.AppliesTo = []string{only}
+	}
 	fields := hidden("action", "save", "v", d.Checked, WordsField, words, RoleField, role, CheckField, "yes", RolesSent, "1", "title", Title(words), "text", strings.TrimSpace(words))
 	if ok {
 		p.About = "“" + strings.TrimSpace(words) + "” Mergepace can check this by itself. A change breaks it when " + CheckWords(c) + "."
@@ -208,7 +256,7 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	} else {
 		fails = agentrules.Warn
 		p.About = "“" + strings.TrimSpace(words) + "” No ready-made check fits these words, so a reviewer checks it when it reads a change."
-		by := agentrules.Principle{CheckedBy: agentrules.ByReviewer}
+		by := agentrules.Principle{CheckedBy: agentrules.ByReviewer, AppliesTo: offer.AppliesTo}
 		fields = append(fields, checkFields(by)...)
 		costs(p, d.reviewsWords(by))
 	}
