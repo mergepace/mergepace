@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -110,6 +111,7 @@ func kindPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f 
 	d.Posted = res.Posted
 	d.At.Post += "?" + fromField + "=" + from // Back still leads there after a press
 	if f.ID == reviewkindsui.AddID {
+		d.CanAsk = canAskKindFiles(ctx, s, sp.repo)
 		p.Title, p.About = "Add a kind of work", "Builders are told what to mind before they start, and a reviewer of its own reads the change. You can turn either off."
 		p.Cost = "One more run for each pull request its reviewer reads, from your own agent plan."
 		d.Add(p)
@@ -139,8 +141,14 @@ func kindsPress(p *panelSave, at panels.Page, id string) (panels.Result, int) {
 	if now.Locked != "" {
 		return refusedPanel(http.StatusUnprocessableEntity, now.Locked)
 	}
-	press := kindsDesk(p.ctx, p.s, p.panelValues, at, false).Press(id, form)
+	d := kindsDesk(p.ctx, p.s, p.panelValues, at, false)
+	if id == reviewkindsui.AddID {
+		d.CanAsk = canAskKindFiles(p.ctx, p.s, p.sp.repo)
+	}
+	press := d.Press(id, form)
 	switch {
+	case press.Ask != "":
+		return askKindFiles(p.ctx, p.s, p.sp.repo, press.Ask)
 	case press.Stale:
 		return refusedPanel(http.StatusConflict, p.staleText(panels.Change{Setting: levels.Kinds}))
 	case press.Problem != "":
@@ -153,4 +161,41 @@ func kindsPress(p *panelSave, at panels.Page, id string) (panels.Result, int) {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)
 	}
 	return p.save([]panels.Change{{Key: string(levels.Kinds), Setting: levels.Kinds, Value: press.Own, Text: string(text)}}, press.Said)
+}
+
+// canAskKindFiles is whether one of the team's agents can be asked which
+// files a kind reads in repo: the dispatcher is on and a working connection
+// takes the improver role. Saved data only; false when it can't be read.
+func canAskKindFiles(ctx context.Context, s *Server, repo string) bool {
+	if s.Launch.StartKindFiles == nil {
+		return false
+	}
+	ls, ok := s.teamLaunchers(ctx, repo)
+	return ok && improverCapable(ls)
+}
+
+// askKindFiles starts the one run that proposes the files of the kind called
+// kind ("Ask one of your agents which files"): nothing is saved and nothing
+// turned on. Its proposal waits under Needs you for an admin.
+func askKindFiles(ctx context.Context, s *Server, repo, kind string) (panels.Result, int) {
+	res, err := s.Launch.StartKindFiles(ctx, repo, kind)
+	if err != nil {
+		s.Log.Warn("kinds: asking an agent which files", "repo", repo, "err", err)
+		return panels.Result{Problem: "Nothing was started: Mergepace can't start the agent just now. Try again in a minute."}, http.StatusServiceUnavailable
+	}
+	switch res.Status {
+	case dispatch.SetupStarted, dispatch.SetupIsWorking:
+		return panels.Result{Did: "An agent is looking for the files " + kind + " reads. Its list shows up under Needs you, with each file count; nothing reads them, and " + kind + " stays off, until you accept it."}, http.StatusOK
+	case dispatch.SetupBudget:
+		return panels.Result{Problem: "Nothing was started: today's agent starts are used up. Ask again tomorrow, or pick another way for now."}, http.StatusTooManyRequests
+	case dispatch.SetupNoConnection:
+		return panels.Result{Problem: "Nothing was started: no connection takes the improver role now. Turn it on for one on Agents, or pick another way."}, http.StatusConflict
+	case dispatch.SetupBusy:
+		return panels.Result{Problem: "Nothing was started: Mergepace is busy starting agents here. Ask again in a minute."}, http.StatusServiceUnavailable
+	}
+	why := res.Detail
+	if why == "" {
+		why = "the agent wasn't started."
+	}
+	return panels.Result{Problem: "Nothing was started: " + why}, http.StatusConflict
 }

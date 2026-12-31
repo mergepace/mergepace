@@ -42,6 +42,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -55,8 +56,11 @@ import (
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/repoprompt"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // proposalFormMax bounds a post of Apply, Skip or an instructions Undo:
@@ -280,6 +284,9 @@ func proposalRowOf(p proposals.Proposal) proposalRow {
 	case proposals.KindIssue:
 		row.What = "Open an issue on " + hostName + ": “" + c.IssueTitle + "”."
 		row.Text, row.TextLabel = c.IssueBody, "The issue's text"
+	case proposals.KindFiles:
+		row.What, row.Text, row.TextLabel = kindFilesWords(c)
+		row.Apply = "Accept"
 	case proposals.KindSplit:
 		sp := &splitRow{Task: c.Task, PR: c.ClosePR, Agreed: p.Agreed()}
 		for _, t := range c.NewTasks {
@@ -288,6 +295,54 @@ func proposalRowOf(p proposals.Proposal) proposalRow {
 		row.Split = sp
 	}
 	return row
+}
+
+// kindFilesWords are what Needs you says of kind_files change c: what
+// accepting it does, and the patterns as the agent sent them (outside text,
+// shown as written), each with its number of files, then those that matched
+// nothing.
+func kindFilesWords(c proposals.Change) (what, text, label string) {
+	var b strings.Builder
+	for _, f := range c.Files {
+		fmt.Fprintf(&b, "%s · %s\n", f.Pattern, wording.Count(f.Files, "file", "files"))
+	}
+	for _, d := range c.Dropped {
+		fmt.Fprintf(&b, "%s · matched no file, left out\n", d)
+	}
+	what = fmt.Sprintf("%s reads the files of %s on the default branch. Accept turns %s on with them, or gives them to it if it is on already; nothing reads them before that.", c.KindName, wording.Count(len(c.Files), "pattern", "patterns"), c.KindName)
+	return what, strings.TrimSuffix(b.String(), "\n"), "The patterns, as the agent sent them"
+}
+
+// applyKindFiles saves the files of p, a kind_files proposal, in the
+// repository's own kinds of work (reviewkindsui.Accept) through the same
+// save as a setting's, asking "Looser:" first when files are taken away, then
+// marks p applied. A ready-made kind that is off is turned on by this press,
+// the admin's; never by the proposal itself.
+func (s *Server) applyKindFiles(ctx context.Context, r *http.Request, repo string, p proposals.Proposal) (*proposalNote, int) {
+	if !s.levelsOn(ctx) {
+		return &proposalNote{Problem: strings.Replace(proposalLevelsOff, "%s", "“Kinds of work”", 1)}, http.StatusConflict
+	}
+	db := s.levelsStore()
+	if db == nil {
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	c := &levelCall{db: db}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		s.Log.Warn("proposals: reading the repository's level", "repo", repo, "err", err)
+		return &proposalNote{Problem: "Nothing was saved: " + levelReadFailedText}, http.StatusServiceUnavailable
+	}
+	own, _ := c.own.Level.Settings[levels.Kinds].Value.([]reviewkinds.Kind)
+	inForce, _ := s.proposalNow(ctx, repo, levels.Kinds).([]reviewkinds.Kind)
+	above := slices.DeleteFunc(slices.Clone(inForce), func(k reviewkinds.Kind) bool {
+		return slices.ContainsFunc(own, func(o reviewkinds.Kind) bool { return strings.EqualFold(o.Name, k.Name) })
+	})
+	list, _, err := reviewkindsui.Accept(own, above, p.Change.KindName, reviewkinds.FoundPatterns(p.Change.Files))
+	if err != nil {
+		return &proposalNote{Problem: "Nothing was saved: " + err.Error()}, http.StatusConflict
+	}
+	as := p
+	as.Change = proposals.Change{Kind: proposals.KindSetting, Setting: levels.Kinds, Value: list}
+	return s.applySetting(ctx, r, repo, as)
 }
 
 // roleTold is the role's agents in words: "builders".
@@ -570,6 +625,8 @@ func (s *Server) applyProposal(w http.ResponseWriter, r *http.Request) {
 		note, code = s.applyIssue(ctx, r, repo, p)
 	case proposals.KindSplit:
 		note, code = s.applySplit(ctx, r, repo, p)
+	case proposals.KindFiles:
+		note, code = s.applyKindFiles(ctx, r, repo, p)
 	default:
 		note, code = &proposalNote{Problem: proposals.ErrNotFound.Error()}, http.StatusConflict
 	}
