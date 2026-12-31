@@ -8,7 +8,7 @@ import (
 )
 
 // maxSlug is the longest slug of a suggested branch name.
-const maxSlug = 40
+const maxSlug = 24
 
 // SuggestBranch is the branch name and type (fix, feat, docs, test, ci,
 // chore) Mergepace suggests for a task, from its issue number, title,
@@ -16,9 +16,9 @@ const maxSlug = 40
 //
 //	<type>/<issue>-<slug>   e.g. fix/3331-approved-prs-unmerged
 //
-// The slug is the title without its "Bug:", "Polish:", "Idea:" or "Docs:"
-// prefix, in lower case a-z, 0-9 and "-", cut at a "-" within 40
-// characters. A task that isn't an issue ("fix-login") keeps its own name
+// The slug is the title without its "Bug:", "Polish:", "Idea:", "Docs:" or
+// type prefix ("feat:", "fix(web):"), in lower case a-z, 0-9 and "-", cut at
+// a "-" within 24 characters, never ending in a joining word ("and", "the"). A task that isn't an issue ("fix-login") keeps its own name
 // as its branch; one with a colon ("mergepace:fix-main") gets
 // <type>/<name after the colon>. Nothing but a-z, 0-9 and "-" ever comes
 // from the title, so the name is plain text and safe in a branch.
@@ -122,8 +122,18 @@ func splitTitlePrefix(title string) (rest, prefix string) {
 	if i < 0 {
 		return t, ""
 	}
-	switch p := strings.ToLower(strings.TrimSpace(t[:i])); p {
+	p := strings.ToLower(strings.TrimSpace(t[:i]))
+	switch p {
 	case "bug", "polish", "idea", "docs":
+		return strings.TrimSpace(t[i+1:]), p
+	}
+	// "feat:", "fix(web):", "feat!:": a type written once, so not again in the slug.
+	if j := strings.IndexByte(p, '('); j > 0 && strings.HasSuffix(p, ")") {
+		p = p[:j]
+	}
+	p = strings.TrimSuffix(p, "!")
+	switch p {
+	case "feat", "fix", "test", "ci", "chore":
 		return strings.TrimSpace(t[i+1:]), p
 	}
 	return t, ""
@@ -140,6 +150,8 @@ func branchType(prefix, rest string, paths, labels []string, tier string) string
 		return "fix"
 	case prefix == "docs":
 		return "docs"
+	case prefix == "feat", prefix == "fix", prefix == "test", prefix == "ci", prefix == "chore":
+		return prefix
 	case prefix == "" && hasLabel(labels, "bug"):
 		return "fix"
 	case prefix == "" && hasLabel(labels, "documentation"):
@@ -184,7 +196,8 @@ func isTestPath(p string) bool {
 func isCIPath(p string) bool { return strings.HasPrefix(p, ".github/") }
 
 // Slug is s in lower case a-z, 0-9 and "-": other characters become one
-// "-", at most 40 characters, cut at a "-", with no leading or trailing "-".
+// "-", at most 24 characters, cut between words, with no leading or trailing
+// "-" and no joining word ("and", "the", "a", "of", "to"...) at the end.
 func Slug(s string) string {
 	var b strings.Builder
 	dash := true
@@ -206,5 +219,20 @@ func Slug(s string) string {
 			out = out[:maxSlug]
 		}
 	}
+	// Drop joining words left at the end, as long as a word remains.
+	for {
+		i := strings.LastIndexByte(out, '-')
+		if i <= 0 || !joiningWords[out[i+1:]] {
+			break
+		}
+		out = out[:i]
+	}
 	return strings.Trim(out, "-")
+}
+
+// joiningWords are words a slug never ends with.
+var joiningWords = map[string]bool{
+	"a": true, "an": true, "and": true, "or": true, "the": true, "of": true,
+	"to": true, "in": true, "on": true, "for": true, "with": true, "at": true,
+	"by": true, "from": true, "is": true, "as": true, "into": true,
 }
