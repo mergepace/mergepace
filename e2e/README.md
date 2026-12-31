@@ -65,6 +65,12 @@ in a side panel from there, from Today, the Report and Needs you: its address,
 the keyboard in and back, Back, Stop this run's question, and the task's own
 page when the panel can't be loaded. It opens where tasks come from too.
 
+`panelloading.mjs` (`TestPanelLoadingBrowser`, `internal/web/panelloading_browser_test.go`)
+presses a Report row while its panel's answer is held back, at 390 and 1280 px:
+the panel opens at once with the row's title and "Reading…", a second press asks
+nothing again, and Close, Escape and Back each leave the page at the right
+address, with the late answer not opening the panel again.
+
 `panelsaid.mjs` (`TestPanelSaysItBrowser`, `internal/web/panelsaid_browser_test.go`)
 presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a
 press that failed, a session that ended and a save are said in the panel with

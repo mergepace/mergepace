@@ -584,8 +584,14 @@ func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.R
 
 // reportPanel fills the panel of a Report row: its chart, then its parts. days
 // comes from the panel's address.
+//
+// The first answer is built from saved data alone, as the page is (withKeptHost,
+// reportKeptOldest): it never waits on the code host or on new numbers. Numbers
+// older than a minute say their age and the panel asks for new ones behind it
+// (reportBodyPart).
 func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Feature, p *ui.Panel) {
-	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false, reportKeptNow)
+	r = r.WithContext(withKeptHost(r.Context()))
+	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false, reportKeptOldest)
 	b.Panel = f.ID
 	at := reportPanelAt(v.sp, f, b.Days)
 	p.Self, p.Close.Href = at.Self, at.Close
