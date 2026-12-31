@@ -195,10 +195,10 @@ var (
 	_ docconnect.LeftStore  = launcherDB{}
 )
 
-func (l launcherDB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account, groups bool, err error) {
+func (l launcherDB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account bool, groups store.GroupRole, err error) {
 	db, err := l.db()
 	if err != nil {
-		return false, false, err
+		return false, store.GroupsUnknown, err
 	}
 	return db.CodeHostGrants(ctx, key, host, userID)
 }
