@@ -36,6 +36,7 @@ import (
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/savework"
 )
 
 // agentUsersRoot prefixes agentUsersDir (tests).
@@ -256,6 +257,34 @@ func (w *workCmd) agentRunArgv(ctx context.Context, role, repo, startID string, 
 		args = append(args, saveArgs(ctx)...)
 	}
 	return sudoArgv(w.runAs, w.runner, append(append(args, "--"), argv...)...)
+}
+
+// saveArgs are the runner's arguments for the saved branch and files ctx
+// keeps (withSaveClaim), for a run a worker starts as a separate agent user:
+// the folder is that user's, so the runner saves it (#1481). None when saving
+// is off. Neither is a secret.
+func saveArgs(ctx context.Context) []string {
+	c, ok := ctx.Value(saveClaimKey{}).(savework.Claim)
+	if !ok {
+		return nil
+	}
+	args := []string{"--save-branch=" + c.Branch}
+	for _, p := range c.Paths {
+		args = append(args, "--save-path="+p)
+	}
+	return args
+}
+
+// saveFlags defines saveArgs' flags on the runner's fs; once fs is parsed,
+// the answer keeps what they named (withSaveClaim).
+func saveFlags(fs *flag.FlagSet) func(context.Context) context.Context {
+	branch := fs.String("save-branch", "", "the branch the run's edits are saved to as it goes")
+	var paths []string
+	fs.Func("save-path", "a file or glob of the claim that may be saved (one each)", func(p string) error {
+		paths = append(paths, p)
+		return nil
+	})
+	return func(ctx context.Context) context.Context { return withSaveClaim(ctx, *branch, paths) }
 }
 
 type sudoKey struct{}
