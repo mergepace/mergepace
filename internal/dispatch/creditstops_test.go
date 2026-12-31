@@ -10,6 +10,7 @@ import (
 // A stop for credits that came while no server copy ran, longer ago than a
 // few hours, still holds its account at the next run (#1499).
 func TestAnOldCreditStopStillHolds(t *testing.T) {
+	t.Parallel()
 	h, cs := creditHarness(t, "l-octo000000a")
 	now := h.clock.Now()
 	h.store.mu.Lock()

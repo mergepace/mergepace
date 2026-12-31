@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/route"
@@ -60,5 +61,13 @@ func TestTrainLine(t *testing.T) {
 	app.train().store = nil
 	if got := line(); got != "None: this server keeps no database, so it can't save a train." {
 		t.Errorf("nowhere to save: %q", got)
+	}
+}
+
+// No train running, one that just ended included, is no line and no crash.
+func TestNoTrainIsNoRunningLine(t *testing.T) {
+	t.Parallel()
+	if got := trainsRunningLine(nil, time.Now()); got != "" {
+		t.Errorf("%q, want nothing", got)
 	}
 }
