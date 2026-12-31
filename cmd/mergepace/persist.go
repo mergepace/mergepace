@@ -1244,7 +1244,7 @@ func (p *persister) flushLocked(ctx context.Context) {
 	// its own, so one failing doesn't run the other on every flush.
 	// Saved approval carry-over decisions (#5061) go with the approvals
 	// they are about.
-	p.pruneDue(ctx, &p.pruned, "approvals", p.db.DeleteOldApprovals, p.db.DeleteOldApprovalCarries)
+	p.pruneDue(ctx, &p.pruned, "approvals", p.db.DeleteOldApprovals, p.db.DeleteOldApprovalCarries, p.db.DeleteOldChangeRequests)
 	// Audit entries of organization, project and repository changes past
 	// their 400 days (store.AuditKeep, #5083), and the changes of
 	// accounts' sign-in methods, kept as long (#5331).

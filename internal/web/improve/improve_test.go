@@ -47,5 +47,12 @@ func TestSwitch(t *testing.T) {
 		if code != c.code || f.saves != c.saves || f.off != (code == 200) || (done == "") == (failed == "") {
 			t.Errorf("%s: %d, saved %d times, off %v, %q %q", name, code, f.saves, f.off, done, failed)
 		}
+		if c.code != 200 {
+			continue
+		}
+		code, done, failed = s.Press(context.Background(), c.admin, false, "octo", time.Time{})
+		if code != 200 || f.off || failed != "" || !strings.Contains(done, "is on. Counting starts again") {
+			t.Errorf("%s, on again: %d, off %v, %q %q", name, code, f.off, done, failed)
+		}
 	}
 }

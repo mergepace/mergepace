@@ -664,8 +664,10 @@ anything.
 Credits belong to the account an agent signs in as, so when one run says it
 stopped because that account's plan is used up (its final usage report ends
 with `plan_limit`), Mergepace holds **every** launcher whose runs sign in as
-that account, in every repository, for builders and reviewers alike. You
-don't have to press anything, and none of them is marked broken:
+that account, in every repository and every workspace, for builders and
+reviewers alike: a stop in one workspace also holds the same account's
+launchers in another. A stop reported while Mergepace was down counts too, for
+up to a day. You don't have to press anything, and none of them is marked broken:
 
 - **One start checks whether the credits are back.** It comes at the reset
   time the run reported for its plan, or, with none, 30 minutes after the

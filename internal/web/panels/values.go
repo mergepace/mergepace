@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -253,6 +254,13 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 		return n, ""
 	case []string:
 		if list := Entries(text); len(list) > 0 {
+			if s == levels.Reviewers {
+				for _, a := range list {
+					if strings.IndexFunc(a, unicode.IsSpace) >= 0 {
+						return nil, fmt.Sprintf("%q isn't an account: it has a space. Type one account a line, such as my-agent[bot].", wording.AtWord(a, 40))
+					}
+				}
+			}
 			return list, ""
 		}
 		if s == levels.RiskyFiles {

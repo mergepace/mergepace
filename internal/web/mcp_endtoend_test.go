@@ -129,8 +129,8 @@ func TestConnectorEndToEnd(t *testing.T) {
 		t.Fatalf("server instructions don't say to release once the pull request is open: %q", ins)
 	}
 	_, out = rpc(t, u, access, "tools/list", map[string]any{})
-	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 26 {
-		t.Fatalf("%d tools, want 26 (check_done, #64)", n)
+	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 27 {
+		t.Fatalf("%d tools, want 27 (request_changes, #1514)", n)
 	}
 	// The first tab is called Today, not Overview (#3275).
 	if b, _ := json.Marshal(out["result"]); strings.Contains(string(b), "Overview") {

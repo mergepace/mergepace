@@ -36,6 +36,7 @@ import (
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // recoveryNeed is the Needs-you item of repo's told check.
@@ -95,6 +96,40 @@ func (n *recoveryNeed) onIt(lines []stuckLine) bool {
 		}
 	}
 	return true
+}
+
+// settle drops the helper's note once every pull request and task it is about
+// has merged or closed (#1619), as far as the page knows: a note about work that is over asks nothing of
+// a person. It keeps the team's separate suggestions. False: nothing is left
+// to show. Where the pull requests couldn't be read it changes nothing.
+func (n *recoveryNeed) settle(d *liveData) bool {
+	if n.NoCheck || d.pullsUnknown() || len(n.Stuck) == 0 {
+		return true
+	}
+	refs := make([]string, 0, len(n.Stuck))
+	for _, x := range n.Stuck {
+		refs = append(refs, x.Ref)
+	}
+	var pulls []int
+	for _, p := range slices.Concat(d.Over.Pulls, d.Over.ForYou) {
+		pulls = append(pulls, p.Number)
+	}
+	// The overview stops at overviewMax pull requests: a full list may be cut,
+	// so a pull request missing from it isn't known to be over. Tasks never
+	// settle here (claimed ones aren't in the queue lists at all).
+	if needslist.OpenAmong(refs, pulls, len(d.Over.Pulls) < overviewMax) {
+		return true
+	}
+	n.NoCheck, n.Team = true, nil
+	return len(n.Apart) > 0
+}
+
+// pullsUnknown says the page's list of open pull requests can't be trusted:
+// the status read failed, the git host's limit is low (so the overview wasn't
+// read and Over.Pulls stays empty), or the pull requests weren't read. Then a
+// pull request missing from the list may still be open (fail closed).
+func (d *liveData) pullsUnknown() bool {
+	return d.Err != "" || d.Limited || d.PullsUnread
 }
 
 // recoveryStuck is one stuck thing of a check.
@@ -266,7 +301,7 @@ func (d liveData) recoveryRow(n recoveryNeed) uiRow {
 	}
 	switch {
 	case n.Cause != "":
-		r.Line = "“" + n.Cause + "” Suggested by " + n.Helper
+		r.Line = "“" + needslist.Capital(n.Cause) + "” Suggested by " + n.Helper
 	case n.Did != "":
 		r.Title = "Check what Mergepace did: " + n.Did
 	}
@@ -291,7 +326,7 @@ func (d liveData) recoveryRow(n recoveryNeed) uiRow {
 		why = append(why, line)
 	}
 	if n.Cause != "" {
-		answer := upperFirst(n.Helper) + " answered: “" + n.Cause + "” Picked: " + recoveryActionWords(n.Action, n.Target)
+		answer := upperFirst(n.Helper) + " answered: “" + needslist.Capital(n.Cause) + "” Picked: " + recoveryActionWords(n.Action, n.Target)
 		if n.Sure != "" {
 			answer += " (sure: " + n.Sure + ")"
 		}
