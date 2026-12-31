@@ -826,9 +826,10 @@ type ChangeRequest struct {
 	// access (always, for a verdict written as a comment). Only then does
 	// it also hold the head from reviewers (PRHead.ChangesAsked, #845).
 	Writer bool
-	// ByReview is true when the request is a person's review on the code
-	// host, which only that person's newer review lifts, so no reviewer is
-	// started to post the Approve line for it (#2739); also when what asks
+	// ByReview is true when only the request's own author lifts it: a
+	// person's review on the code host, or a comment asking for changes
+	// from an account other than the agents'. No reviewer is then started
+	// to post the Approve line for it (#2739). Also when what asks
 	// couldn't be read. False: a verdict comment (`Review on <head>:
 	// Request changes`), which a newer `Review on <head>: Approve` line
 	// lifts.

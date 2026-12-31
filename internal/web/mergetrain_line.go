@@ -25,7 +25,11 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 		if !run.Started.IsZero() && s.Now().After(run.Started) {
 			line += " (" + trainAge(s.Now().Sub(run.Started)) + ")"
 		}
-		return line + "."
+		line += "."
+		for _, a := range trainsShown(s, repo)[1:] {
+			line += fmt.Sprintf(" On top of it: merge train #%d with %s, %s.", a.run.Number, trainRefs(a.run.Numbers()), trainStateWord(a.state))
+		}
+		return line
 	}
 	if why := s.trainOffWhy(ctx, repo); why != "" {
 		return "None: " + why

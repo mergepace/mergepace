@@ -235,7 +235,7 @@ func runnerKeyEnv(a agentpkg.Adapter, au *agentUsers, differs bool, getenv func(
 // (a clone when --clone is set) and runs argv there. role is the run's
 // (a recovery start's is recovery on any worker, #171): only a builder run
 // asks for git access.
-func (w *workCmd) agentRunArgv(role, repo, startID string, argv []string, pr *prRequest) []string {
+func (w *workCmd) agentRunArgv(ctx context.Context, role, repo, startID string, argv []string, pr *prRequest) []string {
 	args := []string{"agent-run", "--start", startID, "--repo", repo}
 	if w.clone != "" {
 		args = append(args, "--clone", w.clone)
@@ -251,6 +251,9 @@ func (w *workCmd) agentRunArgv(role, repo, startID string, argv []string, pr *pr
 		// never in its arguments: sudo passes on only the start's
 		// variables, and arguments are visible to every user (#5843).
 		args = append(args, "--key-env", w.keyEnv)
+	}
+	if w.runnerSaves {
+		args = append(args, saveArgs(ctx)...)
 	}
 	return sudoArgv(w.runAs, w.runner, append(append(args, "--"), argv...)...)
 }
@@ -281,6 +284,7 @@ func runAgentRun(args []string) error {
 	title := fs.String("title", "", "the task's title, for --open-pr")
 	keyEnv := fs.String("key-env", "", "the variable the agent's API key goes in; the key is the first line of the input")
 	gitAccess := fs.Bool("git", false, "ask Mergepace for the run's git access (a builder's, #6510)")
+	saves := saveFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -327,7 +331,10 @@ func runAgentRun(args []string) error {
 	env := agentRunEnv(os.Environ(), agentPath(os.Executable, agentUserPath()), pf, *keyEnv, key, set)
 	rctx, cancel := context.WithTimeout(withDir(ctx, dir), workRun)
 	defer cancel()
-	if err := runAgent(rctx, argv, env, string(prompt), os.Stdout); err != nil {
+	endSave := startSaving(saves(rctx), dir, *start, env)
+	err = runAgent(rctx, argv, env, string(prompt), os.Stdout)
+	endSave(rctx, err)
+	if err != nil {
 		return err
 	}
 	if *openPRCmd == "" || *clone == "" {
