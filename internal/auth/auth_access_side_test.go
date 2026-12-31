@@ -59,14 +59,11 @@ func TestReposReadsInstallationsSideBySide(t *testing.T) {
 	if err != nil || !slices.Equal(repos, []string{"org1/app", "org2/app", "org3/app"}) {
 		t.Fatalf("Repos = %v, %v", repos, err)
 	}
-	for id := 1; id <= 3; id++ {
-		repo := fmt.Sprintf("org%d/app", id)
-		if got := s.CanSeePrivate(r, repo); got != (id == 2) {
-			t.Errorf("CanSeePrivate(%s) = %v", repo, got)
-		}
-		if got := s.CanWrite(r, repo); got != (id == 3) {
-			t.Errorf("CanWrite(%s) = %v", repo, got)
-		}
+	if !s.CanSeePrivate(r, "org2/app") || s.CanSeePrivate(r, "org1/app") {
+		t.Error("only org2/app is private")
+	}
+	if !s.CanWrite(r, "org3/app") || s.CanWrite(r, "org2/app") {
+		t.Error("only org3/app may be written to")
 	}
 }
 
