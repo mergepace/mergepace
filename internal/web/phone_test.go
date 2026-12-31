@@ -148,7 +148,7 @@ func TestPhoneLayoutInCSS(t *testing.T) {
 }
 
 // TestPhonePassBrowser opens every app page in a real browser in light and
-// dark at 390 and 1280 px (e2e/phone.mjs): no sideways scroll, 44 px targets
+// dark at 390 and 1280 px, and in light at 1360 px (e2e/phone.mjs): no sideways scroll, 44 px targets
 // and the bottom tab bar on phones, visible focus, and an accessibility scan
 // with no serious findings. It needs Node and the e2e packages, so it runs
 // only with MERGEPACE_E2E=1 (e2e/README.md says how).

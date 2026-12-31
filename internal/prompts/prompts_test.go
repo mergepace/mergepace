@@ -1432,7 +1432,7 @@ func TestReviewKindText(t *testing.T) {
 	if got := KindsAlsoLook(7, nil); got != "" {
 		t.Errorf("no kinds: %q", got)
 	}
-	if got := KindsAlsoLook(7, []string{"Database", "Security"}); !strings.Contains(got, "Reviewers of these kinds also look at #7, each with its own comment: Database, Security.") || !strings.Contains(got, "your verdict is still the one that counts") {
+	if got := KindsAlsoLook(7, []string{"Database", "Security"}); !strings.Contains(got, "Reviewers of these kinds also look at #7, each with its own verdict: Database, Security.") || !strings.Contains(got, "your verdict is still the one that counts") {
 		t.Errorf("also look: %q", got)
 	}
 }
