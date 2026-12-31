@@ -7,16 +7,21 @@ at once. A repository that sets nothing itself follows them. Every detail is in
 ## Open the page
 
 Open `/w/<workspace>` on your Mergepace server, for example `/w/acme`. It has
-four tabs: **Home**, **Defaults**, **People** and **Workspace**. A workspace with
-fewer than two repositories shows no **Defaults** tab; its address is
-`/w/<workspace>/defaults`. Its name, connected accounts, plan and deleting it
+five tabs: **Home**, **Defaults**, **Knowledge**, **People** and **Workspace**. A
+workspace with fewer than two repositories shows no **Defaults** or **Knowledge**
+tab; their addresses are `/w/<workspace>/defaults` and `/w/<workspace>/knowledge`.
+Its name, connected accounts, plan and deleting it
 are on **Workspace**.
 
-**Defaults** has three sections: **Agents** (**Who does what**, **How much**),
-**Knowledge** (**House rules for everyone**, **Documents**) and **Merging**
-(**How careful**, **When something goes wrong**, **For engineers**). Each is a
-row that opens a panel, with the same settings as a repository's own **Agents**,
-**Knowledge** and **Merging** pages.
+**Defaults** has two sections: **Agents** (**Who does what**, **How much**) and
+**Merging** (**How careful**, **When something goes wrong**, **For engineers**).
+**Knowledge** has the rest, under **For everyone** (**House rules for everyone**,
+**Documents**), and **Further down**: the 5 repositories that added the most
+rules and documents of their own, with **See all** and a search over the ones
+you can open. A box at the top, **What should agents know?**, starts a new rule.
+Each row opens a panel, with the same settings as a repository's own **Agents**,
+**Knowledge** and **Merging** pages. Old links to **Defaults** that name a
+moved panel, such as `?open=d5`, `?open=d6` or `?connect=`, lead to **Knowledge**.
 
 ## Before any code is connected
 
@@ -62,7 +67,7 @@ and press **Use the workspace value** to go back to the workspace's.
 
 ## Set rules for agents here
 
-Under **House rules for everyone**, admins add rules every agent here is told.
+On **Knowledge**, under **House rules for everyone**, admins add rules every agent here is told.
 Never put secrets in them: every agent reads them.
 
 While the workspace has no rules of its own, admins can press **Copy these rules

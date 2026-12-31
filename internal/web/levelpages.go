@@ -33,6 +33,8 @@ import (
 const (
 	orgTabHome     = "home"
 	orgTabDefaults = "defaults"
+	// orgTabKnowledge is what every repository knows (workspacepages.go).
+	orgTabKnowledge = "knowledge"
 	// The two pages that Defaults took the place of. A repository's marker
 	// still says which of them its setting was on (workspaceTabPath).
 	orgTabRules   = "rules"
@@ -241,6 +243,9 @@ type levelPage struct {
 	Coverage   *levelCoverage
 	Repeated   *levelRepeated
 	Linked     *linkedView
+	// Knowledge is the workspace's Knowledge page below its rows
+	// (workspacepages.go).
+	Knowledge *workspaceKnowledge
 
 	at levelAt
 }
@@ -321,6 +326,9 @@ func openLevel(ctx context.Context, s *Server, r *http.Request, sp levelSpot, ta
 	}
 	v.at = levelAt{sp: sp, c: c, mo: mo, repos: repos}
 	v.Page, v.Post = sp.base()+"/"+orgTabDefaults, sp.base()+"/rules"
+	if tab == orgTabKnowledge {
+		v.Page = sp.base() + "/" + orgTabKnowledge
+	}
 	levelPageHead(ctx, s, r, v)
 	if c == nil {
 		v.State = state
@@ -398,6 +406,14 @@ func levelPageHead(ctx context.Context, s *Server, r *http.Request, v *levelPage
 	if sp.project == "" {
 		page := workspacePageOf(v.Tab)
 		v.Head = wspages.Head(page)
+		if page == featurelist.WorkspaceKnowledge {
+			v.Head.Line = wspages.KnowledgeLine(cmp.Or(v.Place, "this workspace"))
+			if mo != nil {
+				v.Head.Line = wspages.KnowledgeLine(mo.org.Name)
+			} else if c != nil {
+				v.Head.Line = wspages.KnowledgeLine(c.target.Owner)
+			}
+		}
 		if v.Tab == orgTabDecisions {
 			v.Head = ui.PageHead{Title: "Decisions", Line: "What people decided, for agents to read."}
 		}
@@ -434,6 +450,8 @@ func workspacePageOf(tab string) featurelist.Page {
 		return featurelist.People
 	case orgTabLinked:
 		return featurelist.Workspace
+	case orgTabKnowledge:
+		return featurelist.WorkspaceKnowledge
 	}
 	return featurelist.Defaults
 }

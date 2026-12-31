@@ -7,16 +7,16 @@ read and the repositories that may use it.
 
 ## How to connect it
 
-An admin of the workspace connects it on the workspace's **Defaults** page:
+An admin of the workspace connects it on the workspace's **Knowledge** page:
 
-1. Open the workspace, then its **Defaults** tab. (A workspace with one
+1. Open the workspace, then its **Knowledge** tab. (A workspace with one
    repository shows no tab: go to `/w/<workspace>/defaults`.)
 2. Under **Documents**, press **Connect** on Confluence.
 3. Fill in the address, the account email, the spaces and the token, tick
    the repositories that may use it (or **Select all**), and press **Save**.
 
 Then Confluence shows in the list of documents in the workspace's house rules
-(**Defaults › House rules for everyone**), and in each repository it may serve
+(**Knowledge › House rules for everyone**), and in each repository it may serve
 (**Knowledge › Documents and skills**). Elsewhere it isn't
 offered. Where a Confluence page is listed and no connection covers it, the
 page says "Confluence isn't connected for this repository." (or "for this
