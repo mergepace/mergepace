@@ -59,7 +59,7 @@ func (w Widening) Refused() string { return w.Ask() + " " + AskAnAdmin }
 // Google): there the chooser takes the place of the step, as only it gives
 // Mergepace access; more is its button ("Choose documents in Google").
 func (w Widening) PickInstead(more string) string {
-	return w.Ask() + " A workspace admin can pick it with " + more + ", under Defaults › Documents."
+	return w.Ask() + " A workspace admin can pick it with " + more + ", under the workspace's Knowledge › Documents."
 }
 
 // errWiderStill is a widening that wouldn't make the document readable: it

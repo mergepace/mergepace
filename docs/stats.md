@@ -136,9 +136,18 @@ Findings are kept for 14 days, at most 1,000 per repository (the oldest go first
 
 ### The suggestion
 
-"What to change" suggests a rule when one pattern's findings appear in 3 or more pull requests in 14 days, whatever period the Report shows: "Reviewers asked for the same fix 4 times: add a line to AGENTS.md (or Rules for agents)." (4 pull requests.) Its numbers name the files (the pattern in the most pull requests) and in how many pull requests reviewers asked, and how many other patterns reached 3. The Stats API's `suggestions` carries it with `id` `repeated_findings`, kind `ask` and action `open` (**Agents › Builders**, **What builders are told**). It is shown for one repository at a time.
+"What to change" suggests a rule when one pattern's findings appear in 3 or more pull requests in 14 days, whatever period the Report shows: "Reviewers asked for the same fix 4 times: make it one of the house rules." (4 pull requests.) Its numbers name the files (the pattern in the most pull requests) and in how many pull requests reviewers asked, and how many other patterns reached 3. The Stats API's `suggestions` carries it with `id` `repeated_findings`, kind `ask` and action `open`: its link opens **Knowledge › Add a house rule** with the files filled in and the pull requests linked, the same panel as Today's **Make a rule** (below). It is shown for one repository at a time.
 
-What to do: read those reviews, write the fix they keep asking for as one line, and add it to AGENTS.md (or CLAUDE.md), or to the repository's house rules, on **Knowledge**.
+What to do: read those reviews, write the fix they keep asking for in your own words, and add it as a house rule (or a line in AGENTS.md or CLAUDE.md).
+
+### "Make this a rule?" on Today
+
+The same rule, worked out from the same saved findings, puts one row under Today's **suggestions, no rush**, for people who may change the repository's house rules: "Make this a rule?", the files (the pattern in the most pull requests) and in how many pull requests reviewers asked for changes on them.
+
+- **Make a rule** opens **Knowledge › Add a house rule** with **Only for these files** filled in with that pattern (a check you add then looks only at those files; clear it for every file) and the pull requests linked, newest first, at most 10. You type the rule's words: Mergepace never copies review text into the panel or into what it saves. The address carries only the pattern and the pull request numbers.
+- **Not now** hides that pattern on Today for 14 days. It is saved in the database, so a restart or another server copy keeps it hidden. While it is hidden, the next pattern that reached 3 pull requests, if any, takes the row. The Report's suggestion is not hidden. Without a database the row has no Not now.
+
+Nothing is read from the code host for the row: it comes from the findings Mergepace already saved.
 
 With the planner set to **Everything**, the next planner run gets the patterns in its `start_info` data block (`repeated_findings`, see [connector](connector.md)). Later runs get a pattern again only after Mergepace saves another review that names it, even one written before the last run started. Only a run that called in and received the patterns uses them up: a run started while the planner wasn't on **Everything**, one that never called in, and a launcher's test run (which never gets them) don't. It reads the reviews and opens one `idea` issue with the line it proposes; an idea issue from the last 14 days for the same pattern is not opened again. The suggestion never starts a planner on its own, and the planner never edits the agent rules: a person (or the ideas setting) decides.
 

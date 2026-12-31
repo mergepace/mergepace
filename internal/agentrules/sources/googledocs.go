@@ -160,7 +160,7 @@ func googlePlace(conn integration.Connection, id string) error {
 			return nil
 		}
 	}
-	return errors.New("That document isn't one this connection may read. An admin can choose it in Google on Defaults › Documents.")
+	return errors.New("That document isn't one this connection may read. An admin can choose it in Google on the workspace's Knowledge › Documents.")
 }
 
 // Name is "googledocs".
@@ -481,7 +481,7 @@ func (g *GoogleDocs) Read(ctx context.Context, address string) (Doc, error) {
 func (g *GoogleDocs) begin(ctx context.Context, id string) (*GoogleDocs, error) {
 	if g.Connection == nil {
 		if g.key == nil {
-			return nil, errors.New("Google Docs isn't connected here yet. A workspace admin can connect it on Defaults › Documents.")
+			return nil, errors.New("Google Docs isn't connected here yet. A workspace admin can connect it on the workspace's Knowledge › Documents.")
 		}
 		return g, nil
 	}
@@ -496,7 +496,7 @@ func (g *GoogleDocs) begin(ctx context.Context, id string) (*GoogleDocs, error) 
 		return &GoogleDocs{Client: g.Client, APIURL: g.APIURL, bearer: t.Access, now: g.now}, nil
 	}
 	if strings.TrimSpace(conn.Secrets[GoogleDocsKey]) == "" {
-		return nil, errors.New("The Google Docs connection has no sign-in. A workspace admin can press Connect with Google on Defaults › Documents.")
+		return nil, errors.New("The Google Docs connection has no sign-in. A workspace admin can press Connect with Google on the workspace's Knowledge › Documents.")
 	}
 	rd, err := NewGoogleDocs(map[string]string{GoogleDocsKey: conn.Secrets[GoogleDocsKey]}, g.Client)
 	if err != nil {
