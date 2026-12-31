@@ -127,7 +127,7 @@
 </section>{{end}}
 
 {{define "org"}}{{with .Org}}{{$o := .}}
-<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="load delay:{{.Refresh}}s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
+<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="{{.Ask}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
 {{$many := or .Several (gt (len $.Head.Owners) 1)}}
 <div class="org-head">
   <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
