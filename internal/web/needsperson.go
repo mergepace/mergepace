@@ -727,7 +727,6 @@ func (d liveData) NeedRows() []uiRow {
 	quiet := map[*uiAction]bool{}
 	add := func(r uiRow, q ...bool) {
 		r.Include = seenInclude
-		tidyLine(&r)
 		out = append(out, r)
 		quiet[r.Action] = len(q) > 0 && q[0]
 	}
@@ -940,6 +939,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	out = needslist.OnePerChange(out)
 	needslist.Order(out)
+	for i := range out {
+		tidyLine(&out[i]) // after the join, which reads the plain line
+	}
 	for i := range out {
 		if len(out[i].Answers) > 0 {
 			break // its recommended answer is filled, or none is
