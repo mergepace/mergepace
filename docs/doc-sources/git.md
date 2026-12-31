@@ -1,9 +1,9 @@
-# Repository file doc source
+# Repository files
 
-The `git` source reads one file, or the Markdown and text files of one folder,
-from a repository on your code host, so an agent can be given it as a
-reference. It is built in; there is nothing to connect on this page. It reads
-through the code host Mergepace is already connected to.
+Give your agents a file or folder from a repository to read, such as your coding
+rules. Add it under **Knowledge › Documents and skills**. Mergepace reads one
+file, or the Markdown and text files of one folder, through the code host it is
+already connected to, so there is nothing to connect.
 
 ## Address
 
@@ -43,5 +43,5 @@ branch rules. Whoever can change that file on that branch changes what the
 agent reads, so point it at a branch your team already protects. Mergepace
 only reads; it writes nothing to the repository.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `git`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

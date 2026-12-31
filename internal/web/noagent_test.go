@@ -46,9 +46,9 @@ func TestNoAgentSaidOnEveryPage(t *testing.T) {
 	// An agent by hand: every row shows, and none claims that it starts one.
 	agentSeen(t, j.app, "octo/builder")
 	body := open("/r/acme/app/agents")
-	has(t, body, "Nothing here starts an agent by itself", "Waits for an agent", "No code change can merge until there is a reviewer.")
+	has(t, body, "Nothing here starts an agent by itself", "Waits for an agent", "No reviewer agent is connected. Until there is one, a person approves each code change.")
 	lacks(t, body, `<span class="mp-feature-value">None yet</span>`, "No agent does it")
-	has(t, open("/r/acme/app/merging"), "No code change can merge until there is a reviewer.", "Connect a reviewer")
+	has(t, open("/r/acme/app/merging"), "No reviewer agent is connected. Until there is one, a person approves each code change.", "Connect a reviewer")
 }
 
 // #1577: a paused connection is said to be paused, with Resume, never that
@@ -66,7 +66,7 @@ func TestNoAgentWhilePaused(t *testing.T) {
 		lacks(t, body, "No agent is connected", "none is connected", "Connect an agent")
 	}
 	_, body := get(t, j.c, j.srv.URL+"/r/acme/app/merging")
-	has(t, body, "connection is paused: no code change can merge until it is resumed")
+	has(t, body, "The reviewer agent is paused. Until you resume it, a person approves each code change.")
 
 	on := j.db.saved["l-a"]
 	on.Paused = false

@@ -851,10 +851,10 @@ func (v *panelValues) Value(key string) panels.Value {
 	}
 	switch key {
 	case "merge.queue":
-		out.Locked = "It shows here. It can be changed through the API today."
+		out.Locked = "You can see this here, but for now it can only be changed through the API."
 	case "kinds":
 		if v.sp.repo == "" { // a repository's has panels of its own (kindspanel.go)
-			out.Locked = "It shows here. It can be changed through the API today."
+			out.Locked = "You can see this here, but for now it can only be changed through the API."
 		}
 	case "ci.rerun_failed_on_main":
 		if a, kept := v.s.statusIssue.getAlerts(v.sp.repo); kept && a.RerunFailedOnMain {

@@ -1,8 +1,8 @@
-# Notion doc source
+# Notion
 
-The `notion` source reads a Notion page as Markdown, so an agent can be given
-it as a reference. It reads only the pages you name, never a search of your
-Notion account.
+Give your agents a Notion page to read, such as a product plan. Add it under
+**Knowledge › Documents and skills**. Mergepace reads only the pages you name; it
+never searches your Notion account.
 
 ## What to connect
 
@@ -10,8 +10,9 @@ Notion account.
    Give it only **Read content**. It needs no comment, user or write access.
 2. Share each page you want agents to read with that integration (the page's
    **...** menu, then **Connections**). Sharing a page shares its child pages.
-3. A workspace admin connects Notion once for the workspace (Integrations,
-   Notion): paste the integration's token, list the pages it may read, one per
+3. A workspace admin connects Notion once for the workspace: open the
+   workspace's **Knowledge** page and, under **Documents**, press **Connect** on
+   Notion. Then paste the integration's token, list the pages it may read, one per
    line, each as the page's ID with dashes and lower case, like
    `01234567-89ab-cdef-0123-456789abcdef` (the last 32 characters of the
    page's address, with dashes added), and choose the private repositories it
@@ -59,5 +60,5 @@ private: they are never sent to a public repository. Mergepace checks the
 list again every time it sends a page, saved text included: a page taken off
 the list is never sent again.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `notion`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

@@ -237,7 +237,7 @@ and where it comes from, saves what you change, offers **Undo**, and asks
 **Changed less often**:
 
 - **Agents at once**: how many agents work; under it, **Agent starts a day**.
-- **Limits for one task**: **Taken back after no news for**, **Longest run** and
+- **Limits for one task**: **Take a task back after no news for**, **Longest run** and
   **Review rounds**. Under it: **Most tokens in one run**, **Reviews in one
   run**, **Tasks in one run** and **Biggest task**.
 - **Budget**: under it, **Your AI plan limit** (the percent of a plan window at

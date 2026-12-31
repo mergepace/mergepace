@@ -2,8 +2,7 @@
 
 Every detail. For the short version, read [How to read the Report](../how-to/read-the-report.md).
 
-Open **Full report** from **Today › This week**, or go to
-`/r/<owner>/<name>/report`. **Back to Today** is at the top. The page
+Open **Report**, the last tab of a repository. **Back to Today** is at the top. The page
 answers one question in a sentence, then shows seven rows. Each row says its
 number and opens its chart and details in a side panel with an address of its
 own:
@@ -113,8 +112,8 @@ What each part says:
   - *Undone*: the old value or text is back and isn't tried again for 90 days. **Settings › What changed here** shows the undo.
 
   **Stop** and **Undo** are for the people who may change the repository's
-  settings; others see who can. With nothing learned yet, or *Try changes*
-  not picked, the panel says in one sentence what to do next.
+  settings; others see who can. With nothing learned yet, or *Yes, and try
+  others* not picked, the panel says in one sentence what to do next.
 - **What to change**: suggestions for the
   repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More
   suggestions**. Each says what it was made from and has a short reason
@@ -174,8 +173,8 @@ What each part says:
   before"), and **See the part** opens the part of the Report that explains
   it. An arrow and "better" or "worse" show only when the change is at
   least 20% and both periods have at least 5 finished pull requests from
-  agents; under 5, the numbers read "Too few yet (N)", and the Report's own
-  lines "Too few yet (N of M pull requests)", of all that merged. Without saved days
+  agents. Under 5, it says "Shows after 5 finished pull requests from agents (N
+  so far)". Without saved days
   (no database, or nothing counted yet) the tiles wait and the page says so.
   - **Merged a day**: pull requests from agents merged in the period,
     divided by its days, with the count under it, and how many closed

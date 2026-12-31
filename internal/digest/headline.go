@@ -59,8 +59,9 @@ func headlineChange(c stats.HeadlineChange) string {
 
 // HeadlineRows are the six headline numbers of h, this week against the
 // week before, as the pages and the digest say them. Pull requests that
-// ended in fewer than stats.MinEndedPulls make numbers 2 to 5 read "Too
-// few yet (N)", never a number from too little.
+// ended in fewer than stats.MinEndedPulls make numbers 2 to 5 say how many
+// it takes (stats.TooFewYet), never a number from too little; a week before
+// with too few says so.
 func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 	few := func(p stats.HeadlinePeriod, f func(stats.HeadlinePeriod) (value, sub string)) (string, string) {
 		if p.Few {
@@ -70,7 +71,10 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 	}
 	row := func(key, label string, c stats.HeadlineChange, f func(stats.HeadlinePeriod) (string, string)) HeadlineRow {
 		v, sub := few(h.This, f)
-		l, _ := few(h.Before, f)
+		l := "too few to compare"
+		if !h.Before.Few {
+			l, _ = f(h.Before)
+		}
 		return HeadlineRow{Key: key, Label: label, Value: v, Sub: sub, Last: l, Change: headlineChange(c)}
 	}
 	merged := HeadlineRow{Key: HeadlineMerged, Label: "Merged a day", Value: perDay(h.This), Last: perDay(h.Before), Change: headlineChange(h.Merged)}

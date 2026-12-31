@@ -63,13 +63,31 @@ func AlreadyTried(f Facts) []Candidate {
 }
 
 // PersonLine is the told line when only a person can clear all
-// that is newly stuck: the Needs-you item names the stuck things, and
-// Stuck now says what to do for each.
-const PersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
+// that is newly stuck: the Needs-you item names the stuck things, and the
+// others beside it say what to do for each.
+const PersonLine = "Stuck. Only a person can clear this. The other items under Needs you say what to do."
 
 // PersonRest is added to an earlier told line that still holds,
 // so a helper's cause for what is still stuck isn't lost.
-const PersonRest = "Only a person can clear the rest: Stuck now says what to do."
+const PersonRest = "Only a person can clear the rest. The other items under Needs you say what to do."
+
+// The two lines as checks saved them until 31 December 2026.
+const (
+	oldPersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
+	oldPersonRest = "Only a person can clear the rest: Stuck now says what to do."
+)
+
+// PersonSays is the part of told that says only a person can clear it, in
+// today's words; "" when it doesn't.
+func PersonSays(told string) string {
+	switch {
+	case told == PersonLine || told == oldPersonLine:
+		return strings.TrimPrefix(PersonLine, "Stuck. ")
+	case strings.HasSuffix(told, PersonRest) || strings.HasSuffix(told, oldPersonRest):
+		return PersonRest
+	}
+	return ""
+}
 
 // PersonTold is the told line of a check by the rules for things
 // only a person can clear: earlier, still true, with PersonRest
@@ -78,7 +96,7 @@ func PersonTold(earlier string) string {
 	switch {
 	case earlier == "":
 		return PersonLine
-	case earlier == PersonLine || strings.HasSuffix(earlier, PersonRest):
+	case PersonSays(earlier) != "":
 		return earlier
 	}
 	return earlier + " " + PersonRest

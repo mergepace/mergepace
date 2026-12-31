@@ -141,8 +141,8 @@ no builder is started or counted for it. Push the fix to the pull request's
 branch, or ask for the changes again if they are no longer needed.
 
 <a id="agent-not-known"></a>
-**"This agent isn't known here yet. Ask an admin to accept it on the repository page."**
-The repository has **Only known agents** on and this agent name is new
+**"This agent isn't known here yet. Ask an admin to accept it on Agents."**
+The repository has **Only agents you know** on and this agent name is new
 there. An admin presses **Accept** next to it under **Needs you** on
 Today; then ask again. If you don't know the agent, leave it: it gets
 no work. See [Concepts](concepts.md#agents-seen-and-only-known-agents).
@@ -170,9 +170,10 @@ top of every page, and **Needs you** in the account menu) when one of
 these limits holds work back, and shows the same message at the top of the
 repository's **Today**. It never raises a limit by itself.
 
-Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
-**Most agents at once**), admins see **Change it** next to the message.
-It opens the **Agents** page, where the same numbers are under **Agents at once** (**Reviewers at once** is under **Reviewers**): pick a higher
+Where the limit is a number (**Agent starts a day**, **How many at once?** for
+reviewers,
+**Agents at once**), admins see **Change it** next to the message.
+It opens the **Agents** page, where the same numbers are under **Agents at once** and **Reviewers**: pick a higher
 value from the list (the current one is picked already; the higher ones are
 under **Looser:**) and press **Allow more**. Mergepace shows what changes
 before it saves.
@@ -539,14 +540,14 @@ to merge `main` into the branch and fix the conflicts. It shows after 30
 minutes, counted from when Mergepace first saw the conflict on that commit.
 That start is saved, so an update or restart doesn't begin the 30 minutes
 again. When that builder came and left without a push (it couldn't take the
-task, or its run ended), the fix says "No builder will come for this head":
-merge `main` into the branch yourself, or close the pull request so its task
+task, or its run ended), the fix says "No agent will be started for this
+commit": merge `main` into the branch yourself, or close the pull request so its task
 is handed out again.
 
 **"#15 …: Conflicts with main."** (with the pill **Conflict**, under **Needs you** on Today)
 The same for any pull request, also one a person opened. It says "Mergepace
-starts an agent to fix it" only when an agent opened it, **Fix merge
-conflicts** is on and a builder can start here now (nothing is paused).
+starts an agent to fix it" only when an agent opened it, **A builder fixes
+conflicts?** is set to **Yes** and a builder can start here now (nothing is paused).
 Otherwise merge `main` into its branch and fix the conflict yourself.
 
 <a id="everything-paused"></a>

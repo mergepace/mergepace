@@ -252,7 +252,7 @@ func TestRunBudgetStopsStarts(t *testing.T) {
 	if n := len(h.kind.Calls()); n != 0 {
 		t.Fatalf("%d starts past the budget", n)
 	}
-	if !strings.Contains(h.logs.String(), "starts are used up") {
+	if !strings.Contains(h.logs.String(), "agent starts of the last 24 hours are used") {
 		t.Fatalf("no reason logged:\n%s", h.logs.String())
 	}
 	// Once the oldest leaves the 24 hours, one more is allowed.
@@ -305,7 +305,7 @@ func TestRunDailyStartsSettingAndHeld(t *testing.T) {
 	if n := len(h.kind.Calls()); n != 0 {
 		t.Fatalf("%d starts past the default budget", n)
 	}
-	if got := h.runner.Held("ACME/app"); len(got) != 1 || got[0].Why != "Today's 24 starts are used up." {
+	if got := h.runner.Held("ACME/app"); len(got) != 1 || got[0].Why != "All 24 agent starts of the last 24 hours are used." {
 		t.Fatalf("held: %+v", got)
 	}
 	// A bigger budget lets work start again; nothing is held then.
@@ -326,7 +326,7 @@ func TestRunDailyStartsSettingAndHeld(t *testing.T) {
 	if n := len(h.kind.Calls()); n != 1 {
 		t.Fatalf("%d starts past a budget of 5", n)
 	}
-	if got := h.runner.Held("acme/app"); len(got) != 1 || got[0].Why != "Today's 5 starts are used up." {
+	if got := h.runner.Held("acme/app"); len(got) != 1 || got[0].Why != "All 5 agent starts of the last 24 hours are used." {
 		t.Fatalf("held with a budget of 5: %+v", got)
 	}
 	if got := h.runner.Held("other/repo"); got != nil {

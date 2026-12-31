@@ -29,7 +29,7 @@ func TestDecideStops(t *testing.T) {
 				f.StartsToday = 24
 				f.MainRed = true
 			},
-			want: want{held: []string{"Today's 24 starts are used up."}},
+			want: want{held: []string{"All 24 agent starts of the last 24 hours are used."}},
 		},
 		{
 			name: "budget of zero starts nothing",
@@ -47,7 +47,7 @@ func TestDecideStops(t *testing.T) {
 				f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}}
 				f.ReadyToMerge = []PRHead{{PR: 8, Head: "bbb"}}
 			},
-			want: want{rules: []Rule{RuleReview}, held: []string{"Today's 24 starts are used up."}},
+			want: want{rules: []Rule{RuleReview}, held: []string{"All 24 agent starts of the last 24 hours are used."}},
 		},
 		{
 			name: "main red starts the fixer first, then reviewers and builders by the usual rules, but no merger (#3939)",

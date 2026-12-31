@@ -485,8 +485,8 @@ in the account menu. The tabs, in this order: **Today** (`/r/owner/name`, above)
 access keys), **Knowledge** (`/r/owner/name/knowledge`: house rules, documents,
 decisions and your code) and **Merging** (`/r/owner/name/merging`: how careful
 to be before a change joins main, and what happens when something goes wrong).
-**Report** opens from Today, and **Settings** in the app bar holds what reaches
-you, how you sign in, **Setup** and **What changed here**. The full report is at `/r/owner/name/report`. `/` always lists
+**Report** is the last tab, and **Settings** in the app bar holds what reaches
+you, how you sign in, **Setup** and **What changed here**. The Report is at `/r/owner/name/report`. `/` always lists
 your repositories. Old addresses lead to the new ones: `/r/owner/name/history`
 to the report, `/r/owner/name/settings` and `/settings/merge` to Merging,
 `/r/owner/name/rules` to Merging, `/r/owner/name/team` to Agents,

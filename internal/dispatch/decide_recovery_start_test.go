@@ -221,7 +221,7 @@ func TestRecoveryStartCountsInTheDay(t *testing.T) {
 	if len(recoveryStarts(d)) != 0 {
 		t.Fatalf("started %+v past the budget", d.Starts)
 	}
-	if h := recoveryHolds(d); len(h) != 1 || !strings.Contains(h[0].Why, "starts are used up") {
+	if h := recoveryHolds(d); len(h) != 1 || !strings.Contains(h[0].Why, "agent starts of the last 24 hours are used") {
 		t.Fatalf("held %+v", d.Held)
 	}
 

@@ -1,20 +1,21 @@
-# Jira doc source
+# Jira documents
 
-The `jira-docs` source reads the description of one Jira issue or epic as
-text, so an agent can be given it as a reference. It needs a connection: a
-workspace admin connects Jira once for the workspace, and picks the projects
-it may read and the repositories that may use it.
+Give your agents a Jira issue or epic to read, such as the plan behind a feature.
+Add it under **Knowledge › Documents and skills**. Mergepace reads the issue's
+description as text. A workspace admin first connects Jira once for the
+workspace, and picks the projects it may read and the repositories that may use
+it.
 
-This connection only reads, and is apart from the Jira a repository
-connects to [hand out tasks](../tasks.md): that one is named `jira`, this
-one `jira-docs`, so neither is ever used for the other.
+This connection only reads, and is apart from the Jira a repository connects to
+[hand out tasks](../tasks.md): neither is ever used for the other.
 
 ## How to connect it
 
 An admin of the workspace connects it on the workspace's **Knowledge** page:
 
-1. Open the workspace, then its **Knowledge** tab. (A workspace with one
-   repository shows no tab: go to `/w/<workspace>/defaults`.)
+1. Open the workspace, then its **Knowledge** tab. (With one
+   repository there is no tab. Open `/w/your-workspace/defaults` on your
+   Mergepace address, with your workspace's name from its page's address.)
 2. Under **Documents**, press **Connect** on Jira.
 3. When Confluence is already connected for the workspace on the same
    Atlassian Cloud site, **Use the same account as Confluence** is picked
@@ -88,5 +89,5 @@ The issue's key, like `MOB-123`. An epic's key works the same way.
 
 Mergepace reads the issue again once a day.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `jira-docs`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

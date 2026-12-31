@@ -10,7 +10,7 @@ With `merge.queue` on, Mergepace adds the pull requests the
 itself. Nothing else changes: the merge rules decide what may merge exactly
 as without a queue, Mergepace adds only the exact commit the decision is
 about, and only after CI passed. Everything that holds Mergepace's own merge
-holds adding to the queue too (merging turned off on the Settings page, a
+holds adding to the queue too (**People** picked under **Merging › Who merges**, a
 pause, the merges-per-hour cap, changes asked). A pull request that changed
 after the decision isn't added; Mergepace looks at it again. Where your code
 host has no queue, Mergepace's own merge train does the batching (see
@@ -32,7 +32,7 @@ host has no queue, Mergepace's own merge train does the batching (see
   however long it waited in the queue.
 - **Taken out by the queue** (its tests failed in the queue, it conflicts
   with a pull request ahead of it, someone took it out): Mergepace treats it
-  like a merge the code host refused. Stuck now shows it with the reason, and
+  like a merge the code host refused. **Needs you** on Today shows it with the reason, and
   Mergepace adds it again after 10 minutes, or sooner with a new commit.
 - **Not taken by the queue** (the branch has no merge queue, the app lacks
   the permission): the same, with the code host's answer.
@@ -40,8 +40,8 @@ host has no queue, Mergepace's own merge train does the batching (see
 Mergepace's check also runs on each commit the queue tests. It passes only
 when Mergepace's check passed on the pull request at exactly the commit the
 queue is merging; otherwise it fails and the queue takes the pull request
-out. With merging turned off on the Settings page, or everything paused, it
-fails for the agents' pull requests, so turning merging off stops the queue
+out. When you pick **People** under **Merging › Who merges**, or pause
+everything, it fails for the agents' pull requests, so turning merging off stops the queue
 too; a person's pull request still passes.
 
 ## Turn it on

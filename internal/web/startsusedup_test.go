@@ -83,7 +83,7 @@ func TestStartsUsedUpHeld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const dispatcherLine = "Today's 2 starts are used up."
+	const dispatcherLine = "All 2 agent starts of the last 24 hours are used."
 	held := func() []string {
 		t.Helper()
 		st, err := app.Router.Status(ctx, "acme/app")

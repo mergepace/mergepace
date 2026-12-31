@@ -256,7 +256,7 @@ var agentsFeatures = []Feature{
 		Asks: []Ask{pick("quiet_hours", "Agents may start", "any=Any time | workdays=Only on work days=Monday to Friday. | night=Only at night=From 18:00 to 08:00. | own=Only in these hours=Set them below."),
 			typed("quiet_hours.start", Hour, "From", ""), typed("quiet_hours.end", Hour, "Until", ""), typed("quiet_hours.days", Days, "On these days", ""),
 			typed("quiet_hours.zone", Zone, "Time zone", "")}},
-	{ID: "budget", Name: "Budget", Line: "The most tokens your agents may use.", Page: Agents, Section: "How much",
+	{ID: "budget", Name: "Budget", Line: "The most usage your agents may spend, in weighted tokens.", Page: Agents, Section: "How much",
 		Words:    w("expensive cheaper bill tokens cost costs too much usage spend money limit plan price pay spending save cap euros dollars invoice economical"),
 		Settings: one(levels.UsageBudgets), Keys: []string{"usage_budgets.each", "usage_budgets.reached"}, Routes: r("agents/budget"),
 		Asks: []Ask{typed("usage_budgets", Tokens, "Most tokens", "like 500M. Empty: no budget"),

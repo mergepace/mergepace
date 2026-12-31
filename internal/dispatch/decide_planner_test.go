@@ -64,7 +64,7 @@ func TestDecidePlanner(t *testing.T) {
 				f.Starts = append(f.Starts, plannerStart(fmt.Sprintf("#%d", 100+i), ago(time.Duration(i+1)*20*time.Minute)))
 			}
 		}, start: true},
-		{name: "the day's start budget still holds", edit: func(f *Facts) { f.StartsToday = 24 }, held: "starts are used up"},
+		{name: "the day's start budget still holds", edit: func(f *Facts) { f.StartsToday = 24 }, held: "agent starts of the last 24 hours are used"},
 		{name: "main broken starts nothing", edit: func(f *Facts) { f.MainRed = true; f.FixMainHeld = true }, held: "Main is broken"},
 		{name: "no connection serving planner says so", edit: func(f *Facts) { f.Launchers[RolePlanner] = 0 }, held: NoPlannerWhy},
 		{name: "a connection that is down is named", edit: func(f *Facts) {

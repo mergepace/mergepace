@@ -19,3 +19,22 @@ func TestToldLineShowsNoCodeEscapes(t *testing.T) {
 		t.Fatalf("code escapes in %q", got)
 	}
 }
+
+// A told line says who can clear it in today's words, also when it was saved
+// with the words before, and the words are never added twice.
+func TestPersonSays(t *testing.T) {
+	t.Parallel()
+	line := strings.TrimPrefix(PersonLine, "Stuck. ")
+	for told, want := range map[string]string{
+		PersonLine: line, oldPersonLine: line,
+		"Stuck. Because. " + PersonRest: PersonRest, "Stuck. Because. " + oldPersonRest: PersonRest,
+		"Stuck. Because.": "", "": "",
+	} {
+		if got := PersonSays(told); got != want {
+			t.Errorf("PersonSays(%q) = %q, want %q", told, got, want)
+		}
+		if again := PersonTold(told); want != "" && again != told {
+			t.Errorf("PersonTold(%q) added to it: %q", told, again)
+		}
+	}
+}

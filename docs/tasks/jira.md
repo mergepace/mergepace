@@ -25,7 +25,7 @@ At id.atlassian.com, open Security, then API tokens, and make one:
 
 ## What Mergepace reads and writes in Jira
 
-- **Reads:** the open issues of the project that carry the label, oldest first, 100 at a time. "Open" means any status outside Jira's "done" category. From each issue it takes the key, summary, description, priority and the date it was created.
+- **Reads:** the open issues of the project that carry the label, oldest first, 100 at a time, up to 500. "Open" means any status outside Jira's "done" category. From each issue it takes the key, summary, description, priority and the date it was created.
 - **Writes:** nothing, until a pull request that names an issue merges. Then it moves that one issue with the step its workflow offers to a status in the "done" category (usually "Done", never one that says the work was dropped, such as "Won't do"). An issue that is already done is left alone. It never touches an issue of another project, and never creates, edits, labels, assigns or comments on one.
 
 If an issue's workflow has no step to a done status from where it is, Mergepace says so, with the issue's key, and leaves it as it is. Add a step to done in the project's workflow, or move the issue by hand.
