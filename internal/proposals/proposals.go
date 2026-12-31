@@ -11,7 +11,14 @@
 //   - split (#4972, only from a planner run): a task set aside after too
 //     many review rounds, its pull request to close, and 2 to 5 narrower
 //     tasks (a title and a body each) to file instead. One open split per
-//     task: a newer one replaces it.
+//     task: a newer one replaces it;
+//   - kind_files (#1521, docs/design/kinds/README.md, "Which files, in any
+//     language"): which files a kind of work reads, as one of the team's
+//     agents proposed them: the patterns that match files on the default
+//     branch, each with how many, and those that matched nothing (dropped).
+//     Applying it never turns a kind on: for a kind that is off it only
+//     fills in the files an admin turns it on with; for a kind that is on
+//     its files become these, and taking files away is looser.
 //
 // The rules kept here:
 //
@@ -54,6 +61,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -101,6 +109,7 @@ const (
 	KindInstructions Kind = "instructions"
 	KindIssue        Kind = "issue"
 	KindSplit        Kind = "split"
+	KindFiles        Kind = "kind_files"
 )
 
 // State is where a proposal is.
@@ -136,6 +145,12 @@ type Change struct {
 	Task     string    `json:"task,omitempty"`
 	ClosePR  int       `json:"close_pr,omitempty"`
 	NewTasks []NewTask `json:"new_tasks,omitempty"`
+	// KindName, Files and Dropped: a KindFiles's kind of work, the patterns
+	// kept with their number of files, and the patterns that matched
+	// nothing on the default branch.
+	KindName string              `json:"kind_name,omitempty"`
+	Files    []reviewkinds.Found `json:"files,omitempty"`
+	Dropped  []string            `json:"dropped,omitempty"`
 }
 
 // NewTask is one task a split proposes: an issue's title and body (the
@@ -150,12 +165,21 @@ func (c Change) hasSplit() bool {
 	return c.Task != "" || c.ClosePR != 0 || len(c.NewTasks) > 0
 }
 
+// hasFiles reports whether any kind_files-only field is set.
+func (c Change) hasFiles() bool {
+	return c.KindName != "" || len(c.Files) > 0 || len(c.Dropped) > 0
+}
+
 // Input is a proposal as an improver run sends it.
 type Input struct {
 	Repo   string
 	Title  string
 	Why    string
 	Change Change
+	// After is, for a setting change, the setting's value in force once
+	// the change is saved (the levels above included), for its "Looser:"
+	// lines; nil: Change.Value. It is never kept.
+	After any
 }
 
 // Proposal is a proposal as kept.
@@ -231,7 +255,9 @@ func (e *LooserError) Error() string {
 // in force now of the setting a KindSetting change changes
 // (levels.ValueNow), or nil when there is none or it can't be read: then
 // a change in the setting's stricter direction counts as looser (fail
-// closed). It is ignored for other kinds. Refused: an input that isn't
+// closed). For a KindFiles change it is the kinds of work in force
+// ([]reviewkinds.Kind): files it takes away from a kind that is on are
+// looser. It is ignored for other kinds. Refused: an input that isn't
 // valid (an error saying what to fix), the same change skipped in the
 // last SkipFor (ErrSkipped) or already new (ErrExists).
 func (k *Keeper) Propose(ctx context.Context, in Input, current any) (Proposal, error) {
@@ -249,10 +275,17 @@ func (k *Keeper) Propose(ctx context.Context, in Input, current any) (Proposal, 
 		Repo: strings.ToLower(strings.TrimSpace(in.Repo)), Title: in.Title, Why: in.Why,
 		Kind: string(in.Change.Kind), Change: change, Key: key(in.Change),
 	}
-	if in.Change.Kind == KindSetting {
-		p.LooserLines = LooserLines(in.Change.Setting, current, in.Change.Value)
-		p.Looser = len(p.LooserLines) > 0
+	switch in.Change.Kind {
+	case KindSetting:
+		after := in.Change.Value
+		if in.After != nil {
+			after = in.After
+		}
+		p.LooserLines = LooserLines(in.Change.Setting, current, after)
+	case KindFiles:
+		p.LooserLines = FilesLooser(current, in.Change)
 	}
+	p.Looser = len(p.LooserLines) > 0
 	// A newer split of a task replaces the one waiting; splits have their
 	// own cap (the store caps splits and the other kinds apart).
 	split := in.Change.Kind == KindSplit
@@ -305,6 +338,14 @@ func (k *Keeper) New(ctx context.Context, repo string) ([]Proposal, error) {
 // proposed or is looser now. Marking it applied doesn't make the change:
 // the caller makes it once this returns no error.
 func (k *Keeper) Apply(ctx context.Context, repo string, id int64, by string, current any, confirmLooser bool) (Proposal, error) {
+	return k.ApplyAfter(ctx, repo, id, by, current, nil, confirmLooser)
+}
+
+// ApplyAfter is Apply where after, when not nil, is the setting's value in
+// force once a KindSetting change is saved (the levels above included), as
+// Input.After is for Propose: its "Looser:" lines compare current with
+// after rather than with the value the change saves at its own level.
+func (k *Keeper) ApplyAfter(ctx context.Context, repo string, id int64, by string, current, after any, confirmLooser bool) (Proposal, error) {
 	if k.Store == nil {
 		return Proposal{}, errNoStore
 	}
@@ -312,12 +353,20 @@ func (k *Keeper) Apply(ctx context.Context, repo string, id int64, by string, cu
 	if err != nil {
 		return Proposal{}, err
 	}
-	lines := p.LooserLines
-	if p.Change.Kind == KindSetting {
-		for _, l := range LooserLines(p.Change.Setting, current, p.Change.Value) {
-			if !slices.Contains(lines, l) {
-				lines = append(lines, l)
-			}
+	lines := slices.Clone(p.LooserLines)
+	var again []string
+	switch p.Change.Kind {
+	case KindSetting:
+		if after == nil {
+			after = p.Change.Value
+		}
+		again = LooserLines(p.Change.Setting, current, after)
+	case KindFiles:
+		again = FilesLooser(current, p.Change)
+	}
+	for _, l := range again {
+		if !slices.Contains(lines, l) {
+			lines = append(lines, l)
 		}
 	}
 	looser := p.Looser || len(lines) > 0
@@ -460,7 +509,7 @@ func Check(in Input) error {
 	c := in.Change
 	switch c.Kind {
 	case KindSetting:
-		if c.Role != "" || c.Text != "" || c.IssueTitle != "" || c.IssueBody != "" || c.hasSplit() {
+		if c.Role != "" || c.Text != "" || c.IssueTitle != "" || c.IssueBody != "" || c.hasSplit() || c.hasFiles() {
 			return errors.New("A setting proposal holds only a setting and its new value. Send the other changes as their own proposals.")
 		}
 		d, ok := levels.Lookup(c.Setting)
@@ -475,7 +524,7 @@ func Check(in Input) error {
 			return err
 		}
 	case KindInstructions:
-		if c.Setting != "" || c.Value != nil || c.IssueTitle != "" || c.IssueBody != "" {
+		if c.Setting != "" || c.Value != nil || c.IssueTitle != "" || c.IssueBody != "" || c.hasFiles() {
 			return errors.New("An instructions proposal holds only a role and the new text of its instructions. Send the other changes as their own proposals.")
 		}
 		if !slices.Contains(Roles, c.Role) {
@@ -486,7 +535,7 @@ func Check(in Input) error {
 			return err
 		}
 	case KindIssue:
-		if c.Setting != "" || c.Value != nil || c.Role != "" || c.Text != "" || c.hasSplit() {
+		if c.Setting != "" || c.Value != nil || c.Role != "" || c.Text != "" || c.hasSplit() || c.hasFiles() {
 			return errors.New("An issue proposal holds only the issue's title and body. Send the other changes as their own proposals.")
 		}
 		if err := text("issue title", c.IssueTitle, IssueTitleMax, true); err != nil {
@@ -497,8 +546,10 @@ func Check(in Input) error {
 		}
 	case KindSplit:
 		return checkSplit(c)
+	case KindFiles:
+		return checkFiles(c)
 	default:
-		return fmt.Errorf("A proposal changes a %s, the %s of a role, files an %s or (from a planner run) splits a task: %s.", KindSetting, KindInstructions, KindIssue, KindSplit)
+		return fmt.Errorf("A proposal changes a %s, the %s of a role, files an %s, names the files of a kind of work (%s) or (from a planner run) splits a task: %s.", KindSetting, KindInstructions, KindIssue, KindFiles, KindSplit)
 	}
 	return nil
 }
@@ -508,7 +559,7 @@ var splitTaskRe = regexp.MustCompile(`^#[1-9][0-9]{0,8}$`)
 
 // checkSplit says what is wrong with split change c, or nil.
 func checkSplit(c Change) error {
-	if c.Setting != "" || c.Value != nil || c.Role != "" || c.Text != "" || c.IssueTitle != "" || c.IssueBody != "" {
+	if c.Setting != "" || c.Value != nil || c.Role != "" || c.Text != "" || c.IssueTitle != "" || c.IssueBody != "" || c.hasFiles() {
 		return errors.New("A split holds only the set-aside task, the pull request to close and the new tasks. Send the other changes as their own proposals.")
 	}
 	if !splitTaskRe.MatchString(c.Task) {
@@ -553,6 +604,15 @@ func text(name, s string, most int, needed bool) error {
 // looser. A change levels.LooserThan counts as looser always has a line,
 // so nothing gets looser without one (fail closed).
 func LooserLines(s levels.Setting, current, value any) []string {
+	if s == levels.Kinds {
+		// Kinds of work add up: what gets looser is said kind by kind
+		// (reviewkinds.Looser), so turning one on asks nothing.
+		was, known := current.([]reviewkinds.Kind)
+		now, ok := value.([]reviewkinds.Kind)
+		if known && ok {
+			return reviewkinds.Looser(was, now)
+		}
+	}
 	ref := levels.Ref{Kind: levels.Repo, ID: "proposal", Name: "this repository"}
 	level := func(v any) *levels.Level {
 		l := &levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{}}
@@ -605,6 +665,10 @@ func key(c Change) string {
 		parts = []string{string(c.Kind), c.Task}
 	case KindIssue:
 		parts = []string{string(c.Kind), strings.ToLower(oneSpace(c.IssueTitle)), oneSpace(c.IssueBody)}
+	case KindFiles:
+		pats := reviewkinds.FoundPatterns(c.Files)
+		slices.Sort(pats)
+		parts = append([]string{string(c.Kind), strings.ToLower(oneSpace(c.KindName))}, pats...)
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])
