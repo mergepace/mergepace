@@ -65,7 +65,7 @@ func TestOpen(t *testing.T) {
 func TestReviewsOf(t *testing.T) {
 	t.Parallel()
 	q := ReviewsQuery(FromReviews{Files: "internal/web/*.go", Pulls: []int{12, 0, 9, 4}})
-	if q.Get("open") != "addrule" || q.Get(FilesField) != "internal/web/*.go" || q.Get(PullsField) != "12,9,4" {
+	if len(q) != 2 || q.Get(FilesField) != "internal/web/*.go" || q.Get(PullsField) != "12,9,4" {
 		t.Fatalf("query %v", q)
 	}
 	f, ok := ReviewsOf(q)

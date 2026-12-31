@@ -120,10 +120,10 @@ type FromReviews struct {
 // none) and "*." and an extension.
 var filesText = regexp.MustCompile(`^([A-Za-z0-9_.@+-]+/)*\*\.[A-Za-z0-9_+-]+$`)
 
-// ReviewsQuery is the add panel's address fields for f: open=addrule and
-// the files and pull requests.
+// ReviewsQuery is the fields the add panel's address (?open=addrule) adds
+// for f: the files and the pull requests.
 func ReviewsQuery(f FromReviews) url.Values {
-	q := url.Values{"open": {"addrule"}, FilesField: {f.Files}}
+	q := url.Values{FilesField: {f.Files}}
 	prs := make([]string, 0, min(len(f.Pulls), fromPullsMax))
 	for _, n := range f.Pulls {
 		if n > 0 && len(prs) < fromPullsMax {

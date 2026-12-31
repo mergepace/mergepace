@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // statsNow is the tests' fixed clock: a Friday afternoon.
@@ -792,7 +793,7 @@ func TestStatsRepeatedFindings(t *testing.T) {
 	fake.addReviews("acme/app", "docs/*.md", 10, 2, statsNow.Add(-time.Hour))
 	ctx := context.Background()
 	f := app.statsFacts(ctx, []string{"acme/app"})
-	if len(f.RepeatedFindings) != 1 || f.RepeatedFindings[0] != (stats.RepeatedFinding{Pattern: "internal/web/*.go", Reviews: 4}) {
+	if len(f.RepeatedFindings) != 1 || f.RepeatedFindings[0].Pattern != "internal/web/*.go" || f.RepeatedFindings[0].Reviews != 4 || len(f.RepeatedFindings[0].PRs) != 4 {
 		t.Fatalf("facts %+v", f.RepeatedFindings)
 	}
 	if g := app.statsFacts(ctx, []string{"acme/app", "acme/other"}); g.RepeatedFindings != nil {
@@ -811,8 +812,14 @@ func TestStatsRepeatedFindings(t *testing.T) {
 	if sg == nil {
 		t.Fatalf("no repeated findings suggestion: %+v", a.Suggestions)
 	}
-	if sg.Sentence != "Reviewers asked for the same fix 4 times: add a line to AGENTS.md (or Rules for agents)." || sg.Link != repoPath("acme/app")+"/agents?open=z_prompt" || sg.Kind != string(stats.KindAsk) {
-		t.Errorf("suggestion %+v", sg)
+	// It leads to the same panel as Today's Make a rule (#1550): the files
+	// filled in and the pull requests linked.
+	want := repoPath("acme/app") + "/knowledge?open=addrule&" + knowledge.ReviewsQuery(knowledge.FromReviews{Files: "internal/web/*.go", Pulls: f.RepeatedFindings[0].PRs}).Encode()
+	if sg.Sentence != "Reviewers asked for the same fix 4 times: make it one of the house rules." || sg.Link != want || sg.Kind != string(stats.KindAsk) {
+		t.Errorf("suggestion %+v, want link %s", sg, want)
+	}
+	if o := app.orgSuggestionOf("acme/app", a, *sg); o.Href != want || o.Link != "Open Knowledge: add a house rule" {
+		t.Errorf("the Report's row links %q (%q), want %s", o.Href, o.Link, want)
 	}
 	if find(sumStats([]string{"acme/app"}, 7, statsNow, statsRows{pulls: twoReposTwoDays().pulls}, statsFacts{})) != nil {
 		t.Error("suggested without repeated findings")
