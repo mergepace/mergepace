@@ -205,6 +205,9 @@ func TestReportWouldHaveSection(t *testing.T) {
 	// reads app.Now, so the test moves the clock (add) instead of replacing it.
 	clk := newClock(app.Now().UTC()).set(app)
 	setPerm := func(perm string) {
+		// A visit's background read of the permission must be done, or it
+		// could fill the cache again after it is cleared here.
+		settleBackground(t, app)
 		h.mu.Lock()
 		h.octo = perm
 		h.mu.Unlock()
@@ -215,6 +218,9 @@ func TestReportWouldHaveSection(t *testing.T) {
 	page := func() string {
 		t.Helper()
 		_, b := getReport(t, c, srv.URL+"/r/acme/app/report")
+		// The visit's background reads (repository ID, permission) finish
+		// before the next step changes what they read.
+		settleBackground(t, app)
 		return b
 	}
 	setPerm("admin")

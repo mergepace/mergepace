@@ -118,6 +118,7 @@ Mergepace gives each run its role's instructions (`start_info`); this section ad
 ### Every role
 
 - GitHub: `gh api` REST only (GraphQL is blocked). Open pull requests with `gh api repos/<repo>/pulls -f base=main -f head=<branch> -f title=… -F body=@file`; paginate with `&page=N`.
+- One branch per task (owner, 2026-12-31): push only to the `branch` that `next_task` or `claim_task` answered, a person's own session included. Never make up another name (`feat/12`, `-wip`, `-b`): nothing cleans those up. Keep trial work local. The one exception is `<branch>-2` when the name is taken (Builders, below). If you still pushed a second branch, name it in the pull request's body.
 - Nobody watches your run (owner, 2026-11-24). Never end by asking a question or waiting for a reply: finish, or give the task back with a comment on the issue saying why.
 - Never write a person's name in what you post. A question only a person can answer starts "Owner?" and gets the label `needs-answer`. Cite a decision as "(owner, <date>)".
 - Never edit `.github/**`, `AGENTS.md`, `CLAUDE.md`, `.mergepace.yml` or `docs/design/**`.

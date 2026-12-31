@@ -98,7 +98,7 @@ func (r Ready) words() (title, line string) {
 	case len(r.Paused) == 1:
 		return "The connection that starts agents is paused", "No agent starts until it is resumed."
 	case r.Held():
-		return "Every connection that starts agents is paused", "No agent starts until one is resumed."
+		return "All connections are paused", "Every connection that starts agents is paused, so no agent starts until one is resumed."
 	case r.Since != "":
 		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + connect
 	case r.ByHand:

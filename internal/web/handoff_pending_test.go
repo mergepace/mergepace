@@ -442,3 +442,33 @@ func TestReleaseRefusesTheSavedBranch(t *testing.T) {
 }
 
 var _ codehost.Host = (*branchHost)(nil)
+
+// A claim handed out before the shorter branch names was told the
+// 40-character branch: giving it back with that branch is still accepted,
+// the new short one too, and any other name is refused.
+func TestReleaseAcceptsTheLegacyBranchName(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	host := &pullHost{t: t, title: "Add the API page and settle every one of the rest"}
+	srv, _ := handoffOpenServer(t, host, &triedHandoffs{}, false, &at)
+	code, out := post(t, srv.URL+"/api/v1/next", "secret", `{"repo":"acme/app","agent":"builder-1"}`)
+	if code != 200 || out["status"] != "assigned" {
+		t.Fatalf("next: %d %v", code, out)
+	}
+	id := out["lease"].(map[string]any)["id"].(string)
+	short, _ := out["branch"].(string)
+	old, _ := settings.Naming{}.Legacy().Suggest("#5", host.title, []string{"api/openapi.yaml"}, nil, "")
+	if old == short || !strings.HasPrefix(old, short) {
+		t.Fatalf("old %q and new %q should differ in length", old, short)
+	}
+	release := func(branch string) int {
+		code, _ := post(t, srv.URL+"/api/v1/release", "secret", `{"lease_id":"`+id+`","pushed_branch":"`+branch+`","why":"x"}`)
+		return code
+	}
+	if code := release(old + "x"); code != http.StatusUnprocessableEntity {
+		t.Errorf("a made-up branch: %d, want 422", code)
+	}
+	if code := release(old); code != 200 {
+		t.Errorf("the old branch %q: %d, want 200", old, code)
+	}
+}

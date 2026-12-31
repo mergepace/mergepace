@@ -125,7 +125,11 @@ func (s *Server) handoffBranchOK(ctx context.Context, l lease.Lease, branch stri
 	n := s.namingAt(ctx, l.Repo, s.readRepoID(ctx, l.Repo))
 	named, _ := n.Suggest(t.Ref, t.Title, t.Paths, t.Labels(), t.Tier)
 	withClaim, _ := n.Suggest(t.Ref, t.Title, l.Paths, t.Labels(), t.Tier)
-	for _, base := range []string{named, withClaim} {
+	// The names a claim handed out before the shorter branch names was told
+	// stay accepted: a pushed branch is never refused for a naming change.
+	old, _ := n.Legacy().Suggest(t.Ref, t.Title, t.Paths, t.Labels(), t.Tier)
+	oldClaim, _ := n.Legacy().Suggest(t.Ref, t.Title, l.Paths, t.Labels(), t.Tier)
+	for _, base := range []string{named, withClaim, old, oldClaim} {
 		if branch == base {
 			return named, t.Title, true
 		}

@@ -218,6 +218,9 @@ func TestRepoFindingsRows(t *testing.T) {
 	if rows[0].Action.Href != "https://github.com/acme/app/security" || rows[1].Action.Href != "https://github.com/acme/app/pulls" {
 		t.Errorf("links %q %q", rows[0].Action.Href, rows[1].Action.Href)
 	}
+	if !rows[0].First || rows[1].First || !(repoFindings{Found: 1}).rows(nil)[0].First {
+		t.Error("security isn't always first, or a conflict is")
+	}
 	f.Fixing = true
 	if l := f.rows(nil)[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
 		t.Errorf("with conflict fixes on, the line is %q", l)

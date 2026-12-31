@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/par"
 )
 
 // Current returns the person signed in with GitHub, or nil. A session
@@ -600,46 +601,26 @@ func (s *Sessions) listRepos(ctx context.Context, sess *session, tok string) ([]
 		s.cfg.Log.Warn("repository list: only the first installations are read", "installations", len(inst.Installations), "read", maxInstallations)
 		inst.Installations = inst.Installations[:maxInstallations]
 	}
+	// Side by side, a few at a time: one after another, each installation
+	// made the person's pages wait longer (#1650).
+	parts := make([]installationRepos, len(inst.Installations))
+	for _, err := range par.Each(ctx, len(parts), installationsAtOnce, func(ctx context.Context, i int) error {
+		var err error
+		parts[i], err = s.installationRepos(ctx, tok, inst.Installations[i].ID)
+		return err
+	}) {
+		if err != nil {
+			return nil, err // never a list with an installation missing
+		}
+	}
 	repos, writable, private := []string{}, []string{}, []string{}
-	for _, in := range inst.Installations {
-		for page := 1; ; page++ {
-			if page > maxRepoPages {
-				s.cfg.Log.Warn("repository list: installation has more repositories than are read", "installation", in.ID, "read", maxRepoPages*100)
-				cut = true
-				break
-			}
-			var batch struct {
-				Repositories []struct {
-					FullName string `json:"full_name"`
-					// Private, as GitHub gives it with the list: no
-					// extra call.
-					Private bool `json:"private"`
-					// The person's access, as GitHub gives it with the
-					// list: no extra call.
-					Permissions struct {
-						Admin bool `json:"admin"`
-						Push  bool `json:"push"`
-					} `json:"permissions"`
-				} `json:"repositories"`
-			}
-			path := fmt.Sprintf("/user/installations/%d/repositories?per_page=100&page=%d", in.ID, page)
-			_, hdr, err := s.get(ctx, tok, path, &batch)
-			if err != nil {
-				return nil, err
-			}
-			note(hdr)
-			for _, r := range batch.Repositories {
-				repos = append(repos, r.FullName)
-				if r.Permissions.Push || r.Permissions.Admin {
-					writable = append(writable, r.FullName)
-				}
-				if r.Private {
-					private = append(private, r.FullName)
-				}
-			}
-			if len(batch.Repositories) < 100 {
-				break
-			}
+	for _, p := range parts {
+		repos = append(repos, p.repos...)
+		writable = append(writable, p.writable...)
+		private = append(private, p.private...)
+		cut = cut || p.cut
+		for _, h := range p.headers {
+			note(h)
 		}
 	}
 	sort.Slice(repos, func(i, j int) bool { return strings.ToLower(repos[i]) < strings.ToLower(repos[j]) })
@@ -676,6 +657,61 @@ func (s *Sessions) listRepos(ctx context.Context, sess *session, tok string) ([]
 	}
 	s.mu.Unlock()
 	return repos, nil
+}
+
+// installationsAtOnce is how many installations' repositories listRepos
+// reads at once.
+const installationsAtOnce = 5
+
+// installationRepos is what one installation adds to a person's list.
+type installationRepos struct {
+	repos, writable, private []string
+	headers                  []http.Header // each page's, for what single sign-on left out
+	cut                      bool          // it has more than maxRepoPages
+}
+
+// installationRepos reads the repositories of installation id the person
+// with tok can open.
+func (s *Sessions) installationRepos(ctx context.Context, tok string, id int64) (out installationRepos, err error) {
+	for page := 1; ; page++ {
+		if page > maxRepoPages {
+			s.cfg.Log.Warn("repository list: installation has more repositories than are read", "installation", id, "read", maxRepoPages*100)
+			out.cut = true
+			return out, nil
+		}
+		var batch struct {
+			Repositories []struct {
+				FullName string `json:"full_name"`
+				// Private, as GitHub gives it with the list: no
+				// extra call.
+				Private bool `json:"private"`
+				// The person's access, as GitHub gives it with the
+				// list: no extra call.
+				Permissions struct {
+					Admin bool `json:"admin"`
+					Push  bool `json:"push"`
+				} `json:"permissions"`
+			} `json:"repositories"`
+		}
+		path := fmt.Sprintf("/user/installations/%d/repositories?per_page=100&page=%d", id, page)
+		_, hdr, err := s.get(ctx, tok, path, &batch)
+		if err != nil {
+			return out, err
+		}
+		out.headers = append(out.headers, hdr)
+		for _, r := range batch.Repositories {
+			out.repos = append(out.repos, r.FullName)
+			if r.Permissions.Push || r.Permissions.Admin {
+				out.writable = append(out.writable, r.FullName)
+			}
+			if r.Private {
+				out.private = append(out.private, r.FullName)
+			}
+		}
+		if len(batch.Repositories) < 100 {
+			return out, nil
+		}
+	}
 }
 
 // leftOutOrgs names the organizations GitHub left out (it gives only their

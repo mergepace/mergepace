@@ -28,7 +28,14 @@ func TestSuggestBranch(t *testing.T) {
 		{"idea prefix dropped", "#5", "Idea: Dark mode", nil, "", "feat/5-dark-mode", "feat"},
 		{"only symbols", "#11", "???", nil, "", "feat/11", "feat"},
 		{"no title", "#12", "", nil, "", "feat/12", "feat"},
-		{"long cut at dash", "#13", long, nil, "", "feat/13-add-a-very-long-title-that-goes-on-and", "feat"},
+		{"long cut at dash", "#13", long, nil, "", "feat/13-add-a-very-long-title", "feat"},
+		{"joining word cut", "#15", "Show the header cuts of and the", nil, "", "feat/15-show-the-header-cuts", "feat"},
+		{"feat prefix once", "#108", "feat: Today and the digest show", []string{"a.go"}, "", "feat/108-today-and-the-digest", "feat"},
+		{"fix scope once", "#1621", "fix(web): header cuts long names", []string{"a.go"}, "", "fix/1621-header-cuts-long-names", "fix"},
+		{"docs type", "#16", "docs: explain claims", []string{"a.go"}, "", "docs/16-explain-claims", "docs"},
+		{"chore breaking", "#17", "chore!: tidy", []string{"a.go"}, "", "chore/17-tidy", "chore"},
+		{"other language", "#18", "日本語のタイトル", nil, "", "feat/18", "feat"},
+		{"type only", "#19", "fix:", nil, "", "fix/19", "fix"},
 		{"control and dots", "#14", "Fix ../../etc\n\x00passwd‮", nil, "", "feat/14-fix-etc-passwd", "feat"},
 		{"not an issue", "fix-login", "", nil, "", "fix-login", "feat"},
 		{"colon", "mergepace:fix-main", "", nil, "", "fix/main", "fix"},
@@ -41,6 +48,29 @@ func TestSuggestBranch(t *testing.T) {
 		if strings.Contains(branch, "..") || strings.ContainsAny(branch, " \n\x00") {
 			t.Errorf("%s: unsafe branch %q", c.name, branch)
 		}
+	}
+}
+
+func TestSlugEnds(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"Make a thing of the":               "make-a-thing",
+		"the":                               "the",
+		"one two three four five six seven": "one-two-three-four-five",
+		"ab and cd":                         "ab-and-cd",
+	} {
+		if got := Slug(in); got != want || len(got) > maxSlug || strings.HasSuffix(got, "-") {
+			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNamingCustomWins(t *testing.T) {
+	t.Parallel()
+	n := Naming{Pattern: "{issue}-{slug}", Types: map[string]string{"feat:": "style"}}
+	branch, typ := n.Suggest("#20", "feat: Dark mode", nil, nil, "")
+	if branch != "20-dark-mode" || typ != "style" {
+		t.Errorf("got %q, %q", branch, typ)
 	}
 }
 
@@ -166,5 +196,19 @@ func TestBranchTypeFromLabels(t *testing.T) {
 	}
 	if b, _ := (Naming{}).Suggest("#5", "Login fails", nil, []string{"bug"}, ""); b != "fix/5-login-fails" {
 		t.Errorf("branch %q", b)
+	}
+}
+
+// Legacy names as branches were named before the shorter names: 40
+// characters, a type prefix kept in the slug.
+func TestNamingLegacy(t *testing.T) {
+	t.Parallel()
+	const title = "feat: A builder's push is refused when and the rest"
+	if got, _ := (Naming{}).Suggest("#4220", title, nil, nil, ""); got != "feat/4220-a-builder-s-push" {
+		t.Errorf("new = %q", got)
+	}
+	got, _ := Naming{}.Legacy().Suggest("#4220", title, nil, nil, "")
+	if want := "feat/4220-feat-a-builder-s-push-is-refused-when"; got != want {
+		t.Errorf("legacy = %q, want %q", got, want)
 	}
 }

@@ -216,6 +216,41 @@ func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 	return repoList{repos: slices.Clone(e.repos), saved: e.saved, rereading: e.saved && e.reading != nil, at: e.at}
 }
 
+// repoListRead is list, saved and being read again, once that read ends, or
+// as it was after accessHold. A read that confirms nothing because
+// somebody's access changed meanwhile (changes) says rereading, so the page
+// asks again; one that failed doesn't.
+func repoListRead(s *Server, r *http.Request, list repoList) repoList {
+	key, ok := s.repoListKey(r)
+	if !ok {
+		return list
+	}
+	s.mu.Lock()
+	e := s.repoLists[key]
+	var done chan struct{}
+	if e != nil {
+		done = e.reading
+	}
+	s.mu.Unlock()
+	if e == nil {
+		return list
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-s.frameAfter(pageWait(accessHold)):
+		case <-r.Context().Done():
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !e.usable(s.Now()) {
+		return list
+	}
+	again := e.reading != nil || e.at.After(list.at)
+	return repoList{repos: slices.Clone(e.repos), saved: e.saved, rereading: e.saved && again, at: e.at}
+}
+
 // repoListEntryFor is key's entry, made when there is none; nil when no more
 // lists can be kept.
 func repoListEntryFor(s *Server, key string) *repoListEntry {
@@ -301,6 +336,12 @@ func readRepoList(s *Server, key string, e *repoListEntry, r *http.Request) (has
 	s.loadSavedRepoList(key, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.orgLast.lists != nil && !e.at.IsZero() && !e.usable(s.Now()) {
+		// Too old to draw a page as this copy's own, but it is also the
+		// list saved in the database: it shows as a new copy shows that
+		// one, names only until it is read again (#1650).
+		e.saved = true
+	}
 	if e.reading == nil {
 		started := make(chan struct{})
 		e.reading = started

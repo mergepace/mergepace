@@ -665,7 +665,7 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	for i := range d.Groups {
 		d.Groups[i].Open = orgProblem(d.Groups[i].Going) < orgNoProblem || len(d.Groups[i].Limits) > 0 || len(d.Groups) == 1
 	}
-	sort.SliceStable(needs, func(i, j int) bool { return needs[i].red && !needs[j].red })
+	orgNeedsOrder(needs)
 	d.NeedsYou = needs
 	if len(needs) > orgNeedsMax {
 		d.NeedsYou, d.NeedsMore = needs[:orgNeedsMax], needs[orgNeedsMax:]
@@ -1010,4 +1010,15 @@ func applyOrgRules(o *orgData, read []orgGroup) {
 			break
 		}
 	}
+}
+
+// orgNeedsOrder puts security first, then a broken main, and keeps the
+// order of the rest.
+func orgNeedsOrder(needs []orgNeed) {
+	sort.SliceStable(needs, func(i, j int) bool {
+		if a, b := needs[i].item.First, needs[j].item.First; a != b {
+			return a
+		}
+		return needs[i].red && !needs[j].red
+	})
 }
