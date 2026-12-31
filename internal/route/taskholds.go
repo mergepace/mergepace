@@ -375,9 +375,9 @@ const givenBackWith = "given back twice with no pull request: a person hands it 
 const stoppedWith = "its runs stopped %d times in a row with nothing new pushed: a person hands it out again on Today, or closes it"
 
 // givenBackText is the skip's words for t, set aside for its claims given
-// back (givenBack > 0) or its runs that stopped (givenBack < 0).
+// back or its runs that stopped (stopped).
 func givenBackText(t Task) string {
-	if t.givenBack < 0 {
+	if t.stopped {
 		return fmt.Sprintf(stoppedWith, interrupted.Most)
 	}
 	return givenBackWith
@@ -676,7 +676,7 @@ func (r *Router) givenBackClaim(ctx context.Context, repo, task string, paths []
 	s, _ := taskHoldSkip(marked[0])
 	held := Task{Ref: task, Paths: paths}
 	why := "builders gave it back twice in a row with no pull request"
-	if marked[0].givenBack < 0 {
+	if marked[0].stopped {
 		why = fmt.Sprintf("its runs stopped %d times in a row with nothing new pushed", interrupted.Most)
 	}
 	return Result{Status: Wait, Why: NoFreeTask, Task: &held, Skipped: []Skip{s},
