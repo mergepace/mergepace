@@ -758,6 +758,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	for _, b := range queue.PullBlocks {
 		blocks[b.PR] = len(b.Tasks)
 	}
+	mergeWait := s.mergeWait(repo)
 	shares := pullsSharingFiles(st.InFlight)
 	// The files of each pull request that agents never edit (#6137).
 	personFiles := map[int][]string{}
@@ -1219,7 +1220,10 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// near the end of this file), by the same count (#4698).
 	for _, list := range [][]dispatch.PRHead{f.WaitingReview, f.StartApproved} {
 		for i := range list {
-			list[i].Blocks = blocks[list[i].PR]
+			// WaitingSince is when CI passed on the head, not the merge
+			// line's "approved and behind" time: enough to order reviewers.
+			list[i].Blocks = reviewBlocks(blocks[list[i].PR], &queue, list[i].PR,
+				pastMergeWait(list[i].WaitingSince, s.Now(), mergeWait))
 			list[i].SharesFiles = shares[list[i].PR]
 		}
 	}
@@ -1431,4 +1435,25 @@ func freeTasksOf(queue route.Queue) []dispatch.FreeTask {
 		}
 	}
 	return out
+}
+
+// dispatchBlocksMax caps the count reviewBlocks gives, so the order a
+// reviewer sees never grows without limit.
+const dispatchBlocksMax = 1000
+
+// reviewBlocks is what waits behind pull request pr, for the reviewers'
+// order (PRHead.Blocks, #1668): the tasks that wait only for its files
+// (direct, at most route.MaxPullBlockTasks listed), and the longer chains
+// (Queue.PullChains, After: lines counted whole). A security pull request
+// (Queue.Security) and one past the repository's merge wait (pastWait) go
+// first in the merge line, so they go first here too: the cap. From saved
+// facts only, no read of the git host. At most dispatchBlocksMax.
+func reviewBlocks(direct int, q *route.Queue, pr int, pastWait bool) int {
+	if q == nil {
+		return min(direct, dispatchBlocksMax)
+	}
+	if q.Security[pr] || pastWait {
+		return dispatchBlocksMax
+	}
+	return min(max(direct, q.PullChains[pr]), dispatchBlocksMax)
 }
