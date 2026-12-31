@@ -140,6 +140,9 @@ type addAgentsData struct {
 	Seen  addSeen
 	// Focus: the agent was just picked, so its steps come into view.
 	Focus bool
+	// FocusWays: the question "Where does it run?" is asked next, so it, not
+	// the steps below it, takes the focus (Focus is then off).
+	FocusWays bool
 	// For is the job the agent is added for (?role=), "" for none. Alone: it
 	// is one that may have no other (the issue sorter).
 	For   string
@@ -476,6 +479,9 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 		a.Ways = &uiChoices{Name: "how", Label: "Where does it run?", Items: slices.Clone(a.Named.Ways)}
 		for i := range a.Ways.Items {
 			a.Ways.Items[i].On = a.Ways.Items[i].Value == a.How
+		}
+		if a.Focus && !q.Has("how") {
+			a.Focus, a.FocusWays = false, true
 		}
 	}
 	a.Short = s.shortStepsOf(d, *a.Named, a.How)

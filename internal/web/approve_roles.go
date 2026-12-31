@@ -423,18 +423,19 @@ func (s *Server) roleRefusal(ctx context.Context, repo, agent, startID, login st
 
 // handGuidedRefusal answers a call with no start ID from login's
 // connector, which runs a launcher with several roles, that takes tasks
-// or reports checks (#5719): "" when agent is login/person (a person's
-// own chat working by hand, route.HandGuided) and the account (accountID,
-// 0 when the session's isn't known) has write access to repo, asked of
-// GitHub now (hasWrite); otherwise refusal, the multi-role refusal, with
-// the next step. Access that can't be read refuses (fail closed). It
-// never allows an approval: callers check that first.
+// or reports checks (#5719): "" when agent is login/person, or
+// login/person- and a label (a person's own chat working by hand,
+// route.HandGuided), and the account (accountID, 0 when the session's
+// isn't known) has write access to repo, asked of GitHub now (hasWrite);
+// otherwise refusal, the multi-role refusal, with the next step. Access
+// that can't be read refuses (fail closed). It never allows an approval:
+// callers check that first.
 func (s *Server) handGuidedRefusal(ctx context.Context, repo, agent, login string, accountID int64, refusal string) string {
 	if login == "" {
 		return refusal // through the API: only the connector has a person's own chat
 	}
-	if !strings.EqualFold(strings.TrimSpace(agent), login+"/"+route.PersonAgent) {
-		return refusal + " If you are a person working from your own chat (no run started it), use the agent name " + route.PersonAgent + " instead."
+	if of, _, _ := strings.Cut(strings.TrimSpace(agent), "/"); !strings.EqualFold(of, login) || !route.HandGuided(agent) {
+		return refusal + " If you are a person working from your own chat (no run started it), use the agent name " + route.PersonAgent + " instead, or " + route.PersonAgent + "- and a short label of letters, digits and hyphens (" + route.PersonAgent + "-task-1)."
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

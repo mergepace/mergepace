@@ -391,3 +391,46 @@ func TestRowWithoutConfirmed(t *testing.T) {
 		t.Errorf("%d", w.Code)
 	}
 }
+
+// A row saved before the week existed still opens, and its JSON has no week.
+func TestRowWithoutWeekStillOpens(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	s.publish("one", 1)
+	if w := s.get("/live/acme/app.json"); w.Code != 200 || strings.Contains(w.Body.String(), `"week"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// The week is saved with the row: a visit reads one row and never asks again,
+// and a failed read keeps the last week.
+func TestWeekIsSavedWithTheRow(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	week := &livepage.WeekFacts{First: s.now.AddDate(0, 0, -6), Last: s.now, Merged: 7, MainGreen: 1}
+	var err error
+	publish := func() {
+		s.Publish(context.Background(), "acme/app", s.now, Facts{
+			Facts:    livepage.Facts{TestsPass: true, Updated: s.now},
+			Public:   func(context.Context, bool) Answer { return Public },
+			Week:     func(context.Context) (int, error) { return 3, nil },
+			Events:   func(context.Context) ([]events.Event, error) { return nil, nil },
+			Headline: func(context.Context) (*livepage.WeekFacts, error) { return week, err },
+		})
+	}
+	publish()
+	read := func() livepage.View {
+		var v livepage.View
+		_ = json.Unmarshal(s.get("/live/acme/app.json").Body.Bytes(), &v)
+		return v
+	}
+	if v := read(); v.Week == nil || v.Week.Merged != 7 {
+		t.Fatalf("week %+v", v.Week)
+	}
+	s.now = s.now.Add(time.Minute)
+	week, err = nil, errors.New("down")
+	publish()
+	if v := read(); v.Week == nil || v.Week.Merged != 7 {
+		t.Errorf("a failed read lost the week: %+v", v.Week)
+	}
+}

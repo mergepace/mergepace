@@ -25,7 +25,8 @@ func withMultiRoleOcto(app *Server) {
 // with write access (asked of GitHub each time) it takes tasks and
 // reports checks as octo/person; without it, or when the access can't be
 // read, it is refused with the next step (fail closed). It never
-// approves, and another name without a start ID is refused as before.
+// approves, and another name without a start ID is refused as before. A
+// label after person- changes none of this (#1674).
 func TestHandGuidedPersonOnMultiRoleConnector(t *testing.T) {
 	t.Parallel()
 
@@ -50,7 +51,13 @@ func TestHandGuidedPersonOnMultiRoleConnector(t *testing.T) {
 		{"session's account unknown", connectorCtx("octo-old", 1), "octo/person", "write", next},
 		{"another name", octo, "octo/b1", "write", "several roles"},
 		{"another name says how to work by hand", octo, "octo/b1", "write", "use the agent name person instead"},
-		{"person with more after it", octo, "octo/person-2", "write", "several roles"},
+		{"another name names a label too", octo, "octo/b1", "write", "(person-task-1)"},
+		{"a label", octo, "octo/person-task-1", "write", ""},
+		{"a label, read access", octo, "octo/person-task-1", "read", next},
+		{"a label, access can't be read", octo, "octo/person-task-1", "outage", "couldn't check octo's access to acme/app with GitHub"},
+		{"no label after the hyphen", octo, "octo/person-", "write", "several roles"},
+		{"a name that starts like person", octo, "octo/personal", "write", "several roles"},
+		{"a label with an unknown start's ID", octo, "octo/person-task-1-s-7f3c01a9b2", "write", "several roles"},
 	} {
 		h.mu.Lock()
 		h.octo = c.perm
@@ -158,11 +165,59 @@ func TestHandGuidedViaWords(t *testing.T) {
 
 	_, app, _ := mergeSite(t)
 	for name, want := range map[string]string{
-		"octo/person": "Hand-guided · through the connector",
-		"octo/b1":     "Through the connector",
+		"octo/person":        "Hand-guided · through the connector",
+		"octo/person-task-1": "Hand-guided · through the connector",
+		"octo/b1":            "Through the connector",
 	} {
 		if got := app.viaWords(agents.Agent{Name: name, Via: agents.ViaConnector}, nil); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// #1674: through the connector, a second chat that calls itself person
+// while a first one works is told a free name, and works under it; both
+// are listed as hand-guided, and neither can approve.
+func TestSecondChatGetsItsOwnName(t *testing.T) {
+	t.Parallel()
+
+	_, app := connectorApp(t, "write")
+	withMultiRoleOcto(app)
+	octo := connectorCtx("octo", 1)
+	call := mcpToolsOf(app)
+	claim := func(agent, task, paths string) string {
+		t.Helper()
+		out, err := call(octo, "claim_task", `{"repo":"acme/app","agent":"`+agent+`","task":"`+task+`","paths":["`+paths+`"]}`)
+		if err != nil {
+			t.Fatalf("claim_task as %s: %v", agent, err)
+		}
+		b, _ := json.Marshal(out)
+		return string(b)
+	}
+	if got := claim("person", "#5", "a/**"); !strings.Contains(got, `"status":"assigned"`) {
+		t.Fatalf("first chat: %s", got)
+	}
+	got := claim("person", "#6", "b/**")
+	_, rest, ok := strings.Cut(got, "call again with the agent name ")
+	if !ok || !strings.Contains(got, `"status":"wait"`) || strings.Contains(got, `"lease"`) {
+		t.Fatalf("second chat as person: %s, want no claim and a free name", got)
+	}
+	free, _, _ := strings.Cut(rest, ".")
+	for _, name := range []string{free, "person-task-1"} {
+		if got := claim(name, "do-"+name, name+"/**"); !strings.Contains(got, `"status":"assigned"`) {
+			t.Fatalf("as %s: %s", name, got)
+		}
+		if _, err := call(octo, "approve_pr", `{"repo":"acme/app","agent":"`+name+`","pr":7,"head":"abc1234"}`); err == nil || !strings.Contains(err.Error(), "several roles") {
+			t.Fatalf("approve_pr as %s: %v, want refused", name, err)
+		}
+	}
+	running := route.RunningAgents(app.Router.Leases.Active("acme/app", app.Now()), nil, app.Now())
+	if len(running) != 3 {
+		t.Fatalf("running: %+v, want three chats", running)
+	}
+	for _, a := range running {
+		if !a.HandGuided {
+			t.Errorf("%s isn't marked hand-guided", a.Name)
 		}
 	}
 }
