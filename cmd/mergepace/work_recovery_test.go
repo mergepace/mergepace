@@ -72,11 +72,11 @@ func TestWorkRecoveryStartOnABuilderOpensNoPR(t *testing.T) {
 func TestAgentRunArgvRecovery(t *testing.T) {
 	t.Parallel()
 	w := &workCmd{key: workerKey{Token: "mpt_WORKER", Role: "builder"}, runAs: "mp-builder", runner: "/opt/mergepace"}
-	got := strings.Join(w.agentRunArgv("recovery", "acme/app", "s-1", []string{"./a"}, nil), " ")
+	got := strings.Join(w.agentRunArgv(context.Background(), "recovery", "acme/app", "s-1", []string{"./a"}, nil), " ")
 	if strings.Contains(got, "--git") || strings.Contains(got, "--open-pr") {
 		t.Fatalf("argv %q", got)
 	}
-	if got := strings.Join(w.agentRunArgv("builder", "acme/app", "s-1", []string{"./a"}, nil), " "); !strings.Contains(got, "--git") {
+	if got := strings.Join(w.agentRunArgv(context.Background(), "builder", "acme/app", "s-1", []string{"./a"}, nil), " "); !strings.Contains(got, "--git") {
 		t.Fatalf("a builder run lost --git: %q", got)
 	}
 }

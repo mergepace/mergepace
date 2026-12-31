@@ -190,8 +190,10 @@ type CreditStore interface {
 
 // creditStopsRead is how far back each run reads its repository's stops for
 // credits. A stop already kept changes nothing (interrupted.MergeStop), so
-// it is read again without a write.
-const creditStopsRead = 6 * time.Hour
+// it is read again without a write. A day: a stop that came while no server
+// copy ran still holds its account, and the starts a run reads go back as
+// far, so one that called in since frees it.
+const creditStopsRead = BudgetWindow
 
 // creditHolds holds the launchers in p whose runs sign in as an account
 // held for credits (pool.creditsHold), after saving repo's new stops for
