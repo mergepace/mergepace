@@ -111,7 +111,7 @@ func TestHeldNoticeIsShortAndPageKeepsItsWords(t *testing.T) {
 	if page.Text != "Work in acme/app has waited 45 min: "+why {
 		t.Errorf("page text %q", page.Text)
 	}
-	if note.Text != "Work in acme/app has waited 45 min for a free agent or limit." || note.Key != page.Key || note.Kind != page.Kind {
+	if note.Text != "Work in acme/app has waited 45 min because a limit is reached." || note.Key != page.Key || note.Kind != page.Kind {
 		t.Errorf("notice %+v, page %+v", note, page)
 	}
 	b := Held{Code: heldBudget, Used: 24, Limit: 24, Resets: t0.Add(time.Hour)}

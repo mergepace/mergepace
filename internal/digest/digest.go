@@ -103,6 +103,7 @@ type Facts struct {
 	WaitingAgents int
 	AgentsLink    string
 	MainRed       bool
+	MainUntested  bool   // no test has run on main yet
 	Running       string // the commit Mergepace runs; "" or "unknown" when not known
 	Link          string // the digest page; "" when the server has no public address
 	// Week is the "This week" section; nil when it is off or not due.
@@ -277,13 +278,15 @@ func (n NewAgents) Words() string {
 // Main is the state of the default branch.
 type Main struct {
 	TestsFailing bool `json:"tests_failing"`
+	// Untested: no test has run on main yet, so nobody can say they pass.
+	Untested bool `json:"untested,omitempty"`
 }
 
 // Build shapes f into a digest: lists capped, titles and names cleaned
 // (one line, no control or invisible characters, at most MaxTitle).
 func Build(f Facts) Digest {
 	d := Digest{Repo: f.Repo, Since: f.Since.UTC(), Until: f.Until.UTC(), TasksReady: max(f.TasksReady, 0),
-		Main: Main{TestsFailing: f.MainRed}, Version: version(f.Running), Link: f.Link,
+		Main: Main{TestsFailing: f.MainRed, Untested: f.MainUntested}, Version: version(f.Running), Link: f.Link,
 		Merged: Merged{Count: len(f.Merged), Pulls: []Pull{}}, Stuck: []Line{}, NeedsYou: []Line{},
 		Agents: Agents{Count: len(f.Agents), Names: []string{}}}
 	for _, p := range f.Merged {
@@ -401,8 +404,11 @@ func (d Digest) Quiet() bool {
 		!d.Main.TestsFailing && len(d.Unread) == 0
 }
 
+// MainUnread says whether main couldn't be read.
+func (d Digest) MainUnread() bool { return slices.Contains(d.Unread, "main") }
+
 // Headline is the digest's first line, the answer: "2 merged, 1 needs you,
-// main is green." It says only what the facts read: a fact that couldn't be
+// tests pass on main." It says only what the facts read: a fact that couldn't be
 // read (Unread) leaves its part out, never "nothing".
 func (d Digest) Headline() string {
 	unread := func(name string) bool { return slices.Contains(d.Unread, name) }
@@ -427,10 +433,15 @@ func (d Digest) Headline() string {
 	if n := max(d.StuckCount, len(d.Stuck)); n > 0 {
 		parts = append(parts, strconv.Itoa(n)+" stuck")
 	}
-	if d.Main.TestsFailing {
+	switch {
+	case d.Main.TestsFailing:
 		parts = append(parts, "tests are failing on main")
-	} else {
-		parts = append(parts, "main is green")
+	case d.MainUnread():
+		parts = append(parts, "couldn't check main")
+	case d.Main.Untested:
+		parts = append(parts, "no tests have run on main yet")
+	default:
+		parts = append(parts, "tests pass on main")
 	}
 	h := strings.Join(parts, ", ")
 	return strings.ToUpper(h[:1]) + h[1:] + "."
@@ -502,7 +513,7 @@ func (d Digest) Text() string {
 			for _, i := range im.Best {
 				nums = append(nums, "#"+strconv.Itoa(i.Number))
 			}
-			b.WriteString(" (best: " + strings.Join(nums, ", ") + ")")
+			b.WriteString(" (last accepted: " + strings.Join(nums, ", ") + ")")
 		}
 		b.WriteString("\n")
 	}
@@ -578,6 +589,7 @@ var unreadWords = map[string]string{
 	"tasks":        "the tasks ready",
 	"agents":       "the agents seen",
 	"week":         "this week's numbers",
+	"main":         "whether tests pass on main",
 	"deploy":       "the deploy state",
 	"questions":    "the questions waiting",
 	"improvements": "the improvements",

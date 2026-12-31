@@ -42,7 +42,7 @@ func TestStallLines(t *testing.T) {
 	want := []string{
 		"`main` is broken: tests have failed for over 30 min.",
 		"Tests aren't starting on pull requests.",
-		"No agent can start: no connection fits the waiting work.",
+		"Some work can't start: no working connection fits it.",
 		"#12 couldn't merge: " + hostName + " refused it.",
 	}
 	if len(got) != len(want) {
@@ -192,9 +192,9 @@ func TestWaitingLinesLimits(t *testing.T) {
 	holds = at(time.Now(), 24, 45)
 	got := limitOnly()
 	want := []waitingLine{
-		{Text: "All agent starts of the day are used, so no agent starts. To allow more, raise “Agent starts a day”.", Link: page, Action: "See why"},
-		{Text: "Work is waiting for a free agent: as many are working as “Most agents at once” allows.", Link: page, Action: "See why"},
-		{Text: "Work is waiting for a free reviewer: as many are working as “Reviewers at once” allows.", Link: page, Action: "See why"},
+		{Text: "All agent starts of the last 24 hours are used, so no agent starts. To allow more, raise “Agent starts a day”.", Link: page, Action: "See why", FYI: true},
+		{Text: "Work is waiting for a free agent: as many are working as “Agents at once” allows.", Link: page, Action: "See why", FYI: true},
+		{Text: "Work is waiting for a free reviewer: as many are working as “How many at once?” under Reviewers allows.", Link: page, Action: "See why", FYI: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("lines:\n%+v\nwant\n%+v", got, want)
@@ -207,7 +207,7 @@ func TestWaitingLinesLimits(t *testing.T) {
 	// Most of the starts used: the same words as the notification, no
 	// calendar day.
 	holds = []dispatch.HeldReason{{Why: "20 of 24 starts are used.", Since: time.Now().Add(-time.Hour), Code: dispatch.HeldBudgetNear, Used: 20, Limit: 24}}
-	if near, want := limitOnly(), []waitingLine{{Text: "Most of the agent starts of the day are used.", Link: page, Action: "See why"}}; !slices.Equal(near, want) {
+	if near, want := limitOnly(), []waitingLine{{Text: "Most agent starts of the last 24 hours are used.", Link: page, Action: "See why", FYI: true}}; !slices.Equal(near, want) {
 		t.Fatalf("near lines:\n%+v\nwant\n%+v", near, want)
 	}
 	holds = nil
@@ -275,7 +275,7 @@ func TestStatusIssueListsHeldTasks(t *testing.T) {
 			t.Errorf("a task title in the issue: %q", l.Text)
 		}
 	}
-	want := []string{"Task #50 waits for you to allow it.", "Task #51 waits for you to allow it.", "Task #52 needs its Paths line corrected."}
+	want := []string{"Task #50 waits for you to allow it.", "Task #51 waits for you to allow it.", "Task #52 has a file list Mergepace can't read. Correct its “Paths:” line."}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -786,5 +786,18 @@ func TestNoteFlakyFixedReadsOnlyTheFacts(t *testing.T) {
 		if runs != c.runs {
 			t.Errorf("%s: %d runs counted, want %d", name, runs, c.runs)
 		}
+	}
+}
+
+// The status issue counts what a person must do, and lists the rest apart
+// (#1646).
+func TestStatusIssueCountsOnlyWhatNeedsAPerson(t *testing.T) {
+	t.Parallel()
+	do := waitingLine{Text: "Task #5 waits for you to allow it.", Link: "https://m.example/5"}
+	know := waitingLine{Text: "Most agent starts of the last 24 hours are used.", FYI: true}
+	body := statusIssueBody([]waitingLine{know, do}, "https://m.example")
+	inBodyOrder(t, body, "**1 thing needs a person.**", "- "+do.Text+" [See details](https://m.example/5)", "**For your information.** Nothing to do here.", "- "+know.Text)
+	if body := statusIssueBody([]waitingLine{know}, "https://m.example"); !strings.Contains(body, "**Nothing needs a person now.**") || !strings.Contains(body, know.Text) {
+		t.Errorf("only something to know:\n%s", body)
 	}
 }

@@ -12,7 +12,7 @@
       {{if $.ModelKey.CanEdit}}<form method="post" action="{{$.ModelKey.Post}}" class="inline" hx-boost="true"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link danger">Remove</button></form>{{end}}
     </li>{{end}}
   </ul>
-  {{else}}<p class="hint">No key yet. Without one, Mergepace uses rules only.</p>{{end}}
+  {{else}}<p class="hint">No key yet.</p>{{end}}
 </section>
 <section class="card" aria-labelledby="mk-add">
   <h2 id="mk-add">Add a key</h2>

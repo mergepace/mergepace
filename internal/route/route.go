@@ -550,6 +550,8 @@ type snapshot struct {
 	// mainKnown: the default branch's runs could be read, so signals.MainRed
 	// says whether its tests fail (false: it can't be told; MainState).
 	mainKnown bool
+	// mainUntested: main's runs were read and there is none.
+	mainUntested bool
 	// settingsErr: the settings in force couldn't be read (ConfigFor) when
 	// this was read. The board is still shown (Status), but no account
 	// counts as a listed agent, the agent pull request count and CI runners

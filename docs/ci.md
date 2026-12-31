@@ -31,8 +31,10 @@ it may write workflow files there (on GitHub: the Workflows permission), the
 suggestion's button is **Open a pull request**. It opens a pull request from
 a `mergepace/ci-first-step` branch that adds the `pace` job as its own file,
 `.github/workflows/mergepace-first-step.yml`. You merge it: Mergepace never
-pushes to the default branch and never merges it. Then make your slow jobs
-wait for it, as the example below shows (`needs: pace`). Pressing the button
+pushes to the default branch and never merges it. Merging it alone changes
+nothing: copy the `pace` job into the workflow file that runs your tests, then
+make the slow jobs in that file wait for it, as the example below shows
+(`needs: pace` finds only jobs of its own file). Pressing the button
 again updates the same pull request and keeps any edits you made on it. Only
 people who may change the setup can press it. Without the permission the
 suggestion links to this page instead.

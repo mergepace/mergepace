@@ -14,11 +14,11 @@ import (
 
 // Flow step names, in the order they show.
 const (
-	StepAgent    = "Ready → Agent"
-	StepWorking  = "Working"
+	StepAgent    = "Waiting for an agent"
+	StepWorking  = "Writing"
 	StepTests    = "Tests"
 	StepReview   = "Review"
-	StepApproved = "Approved"
+	StepApproved = "Waiting to merge"
 	StepMerged   = "Merged"
 	StepLive     = "Live"
 )
@@ -156,7 +156,7 @@ func Flow(in FlowStripInput) FlowStrip {
 	}
 	if slowest != "" {
 		out.SlowestStep = slowest
-		line := "Slowest: " + slowest + ", " + Duration(time.Duration(top/int64(max(started[slowest], 1)))*time.Second) + "."
+		line := "Most time in all: " + slowest + ", " + Duration(time.Duration(top/int64(max(started[slowest], 1)))*time.Second) + " each time."
 		for i := range in.Suggestions {
 			if stepOfSuggestion[in.Suggestions[i].ID] == slowest {
 				s := in.Suggestions[i]

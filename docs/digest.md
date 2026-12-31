@@ -56,9 +56,10 @@ top 3 are the first three of the [Report](guide/how-to/read-the-report.md)'s
 **What to change**; the numbers are worked out from the same stored numbers as the
 Report's **This week in one line**.
 
-- The numbers are the six headline numbers, the same as **This week** on
-  Today: merged a day, ready to merged (the usual time and the slowest 10%),
-  merged first time, runs wasted, main green, and the biggest wait. Each has
+- The numbers are the six headline numbers, the same as **Last 7 days** on
+  Today: merged a day, from start to merged (the usual
+  time, and what 1 in 10 took over), merged without a fix, runs that did
+  nothing, main was working, and the biggest wait of finished changes. Each has
   last week's value and, only when it changed by 20% or more, an arrow with
   "better" or "worse". Under 5 pull requests from agents ended in a week, the
   numbers other than merged a day read "Too few yet (N)". A number that can't

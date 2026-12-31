@@ -145,7 +145,7 @@ func TestAlertCountOnlyForWriters(t *testing.T) {
 		app.Setup = alertsSetup{"acme/app": {alertsRowOf(t, 3)}}
 		browser, _ := signIn(t, site, "good")
 		code, page := get(t, browser, site.URL+"/r/acme/app/today")
-		if code != http.StatusOK || !strings.Contains(page, `<h2 id="week-title">This week</h2>`) {
+		if code != http.StatusOK || !strings.Contains(page, `<h2 id="week-title">Last 7 days</h2>`) {
 			t.Fatalf("%s Overview: %d\n%s", c.perm, code, page)
 		}
 		if strings.Contains(page, "security alerts open") {

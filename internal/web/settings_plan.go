@@ -137,7 +137,7 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 		name = freePlan
 	}
 	if c.Capped() {
-		row.Text = fmt.Sprintf("%s of %s merged agent pull requests used this month on %s, %s left · resets %s.",
+		row.Text = fmt.Sprintf("%s of %s merged agent pull requests used this month on %s, %s left · resets %s. Merges in public repositories don't count.",
 			orglimits.Thousands(c.Used), orglimits.Thousands(c.Cap), name, orglimits.Thousands(capLeft(c)), capDay(c.MonthEnd))
 	} else {
 		row.Text = "No monthly cap on " + name + "."

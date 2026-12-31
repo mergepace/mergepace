@@ -25,9 +25,11 @@ import (
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
-// KeepUsageDaily is how long usage_daily rows are kept: 3 years. Runs and
-// tasks are kept as long as the other raw rows (retention.raw_days).
-const KeepUsageDaily = 3 * 365 * 24 * time.Hour
+// KeepUsageDaily is how long usage_daily rows are kept: 400 days, as long as
+// the other raw rows are unless retention.raw_days says otherwise. They name
+// agents, so they don't outlive the reports they come from. Runs and tasks
+// follow retention.raw_days.
+const KeepUsageDaily = 400 * 24 * time.Hour
 
 // A run's status (usage_runs.status): every report arrived, some did, or
 // none did.

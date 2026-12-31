@@ -44,7 +44,7 @@ func TestCLILogin(t *testing.T) {
 	if code, _ := get(t, c, srv.URL+"/cli/login?port=80&state=x&challenge=y"); code != http.StatusBadRequest {
 		t.Fatalf("bad link: %d", code)
 	}
-	if code, page := get(t, c, srv.URL+"/cli/login?"+q.Encode()); code != http.StatusOK || !strings.Contains(page, "Sign in a worker") ||
+	if code, page := get(t, c, srv.URL+"/cli/login?"+q.Encode()); code != http.StatusOK || !strings.Contains(page, "Connect this computer") ||
 		!strings.Contains(page, `<span class="choice-title">Reviewer</span><span class="choice-line">Reviews and merges pull requests, never takes tasks</span>`) || !strings.Contains(page, `name="repo"`) {
 		t.Fatalf("page: %d %s", code, page)
 	}
@@ -341,7 +341,7 @@ func TestCLILoginBuilderAndReviewer(t *testing.T) {
 		return string(b)
 	}
 	if page := devicePage(`{"machine":"box","role":"both","both":true}`); !strings.Contains(page, `value="both" checked`) ||
-		!strings.Contains(page, "Its role<") || strings.Contains(page, "To serve both roles") {
+		!strings.Contains(page, "What may it do?<") || strings.Contains(page, "To serve both roles") {
 		t.Fatalf("device page, both: %s", page)
 	}
 	if page := devicePage(`{"machine":"box"}`); strings.Contains(page, both) || !strings.Contains(page, bothLine) {

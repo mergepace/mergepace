@@ -18,7 +18,7 @@ number stays, so the pages never show a shorter one. Each repository with
 something for you has a row with how many, and **Open Today**, and a thing that
 isn't one repository's (the code host's limit running low) has a row of its own;
 the rows add up to the number at the top. Your repositories, on Home, says the
-same number under **Waiting for you**.
+same number under **Needs you**.
 
 **Alerts still open** lists the alerts whose cause isn't over, each with its
 repository, the time, **! Needs you** and one button that opens the place
@@ -152,7 +152,7 @@ as you saved it and doesn't ask you again (any other admin is still asked).
 Your own is under **Earlier, fixed**, with **Undo**, when the repository has
 another admin, and always in Settings › What changed here. When a saved change lets Mergepace do more (a rule, the
 mode, or a limit that allows more), each other admin sees a line such as
-"octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
+"octo-owner made a rule less strict in acme/app:  Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
 clears it for them only, or **Undo**, which opens Settings › What changed here,
 where Restore asks before it changes anything. You can't turn it off, and

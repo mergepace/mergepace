@@ -182,7 +182,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 // 30 minutes.
 func (s *Server) ciFixed(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can press “CI is fixed”: access keys, the server-wide access key and the connector can't. Open the repository's page and press it under Stuck now.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can press “CI is fixed”: access keys, the server-wide access key and the connector can't. Open Today and press it under Needs you.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -234,7 +234,7 @@ func ciFixedCards(d *liveData) {
 // has no Issues: write), the answer says to remove the label on the issue.
 func (s *Server) removeQuestionLabel(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can press this button: access keys, the server-wide access key and the connector can't. Open the repository's page and press it under Stuck now.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can press this button: access keys, the server-wide access key and the connector can't. Open Today and press it under Needs you.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

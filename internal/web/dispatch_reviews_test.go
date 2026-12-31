@@ -775,7 +775,7 @@ func TestRepoFactsMergeLimitHoldsNewBuilders(t *testing.T) {
 		Budget: 24, Launchers: map[dispatch.Role]int{dispatch.RoleBuilder: 1}}})
 	found := false
 	for _, hd := range d.Held {
-		found = found || hd.Why == "Merging is the limit: about 12 an hour. More agents would wait." && hd.Reason == dispatch.HeldMergeLimit
+		found = found || hd.Why == "About 12 changes merge an hour here, so more agents would only wait to merge." && hd.Reason == dispatch.HeldMergeLimit
 	}
 	if !found {
 		t.Fatalf("held %+v, want the merge limit hold", d.Held)

@@ -30,7 +30,7 @@
   <p class="field"><label for="report-happened">What happened?</label><br><textarea id="report-happened" name="happened" rows="4" maxlength="{{.TextMax}}" required>{{.Happened}}</textarea></p>
   <p class="field"><label for="report-expected">What did you expect?</label><br><textarea id="report-expected" name="expected" rows="3" maxlength="{{.TextMax}}" required>{{.Expected}}</textarea></p>
   {{if .Names}}<p class="field"><label><input type="checkbox" name="names" value="on"{{if .Send}} checked{{end}}> Also send the names on this page: {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</label></p>{{end}}
-  <p class="hint">Mergepace adds the kind of page you were on{{with .Route}} ({{.}}){{end}}, its version and the time{{if .Names}}; names from the page only if you tick the box{{end}}.</p>
+  <p class="hint">Mergepace adds your login, the kind of page you were on{{with .Route}} ({{.}}){{end}}, its version and the time{{if .Names}}; names from the page only if you tick the box{{end}}.</p>
   {{template "support-safe" $sec}}
   <p><button type="submit" class="primary">Send</button></p>
 </form>

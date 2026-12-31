@@ -877,7 +877,7 @@ func QuarantinedFailureComment(name, sha, run string) string {
 	commit := SafeFlakyName(sha[:min(len(sha), 12)])
 	links, why := flakyRunLinks("See the failed run", run)
 	return message.Comment(message.Message{
-		What:   "The quarantined test `" + SafeFlakyName(name) + "` failed on `main`, on `" + flakyShort(commit) + "`.",
+		What:   "`" + SafeFlakyName(name) + "`, a test known to fail at random, failed again on `main`, on `" + flakyShort(commit) + "`.",
 		Why:    why,
 		Links:  links,
 		Next:   "nothing to do. `main` still counts as green while this issue is open.",

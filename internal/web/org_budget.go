@@ -33,10 +33,10 @@ func (s *Server) heldNow(ctx context.Context, repo string, known bool) []heldRow
 // heldWaits is the end of a held task's line: what the person does next.
 func heldWaits(h heldRow) string {
 	if h.Fix {
-		return "needs its Paths line corrected"
+		return "has a file list Mergepace can't read. Correct its “Paths:” line"
 	}
 	if h.GivenBack {
-		return "was given back twice with no pull request: hand it out again on Today, or close it"
+		return "was tried twice and no pull request came of it. Hand it out again on Today, or close it"
 	}
 	return "waits for you to allow it"
 }

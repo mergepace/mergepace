@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/orglimits"
@@ -12,11 +13,11 @@ import (
 // The monthly merge cap on a shared server (#90, with plans #91): an
 // organization that merged as many agent pull requests this month as its
 // cap allows keeps its full pace for orglimits.GraceDays, then runs at the
-// Low pace (settings.UsageSmall: its agents at once, starts a day and
-// reviewers at once, or the repository's own values when smaller) until
-// the month ends or its plan changes. Merges never stop: reviewers,
+// Low pace (settings.UsageSmall: its agents and reviewers at once, or the
+// repository's own values when smaller, and its starts a day for new work)
+// until the month ends or its plan changes. Merges never stop: reviewers,
 // mergers and builders that fix open pull requests still start, only
-// fewer at once.
+// fewer at once, and they never use up the starts new work may have.
 
 // OrgCapFunc is where repo's organization stands against its monthly cap
 // at now. It reads only what is saved, never the code host, and nothing
@@ -52,7 +53,8 @@ func lowOf(own, low int) int {
 }
 
 // slowFacts sets f to the Low pace, keeping any of its own values that
-// are smaller.
+// are smaller. The repository's own starts a day stay as they are: Low's
+// number limits only new work (newWorkUsedUp), so reviews and fixes go on.
 func slowFacts(f *RepoFacts) {
 	low := slowedSize()
 	f.MaxAgents = lowOf(f.MaxAgents, low.MaxAgents)
@@ -60,7 +62,6 @@ func slowFacts(f *RepoFacts) {
 	if f.MinAgents > f.MaxAgents {
 		f.MinAgents = f.MaxAgents
 	}
-	f.DailyStarts = lowOf(f.DailyStarts, low.DailyStarts)
 	f.ReviewParallel = lowOf(f.ReviewParallel, low.Reviewers)
 }
 
@@ -83,14 +84,59 @@ func (d *decider) orgCapHeld() bool {
 	return true
 }
 
+// finishes reports whether a start of rule brings open work to its merge (a
+// review, a fix, a merge, a broken main or a recovery) rather than starting
+// something new.
+func finishes(rule Rule) bool {
+	switch rule {
+	case RuleReview, RuleReviewKind, RuleAlreadyDone, RuleMerge, RuleFixMain, RuleRecovery:
+		return true
+	}
+	return fixRule(rule)
+}
+
+// newWorkUsedUp reports whether s must wait because its organization runs
+// at the Low pace and as many agents as Low allows in a day were started
+// for other than finishing work in the last BudgetWindow, this run's starts
+// included. It says so once a run.
+func (d *decider) newWorkUsedUp(s StartRequest) bool {
+	c, most := d.f.OrgCap, slowedSize().DailyStarts
+	if !c.Slowed || finishes(s.Rule) {
+		return false
+	}
+	used := 0
+	for _, st := range d.f.Starts {
+		if !finishes(st.Rule) && st.Rule != RuleTest && d.f.Now.Sub(st.At) < BudgetWindow {
+			used++
+		}
+	}
+	for _, st := range d.out.Starts {
+		if !finishes(st.Rule) {
+			used++
+		}
+	}
+	if used < most {
+		return false
+	}
+	if !slices.ContainsFunc(d.out.Held, func(h Hold) bool { return h.Code == HoldOrgMergeCap }) {
+		d.holdCode(HoldOrgMergeCap, d.about(s, Hold{Why: slowedStart(c) + fmt.Sprintf("new work waits, because %d agents were started for it in the last 24 hours.", most), Resets: c.MonthEnd}))
+	}
+	return true
+}
+
+// slowedStart is how both holds of a slowed organization begin.
+func slowedStart(c orglimits.CapState) string {
+	return fmt.Sprintf("Slower until %s: %s's merged agent pull requests this month are over its %s. Merges, reviews and fixes go on; ",
+		c.MonthEnd.UTC().Format("2 Jan"), c.Org, orglimits.Thousands(c.Cap))
+}
+
 // slowedWhy is the hold's sentence. It names the cap, not the count, so it
 // stays the same while open work still merges.
 func slowedWhy(c orglimits.CapState, low int) string {
 	if c.Unread {
 		return fmt.Sprintf("No new work for now: Mergepace couldn't read %s's plan or how many agent pull requests it merged this month. Merges, reviews and fixes go on; new work starts again once it can.", c.Org)
 	}
-	return fmt.Sprintf("Slower until %s: %s's merged agent pull requests this month are over its %s. Merges, reviews and fixes go on; new work starts %d at a time.",
-		c.MonthEnd.UTC().Format("2 Jan"), c.Org, orglimits.Thousands(c.Cap), low)
+	return slowedStart(c) + fmt.Sprintf("new work starts %d at a time.", low)
 }
 
 // orgCap is r.OrgCap's answer for repo at now. A grace that ends, and the

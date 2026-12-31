@@ -28,7 +28,7 @@ func TestOrgTotalsWithNoNumbersHeld(t *testing.T) {
 		t.Fatalf("loading = %d, merged loading = %d, want 2 and 2", o.Loading, o.MergedLoading)
 	}
 	body := renderOrg(t, s, o)
-	for _, label := range []string{"Agents working", "Merged this week", "Waiting for you", "Tests failing on main"} {
+	for _, label := range []string{"Agents working", "Merged this week", "Needs you", "Tests failing on main"} {
 		if got := orgTile(t, body, label); got != "—" {
 			t.Errorf("%s tile = %q, want —", label, got)
 		}
@@ -68,7 +68,7 @@ func TestOrgTotalsWithNoNumbersHeld(t *testing.T) {
 	if o.Loading != 0 || o.MergedLoading != 0 || o.Refresh != 0 || strings.Contains(body, "Still getting the numbers") {
 		t.Errorf("loading = %d/%d past the loading window:\n%s", o.Loading, o.MergedLoading, body)
 	}
-	for label, want := range map[string]int{"Agents working": o.Agents, "Merged this week": o.Merged, "Waiting for you": o.Needs, "Tests failing on main": o.Red} {
+	for label, want := range map[string]int{"Agents working": o.Agents, "Merged this week": o.Merged, "Needs you": o.Needs, "Tests failing on main": o.Red} {
 		if got := orgTile(t, body, label); got != strconv.Itoa(want) {
 			t.Errorf("%s tile = %q past the loading window, want %d", label, got, want)
 		}
@@ -169,7 +169,7 @@ func TestOrgCountsHeldTasks(t *testing.T) {
 	if want := "acme/app: task #50 CI tweak waits for you to allow it"; held[0].Text != want || held[0].Link != "/r/acme/app" {
 		t.Errorf("got %+v, want %q linking to the Overview", held[0], want)
 	}
-	if !strings.Contains(held[2].Text, "needs its Paths line corrected") {
+	if !strings.Contains(held[2].Text, "has a file list Mergepace can't read") {
 		t.Errorf("an unreadable Paths line says so: %q", held[2].Text)
 	}
 }
@@ -187,7 +187,7 @@ func TestOrgHeldLineGivenBack(t *testing.T) {
 		t.Fatalf("want both rows, got %+v", rows)
 	}
 	got := heldWaits(rows[0])
-	if want := "was given back twice with no pull request: hand it out again on Today, or close it"; got != want {
+	if want := "was tried twice and no pull request came of it. Hand it out again on Today, or close it"; got != want {
 		t.Errorf("given back: %q, want %q", got, want)
 	}
 	if got := heldWaits(rows[1]); got != "waits for you to allow it" {

@@ -30,7 +30,7 @@ func TestDecideCodeHostLowHoldsOnlyNewWork(t *testing.T) {
 			h = &d.Held[i]
 		}
 	}
-	if h == nil || h.Role != RoleBuilder || h.Why != "The code host's API budget is low until 12:20 UTC." || !h.Resets.Equal(until) {
+	if h == nil || h.Role != RoleBuilder || h.Why != "The code host is limiting Mergepace's requests until 12:20 UTC." || !h.Resets.Equal(until) {
 		t.Fatalf("held %+v", d.Held)
 	}
 	// Once it has passed, new work starts again.
@@ -89,7 +89,7 @@ func TestDecideCodeHostResetOnAnotherDay(t *testing.T) {
 	f.PaceTarget = 3
 	f.CodeHostLow = time.Date(2026, 11, 2, 0, 30, 0, 0, time.UTC)
 	d := Decide(f)
-	if len(d.Held) != 1 || d.Held[0].Why != "The code host's API budget is low until 2 Nov 00:30 UTC." {
+	if len(d.Held) != 1 || d.Held[0].Why != "The code host is limiting Mergepace's requests until 2 Nov 00:30 UTC." {
 		t.Fatalf("held %+v", d.Held)
 	}
 	f.CodeHostLow = time.Time{}
@@ -198,7 +198,7 @@ func TestRunCodeHostLowHoldsNewWork(t *testing.T) {
 		t.Fatal("new work started while the budget is low")
 	}
 	held := h.runner.Held("acme/app")
-	if len(held) != 1 || held[0].Code != HoldCodeHostLimit || !strings.Contains(held[0].Why, "budget is low") || !held[0].Resets.Equal(until) {
+	if len(held) != 1 || held[0].Code != HoldCodeHostLimit || !strings.Contains(held[0].Why, "limiting Mergepace's requests") || !held[0].Resets.Equal(until) {
 		t.Fatalf("held %+v", held)
 	}
 	h.clock.Add(16 * time.Minute)

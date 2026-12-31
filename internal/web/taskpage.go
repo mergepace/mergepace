@@ -57,7 +57,7 @@ const (
 	taskAskTitle    = "The agent asks"
 	taskAskLine     = "Before it goes on, it needs one answer from you."
 	taskOwnAnswer   = "Write my own answer"
-	taskSent        = "Sent. The agent picks it up within a minute and the task moves on."
+	taskSent        = "Sent. The next agent on this task gets your answer."
 	taskUndoLater   = "Once merged, you can undo it here: Mergepace opens a pull request that takes the change back out."
 	taskUndoLine    = "Mergepace opens a pull request that takes the change back out. It goes through the merge rules like any change."
 	taskFoldSummary = "For engineers: files, checks and the raw log"

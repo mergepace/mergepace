@@ -184,8 +184,8 @@ func TestQuietClaimReadsTheSameEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Status != statusQuiet || !strings.Contains(rows[0].Detail, want) {
-		t.Errorf("Agents shows %+v, want Quiet with %q", rows, want)
+	if len(rows) != 1 || rows[0].Status != statusNoNews || !strings.Contains(rows[0].Detail, want) {
+		t.Errorf("Agents shows %+v, want No news with %q", rows, want)
 	}
 }
 

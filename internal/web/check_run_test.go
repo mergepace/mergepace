@@ -77,7 +77,7 @@ func TestMergeCheckSaysChangesHold(t *testing.T) {
 	held := ok
 	held.changesAsked, held.changesAskedAt = true, held.Checked.Add(-time.Minute)
 	run = app.checkRun(held)
-	if run.Conclusion != "success" || !strings.Contains(run.Output.Summary, asked) || !strings.Contains(run.Output.Summary, "Until then Mergepace doesn't merge it.") {
+	if run.Conclusion != "success" || !strings.Contains(run.Output.Summary, asked) || !strings.Contains(run.Output.Summary, "Mergepace doesn't merge it yet.") {
 		t.Fatalf("changes asked: %s %q", run.Conclusion, run.Output.Summary)
 	}
 	// Not allowed anyway: no hold line (it couldn't merge regardless).
@@ -169,7 +169,7 @@ func TestCheckTitlePausedAndMainRed(t *testing.T) {
 	if got := lastPosted(h); !strings.Contains(got, "in_progress  Needs a person: merging is paused") {
 		t.Fatalf("paused, main red: check %q", got)
 	}
-	if got := postedSummary(h); !strings.Contains(got, "An admin paused merging in this repository. \"ci\" failed on `main`") {
+	if got := postedSummary(h); !strings.Contains(got, "Someone with write access paused this repository, so nothing merges. \"ci\" failed on `main`") {
 		t.Fatalf("paused, main red: text %q", got)
 	}
 	if got := merges(h); len(got) != 0 {

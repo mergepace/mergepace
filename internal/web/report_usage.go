@@ -36,7 +36,7 @@ const reportTierLookback = 30
 const (
 	msgUsageHidden = "Usage is shown to people with write access."
 	msgUsageFailed = "Usage couldn't be read just now. Reload in a minute."
-	msgUsageIntro  = "Usage is counted in tokens, the units AI agents are measured in (about 4 characters of text each). Numbers come from your agents' own reports."
+	msgUsageIntro  = "Usage is a weighted count of tokens, so it won't match your agent's own number. A token your agent writes counts as 5, and one it re-reads counts as 0.1. Numbers come from your agents' own reports."
 )
 
 // reportUsage is the Report's Usage section. Exactly one of Hidden,
@@ -404,7 +404,7 @@ func reportTierRows(tasks []store.UsageTask, merged []store.StatsPull, cols map[
 		}
 		out = append(out, row)
 	}
-	note := "Usage per merged counts building and reviews of merged pull requests whose runs all reported, as the number above (work thrown away is apart)."
+	note := "Usage per merged counts building and reviews of merged pull requests whose runs all reported. Work thrown away isn't in it."
 	if len(out) == 1 {
 		note = "Only " + strings.ToLower(out[0].Name) + " agents ran in this period. " + note
 	}
@@ -435,7 +435,7 @@ func agentUsageCell(a reportAgentUsage, merged, reviews int, reviewer bool) stri
 	case reviewer && reviews > 0:
 		cell += " · " + aboutTokens(a.usage/float64(reviews)) + " per review"
 	case !reviewer && merged > 0:
-		cell += " · " + aboutTokens(a.usage/float64(merged)) + " per merged"
+		cell += " · " + aboutTokens(a.usage/float64(merged)) + " per merged, wasted work included"
 	}
 	if a.unknown > 0 {
 		cell += " · from " + strconv.Itoa(a.reported) + " of " + plural(a.reported+a.unknown, "run", "runs")

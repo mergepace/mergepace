@@ -263,7 +263,7 @@ func TestAlertEmailNoMerges(t *testing.T) {
 	tickAlerts(app)
 	tickAlerts(app)
 	msgs, _, _ := fake.Seen()
-	if len(msgs) != 1 || !strings.Contains(msgs[0], "Nothing has merged in acme/app for 2 h 1 min, while 1 pull request and 1 claimed task wait.") {
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "Nothing has merged in acme/app for 2 h 1 min, while 1 pull request and 1 task an agent is working on wait.") {
 		t.Fatalf("emails %q, want one saying nothing merged while a task waits", msgs)
 	}
 	if strings.Contains(msgs[0], "acme/web") {

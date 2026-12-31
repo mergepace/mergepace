@@ -197,7 +197,7 @@ func TestDecideReviewer(t *testing.T) {
 				f.WaitingReview = []PRHead{{PR: 8, Head: "bbb"}}
 				f.Starts = []Start{{Role: RoleReviewer, Rule: RuleReview, PR: 7, Head: "aaa", At: ago(30 * time.Minute), CalledIn: true, LastSeen: ago(3 * time.Minute)}}
 			},
-			want: want{held: []string{"acme/app already has 1 reviewer at work (at most 1 at once, the “Reviewers at once” setting): #8 waits for one of them."}},
+			want: want{held: []string{"acme/app already has 1 reviewer at work (at most 1 at once, “How many at once?” under Reviewers on Agents): #8 waits for one of them."}},
 		},
 		{
 			name: "reviewers at once 1: a reviewer started 5 minutes ago, not called in, counts as running",

@@ -140,6 +140,7 @@ func (l Letter) message() notifier.Message {
 	return notifier.Message{
 		Subject: "You're invited to a workspace on Mergepace",
 		Body: plain(l.From) + " invited you to " + where + " on Mergepace, with the " + plain(l.Role) + " role.\n" +
+			"Mergepace merges the pull requests of a team's coding agents, by the team's rules.\n" +
 			"\nJoin: " + l.Link + "\n" +
 			"\nThe link works once, until " + l.Until.UTC().Format("2 January 2006 15:04") + " UTC. Whoever opens it and signs in can join, so don't pass it on.\n" +
 			"\nIf you don't know them, do nothing: you join only by opening the link and pressing Join.\n",

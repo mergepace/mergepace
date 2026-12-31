@@ -271,9 +271,9 @@ func word(e events.Event, pr int) (Line, bool) {
 		return l("Approval counted", who+" approved this commit through Mergepace, and the merge rules count it.")
 	case events.ApproveRefused:
 		if strings.HasPrefix(e.Detail, "base ") {
-			return wait("Approval did not count", "The base branch changed after the review began, so the reviewer was asked to look again.")
+			return wait("Approval did not count", "The branch it merges into changed after the review began, so the reviewer looks again.")
 		}
-		return wait("Approval did not count", who+"'s account has claimed tasks here, so its approval can't count as a review.")
+		return wait("Approval did not count", who+"'s account also takes tasks here, so its approval doesn't count as a review.")
 	case events.ReviewHandedOut:
 		return l("Handed to a reviewer", "Mergepace gave this commit to one reviewer so it is read once.")
 	case events.ReviewHandoutEnded:
@@ -290,7 +290,7 @@ func word(e events.Event, pr int) (Line, bool) {
 		case "failure":
 			return wait("Blocked", "A merge rule is not met yet.")
 		case "in_progress":
-			return wait("Waiting", "CI is running or a review is still needed.")
+			return wait("Waiting", "Tests are running, or a review is still needed.")
 		}
 	case events.CanMerge:
 		if field(0) == "yes" {
@@ -339,7 +339,7 @@ func mergeReason(m events.Merge) string {
 	case events.MergedByMergepace():
 		by = "Mergepace merged it"
 		if m.ByLabel {
-			by += ", with its landing label on"
+			by += ", because it has the label"
 		}
 	case events.MergedByAgent():
 		by = "An agent merged it"
@@ -372,7 +372,7 @@ func startHeld(code string) string {
 	case "budget":
 		return "The usage budget is used up."
 	case "hourly_limit":
-		return "The most starts for this hour were reached."
+		return "The most agent starts for one hour were reached."
 	case "paused":
 		return "Starts are paused."
 	case "main_broken":

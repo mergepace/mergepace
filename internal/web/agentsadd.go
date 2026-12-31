@@ -1074,8 +1074,8 @@ const (
 	launcherNoKind = "This kind of agent can't be added on this page. Reload Agents and pick one from Add an agent."
 	// savedTested and savedUntested are the "Saved." notices after a
 	// Save that added a launcher.
-	savedTested   = "Saved. Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix."
-	savedUntested = "Saved. Press Test on its row under Your agents to try it."
+	savedTested   = "Saved. Mergepace sent it a test run: its row under Connections shows Testing…, then Connected or what to fix."
+	savedUntested = "Saved. Press Test on its row under Connections to try it."
 	// savedAtLevel is the notice after Set up again saved a launcher at
 	// the organization or project: its row has no Test.
 	savedAtLevel = "Saved. Mergepace starts agents with it on its next run."
@@ -1101,9 +1101,9 @@ func routineSignIn(noun string) string { return "Sign in with GitHub to connect 
 func routineAlready(k formKind) string {
 	n := noun(k)
 	if k.PastedSecret() {
-		return "This " + n + " is already connected: it's under Your agents. To use a new token, remove that connection first, then connect the " + n + " again."
+		return "This " + n + " is already connected: it's under Connections. To use a new token, remove that connection first, then connect the " + n + " again."
 	}
-	return "This " + n + " is already connected: it's under Your agents. To get a new secret, remove that connection first, then connect the " + n + " again."
+	return "This " + n + " is already connected: it's under Connections. To get a new secret, remove that connection first, then connect the " + n + " again."
 }
 
 // routineAdminsOnly is the refusal for someone who isn't an admin of repo.

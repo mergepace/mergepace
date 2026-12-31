@@ -33,7 +33,7 @@ const headlineDash = "–"
 
 func percent(x float64) string { return strconv.Itoa(int(math.Round(x*100))) + "%" }
 
-// greenPercent is percent for "Main green", except that any red time shows:
+// greenPercent is percent for "Main was working", except that any red time shows:
 // a share under 1 never rounds up to 100%.
 func greenPercent(x float64) string {
 	if s := percent(x); x >= 1 || s != "100%" {
@@ -79,25 +79,25 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 		merged.Sub += ", " + strconv.Itoa(n) + " closed without merging"
 	}
 	rows := []HeadlineRow{merged,
-		row(HeadlineReady, "Ready to merged", h.Ready, func(p stats.HeadlinePeriod) (string, string) {
+		row(HeadlineReady, "From start to merged", h.Ready, func(p stats.HeadlinePeriod) (string, string) {
 			if p.Merged == 0 {
 				return headlineDash, ""
 			}
-			return stats.Duration(p.ReadyMedian) + " usual", "slowest 10%: " + stats.Duration(p.ReadySlowest)
+			return stats.Duration(p.ReadyMedian) + " usual", "1 in 10 took over " + stats.Duration(p.ReadySlowest)
 		}),
-		row(HeadlineFirst, "Merged first time", h.FirstTime, func(p stats.HeadlinePeriod) (string, string) {
+		row(HeadlineFirst, "Merged without a fix", h.FirstTime, func(p stats.HeadlinePeriod) (string, string) {
 			if p.Merged == 0 {
 				return headlineDash, ""
 			}
-			return percent(p.FirstTime), ""
+			return percent(p.FirstTime), "no changes asked for, no failed tests"
 		}),
-		row(HeadlineWasted, "Runs wasted", h.Wasted, func(p stats.HeadlinePeriod) (string, string) {
+		row(HeadlineWasted, "Runs that did nothing", h.Wasted, func(p stats.HeadlinePeriod) (string, string) {
 			if p.Runs == 0 {
 				return headlineDash, ""
 			}
-			return stats.WastedShare(p.RunsWasted, p.Runs), strconv.Itoa(p.RunsWasted) + " of " + strconv.Itoa(p.Runs) + " runs did nothing"
+			return stats.WastedShare(p.RunsWasted, p.Runs), strconv.Itoa(p.RunsWasted) + " of " + strconv.Itoa(p.Runs) + " runs"
 		}),
-		row(HeadlineMain, "Main green", h.MainGreen, func(p stats.HeadlinePeriod) (string, string) {
+		row(HeadlineMain, "Main was working", h.MainGreen, func(p stats.HeadlinePeriod) (string, string) {
 			sub := strconv.Itoa(p.MainBreaks) + " breaks"
 			if p.MainBreaks == 1 {
 				sub = "1 break"
@@ -105,7 +105,7 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 			return greenPercent(p.MainGreen), sub
 		}),
 	}
-	wait := HeadlineRow{Key: HeadlineWait, Label: "Biggest wait", Value: headlineDash}
+	wait := HeadlineRow{Key: HeadlineWait, Label: "Biggest wait, finished changes", Value: headlineDash}
 	if h.Wait != nil {
 		wait.Value = h.Wait.Sentence
 	}
@@ -113,7 +113,7 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 }
 
 // WeekRows is the headline rows as the digest's "This week" lines: a
-// number and what is under it ("3.2 h usual (slowest 10%: 9 h)"), last
+// number and what is under it ("3.2 h usual (1 in 10 took over 9 h)"), last
 // week's value and the change.
 func WeekRows(rows []HeadlineRow) []stats.WeekRow {
 	out := make([]stats.WeekRow, 0, len(rows))

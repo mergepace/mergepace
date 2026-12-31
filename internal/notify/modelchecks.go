@@ -19,12 +19,12 @@ func ModelChecksUsedUp(repo string, hosted bool, month time.Time, l Links) (Draf
 	if d.Link != "" {
 		d.Link += "/agents?open=helper"
 	}
-	whose, scope, next := "model connection's", "connection", "raise its monthly limit under Agents › AI helper"
+	scope := "connection"
 	if hosted {
-		whose, scope, next = "hosted model's", "hosted", "add your own model key under Agents › AI helper"
+		scope = "hosted"
 	}
-	d.Text = "This month's " + whose + " checks for stuck work in " + repo + " are used up. Until " +
-		resetOn(month.AddDate(0, 1, 0)) + " Mergepace uses its rules alone. To keep a model helping, " + next + "."
+	d.Text = "The AI helper's checks in " + repo + " are used up until " + resetOn(month.AddDate(0, 1, 0)) +
+		". Mergepace still looks at stuck work, without AI."
 	d.Key = KindModelChecksUsedUp + ":" + month.Format("2006-01") + ":" + scope
 	return d, true
 }
