@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -118,5 +119,47 @@ func TestTodayHeldReasonBeatsInterruptedLine(t *testing.T) {
 	n := s.nextFor(context.Background(), "acme/app", route.Status{}, route.Queue{}, "", false, now)
 	if n == nil || !strings.Contains(n.Text, "usage budget") || strings.Contains(n.Text, "start again") || strings.Contains(n.Text, "continues it") {
 		t.Fatalf("held reason must win and promise no start: %+v", n)
+	}
+}
+
+// A stopped task an agent claimed again waits for nobody: Today's line and its
+// count leave it out at once, before the next decision deletes the stop
+// (#1503).
+func TestTodayLeavesOutATaskTakenAgain(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	s, _ := interruptedServer(t, now, nil)
+	s.Now = func() time.Time { return now }
+	s.Router.Leases, _ = lease.Open("")
+	if _, err := s.Router.Leases.Grant("acme/app", "octo/builder-1", "#7", []string{"a.go"}, time.Hour, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.interruptedLine(context.Background(), "acme/app", now); !strings.Contains(got, "The work on 3 tasks is saved.") {
+		t.Fatalf("line = %q, want 3 tasks: #7 is claimed again", got)
+	}
+}
+
+// On Needs you a stopped task's pushed branch has no item of its own, while
+// one that was finished still has (#1503).
+func TestNeedsYouHasNoItemForAStoppedTask(t *testing.T) {
+	t.Parallel()
+	srv, app, c, _ := limitSite(t)
+	at := time.Now().Add(-time.Hour)
+	st := &stopsAndHandoffs{Memory: &interrupted.Memory{}, memHandoffs: memHandoffs{rows: []route.Handoff{
+		{Task: "#907", Branch: "feat/907-x", Why: route.UnfinishedWhy, SavedAt: at},
+		{Task: "#920", Branch: "feat/920-z", Why: "the build is done", SavedAt: at},
+	}}}
+	if _, err := st.SaveInterrupted(context.Background(), "acme/app", interrupted.Stop{Task: "#907", At: at}, 7*24*time.Hour, 200); err != nil {
+		t.Fatal(err)
+	}
+	app.Router.Handoffs = st
+	get(t, c, srv.URL+"/r/acme/app/live")
+	settleBackground(t, app)
+	_, page := get(t, c, srv.URL+"/needs")
+	if !strings.Contains(page, "#920") {
+		t.Fatalf("the finished branch isn't on Needs you:\n%s", page)
+	}
+	if strings.Contains(page, "#907") {
+		t.Fatalf("a stopped task has its own item on Needs you:\n%s", page)
 	}
 }

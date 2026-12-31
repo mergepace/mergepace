@@ -461,6 +461,8 @@ func ruleWords(r dispatch.Rule) string {
 	switch r {
 	case dispatch.RuleReview:
 		return "to review it"
+	case dispatch.RuleReviewKind:
+		return "to review it for one kind"
 	case dispatch.RuleMerge:
 		return "to merge it"
 	case dispatch.RuleChanges:

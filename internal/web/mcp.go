@@ -682,7 +682,7 @@ func (s *Server) mcpKnownRepo(u *oauth.User, repo, agent string) string {
 }
 
 func (s *Server) mcpToolList(r *http.Request) []mcp.Tool {
-	return append(s.mcpToolsMain(r), s.reportFlakyMainTool(), s.recoveryAnswerTool())
+	return append(s.mcpToolsMain(r), s.reportFlakyMainTool(), s.recoveryAnswerTool(), s.requestChangesTool())
 }
 
 func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {

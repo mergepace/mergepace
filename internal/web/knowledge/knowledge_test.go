@@ -233,7 +233,7 @@ func TestTitles(t *testing.T) {
 	}
 }
 
-// "Must agents read it?" has its field, starts at today's default (only when
+// "Agents must read this" has its field, starts at today's default (only when
 // useful), and one set above has no control and says by whom.
 func TestDocumentMustRead(t *testing.T) {
 	t.Parallel()
@@ -248,7 +248,7 @@ func TestDocumentMustRead(t *testing.T) {
 	}
 	p := &ui.Panel{}
 	d.Address(p, []Source{{"git", "Repository file"}, {"web", "Web page"}, {"a", "App A"}, {"b", "App B"}})
-	if g := group(p, MustField); g == nil || !g.Items[0].On || g.Items[0].Value != "off" {
+	if g := group(p, MustField); g == nil || g.Label != "Agents must read this" || !g.Items[0].On || g.Items[0].Value != "off" {
 		t.Fatalf("add: %+v", p.Groups)
 	}
 	if g := group(p, WhereField); len(g.Items) != 3 {
