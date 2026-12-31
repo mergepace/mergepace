@@ -63,17 +63,7 @@ func TestIssueDeliveriesReadTasksAgain(t *testing.T) {
 func TestTasksFactsShowTheNewTask(t *testing.T) {
 	t.Parallel()
 
-	gh := fakeHost(t)
-	var added atomic.Bool
-	base := gh.Config.Handler
-	none := githubtest.Routes{"/repos/acme/app/issues": `[]`}
-	gh.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !added.Load() && strings.HasSuffix(r.URL.Path, "/issues") {
-			none.ServeHTTP(w, r)
-			return
-		}
-		base.ServeHTTP(w, r)
-	})
+	gh, added := hostAddingTasks(t)
 	t.Cleanup(gh.Close)
 	app, _ := boardServerOn(t, gh)
 	app.livePeek("acme/app")
@@ -177,17 +167,7 @@ func TestIssueDeliveryRunsTheDispatcherOnTimers(t *testing.T) {
 func TestTasksFactsRunTheDispatcher(t *testing.T) {
 	t.Parallel()
 
-	gh := fakeHost(t)
-	var added atomic.Bool
-	base := gh.Config.Handler
-	none := githubtest.Routes{"/repos/acme/app/issues": `[]`}
-	gh.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !added.Load() && strings.HasSuffix(r.URL.Path, "/issues") {
-			none.ServeHTTP(w, r)
-			return
-		}
-		base.ServeHTTP(w, r)
-	})
+	gh, added := hostAddingTasks(t)
 	app, _, db := launcherServerOn(t, gh)
 	db.saved["l-a"] = sealedLauncher(t, app, "l-a", "acme/app")
 	fake := &launcher.Fake{KindName: "pasted", Pasted: true}
@@ -221,6 +201,23 @@ func TestTasksFactsRunTheDispatcher(t *testing.T) {
 	if n := len(fake.Calls()); n != 1 {
 		t.Fatalf("%d starts after a second follow-up, want still 1", n)
 	}
+}
+
+// hostAddingTasks is fakeHost whose task list is empty until added is set:
+// a task labelled after the first read.
+func hostAddingTasks(t *testing.T) (gh *httptest.Server, added *atomic.Bool) {
+	t.Helper()
+	gh, added = fakeHost(t), new(atomic.Bool)
+	base := gh.Config.Handler
+	none := githubtest.Routes{"/repos/acme/app/issues": `[]`}
+	gh.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !added.Load() && strings.HasSuffix(r.URL.Path, "/issues") {
+			none.ServeHTTP(w, r)
+			return
+		}
+		base.ServeHTTP(w, r)
+	})
+	return gh, added
 }
 
 func hasTask(q []route.Queued, ref string) bool {
