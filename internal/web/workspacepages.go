@@ -293,13 +293,20 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 // repositories the person sees differ from it.
 func fillDefaults(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
 	at := v.at
-	sp := panelSpot{owner: at.sp.owner, base: at.sp.base()}
+	changed := namesBySetting(s.changedIn(ctx, at.c, at.repos))
+	fillFeatureSections(ctx, s, r, v, featurelist.Defaults, changed)
+}
+
+// fillFeatureSections adds the rows of every section of page to v, the
+// values read once for all of them; changed says, per setting, where it
+// differs (nil when not known).
+func fillFeatureSections(ctx context.Context, s *Server, r *http.Request, v *levelPage, page featurelist.Page, changed map[levels.Setting][]string) {
+	sp := panelSpot{owner: v.at.sp.owner, base: v.at.sp.base()}
 	vals := readPanelValues(ctx, s, withLevelPage(r, v), sp)
 	if vals.problem != "" {
 		v.State = &levelState{Text: vals.problem}
 	}
-	changed := namesBySetting(s.changedIn(ctx, at.c, at.repos))
-	for _, sec := range featurelist.Sections(featurelist.Defaults) {
+	for _, sec := range featurelist.Sections(page) {
 		out := panels.Rows(sec, vals, sp.at(sec.Features[0]))
 		for i, f := range sec.Features {
 			defaultRow(ctx, s, v, vals, f, changed, &out.Rows[i])
@@ -750,18 +757,7 @@ func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 // asks the code host nothing.
 func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
 	at := v.at
-	sp := panelSpot{owner: at.sp.owner, base: at.sp.base()}
-	vals := readPanelValues(ctx, s, withLevelPage(r, v), sp)
-	if vals.problem != "" {
-		v.State = &levelState{Text: vals.problem}
-	}
-	for _, sec := range featurelist.Sections(featurelist.WorkspaceKnowledge) {
-		out := panels.Rows(sec, vals, sp.at(sec.Features[0]))
-		for i, f := range sec.Features {
-			defaultRow(ctx, s, v, vals, f, nil, &out.Rows[i])
-		}
-		v.Sections = append(v.Sections, out)
-	}
+	fillFeatureSections(ctx, s, r, v, featurelist.WorkspaceKnowledge, nil)
 	k := &workspaceKnowledge{Page: at.sp.base() + "/" + orgTabKnowledge}
 	if v.CanEdit && !at.c.grant {
 		k.Add = k.Page + "/add"
