@@ -85,12 +85,13 @@ func TestCompanyGroups(t *testing.T) {
 	}
 }
 
-// keptGroups is the groups kept with account for workspace, and whether
-// any are (#1639).
-func keptGroups(t *testing.T, db *DB, account int64, workspace string) ([]string, bool) {
+// keptGroups is the groups kept with the account of identity for
+// workspace, and whether any are (#1639).
+func keptGroups(t *testing.T, db *DB, identity int64, workspace string) ([]string, bool) {
 	t.Helper()
 	var groups []string
-	err := db.pool.QueryRow(context.Background(), `SELECT groups FROM account_groups WHERE account_id = $1 AND org_id = $2`, account, workspace).Scan(&groups)
+	err := db.pool.QueryRow(context.Background(), `SELECT groups FROM account_groups
+		WHERE account_id = (SELECT account_id FROM identities WHERE id = $1) AND org_id = $2`, identity, workspace).Scan(&groups)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false
 	}
@@ -98,16 +99,6 @@ func keptGroups(t *testing.T, db *DB, account int64, workspace string) ([]string
 		t.Fatal(err)
 	}
 	return groups, true
-}
-
-// accountOf is the account identity belongs to.
-func accountOf(t *testing.T, db *DB, identity int64) int64 {
-	t.Helper()
-	var account int64
-	if err := db.pool.QueryRow(context.Background(), `SELECT account_id FROM identities WHERE id = $1`, identity).Scan(&account); err != nil {
-		t.Fatal(err)
-	}
-	return account
 }
 
 // The groups a person's newest company sign-in carried are kept with their
@@ -147,7 +138,6 @@ func TestAccountGroupsKept(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `UPDATE identities SET provider_config = $1 WHERE id = $2`, c.Provider, ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	account := accountOf(t, db, ids[0])
 	many := []string{"g-a"}
 	for i := range access.MaxGroups + 5 {
 		many = append(many, fmt.Sprintf("g%02d", i))
@@ -158,16 +148,16 @@ func TestAccountGroupsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	signIn("s1", ids[0], ws, c.Provider, at.Add(time.Minute), many...)
-	got, ok := keptGroups(t, db, account, ws)
+	got, ok := keptGroups(t, db, ids[0], ws)
 	if !ok || len(got) != access.MaxGroups || got[0] != "z-role" {
 		t.Errorf("kept %d groups %q, want %d with the one with a role first", len(got), got, access.MaxGroups)
 	}
 	db.DeleteSignIn(ctx, "s1")
-	if _, ok := keptGroups(t, db, account, ws); !ok {
+	if _, ok := keptGroups(t, db, ids[0], ws); !ok {
 		t.Error("the groups went with the session")
 	}
 	signIn("s1x", ids[0], ws, c.Provider, at.Add(time.Hour), "g-b")
-	if got, _ := keptGroups(t, db, account, ws); !slices.Equal(got, []string{"g-b"}) {
+	if got, _ := keptGroups(t, db, ids[0], ws); !slices.Equal(got, []string{"g-b"}) {
 		t.Errorf("the next sign-in: %q", got)
 	}
 
@@ -176,14 +166,14 @@ func TestAccountGroupsKept(t *testing.T) {
 	if changed, err := db.SaveCompanySignIn(ctx, c); err != nil || !changed {
 		t.Fatalf("change: %v %v", changed, err)
 	}
-	if _, ok := keptGroups(t, db, account, ws); ok {
+	if _, ok := keptGroups(t, db, ids[0], ws); ok {
 		t.Error("kept after the company sign-in changed")
 	}
 	signIn("s1y", ids[0], ws, c.Provider, at.Add(2*time.Hour), "g-b")
 	if _, err := db.RemoveCompanySignIn(ctx, ws, owner, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keptGroups(t, db, account, ws); ok {
+	if _, ok := keptGroups(t, db, ids[0], ws); ok {
 		t.Error("kept after the company sign-in was removed")
 	}
 
@@ -193,13 +183,13 @@ func TestAccountGroupsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	signIn("s1z", ids[0], other, oc.Provider, at.Add(3*time.Hour), "g-c")
-	if _, ok := keptGroups(t, db, account, other); !ok {
+	if _, ok := keptGroups(t, db, ids[0], other); !ok {
 		t.Fatal("not kept")
 	}
 	if err := db.DeleteWorkspace(ctx, other, workspaces.Person{ID: "7", Login: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := keptGroups(t, db, account, other); ok {
+	if _, ok := keptGroups(t, db, ids[0], other); ok {
 		t.Error("kept after the workspace was deleted")
 	}
 }
