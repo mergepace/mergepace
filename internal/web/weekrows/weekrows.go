@@ -106,6 +106,11 @@ type Facts struct {
 	// Red is how long main's tests failed in Length, and Breaks how often.
 	Red, Length time.Duration
 	Breaks      int
+	// GreenText and Green are main's share of the period as the headline
+	// numbers say it ("99.9%", 0.999), the same one Today shows: when set,
+	// the line says it and not a share worked out again from Red and Length.
+	GreenText string
+	Green     float64
 
 	Agents []Agent
 	// Others are the merged pull requests of no known agent.
@@ -248,6 +253,9 @@ func (f Facts) main() (line, value, tone string) {
 		pct = max(0, 100-int((100*f.Red+f.Length-1)/f.Length)) // any break shows: never rounded up to 100%
 	}
 	value = strconv.Itoa(pct) + "%"
+	if f.GreenText != "" {
+		value, pct = f.GreenText, int(f.Green*100)
+	}
 	tone = ui.ToneOK
 	if pct < 90 {
 		tone = ui.ToneWarn

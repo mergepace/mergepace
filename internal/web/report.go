@@ -642,6 +642,7 @@ func weekFactsOf(b *reportBody, now time.Time) weekrows.Facts {
 	}
 	from, to := statsPeriod(b.Days, now)
 	f.Red, f.Length = v.mainRed, min(now.Sub(from), to.AddDate(0, 0, 1).Sub(from))
+	f.GreenText, f.Green = v.greenText, v.green
 	if v.RedTime != nil {
 		f.Breaks = len(v.RedTime.episodes)
 	}
@@ -847,6 +848,8 @@ type reportStatsView struct {
 	timeStack          *ui.Stack
 	timeLine           string
 	mainRed            time.Duration
+	greenText          string  // main's share as Today shows it (the headline's)
+	green              float64 // the same share, 0 to 1
 	weekThis, weekLast int
 	hasWeek            bool
 	timeTotal          time.Duration

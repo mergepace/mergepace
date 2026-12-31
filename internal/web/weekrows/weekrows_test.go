@@ -94,3 +94,13 @@ func TestEachPartIsInOnePanel(t *testing.T) {
 		t.Errorf("address %q", got)
 	}
 }
+
+// Today and the Report say the same share of main's week: the Report's row
+// takes the headline's number, not one worked out from the red time.
+func TestMainShareIsTheHeadlines(t *testing.T) {
+	t.Parallel()
+	f := Facts{Days: 7, Counted: true, Red: 3 * time.Hour, Length: 7 * 24 * time.Hour, Breaks: 1, GreenText: "99%", Green: 0.994}
+	if line, value, _ := Say(Main, f); value != "99%" || line != "99% of the time. It broke once." {
+		t.Errorf("main says %q, %q", line, value)
+	}
+}
