@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
@@ -729,9 +730,9 @@ func defaultsPage(s *Server) http.HandlerFunc {
 // rows (docs/design/knowledge/README.md, "The pages"): the box, and what the
 // repositories below it added.
 type workspaceKnowledge struct {
-	// Add is where the box goes on; empty for a person who may not change the
-	// workspace's rules.
-	Add string
+	// Box is the box (the repository's own, knowledge.Box); nil for a person
+	// who may not change the workspace's rules.
+	Box *knowledge.Box
 	// Page is the page's own address, for the search and See all.
 	Page    string
 	Further wspages.Further
@@ -739,15 +740,34 @@ type workspaceKnowledge struct {
 	All bool
 }
 
-// workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: the box's sentence
-// goes on in the panel for a rule. It saves nothing.
+// workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: where the text of
+// "What should agents know?" goes on, as knowledge.Guess reads it: a link or a
+// file is a document, a sentence is a rule. The workspace has no panel for a
+// decision, so a sentence is a rule here. It saves nothing.
 func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
 			s.notFound(w, r)
 			return
 		}
-		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, url.Values{"open": {"addrule"}})
+		text := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField))
+		id, as := "addrule", ""
+		switch meant := knowledge.Guess(text); meant.Kind {
+		case knowledge.MeantPage:
+			id, text, as = "docs2", meant.Address, "web"
+		case knowledge.MeantFile:
+			id, text, as = "docs2", meant.Address, "git"
+		}
+		q := url.Values{knowledge.TextField: {text}}
+		if as != "" {
+			q.Set(knowledge.AsField, as)
+		}
+		if isHX(r) { // the panel itself, in place of the page
+			movedTo(w, r, orgPageAt(r)+"/panel/"+id, q)
+			return
+		}
+		q.Set("open", id)
+		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, q)
 	}
 }
 
@@ -760,7 +780,8 @@ func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *
 	fillFeatureSections(ctx, s, r, v, featurelist.WorkspaceKnowledge, nil)
 	k := &workspaceKnowledge{Page: at.sp.base() + "/" + orgTabKnowledge}
 	if v.CanEdit && !at.c.grant {
-		k.Add = k.Page + "/add"
+		base := at.sp.base()
+		k.Box = &knowledge.Box{To: k.Page + "/add", Pick: &ui.Action{Label: "Browse files and pages", Href: k.Page + "?open=docs2", Get: base + "/panel/docs2", Target: "#panel"}}
 	}
 	q := r.URL.Query()
 	k.All = q.Get("all") != ""

@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // levelRulesAsked is the most of a level's repositories levelRulesSeen asks
@@ -33,6 +34,7 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 		return nil
 	}
 	a := newAgentRulesView(r)
+	prefillFromBox(a, r)
 	a.Post, a.Page, a.Target, a.Select = v.Post, v.Page, "#more-agent-rules", "#more-agent-rules"
 	a.Setting, a.Version = string(levels.AgentRules), strconv.FormatInt(c.own.Version(levels.AgentRules), 10)
 	a.CanEdit = v.CanEdit && !c.grant
@@ -535,4 +537,20 @@ func houseRulesRefusal(ctx context.Context, s *Server, r *http.Request, c *level
 		return http.StatusForbidden, ": " + doing + " house rules needs " + codeHostRoleWho(c) + "."
 	}
 	return 0, ""
+}
+
+// prefillFromBox puts what was typed in Knowledge's box into the form it
+// opens: a sentence into the new rule, a link or file into the new document.
+// It saves nothing; a form posted back keeps what was posted instead.
+func prefillFromBox(a *agentRulesView, r *http.Request) {
+	q := r.URL.Query()
+	text := strings.TrimSpace(q.Get(knowledge.TextField))
+	if text == "" || len(text) > 2000 {
+		return
+	}
+	if as := q.Get(knowledge.AsField); as != "" { // a link or a file: the box said where it is
+		a.NewRefAddress, a.NewRefSource = text, as
+		return
+	}
+	a.NewText = text
 }

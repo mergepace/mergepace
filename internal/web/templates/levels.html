@@ -8,7 +8,7 @@
 {{with .State}}{{template "notice" .UI}}{{end}}
 {{with .Home}}{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{partial "home" "ws-home" .}}{{end}}
 {{with .People}}{{template "people" $v}}{{end}}
-{{with .Knowledge}}{{template "ws-knowledge-box" .}}{{end}}
+{{with .Knowledge}}{{template "knowledge-box" .Box}}{{end}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}
 {{with .Knowledge}}{{template "ws-knowledge-further" .}}{{end}}
@@ -461,9 +461,6 @@
 </section>{{end}}
 
 {{/* ws-knowledge is what a workspace's Knowledge page shows besides its rows (workspacepages.go; docs/design/knowledge, "The pages"): the box, then "Further down", the repositories below with what each added and a search over all of them the person may see. It works without script: both forms are plain GETs. */}}
-{{define "ws-knowledge-box"}}{{with .Add}}<section class="mp-section" aria-label="Add something"><form class="mp-panel-form knowledge-box" method="get" action="{{.}}">
-<label class="mp-panel-field"><span>What should agents know?</span><input name="text" required maxlength="2000" autocomplete="off" placeholder="Never log an email address."></label>
-<div class="mp-panel-actions"><button type="submit" class="primary">Add</button></div></form></section>{{end}}{{end}}
 {{define "ws-knowledge-further"}}{{with .Further}}{{if .Total}}<section class="mp-section" id="further-down" aria-labelledby="further-down-title"><h2 id="further-down-title">Further down</h2>
 <p class="hint">What each repository added for itself. Agents there get it besides what everyone gets.</p>
 {{if gt .Total 5}}<form class="mp-panel-form" method="get" action="{{$.Page}}#further-down" role="search"><label class="mp-panel-field"><span>Find a repository</span><input type="search" name="find" value="{{.Find}}" maxlength="100" autocomplete="off"></label>

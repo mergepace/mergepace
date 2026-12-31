@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -148,5 +150,45 @@ func TestWorkspaceKnowledgeManyRepositories(t *testing.T) {
 	wantIn(t, "many", below, "213 more")
 	if _, below, _ := strings.Cut(mustGet(t, big, "/w/acme/knowledge"), `id="further-down"`); strings.Count(below, `class="ui-row"`) != 1 {
 		t.Errorf("the first look lists the one repository that added something")
+	}
+}
+
+// followBox presses Add in the workspace's box with text, as without script
+// (the redirect to the page with the panel open) or with it (the panel), and
+// answers the page it leads to.
+func followBox(t *testing.T, o *levelPageSite, text string, hx bool) string {
+	t.Helper()
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/acme/knowledge/add?text="+url.QueryEscape(text), nil))
+	if hx {
+		r = asHX(r)
+	}
+	r.Host = "localhost"
+	w := httptest.NewRecorder()
+	o.h.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("%q: %d", text, w.Code)
+	}
+	target := w.Header().Get("Location")
+	if hx {
+		_, body := o.getHX(target)
+		return body
+	}
+	return mustGet(t, o, target)
+}
+
+// What is typed in the workspace's box goes on in the panel it opens, as in a
+// repository's box: a sentence is a new rule, a link is a new document.
+func TestWorkspaceKnowledgeBoxKeepsWhatWasTyped(t *testing.T) {
+	t.Parallel()
+	o, _, _ := manyReposSite(t, 3, nil)
+	page := mustGet(t, o, "/w/acme/knowledge")
+	wantIn(t, "box", page, `action="/w/acme/knowledge/add"`, "Browse files and pages", "Never log an email address. Or paste a link.")
+	wantNotIn(t, "box", page, "ws-knowledge-box")
+
+	for _, hx := range []bool{false, true} {
+		rule := followBox(t, o, "Never log an email address.", hx)
+		wantIn(t, "rule", rule, `id="new_text"`, "Never log an email address.</textarea>")
+		link := followBox(t, o, "https://docs.example.com/handbook", hx)
+		wantIn(t, "link", link, `name="new_ref_address" value="https://docs.example.com/handbook"`)
 	}
 }
