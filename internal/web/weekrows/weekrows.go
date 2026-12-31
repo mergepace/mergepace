@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -245,6 +246,22 @@ func (f Facts) time() (line, value, tone string) {
 	// The chart's parts are rounded, so the whole is never less than one.
 	total := max(f.Total.Round(time.Minute), of)
 	return stats.Duration(total) + " a change. " + stats.Duration(of) + " of it: " + lower(most.Label) + ".", most.Label, ""
+}
+
+// MainShare is main's share of h's period for Facts' GreenText and Green,
+// as the headline's "Main green" row says it (the one Today shows). While
+// too few pull requests have ended that row reads "Too few yet (N)", which
+// is no share: then it is empty, and the row works out the share itself.
+func MainShare(h stats.HeadlineNumbers) (text string, green float64) {
+	if h.This.Few {
+		return "", 0
+	}
+	for _, r := range digest.HeadlineRows(h) {
+		if r.Key == digest.HeadlineMain {
+			return r.Value, h.This.MainGreen
+		}
+	}
+	return "", 0
 }
 
 func (f Facts) main() (line, value, tone string) {

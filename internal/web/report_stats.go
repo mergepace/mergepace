@@ -107,13 +107,11 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	}
 	if h, ok := s.headlineOver(ctx, rd, days); ok {
 		v.usual = h.This.ReadyMedian
+		v.greenText, v.green = weekrows.MainShare(h)
 		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
 		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return weekrows.At(repoPath(repo), days, headlineAnchor(key)) })
 		for i, r := range digest.HeadlineRows(h) {
 			v.Headline = append(v.Headline, reportHeadline{weekTile: tiles[i], Key: r.Key})
-			if r.Key == digest.HeadlineMain {
-				v.greenText, v.green = r.Value, h.This.MainGreen
-			}
 			if r.Key == digest.HeadlineReady && r.Sub != "" {
 				v.ReadyToMerged = r.Value + ", " + r.Sub
 			}
