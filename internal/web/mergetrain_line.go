@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -20,12 +21,8 @@ import (
 // It reads only what is saved (the running train, the ready marks, the
 // settings and the Setup facts), never the code host.
 func (s *Server) trainLine(ctx context.Context, repo string) string {
-	if run, state, ok := s.trainShown(repo); ok {
-		line := fmt.Sprintf("Running: merge train #%d with %s, %s", run.Number, trainRefs(run.Numbers()), trainStateWord(state))
-		if !run.Started.IsZero() && s.Now().After(run.Started) {
-			line += " (" + trainAge(s.Now().Sub(run.Started)) + ")"
-		}
-		return line + "."
+	if line := trainsRunningLine(trainsShown(s, repo), s.Now()); line != "" {
+		return line
 	}
 	if why := s.trainOffWhy(ctx, repo); why != "" {
 		return "None: " + why
@@ -52,6 +49,25 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 	}
 	line := fmt.Sprintf("None yet: %s are ready, and the next check builds a train with them.", trainRefs(nums))
 	return line + s.trainFirstWords(ctx, repo, ready)
+}
+
+// trainsRunningLine says which trains run at now: the one on the base branch
+// first, then the ones on top of it (trainsShown, read once: a train may end
+// at any moment); "" for none.
+func trainsRunningLine(trains []trainStacked, now time.Time) string {
+	var line strings.Builder
+	for i, t := range trains {
+		say := " On top of it: merge train #%d with %s, %s"
+		if i == 0 {
+			say = "Running: merge train #%d with %s, %s"
+		}
+		fmt.Fprintf(&line, say, t.run.Number, trainRefs(t.run.Numbers()), trainStateWord(t.state))
+		if i == 0 && !t.run.Started.IsZero() && now.After(t.run.Started) {
+			line.WriteString(" (" + trainAge(now.Sub(t.run.Started)) + ")")
+		}
+		line.WriteString(".")
+	}
+	return line.String()
 }
 
 // trainOffWhy is why no train may run for repo now, in words, or "" when
