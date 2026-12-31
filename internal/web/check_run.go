@@ -463,6 +463,7 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 	for _, l := range ans.kindLines {
 		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: l.Mark(), Text: l.Text()})
 	}
+	kindAsksCheck(c, ans.kindAsks)
 	if !ans.kindsHeld {
 		return
 	}
@@ -474,10 +475,29 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 		c.Message.Next = "Nothing to do. Mergepace checks again soon."
 		return
 	}
+	if asked := approvals.Asked(ans.kindLines); len(asked) > 0 {
+		c.Message.What = "the " + wording.AndList(asked) + " " + wording.Plural(len(asked), "reviewer", "reviewers") + " asked for changes"
+		c.Message.Why = "This repository needs " + wording.Plural(len(asked), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(asked), "its", "their") + " files, on top of the rules."
+		c.Message.Next = "Nothing to do. Mergepace starts a builder to fix them; a person with write access may approve it instead."
+		return
+	}
 	waiting := approvals.Waiting(ans.kindLines)
 	c.Message.What = "waiting for the " + wording.AndList(waiting) + " " + wording.Plural(len(waiting), "review", "reviews")
 	c.Message.Why = "This repository needs " + wording.Plural(len(waiting), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(waiting), "its", "their") + " files, on top of the rules."
 	c.Message.Next = "Nothing to do. Mergepace starts " + wording.Plural(len(waiting), "that reviewer", "those reviewers") + "; a person with write access may approve it instead."
+}
+
+// kindAsksCheck adds to c the kinds' requests for changes it shows
+// (#1514): an advice only kind's as a line of its own, which holds
+// nothing, and each one's findings under "For engineers", quoted as the
+// outside text they are.
+func kindAsksCheck(c *checkmsg.Check, asks []approvals.ChangeRequest) {
+	for _, r := range asks {
+		if r.Advice {
+			c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: strings.TrimSpace(r.Kind) + ": asked for changes on " + short(r.SHA) + " (advice only: nothing waits for it)"})
+		}
+		c.Message.Detail = append(c.Message.Detail, "What the "+strings.TrimSpace(r.Kind)+" reviewer asked on "+short(r.SHA)+": "+message.Quote(r.Findings, 600))
+	}
 }
 
 // checkTests is ci, a code host's sum of the checks on a head, as the

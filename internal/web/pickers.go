@@ -218,15 +218,28 @@ func (s *Server) pickerSource(repo string) route.Pickers {
 	return nil
 }
 
+// folderSource is what repo's folders are read through: pickerSource, or its
+// own code host's reader when that one can't fill the labels picker. nil: no
+// folders can be read, now or later.
+func (s *Server) folderSource(repo string) codehost.TreeReader {
+	if host := s.pickerSource(repo); host != nil {
+		return pickerTrees{host}
+	}
+	if own, ok := sourceElsewhere(s.Router, repo).(codehost.TreeReader); ok {
+		return own
+	}
+	return nil
+}
+
 // pickerTree is repo's cached tree at the head of its default branch,
 // read when the head moved or nothing is kept. ok is false when it can't be
 // read now (no code host, a read failed recently, or ctx ended first).
 func (s *Server) pickerTree(ctx context.Context, repo string) (t *pickerTree, ok bool) {
-	host := s.pickerSource(repo)
+	host := s.folderSource(repo)
 	if host == nil || keptHost(ctx) { // kept-only page: never the code host (#5658)
 		return nil, false
 	}
-	tree, ok := s.trees().Tree(ctx, pickerTrees{host}, repo, "", time.Time{})
+	tree, ok := s.trees().Tree(ctx, host, repo, "", time.Time{})
 	if !ok {
 		return nil, false
 	}

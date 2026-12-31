@@ -138,7 +138,7 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 	})
 	eventually(t, "its open change on its page", func() bool {
 		code, body := get("/r/gitlab.com:acme/web/tasks", ana)
-		return code == http.StatusOK && strings.Contains(body, "#5")
+		return code == http.StatusOK && strings.Contains(body, "~5")
 	})
 	// It is in the list of who is a member there, and in nobody else's.
 	eventually(t, "it is in ana's list", func() bool {
