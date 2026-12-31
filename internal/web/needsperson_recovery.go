@@ -103,7 +103,7 @@ func (n *recoveryNeed) onIt(lines []stuckLine) bool {
 // a person. It keeps the team's separate suggestions. False: nothing is left
 // to show. Where the pull requests couldn't be read it changes nothing.
 func (n *recoveryNeed) settle(d *liveData) bool {
-	if n.NoCheck || d.PullsUnread || len(n.Stuck) == 0 {
+	if n.NoCheck || d.pullsUnknown() || len(n.Stuck) == 0 {
 		return true
 	}
 	refs := make([]string, 0, len(n.Stuck))
@@ -122,6 +122,14 @@ func (n *recoveryNeed) settle(d *liveData) bool {
 	}
 	n.NoCheck, n.Team = true, nil
 	return len(n.Apart) > 0
+}
+
+// pullsUnknown says the page's list of open pull requests can't be trusted:
+// the status read failed, the git host's limit is low (so the overview wasn't
+// read and Over.Pulls stays empty), or the pull requests weren't read. Then a
+// pull request missing from the list may still be open (fail closed).
+func (d *liveData) pullsUnknown() bool {
+	return d.Err != "" || d.Limited || d.PullsUnread
 }
 
 // recoveryStuck is one stuck thing of a check.

@@ -600,8 +600,20 @@ func TestRecoveryNoteGoesWhenPullsMerged(t *testing.T) {
 	if n := mk(); !n.settle(d) {
 		t.Error("unread pulls must keep the note")
 	}
-	// A cut list: the pull request may be open past the cut.
+	// The status read failed or the limit is low: the overview wasn't read,
+	// so the empty list says nothing (#1629).
 	d.PullsUnread = false
+	d.Limited = true
+	if n := mk(); !n.settle(d) {
+		t.Error("with the limit low the note must stay")
+	}
+	d.Limited = false
+	d.Err = "couldn't read"
+	if n := mk(); !n.settle(d) {
+		t.Error("with the status unread the note must stay")
+	}
+	d.Err = ""
+	// A cut list: the pull request may be open past the cut.
 	d.Over.Pulls = make([]overviewPull, overviewMax)
 	if n := mk(); !n.settle(d) {
 		t.Error("a note about a pull request past the cut must stay")
