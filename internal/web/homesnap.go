@@ -162,7 +162,20 @@ func (s *Server) WaitHomeReads() { s.orgLast.snap.WG.Wait() }
 // With none at all it waits no longer than the page frame and answers
 // reading (#6276). Opening a repository, and every save, still check
 // access themselves.
-func (s *Server) homeRepos(r *http.Request) repoList { return s.repoListOf(r, true) }
+//
+// The page's own second ask (homePartPath) is held until the read of a list
+// not confirmed yet ends, at most accessHold (#1650): the names are on screen
+// already, and the workspaces follow as soon as the list is read.
+func (s *Server) homeRepos(r *http.Request) repoList {
+	list := s.repoListOf(r, true)
+	if r.URL.Path == homePartPath && s.Auth != nil && list.saved && list.rereading {
+		return repoListRead(s, r, list)
+	}
+	return list
+}
+
+// homePartPath is where the page asks for its numbers again (homePart).
+const homePartPath = "/home/part"
 
 // homeListAfter is how many seconds Home waits before it asks again while
 // the person's list is being read (with nothing shown, or the saved list
@@ -187,6 +200,16 @@ func (s *Server) homeOrg(ctx context.Context, r *http.Request, list repoList) or
 		o.Refresh = homeListAfter
 	}
 	return o
+}
+
+// Ask is when the page asks for its numbers again by itself: at once while
+// it has only names, since that request is held until the list is read
+// (homeRepos), else after Refresh seconds.
+func (o orgData) Ask() string {
+	if len(o.Checking) > 0 {
+		return "load"
+	}
+	return "load delay:" + strconv.Itoa(o.Refresh) + "s"
 }
 
 // homeReading is the page while the person's list is still being read and
