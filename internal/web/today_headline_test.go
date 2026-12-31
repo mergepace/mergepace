@@ -19,21 +19,8 @@ import (
 func TestTodayAndDigestShowTheSameHeadline(t *testing.T) {
 	t.Parallel()
 
-	app, _ := tokenServer(t)
 	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	app.Now = func() time.Time { return now }
-	f := newFakeStats()
-	f.days = []store.StatsDay{{Repo: "acme/app", Day: now.Add(-24 * time.Hour), TasksTaken: 1},
-		{Repo: "acme/app", Agent: "builder-a", Day: now.Add(-24 * time.Hour), Runs: 4, RunsIdle: 1}}
-	for i := range 6 { // this week: 6 merged, one needed changes
-		ended := now.Add(-time.Duration(30+i) * time.Hour)
-		p := store.StatsPull{Repo: "acme/app", PR: 10 + i, Opened: ended.Add(-2 * time.Hour), Ended: ended, Outcome: stats.OutcomeMerged}
-		if i == 0 {
-			p.ChangesAsked = 1
-		}
-		f.pulls = append(f.pulls, p)
-	}
-	app.Usage = f
+	app := weekServer(t, now, 6, false) // 6 merged, one needed changes
 
 	ctx := context.Background()
 	w := app.weekFor(ctx, "acme/app")
