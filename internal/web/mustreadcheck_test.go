@@ -352,3 +352,32 @@ func TestMustReadCheckStartCarriesItsReceipts(t *testing.T) {
 		t.Fatalf("receipts %v", r)
 	}
 }
+
+// A must-read that only a file outside the task's Paths brings in (the API
+// guide, api/**, for a task on web/**) wasn't marked after the work started:
+// it waits to be read, and reading it clears it (#1662).
+func TestMustReadCheckOutsidePathsWaitsToBeRead(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it: the claim keeps its files
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	ans.files = []string{"web/a.go", "api/x.go"}
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 fail,mustread:8 fail,mustread:7 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if lines[0].MustRead.After || strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("outside the Paths shown as marked after: %q", mustReadLineText(lines[0]))
+	}
+	for _, args := range []string{`{"repo":"acme/app","id":7,"agent":"b1"}`, `{"repo":"acme/app","id":8,"doc":"docs/a.md","agent":"b1"}`, `{"repo":"acme/app","id":9,"agent":"b1"}`} {
+		if _, err := mcpTool(t, app, "get_reference")(ctx, args); err != nil {
+			t.Fatalf("get_reference %s: %v", args, err)
+		}
+	}
+	if _, got := mustReadLinesOf(t, app, ans); strings.Join(got, ",") != "mustread:9 pass,mustread:8 pass,mustread:7 pass" {
+		t.Fatalf("after reading: %v", got)
+	}
+}

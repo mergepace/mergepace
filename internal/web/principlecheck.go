@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -1540,7 +1541,39 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 			have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
 		}
 	}
-	return mustReadDecide(cands, refs, ans.files, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
+	var claimed []string
+	if task != "" {
+		claimed = s.claimPathsOf(ctx, ans.Repo, ans.tasks)
+	}
+	return mustReadDecideIn(cands, refs, ans.files, claimed, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
+}
+
+// claimPathsOf are the files the claims of tasks covered (the claim's own
+// paths and those added with add_files), from the recent events and the
+// saved claims. Empty when they can't be read or none was kept: then
+// nothing is known about what the claim covered (mustReadDecideIn).
+func (s *Server) claimPathsOf(ctx context.Context, repo string, tasks []string) []string {
+	is := map[string]bool{}
+	for _, t := range tasks {
+		is[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+	var out []string
+	add := func(es []events.Event) {
+		for _, e := range es {
+			if (e.Kind == events.ClaimGranted || e.Kind == events.ClaimPathsAdded) && is[strings.ToLower(strings.TrimSpace(e.Task))] {
+				out = append(out, e.Paths.List()...)
+			}
+		}
+	}
+	if s.Events != nil {
+		add(s.Events.Recent(repo, maxMergeClaimEvents))
+	}
+	if s.TaskClaims != nil {
+		if saved, err := s.TaskClaims(ctx, repo, tasks); err == nil {
+			add(saved)
+		}
+	}
+	return out
 }
 
 // mustReadDecide is the lines for cands (the must-read references in
@@ -1548,6 +1581,17 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 // changes files, with the receipts have and the level's choice: one line
 // each, higher levels first, as mustread.Select lists them.
 func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have []mustread.Read, choice string) []principleResult {
+	return mustReadDecideIn(cands, refs, files, nil, have, choice)
+}
+
+// mustReadDecideIn is mustReadDecide knowing the files the task's claim
+// covered (claimed; empty when unknown). A must-read the task keeps no
+// version of, that the claim's files never matched, wasn't marked after
+// the work started: only the pull request's other files bring it in. It
+// waits to be read, at the version pinned now (#1662). One the claim's
+// files do match, and one with no claim files known, still says it was
+// marked after.
+func mustReadDecideIn(cands []mustReadCand, refs []servedRef, files, claimed []string, have []mustread.Read, choice string) []principleResult {
 	in := make([]mustread.Ref, len(cands))
 	byID := map[string]mustReadCand{}
 	for i, c := range cands {
@@ -1561,6 +1605,9 @@ func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have
 	kept := map[string]bool{}
 	for _, c := range cands {
 		kept[c.ref.ID] = c.kept
+		if !c.kept && len(claimed) > 0 && len(mustread.Select([]mustread.Ref{c.ref}, agentrules.RoleBuilder, claimed).List) == 0 {
+			kept[c.ref.ID] = true
+		}
 	}
 	lines := mustread.Lines(mustread.Select(in, agentrules.RoleBuilder, files).List, kept, have)
 	out := make([]principleResult, 0, len(lines))
