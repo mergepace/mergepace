@@ -399,6 +399,10 @@ const (
 	soonHeader = "Mp-Page-Soon"
 )
 
+// soonSetupPage is the repository's own page (settingspage.go), which answers
+// with a frame as the pages of soonPages do.
+const soonSetupPage = "GET /r/{owner}/{name}/setup"
+
 // soonPages are the pages that read the code host before they can answer.
 var soonPages = map[string]bool{
 	"GET /{$}":                            true,
@@ -411,7 +415,6 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/merging/rules": true,
 	"GET /r/{owner}/{name}/knowledge":     true,
 	"GET /r/{owner}/{name}/report":        true,
-	"GET /r/{owner}/{name}/setup":         true,
 	"GET /r/{owner}/{name}/security":      true,
 	"GET /settings":                       true,
 	"GET /w/{owner}":                      true,
@@ -499,7 +502,7 @@ type soonKey struct{}
 // a press left (panelResultKey) is that press's own: it joins no build.
 func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !soonPages[r.Pattern] || isHX(r) || r.Context().Value(soonKey{}) != nil || r.Context().Value(panelResultKey{}) != nil {
+		if r.Method != http.MethodGet || !(soonPages[r.Pattern] || r.Pattern == soonSetupPage) || isHX(r) || r.Context().Value(soonKey{}) != nil || r.Context().Value(panelResultKey{}) != nil {
 			h(w, r)
 			return
 		}
@@ -579,7 +582,7 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
 	}
-	if settings || r.Pattern == "GET /r/{owner}/{name}/setup" { // the bar and the tabs as on the page itself
+	if settings || r.Pattern == soonSetupPage { // the bar and the tabs as on the page itself
 		d.SettingsView = &settingsView{OfRepo: !settings}
 	}
 	d.Checking = r.URL.RequestURI()
