@@ -77,16 +77,13 @@ func TestFolderPatterns(t *testing.T) {
 
 func TestHolds(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		wide, narrow string
-		want         bool
-	}{
-		{"src/**", "src/", true}, {"src/", "src/**", true}, {"src", "./src/**", true}, {"src/**", "src/a/b.go", true}, {"src/**", "src/*.go", true},
-		{"**", "a/b.go", true}, {"app/[slug]/**", "app/[slug]/page.tsx", true},
-		{"src/a/**", "src/**", false}, {"src/**", "srcs/a.go", false}, {"*.go", "a.go", false}, {"src/*", "src/a/b.go", false}, {"", "a", false}, {"**", "", false},
+	for pair, want := range map[[2]string]bool{
+		{"src/**", "src/"}: true, {"src/", "src/**"}: true, {"src", "./src/**"}: true, {"src/**", "src/a/b.go"}: true, {"src/**", "src/*.go"}: true,
+		{"**", "a/b.go"}: true, {"app/[slug]/**", "app/[slug]/page.tsx"}: true,
+		{"src/a/**", "src/**"}: false, {"src/**", "srcs/a.go"}: false, {"*.go", "a.go"}: false, {"src/*", "src/a/b.go"}: false, {"", "a"}: false, {"**", ""}: false,
 	} {
-		if got := Holds(c.wide, c.narrow); got != c.want {
-			t.Errorf("Holds(%q, %q) = %v, want %v", c.wide, c.narrow, got, c.want)
+		if got := Holds(pair[0], pair[1]); got != want {
+			t.Errorf("Holds(%q, %q) = %v, want %v", pair[0], pair[1], got, want)
 		}
 	}
 }

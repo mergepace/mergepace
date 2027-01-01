@@ -6,32 +6,31 @@ import "testing"
 // letters still matches what it did.
 func TestBracketsMatchTheirOwnName(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		pattern, file string
-		want          bool
-	}{
-		{"app/[slug]/page.tsx", "app/[slug]/page.tsx", true},
-		{"app/[slug]/**", "app/[slug]/page.tsx", true},
-		{"app/[tenant]/ledger/**", "app/[tenant]/ledger/route.ts", true},
-		{"app/[...rest]/*.ts", "app/[...rest]/a.ts", true},
-		{"app/[[...slug]]/page.tsx", "app/[[...slug]]/page.tsx", true},
-		{"src/[user-id].astro", "src/[user-id].astro", true},
-		{"src/[id]-[lang]*", "src/[id]-[lang].json", true},
-		{"**/[slug]/*.tsx", "a/b/[slug]/x.tsx", true},
-
-		{"db/[0-9]*.sql", "db/1_init.sql", true},
-		{"db/[0-9]*.sql", "db/a.sql", false},
-		{"app/[slug]/page.tsx", "app/s/page.tsx", true}, // as before: a letter of the class
-		{"app/[slug]/page.tsx", "app/[id]/page.tsx", false},
-		{`app/\[slug\]/page.tsx`, "app/[slug]/page.tsx", true},
-		{`app/\[slug\]/page.tsx`, "app/s/page.tsx", false},
-		{"app/[slug/page.tsx", "app/[slug/page.tsx", false}, // can't be read: never matches
-	} {
-		if got := Glob(c.pattern, c.file); got != c.want {
-			t.Errorf("Glob(%q, %q) = %v, want %v", c.pattern, c.file, got, c.want)
-		}
-		if got := glob(c.pattern, c.file, false); got != c.want {
-			t.Errorf("glob(%q, %q) = %v, want %v", c.pattern, c.file, got, c.want)
+	matches := map[string][]string{ // what each pattern matches
+		"app/[slug]/page.tsx":      {"app/[slug]/page.tsx", "app/s/page.tsx"}, // the second as before: a letter of the class
+		"app/[slug]/**":            {"app/[slug]/page.tsx"},
+		"app/[tenant]/ledger/**":   {"app/[tenant]/ledger/route.ts"},
+		"app/[...rest]/*.ts":       {"app/[...rest]/a.ts"},
+		"app/[[...slug]]/page.tsx": {"app/[[...slug]]/page.tsx"},
+		"src/[user-id].astro":      {"src/[user-id].astro"},
+		"src/[id]-[lang]*":         {"src/[id]-[lang].json"},
+		"**/[slug]/*.tsx":          {"a/b/[slug]/x.tsx"},
+		"db/[0-9]*.sql":            {"db/1_init.sql"},
+		`app/\[slug\]/page.tsx`:    {"app/[slug]/page.tsx"},
+	}
+	not := map[string][]string{ // and what it doesn't
+		"db/[0-9]*.sql":         {"db/a.sql"},
+		"app/[slug]/page.tsx":   {"app/[id]/page.tsx"},
+		`app/\[slug\]/page.tsx`: {"app/s/page.tsx"},
+		"app/[slug/page.tsx":    {"app/[slug/page.tsx"}, // can't be read: never matches
+	}
+	for want, list := range map[bool]map[string][]string{true: matches, false: not} {
+		for pattern, files := range list {
+			for _, file := range files {
+				if Glob(pattern, file) != want || glob(pattern, file, false) != want {
+					t.Errorf("%q matches %q: %v, %v, want %v", pattern, file, Glob(pattern, file), glob(pattern, file, false), want)
+				}
+			}
 		}
 	}
 	if !Within("app/[slug]/**", "app/[slug]/deep") {
