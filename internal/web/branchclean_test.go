@@ -67,7 +67,7 @@ func (m *memLeftovers) LeftoverLook(context.Context, string) (branchclean.Look, 
 // leftoverApp is a server whose code host has an agent's leftover branch
 // (feat/12-x, its issue closed), a branch whose issue is open (feat/13-y),
 // a claimed one (feat/14-z), a person's branch and the default branch, all
-// last pushed 8 days before now.
+// last pushed 8 days before now, with each head saved as seen since then.
 func leftoverApp(t *testing.T, setting string) (*Server, *codehosttest.Fake, *memLeftovers, time.Time) {
 	t.Helper()
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
@@ -89,6 +89,9 @@ func leftoverApp(t *testing.T, setting string) (*Server, *codehosttest.Fake, *me
 			t.Fatal(err)
 		}
 		if err := st.SaveBranchPush(context.Background(), "acme/app", b, now.Add(-8*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := st.SeenHead(context.Background(), "acme/app", b, "sha-"+b, now.Add(-8*24*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}

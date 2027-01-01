@@ -171,7 +171,22 @@ func world() (*fakeHost, *fakeReader, *fakeStore) {
 	}, merged: map[string]bool{}}
 	r := &fakeReader{def: "main", issues: map[int]string{12: "closed", 13: "open"},
 		pushes: map[string]time.Time{"feat/12-x": old, "feat/13-open-issue": old, "someone/notes": old}}
-	return h, r, &fakeStore{}
+	st := &fakeStore{}
+	seenSince(st, h, old)
+	return h, r, st
+}
+
+// seenSince saves every branch of h not yet saved in st as seen at its
+// current head since at.
+func seenSince(st *fakeStore, h *fakeHost, at time.Time) {
+	if st.seen == nil {
+		st.seen = map[string]seenHead{}
+	}
+	for _, b := range h.branches {
+		if _, ok := st.seen[b.Name]; !ok {
+			st.seen[b.Name] = seenHead{b.Head, at}
+		}
+	}
 }
 
 func sweep(h *fakeHost, r *fakeReader, st *fakeStore, rec *[]Deleted) Sweeper {
@@ -209,6 +224,7 @@ func TestLookOffOnlyShows(t *testing.T) {
 	h.merged["fix/14-y-2@a14"] = true
 	r.issues[14] = "closed"
 	r.pushes["fix/14-y-2"] = now.Add(-30 * 24 * time.Hour)
+	seenSince(st, h, now.Add(-30*24*time.Hour))
 	var rec []Deleted
 	look, err := sweep(h, r, st, &rec).Look(context.Background(), Round{Repo: "acme/app", RepoID: "1", Now: now})
 	if err != nil {
@@ -281,6 +297,7 @@ func TestLookFirstSeenWaits(t *testing.T) {
 	t.Parallel()
 	h, r, st := world()
 	delete(r.pushes, "feat/12-x")
+	delete(st.seen, "feat/12-x")
 	var rec []Deleted
 	s := sweep(h, r, st, &rec)
 	ctx := context.Background()
@@ -303,6 +320,32 @@ func TestLookFirstSeenWaits(t *testing.T) {
 	}
 }
 
+// A push heard long ago doesn't make a head Mergepace sees for the first
+// time old: the branch was forgotten (gone from the host, a first look, lost
+// saved heads) and pushed again with that push's webhook missed. It waits
+// the full wait from when its head was first seen.
+func TestLookHeardPushNewHeadWaits(t *testing.T) {
+	t.Parallel()
+	h, r, st := world()
+	r.pushes["feat/12-x"] = now.Add(-10 * 24 * time.Hour)
+	delete(st.seen, "feat/12-x")
+	var rec []Deleted
+	s := sweep(h, r, st, &rec)
+	ctx := context.Background()
+	round := Round{Repo: "acme/app", RepoID: "1", Wait: week, Now: now}
+	if _, err := s.Look(ctx, round); err != nil || len(h.deleted) != 0 || len(rec) != 0 {
+		t.Fatalf("a head first seen now was deleted for an old heard push: %v %v", h.deleted, err)
+	}
+	round.Now = now.Add(6 * 24 * time.Hour)
+	if _, err := s.Look(ctx, round); err != nil || len(h.deleted) != 0 {
+		t.Fatalf("deleted before a week since its head was first seen: %v %v", h.deleted, err)
+	}
+	round.Now = now.Add(8 * 24 * time.Hour)
+	if _, err := s.Look(ctx, round); err != nil || !slices.Equal(h.deleted, []string{"feat/12-x"}) {
+		t.Fatalf("a week after its head was first seen: %v %v", h.deleted, err)
+	}
+}
+
 // One look deletes at most DeleteMost and reads at most IssueReadsMost
 // issues; the rest wait for the next round, and the look says there are
 // more.
@@ -316,6 +359,7 @@ func TestLookLimits(t *testing.T) {
 		h.branches = append(h.branches, codehost.Branch{Name: name, Head: "h"})
 		r.issues[n], r.pushes[name] = "closed", old
 	}
+	seenSince(st, h, old)
 	var rec []Deleted
 	look, err := sweep(h, r, st, &rec).Look(context.Background(), Round{Repo: "acme/app", RepoID: "1", Wait: week, Now: now})
 	if err != nil {

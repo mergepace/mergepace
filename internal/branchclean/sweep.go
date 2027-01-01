@@ -259,10 +259,11 @@ func (s Sweeper) candidates(ctx context.Context, r Round, wait time.Duration) ([
 	return out, more, nil
 }
 
-// lastPush is when b was last pushed to, as Mergepace knows it: the push it
-// heard of, or, for a branch it never heard of, since when it has seen this
-// head. A head that moved without a push heard of counts as pushed now.
-// Zero when neither can be read.
+// lastPush is when b was last pushed to, as Mergepace knows it: the later
+// of the push it heard of and since when it has seen this head, so a head
+// it sees for the first time (a missed push webhook, a first look, lost
+// saved heads) waits the full wait from now. A head that moved without a
+// push heard of counts as pushed now. Zero when neither can be read.
 func (s Sweeper) lastPush(ctx context.Context, r Round, b codehost.Branch) time.Time {
 	since, moved, err := s.Store.SeenHead(ctx, r.Repo, b.Name, b.Head, r.Now)
 	if err != nil {
@@ -274,7 +275,7 @@ func (s Sweeper) lastPush(ctx context.Context, r Round, b codehost.Branch) time.
 		return time.Time{}
 	case moved:
 		return r.Now
-	case found:
+	case found && at.After(since):
 		return at
 	}
 	return since
