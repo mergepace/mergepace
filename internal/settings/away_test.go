@@ -146,20 +146,21 @@ func TestSetAwayChangesNothingElse(t *testing.T) {
 	// A shorter pause of a person's is replaced by one that lasts to
 	// away mode's day; one already until a person resumes, or lasting
 	// longer, is a person's, not away mode's, and keeps its end.
-	timed := good("acme/app", awayT0)
-	timed.Paused = &Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(time.Hour)}
-	if err := SetAway(&timed, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || !timed.Paused.Until.Equal(awayT0.Add(48*time.Hour)) || !timed.Away.Paused {
-		t.Errorf("timed pause: %v, %+v, %+v", err, timed.Paused, timed.Away)
-	}
-	longer := good("acme/app", awayT0)
-	longer.Paused = &Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(72 * time.Hour)}
-	if err := SetAway(&longer, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || longer.Paused.By != "hubot" || longer.Away.Paused {
-		t.Errorf("longer pause: %v, %+v, %+v", err, longer.Paused, longer.Away)
-	}
-	held := good("acme/app", awayT0)
-	held.Paused = &Pause{By: "hubot", Since: awayT0}
-	if err := SetAway(&held, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || held.Paused.By != "hubot" || held.Away.Paused {
-		t.Errorf("held pause: %v, %+v, %+v", err, held.Paused, held.Away)
+	for _, c := range []struct {
+		name      string
+		existing  Pause
+		wantMine  bool
+		wantUntil time.Time
+	}{
+		{"shorter", Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(time.Hour)}, true, awayT0.Add(48 * time.Hour)},
+		{"longer", Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(72 * time.Hour)}, false, awayT0.Add(72 * time.Hour)},
+		{"until resumed", Pause{By: "hubot", Since: awayT0}, false, time.Time{}},
+	} {
+		st := good("acme/app", awayT0)
+		st.Paused = &c.existing
+		if err := SetAway(&st, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || st.Away.Paused != c.wantMine || !st.Paused.Until.Equal(c.wantUntil) || (st.Paused.By == "hubot") == c.wantMine {
+			t.Errorf("%s pause: %v, %+v, %+v", c.name, err, st.Paused, st.Away)
+		}
 	}
 }
 
