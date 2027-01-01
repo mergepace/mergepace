@@ -134,7 +134,7 @@ func (down) ChangeDetail(context.Context, string, int) (codehost.ChangeDetail, e
 func TestMergingOnAnotherHost(t *testing.T) {
 	t.Parallel()
 	const repo = "gitlab.com:acme/web"
-	clock := &fakeClock{t: time.Now().UTC()}
+	clock := dayClock()
 	asked := make(chan string, 1000)
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "acme") {
