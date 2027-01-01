@@ -74,10 +74,9 @@ func TestMergedFilesKeepsNewest(t *testing.T) {
 	if err := db.SaveMergedFiles(ctx, "acme/other", 1, t0.Add(-time.Hour), []string{"x"}); err != nil {
 		t.Fatal(err)
 	}
-	for n := 1; n <= MergedKeep+5; n++ {
-		if err := db.SaveMergedFiles(ctx, "acme/app", n, t0.Add(time.Duration(n)*time.Minute), []string{"f"}); err != nil {
-			t.Fatal(err)
-		}
+	fillMerged(t, db, "acme/app", MergedKeep+4, t0)
+	if err := db.SaveMergedFiles(ctx, "acme/app", MergedKeep+5, t0.Add(time.Duration(MergedKeep+5)*time.Minute), []string{"f"}); err != nil {
+		t.Fatal(err)
 	}
 	if err := db.SaveMergedFiles(ctx, "acme/app", 1000, t0.Add(-time.Hour), []string{"old"}); err != nil {
 		t.Fatal(err)
@@ -86,9 +85,15 @@ func TestMergedFilesKeepsNewest(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM merged_pull_files WHERE repo_key = 'acme/app'`).Scan(&n); err != nil || n != MergedKeep {
 		t.Fatalf("%d rows kept (%v), want %d", n, err, MergedKeep)
 	}
+	var oldest int
+	if err := db.pool.QueryRow(ctx, `SELECT min(pull) FROM merged_pull_files WHERE repo_key = 'acme/app'`).Scan(&oldest); err != nil || oldest != 6 {
+		t.Fatalf("oldest kept %d (%v), want 6", oldest, err)
+	}
+	// The co-change list reads the newest MergedRecent only.
 	got, err := db.MergedFiles(ctx, "acme/app")
-	if err != nil || len(got) != MergedKeep || got[0].Number != MergedKeep+5 || got[len(got)-1].Number != 6 {
-		t.Fatalf("got %d merges, first %d, last %d (%v); want %d, %d to 6", len(got), got[0].Number, got[len(got)-1].Number, err, MergedKeep, MergedKeep+5)
+	if err != nil || len(got) != MergedRecent || got[0].Number != MergedKeep+5 || got[len(got)-1].Number != MergedKeep+6-MergedRecent {
+		t.Fatalf("got %d merges, first %d, last %d (%v); want %d, %d to %d", len(got), got[0].Number, got[len(got)-1].Number, err,
+			MergedRecent, MergedKeep+5, MergedKeep+6-MergedRecent)
 	}
 	if other, err := db.MergedFiles(ctx, "acme/other"); err != nil || len(other) != 1 {
 		t.Fatalf("another repository's merges: %+v %v", other, err)
@@ -110,11 +115,7 @@ func TestWouldKeepMerged(t *testing.T) {
 		}
 		return k
 	}
-	for n := 1; n < MergedKeep; n++ {
-		if err := db.SaveMergedFiles(ctx, "acme/app", n, t0.Add(time.Duration(n)*time.Minute), nil); err != nil {
-			t.Fatal(err)
-		}
-	}
+	fillMerged(t, db, "acme/app", MergedKeep-1, t0)
 	if !keep(1000, t0.Add(-time.Hour)) {
 		t.Fatal("with fewer than MergedKeep saved, every merge is kept")
 	}
@@ -123,7 +124,7 @@ func TestWouldKeepMerged(t *testing.T) {
 	}
 	// Full: the oldest kept is pull 1 at t0+1m.
 	if keep(1000, t0.Add(-time.Hour)) {
-		t.Fatal("a merge older than all 200 kept is not kept")
+		t.Fatal("a merge older than all MergedKeep kept is not kept")
 	}
 	if keep(1, t0.Add(time.Minute)) {
 		t.Fatal("the oldest kept merge itself is already saved: nothing to read")
@@ -134,10 +135,20 @@ func TestWouldKeepMerged(t *testing.T) {
 	if !keep(5000, t0.Add(time.Hour)) {
 		t.Fatal("a newer merge is kept")
 	}
-	if !keep(2000, t0.Add(time.Minute)) {
+	if !keep(MergedKeep+1000, t0.Add(time.Minute)) {
 		t.Fatal("same time, higher number sorts newer: kept")
 	}
 	if k, err := db.WouldKeepMerged(ctx, "acme/other", 1, t0.Add(-time.Hour)); err != nil || !k {
 		t.Fatalf("another repository has room: %v %v", k, err)
+	}
+}
+
+// fillMerged saves merges 1 to n of repo, merge k at t0 plus k minutes, each
+// of file f, in one statement (as SaveMergedFiles would, n at a time).
+func fillMerged(t *testing.T, db *DB, repo string, n int, t0 time.Time) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `INSERT INTO merged_pull_files (repo_key, pull, merged_at, files)
+		SELECT $1, k, $2::timestamptz + k * interval '1 minute', ARRAY['f'] FROM generate_series(1, $3::int) k`, repo, t0, n); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -2,7 +2,6 @@ package levels
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -91,7 +90,7 @@ func kindsBelowLock(lockedBy string, was, now []reviewkinds.Kind) error {
 	for i, k := range now {
 		j := -1
 		for x, w := range was {
-			if !used[x] && reflect.DeepEqual(w, k) {
+			if !used[x] && reviewkinds.Same(w, k) {
 				j = x
 				break
 			}
@@ -135,7 +134,7 @@ func kindsLines(c *change, d Def, b, a Resolved) {
 		switch {
 		case !ok:
 			added = append(added, k.Name)
-		case !reflect.DeepEqual(w, k) && len(reviewkinds.Looser([]reviewkinds.Kind{w}, []reviewkinds.Kind{k})) == 0:
+		case !reviewkinds.Same(w, k) && len(reviewkinds.Looser([]reviewkinds.Kind{w}, []reviewkinds.Kind{k})) == 0:
 			changed = append(changed, k.Name)
 		}
 	}

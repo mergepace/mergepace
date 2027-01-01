@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/builderkinds"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -27,4 +29,17 @@ func (l launcherDB) ClaimKinds(ctx context.Context, repo, lease string) (kinds [
 		return err
 	})
 	return kinds, ok, err
+}
+
+// launcherDB counts each kind's tasks sent back, before and since it was on
+// for builders (store.DB.BuilderKindResults, #1737), for the Builders panel
+// (#1252). Without a database it answers nothing, not an error.
+var _ web.BuilderKindResultsReader = launcherDB{}
+
+func (l launcherDB) BuilderKindResults(ctx context.Context, repo string, kinds []stats.BuilderKind, now time.Time) (map[string]stats.BuilderKindResult, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, nil
+	}
+	return db.BuilderKindResults(ctx, repo, kinds, now)
 }
