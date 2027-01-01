@@ -343,10 +343,7 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 			Type   string `json:"type"`
 			PageID string `json:"page_id"`
 		} `json:"parent"`
-		Properties map[string]struct {
-			Type  string       `json:"type"`
-			Title []notionText `json:"title"`
-		} `json:"properties"`
+		Properties notionProps `json:"properties"`
 	}
 	if err := r.get("/v1/pages/"+id, "", &page); err != nil {
 		return Doc{}, err
@@ -362,13 +359,7 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 	if page.Archived {
 		return Doc{}, errors.New("That Notion page is in the trash. Restore it, or use another page.")
 	}
-	title := ""
-	for _, p := range page.Properties {
-		if p.Type == "title" {
-			title = notionPlain(p.Title)
-			break
-		}
-	}
+	title := page.Properties.title()
 	var out strings.Builder
 	if err := r.blocks(id, "", 0, &out); err != nil {
 		return Doc{}, err
@@ -382,6 +373,22 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 		version = VersionOf(text)
 	}
 	return Doc{Title: title, Text: text, Version: version}, nil
+}
+
+// notionProps are a page's properties, of which its title is one.
+type notionProps map[string]struct {
+	Type  string       `json:"type"`
+	Title []notionText `json:"title"`
+}
+
+// title is the page's title as plain text; "" when it has none.
+func (p notionProps) title() string {
+	for _, v := range p {
+		if v.Type == "title" {
+			return notionPlain(v.Title)
+		}
+	}
+	return ""
 }
 
 // children lists the IDs of the child pages of page id, at most

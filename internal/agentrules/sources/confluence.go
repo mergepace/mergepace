@@ -140,7 +140,7 @@ func confluenceSite(options map[string]string) string {
 	return "https://" + strings.ToLower(base.Hostname())
 }
 
-var confluencePathRe = regexp.MustCompile(`/rest/api/(?:content/\d+(?:/child/page)?|space/[^/]+)$`)
+var confluencePathRe = regexp.MustCompile(`/rest/api/(?:content/\d+(?:/child/page)?|content/search|space/[^/]+)$`)
 
 // confluenceReaches places a call: a read of one page, its children or a
 // space, in the space the call says (confluenceSpaceHeader). Anything else
@@ -155,6 +155,10 @@ func confluenceReaches(r integration.Request) (integration.Reach, bool) {
 	}
 	space := strings.TrimSpace(r.Header.Get(confluenceSpaceHeader))
 	if space == "" {
+		return integration.Reach{}, false
+	}
+	// A search (a person picking pages) must be one inside that space.
+	if strings.HasSuffix(u.Path, "/rest/api/content/search") && !strings.HasPrefix(u.Query().Get("cql"), confluenceCQLSpace(space)) {
 		return integration.Reach{}, false
 	}
 	return integration.Reach{Key: ConfluenceScopeSpaces, Entry: space}, true
@@ -288,15 +292,7 @@ func (c *Confluence) Read(ctx context.Context, address string) (Doc, error) {
 	if conn.Secrets[ConfluenceSecretToken] == "" {
 		return Doc{}, errors.New("The connection has no token. Add one to the Confluence connection.")
 	}
-	hdr := http.Header{}
-	hdr.Set("Accept", "application/json")
-	hdr.Set(confluenceSpaceHeader, t.space)
-	tok := conn.Secrets[ConfluenceSecretToken]
-	if email := conn.Options[ConfluenceOptionEmail]; email != "" {
-		hdr.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(email+":"+tok)))
-	} else {
-		hdr.Set("Authorization", "Bearer "+tok)
-	}
+	hdr := confluenceHeader(conn, t.space)
 	api := base.String() + "/rest/api/content/" + t.id
 	const expand = "expand=body.export_view,version,space"
 	var page cfPage
@@ -462,6 +458,21 @@ func (c *Confluence) get(ctx context.Context, u string, hdr http.Header, t targe
 	return nil
 }
 
+// confluenceHeader is the header of one call of conn into space: the
+// token, and the space the scope check places the call in.
+func confluenceHeader(conn integration.Connection, space string) http.Header {
+	hdr := http.Header{}
+	hdr.Set("Accept", "application/json")
+	hdr.Set(confluenceSpaceHeader, space)
+	tok := conn.Secrets[ConfluenceSecretToken]
+	if email := conn.Options[ConfluenceOptionEmail]; email != "" {
+		hdr.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(email+":"+tok)))
+	} else {
+		hdr.Set("Authorization", "Bearer "+tok)
+	}
+	return hdr
+}
+
 func containsFold(list []string, v string) bool {
 	for _, x := range list {
 		if strings.EqualFold(x, v) {
@@ -480,8 +491,7 @@ func (c *Confluence) Test(ctx context.Context, conn integration.Connection) (str
 	if err != nil {
 		return "", errors.New("The connection has no usable Confluence address. " + err.Error())
 	}
-	tok := conn.Secrets[ConfluenceSecretToken]
-	if tok == "" {
+	if conn.Secrets[ConfluenceSecretToken] == "" {
 		return "", errors.New("The connection has no token. Add one to the Confluence connection.")
 	}
 	spaces := EntryLines(conn.Scope[ConfluenceScopeSpaces])
@@ -492,16 +502,8 @@ func (c *Confluence) Test(ctx context.Context, conn integration.Connection) (str
 		spaces = spaces[:10]
 	}
 	for _, s := range spaces {
-		hdr := http.Header{}
-		hdr.Set("Accept", "application/json")
-		hdr.Set(confluenceSpaceHeader, s)
-		if email := conn.Options[ConfluenceOptionEmail]; email != "" {
-			hdr.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(email+":"+tok)))
-		} else {
-			hdr.Set("Authorization", "Bearer "+tok)
-		}
 		var out struct{}
-		if err := c.get(ctx, base.String()+"/rest/api/space/"+url.PathEscape(s), hdr, target{space: s}, &out); err != nil {
+		if err := c.get(ctx, base.String()+"/rest/api/space/"+url.PathEscape(s), confluenceHeader(conn, s), target{space: s}, &out); err != nil {
 			return "", err
 		}
 	}
