@@ -15,7 +15,9 @@ package web
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -28,6 +30,8 @@ import (
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // docWiden is the step for one document: the entry, the workspace whose
@@ -157,10 +161,9 @@ func (d *docWiden) looserLines(lines []string) []string {
 	return append(lines, d.Looser())
 }
 
-// say is the step's question: what the source may read, and its button "Let
-// it read this document".
+// say is the step's question: what Mergepace may read then, and its button.
 func (d *docWiden) say() looser.Question {
-	return looser.Question{Says: d.Title + " will let agents read this document too.", Do: docconnect.WidenLabel, Keep: looser.Unnamed.Keep}
+	return looser.Question{Says: d.Says(), Do: d.Do(), Keep: looser.Unnamed.Keep}
 }
 
 // ask makes q, a save's "Looser:" question, the step's (nothing without one).
@@ -280,6 +283,330 @@ func levelWiden(ctx context.Context, s *Server, r *http.Request, c *levelCall, d
 		return http.StatusServiceUnavailable, why + " The document was added, but nothing reads it: remove it, then try again."
 	}
 	return code, why
+}
+
+// docsComing is whether the source spec can't be connected yet: it signs in
+// with a button, and this server has no app of it. A key still works, at the
+// form's own address and through the API, for whoever runs the server.
+func docsComing(s *Server, spec integration.Spec, connected bool) bool {
+	_, ready := s.DocSignIns.App(spec.Name)
+	return spec.SignIn != nil && !ready && !connected
+}
+
+func docsComingLine(spec integration.Spec) string {
+	return spec.Title + " can't be connected on this server yet."
+}
+
+// pickerApps are the apps the picker offers, without those that can't be
+// connected yet.
+func pickerApps(s *Server, connected func(sources.DocSource) bool) []knowledge.App {
+	return slices.DeleteFunc(knowledge.Apps(connected), func(a knowledge.App) bool {
+		src, ok := sources.Default.Lookup(a.Name)
+		return ok && docsComing(s, src.Spec(), a.Connected)
+	})
+}
+
+// docsLookAct asks what the key in a source's form can see, as it is filled
+// in; it saves nothing.
+const docsLookAct = "docs-look"
+
+// docsTyped is what the form of spec holds.
+func docsTyped(r *http.Request, spec integration.Spec) docconnect.Form {
+	_ = r.ParseForm()
+	all := func(field string) string { return strings.Join(r.PostForm[field], "\n") } // a list can be boxes to tick
+	return docconnect.Form{Options: docconnect.FormValues(all, "option", spec.Options), Scope: docconnect.FormValues(all, "scope", spec.Scope),
+		Secrets: docconnect.FormValues(all, "secret", secretOptions(spec))}
+}
+
+// tryDocs tries a source's form as the integrations API runs a test: for an
+// admin, its calls checked and logged, nothing saved. With same, the account
+// of the connection of that name is taken over (takeAccount).
+func tryDocs(s *Server, same string) func(http.ResponseWriter, *http.Request, integrationCall) {
+	return func(w http.ResponseWriter, r *http.Request, c integrationCall) {
+		var form docconnect.Form
+		if !readBody(w, r, &form) {
+			return
+		}
+		k, kept, found, ok := keptForTry(s, w, r, c, form.Secrets)
+		if !ok {
+			return
+		}
+		if same != "" {
+			if form.Options, form.Secrets, _, ok = takeAccount(s, w, r, c, same, form.Options, found); !ok {
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), integrationTestWait)
+		defer cancel()
+		out := docconnect.Try(ctx, c.conn, *k, form, kept)
+		out.Message = hideSecrets(hideSecrets(out.Message, form.Secrets), kept.Secrets)
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// docsLook answers what a source's form can find: the places its key can
+// see, to tick. Nothing is saved.
+func docsLook(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, slug string, spec integration.Spec, conn store.Connection, found bool) {
+	form := docsTyped(r, spec)
+	form.Look = true
+	ans := callWorkspaceIntegration(s, r, slug, spec.Name, "POST /try", form, access.Connect, tryDocs(s, strings.TrimSpace(r.PostFormValue(docsAccount))))
+	var look struct {
+		Text  string
+		Bad   bool
+		Place *fieldView
+	}
+	look.Text = cmp.Or(ans.Error, ans.Message)
+	look.Bad = look.Text != ""
+	if fields := s.integrationFields(spec, &store.Connection{Options: form.Options, Scope: form.Scope}); len(fields.Scope) > 0 && !look.Bad {
+		place := fields.Scope[0]
+		if place.Ticks = docconnect.Ticks(ans.Seen, place.Value); place.Ticks != nil {
+			place.Box, place.Swap, look.Place = fields.ID+"-place", true, &place
+		} else if len(ans.Seen) > 0 {
+			look.Text = "This key sees more than can be listed here, so name what agents may read."
+		}
+	}
+	if !s.renderHX(w, r, "levels", "docs-look", look) {
+		http.Redirect(w, r, docsSettingsLink(orgPageOf(slug, ""))+"&connect="+spec.Name, http.StatusSeeOther)
+	}
+}
+
+// docsSave is Connect or Save on a source's form, through the workspace's
+// integrations API, which checks who may. What it would read is tried first
+// and saved only when that works, so a wrong key or name never takes the
+// place of a connection that does.
+func docsSave(s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, spec integration.Spec, conn store.Connection, found bool) (int, *docsPosted) {
+	name, form := spec.Name, docsTyped(r, spec)
+	p := &docsPosted{name: name, options: form.Options, scop: form.Scope, account: strings.TrimSpace(r.PostFormValue(docsAccount))}
+	var kept []string
+	if found {
+		kept = conn.MayServe
+	}
+	p.repos = docconnect.Picked(r.PostForm["repo"], r.PostFormValue("all") == "1", docsRepoChoices(s, r, c.target.Owner, kept))
+	fail := func(ans integrationAnswer, saved string) (int, *docsPosted) {
+		p.failed = saved + cmp.Or(ans.Error, ans.Message)
+		if ans.Code < 300 {
+			ans.Code = http.StatusUnprocessableEntity
+		}
+		return ans.Code, p
+	}
+	body := map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}
+	if p.account != "" {
+		// The account is taken over on the server: what was typed of it
+		// (a browser that shows the hidden fields) is dropped.
+		p.options, form.Options, form.Secrets = nil, nil, nil
+		body = map[string]any{"scope": p.scop, "may_serve": p.repos, docsAccount: p.account}
+	}
+	read := ""
+	if p.account != "" || !found || !docconnect.SameReach(conn, form) {
+		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, "POST /try", form, access.Connect, tryDocs(s, p.account))
+		if ans.Code >= 300 || ans.OK == nil || !*ans.OK {
+			return fail(ans, "Nothing was saved. ")
+		}
+		read = " " + ans.Message
+	}
+	if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, body, access.Connect, s.putIntegration); ans.Code >= 300 {
+		return fail(ans, "Nothing was saved. ")
+	}
+	if len(form.Secrets) > 0 {
+		if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut+" /secret", map[string]any{"secrets": form.Secrets}, access.Connect, s.putIntegrationSecret); ans.Code >= 300 {
+			return fail(ans, "The settings are saved, but the secret isn't. ")
+		}
+	}
+	done := "Saved " + spec.Title + " for " + mo.org.Name + "." + read
+	if len(p.repos) == 0 {
+		done += " No repository may use it yet: tick the ones whose agents should read it."
+	}
+	return http.StatusOK, &docsPosted{name: name, done: done + docsStopped(r.Context(), s, name, withoutFold(kept, p.repos))}
+}
+
+// docsStopped says how many documents stop being read in the repositories
+// taken off the connection to name; "" when none.
+func docsStopped(ctx context.Context, s *Server, name string, repos []string) string {
+	db := s.referenceStore()
+	if db == nil {
+		return ""
+	}
+	out := ""
+	for _, repo := range repos {
+		refs, err := db.References(ctx, store.RefLevelRepository, repo)
+		if n := docconnect.ReadThrough(name, refs); err == nil && n > 0 {
+			out += " " + plural(n, "document in "+repo+" stops", "documents in "+repo+" stop") + " being read."
+		}
+	}
+	return out
+}
+
+// docsAnswer answers a press of Documents' form in place: what went wrong
+// beside its button, so the form keeps all that was typed, the key too; or
+// Documents as it is now. false when the browser asked for the whole page.
+func docsAnswer(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, res *orgResult) bool {
+	if !isHX(r) {
+		return false
+	}
+	if res.docs.failed != "" && res.docs.scop != nil {
+		return s.renderHX(w, r, "levels", "docs-said", res.docs.failed)
+	}
+	w.Header().Set("HX-Retarget", "#documents")
+	w.Header().Set("HX-Reswap", "outerHTML")
+	v := &levelPage{Linked: &linkedView{Docs: workspaceDocs(r.Context(), s, r, c, mo, s.orgPageRole(r.Context(), r, c, mo, false), sp.base()+"/"+workspaceTabPath(orgTabLinked), res)}}
+	return s.renderHX(w, r, "levels", "workspace-docs", v)
+}
+
+// connecting is the app a document being added is in, when the workspace has
+// to connect it, or let it serve the repository, first.
+type connecting struct {
+	docconnect.Opening
+	known         bool // what the address needs is known: Opening is filled in
+	spec          integration.Spec
+	slug, levelID string
+}
+
+// connectNeeded is the app ref is in, when no connection serves repo: ok is
+// false when it can be read already, when repo isn't known to be private, and
+// when its workspace can't be told (the read then says what is wrong). Read
+// from what is saved.
+func connectNeeded(ctx context.Context, s *Server, repo string, ref agentrules.Reference) (c connecting, ok bool) {
+	src, found := sources.Default.Lookup(strings.TrimSpace(ref.Source))
+	through, isApp := sources.ThroughOf(src)
+	db := s.connectionStore()
+	if !found || !isApp || db == nil || src.Check(ref.Address) != nil || repoOffered(ctx, s, repo)(src) {
+		return c, false
+	}
+	if private, kept := s.knownPrivate(repo); !kept || !private {
+		return c, false
+	}
+	c.spec = src.Spec()
+	if c.levelID, c.slug = repoWorkspace(ctx, s, repo); c.slug == "" || c.levelID == "" {
+		return c, false
+	}
+	rows, err := db.LevelConnections(ctx, docconnect.Level, c.levelID)
+	if err != nil {
+		return c, false
+	}
+	saved := map[string]*store.Connection{}
+	for i := range rows {
+		saved[rows[i].Integration] = &rows[i]
+	}
+	specs := docsSources(s)
+	if !slices.ContainsFunc(specs, func(x integration.Spec) bool { return x.Name == c.spec.Name }) {
+		return c, false
+	}
+	c.Opening, c.known = docconnect.OpeningFor(through, ref.Address, specs, saved)
+	return c, true
+}
+
+// mayConnect is whether the person may, and what the integrations API says
+// when they may not.
+func (c connecting) mayConnect(s *Server, r *http.Request) (bool, string) {
+	d := docWiden{levelID: c.levelID}
+	check := func(w http.ResponseWriter, _ *http.Request, _ integrationCall) {
+		writeJSON(w, http.StatusOK, map[string]bool{"may": true})
+	}
+	if c.Conn != nil {
+		check = mayWidenConnection
+	}
+	ans := callWorkspaceIntegration(s, r, c.slug, c.spec.Name, http.MethodGet, nil, access.Connect, d.onlyAt(check))
+	return ans.Code < 300, ans.Error
+}
+
+// connectPanel is what "Paste an address" asks for the address in posted, when
+// its app has to be connected first; nil otherwise.
+func connectPanel(ctx context.Context, s *Server, r *http.Request, repo string, posted url.Values, p *ui.Panel) *knowledge.ConnectApp {
+	ref := knowledge.PostedDoc(posted, repo, false)
+	if ref.Address == "" || ref.IsSkill() {
+		return nil
+	}
+	c, ok := connectNeeded(ctx, s, repo, ref)
+	if !ok {
+		return nil
+	}
+	a := &knowledge.ConnectApp{Name: c.spec.Name, Title: c.spec.Title}
+	if docsComing(s, c.spec, false) {
+		a.Says, a.Else = "This page is in "+c.spec.Title+", which agents can't read yet.", docsComingLine(c.spec)
+		return a
+	}
+	if may, _ := c.mayConnect(s, r); !may {
+		a.Says = "This page is in " + c.spec.Title + ", and agents in " + repo + " can't read it yet."
+		a.Else = "Ask an admin of the workspace to connect " + c.spec.Title + ". Then paste the link again."
+		return a
+	}
+	if !c.known {
+		a.Says = "This page is in " + c.spec.Title + ". Connect " + c.spec.Title + " on the workspace's page, for " + repo + ", then paste the link again."
+		a.Form = &uiAction{Label: "Connect " + c.spec.Title, Href: docsSettingsLink(orgPageOf(c.slug, "")) + "&connect=" + c.spec.Name, Primary: true}
+		return a
+	}
+	a.Says, a.May, a.Lets = c.Says(repo), true, c.Conn != nil
+	if c.Conn == nil && c.Same == nil {
+		asked := c.spec
+		asked.Options, asked.Scope = c.Ask, nil
+		fields := s.integrationFields(asked, &store.Connection{Options: docconnect.FormValues(posted.Get, "option", c.Ask)})
+		a.Fields = drawn(s, p, tabKnowledge, "connect-app", fields)
+	}
+	return a
+}
+
+// connectFirst connects the app of ref, a document being added, when it has
+// to be: with the key typed in the same form, tried before anything is saved.
+// connected says so, for what is said next. ok is false when it answered: the
+// form again, asking for the key, or why nothing was saved.
+func connectFirst(s *Server, w http.ResponseWriter, r *http.Request, repo string, ref agentrules.Reference) (connected string, ok bool) {
+	c, needed := connectNeeded(r.Context(), s, repo, ref)
+	if !needed {
+		return "", true
+	}
+	if !c.known || r.PostFormValue(knowledge.ConnectField) != c.spec.Name {
+		s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Again = true })
+		return "", false
+	}
+	saved := "Nothing was saved. "
+	fail := func(ans integrationAnswer) (string, bool) {
+		why := saved + cmp.Or(ans.Error, ans.Message)
+		if isHX(r) { // only what went wrong is drawn, so the key typed stays
+			w.Header().Set("HX-Retarget", "#connect-said")
+			w.Header().Set("HX-Reswap", "innerHTML")
+			s.renderHX(w, r, tabKnowledge, "connect-said", why)
+			return "", false
+		}
+		s.agentRulesShow(w, r, repo, http.StatusUnprocessableEntity, func(v *agentRulesView) { v.Problem = why })
+		return "", false
+	}
+	form := docconnect.Form{Options: maps.Clone(c.Options), Scope: c.Scope}
+	same, serve := "", []string{repo}
+	switch {
+	case c.Conn != nil:
+		serve = append(slices.Clone(c.Conn.MayServe), repo)
+	case c.Same != nil:
+		same = c.Same.Name
+	default:
+		typed := docsTyped(r, c.spec)
+		form.Secrets = typed.Secrets
+		for _, o := range c.Ask {
+			form.Options[o.Key] = typed.Options[o.Key]
+		}
+	}
+	at := docWiden{levelID: c.levelID}
+	call := func(what string, body any, h func(http.ResponseWriter, *http.Request, integrationCall)) integrationAnswer {
+		return callWorkspaceIntegration(s, r, c.slug, c.spec.Name, what, body, access.Connect, at.onlyAt(h))
+	}
+	ans := call("POST /try", form, tryDocs(s, same))
+	if ans.Code >= 300 || ans.OK == nil || !*ans.OK {
+		return fail(ans)
+	}
+	body := map[string]any{"options": form.Options, "scope": form.Scope, "may_serve": serve}
+	if same != "" {
+		body = map[string]any{"scope": form.Scope, "may_serve": serve, docsAccount: same}
+	}
+	if ans = call(http.MethodPut, body, s.putIntegration); ans.Code >= 300 {
+		return fail(ans)
+	}
+	if len(form.Secrets) > 0 {
+		saved = "The settings are saved, but the key isn't. "
+		if ans = call(http.MethodPut+" /secret", map[string]any{"secrets": form.Secrets}, s.putIntegrationSecret); ans.Code >= 300 {
+			return fail(ans)
+		}
+	}
+	s.Log.Info("settings change", "workspace", c.slug, "by", s.user(r), "change", "connected "+c.spec.Name+" for "+repo)
+	return c.spec.Title + " is connected for " + repo + ". ", true
 }
 
 // docsUnreadAct is the press of Remove beside one entry a connection may

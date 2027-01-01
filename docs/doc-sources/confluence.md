@@ -13,8 +13,16 @@ An admin of the workspace connects it on the workspace's **Knowledge** page:
    repository there is no tab. Open `/w/your-workspace/defaults` on your
    Mergepace address, with your workspace's name from its page's address.)
 2. Under **Documents**, press **Connect** on Confluence.
-3. Fill in the address, the account email, the spaces and the token, tick
-   the repositories that may use it (or **Select all**), and press **Save**.
+3. Fill in the address, the account email and the token (the form links to
+   Atlassian's page that makes one: press **Create API token**, not the one
+   with scopes). Mergepace then lists the spaces that account can see: tick
+   those agents may read. Tick the repositories that may use it (or **Select
+   all**), and press **Connect**.
+
+Mergepace reads the spaces before it saves anything and says what it read.
+When it can't, nothing is saved, what you typed stays, and it says what to
+change. Taking a space or a repository off always works, also while Confluence
+is down. Or start from a page: [paste its link](pick-pages.md#paste-a-link-to-an-app-that-isnt-connected).
 
 Then Confluence shows in the list of documents in the workspace's house rules
 (**Knowledge › House rules for everyone**), and in each repository it may serve
@@ -25,7 +33,8 @@ workspace"): an admin gets a link to **Documents**, anyone else is asked to
 ask an admin of the workspace.
 
 To change the spaces or the repositories, press **Change**; leave the token
-empty to keep it. **Disconnect** says first how many documents in house rules stop being read. Only someone who may change the workspace's settings can
+empty to keep it. When a repository is taken off, it says how many of its
+documents stop being read. **Disconnect** says first how many documents in house rules stop being read. Only someone who may change the workspace's settings can
 connect it, give it more spaces or more repositories, or disconnect it.
 
 The same is possible through the API: someone who may change the

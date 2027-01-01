@@ -3,7 +3,6 @@ package trackers
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/integration"
@@ -22,9 +21,6 @@ type Typed struct {
 	Look bool `json:"look"`
 }
 
-// Saved is what is saved of the same connection: nothing for a new one.
-type Saved struct{ Options, Secrets map[string]string }
-
 // Tried is what trying a form came to.
 type Tried struct {
 	OK bool `json:"ok"`
@@ -36,12 +32,12 @@ type Tried struct {
 }
 
 // Try tries the form without saving anything.
-func Try(ctx context.Context, t connected.Tracker, form Typed, was Saved) Tried {
+func Try(ctx context.Context, t connected.Tracker, form Typed, was integration.Kept) Tried {
 	spec := t.Spec()
 	if form.Look && !hasKeys(spec, form, was) {
 		return Tried{} // nothing to look with yet
 	}
-	keys, problem := secretsFor(spec, form, was)
+	keys, problem := spec.SecretsFor(form.Options, form.Secrets, was)
 	if problem != "" {
 		return Tried{Message: problem}
 	}
@@ -76,39 +72,13 @@ func Try(ctx context.Context, t connected.Tracker, form Typed, was Saved) Tried 
 }
 
 // hasKeys says whether every secret is typed or saved.
-func hasKeys(spec integration.Spec, form Typed, was Saved) bool {
+func hasKeys(spec integration.Spec, form Typed, was integration.Kept) bool {
 	for _, s := range spec.Secrets {
 		if cmp.Or(form.Secrets[s.Key], was.Secrets[s.Key]) == "" {
 			return false
 		}
 	}
 	return true
-}
-
-// secretsFor are the secrets to try form with, or what to paste: a saved
-// secret is never sent to another address than the one it was given for.
-func secretsFor(spec integration.Spec, form Typed, was Saved) (map[string]string, string) {
-	moved := ""
-	for _, o := range spec.Options {
-		now := cmp.Or(strings.TrimSpace(form.Options[o.Key]), o.Default)
-		if o.Kind == integration.OptionURL && !strings.EqualFold(strings.TrimRight(now, "/"), strings.TrimRight(was.Options[o.Key], "/")) {
-			moved = o.Label
-		}
-	}
-	out := map[string]string{}
-	for _, s := range spec.Secrets {
-		switch typed, saved := form.Secrets[s.Key], was.Secrets[s.Key]; {
-		case typed != "":
-			out[s.Key] = typed
-		case saved == "":
-			return nil, "Paste the " + lowerFirst(s.Label) + "."
-		case moved != "":
-			return nil, fmt.Sprintf("The %s changed, so paste the %s too: a saved one is never sent to a new address.", lowerFirst(moved), lowerFirst(s.Label))
-		default:
-			out[s.Key] = saved
-		}
-	}
-	return out, ""
 }
 
 func optionLabel(spec integration.Spec, key string) string {

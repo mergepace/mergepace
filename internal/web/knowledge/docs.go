@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"cmp"
+	"html/template"
 	"net/url"
 	"path"
 	"slices"
@@ -48,6 +49,9 @@ type Doc struct {
 	Problem, Moved string
 	// Empty: it was read, and there is no text in it.
 	Empty bool
+	// NotSent is the app it is in when no connection serves this repository,
+	// so agents don't get it; "" otherwise.
+	NotSent string
 	// Pin is the version agents get, short ("4f2a91c"), "" while none is
 	// read; Often says how big it is and how often it was sent in the last
 	// 30 days ("About 2,300 tokens. Sent with 12 tasks in the last 30
@@ -78,6 +82,8 @@ func (d Doc) Must() (must bool, from string) { return d.Ref.MustRead || d.MustFr
 
 func (d Doc) value() string {
 	switch must, _ := d.Must(); {
+	case d.NotSent != "":
+		return "Not sent"
 	case d.Problem != "":
 		return "Can't be read"
 	case d.Empty:
@@ -92,6 +98,24 @@ func (d Doc) value() string {
 
 // NoText is what an empty document says on its row and its panel.
 const NoText = "Mergepace found no text in it, so agents get only its title. Check its address, or remove it."
+
+// Named is r with the title the document has itself, unless a person gave it
+// one: read is "" for a document with no title of its own.
+func Named(r agentrules.Reference, read string) agentrules.Reference {
+	if t := shortTitle(read); t != "" && !r.IsSkill() && r.Source != "git" && (r.Title == "" || r.Title == DocTitle(r.Address)) {
+		r.Title = t
+	}
+	return r
+}
+
+// shortTitle is a title on one line, as long as a reference's may be.
+func shortTitle(t string) string { return wording.AtWord(t, agentrules.MaxTitleChars) }
+
+// NotSent is what a document of app, which has no connection that serves the
+// repository, says.
+func NotSent(app string) string {
+	return "Agents don't get it: " + app + " isn't connected for this repository."
+}
 
 // DocTitle is the title of a document nobody named: the last part of its
 // address.
@@ -175,7 +199,9 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 			row.Line = "From " + x.From + ". " + x.Place
 		}
 		row.Line = join(row.Line, x.Sent)
-		if x.Problem != "" {
+		if x.NotSent != "" {
+			row.Tone, row.Line = ui.ToneWarn, join(row.Line, NotSent(x.NotSent))
+		} else if x.Problem != "" {
 			row.Tone, row.Details = ui.ToneWarn, []string{x.Problem}
 		} else if x.Empty {
 			row.Tone, row.Details = ui.ToneWarn, []string{NoText}
@@ -197,9 +223,48 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 	}
 }
 
+// ConnectField is the app a form of "Paste an address" connects first.
+const ConnectField = "connect"
+
+// ConnectApp is an app that has to be connected, or let, before a document of
+// it can be added: what the panel says, the fields its key is typed in, and
+// whether the person may (May; Else is what anyone else does).
+type ConnectApp struct {
+	Name, Title, Says string
+	Fields            template.HTML
+	// Lets: it is connected, and only has to be let for this repository.
+	Lets, May bool
+	Else      string
+	// Form is the workspace's own form, for what this panel can't ask.
+	Form *ui.Action
+}
+
 // Address is the form that adds a document by its address: a page, a file or
-// a skill the picker can't list.
+// a skill the picker can't list. The address comes first, as it says the rest:
+// a page of an app that isn't connected asks for the app's key, and nothing
+// else.
 func (d Desk) Address(p *ui.Panel, from []Source) {
+	address := ui.PanelField{Name: AddressField, Label: "Its address", Value: d.was(AddressField, ""), Placeholder: "https://docs.example.com/handbook",
+		Hint: "In a repository: acme/handbook:docs/rules.md, one you can read yourself.", Wrong: p.Problem != "", First: true}
+	if c := d.Connect; c != nil {
+		address.Hint, address.Wrong = "", false
+		p.Fields, p.About, p.Cost = []ui.PanelField{address}, c.Says, ""
+		switch {
+		case c.Form != nil:
+			p.Main = c.Form
+		case !c.May:
+			p.Note = c.Else
+		default:
+			label := "Connect " + c.Title + " and add it"
+			if c.Lets {
+				label = "Let it use " + c.Title + " and add it"
+			}
+			p.Inside = c.Fields
+			p.Groups = []ui.Choices{mustRead(MustField, d.was(MustField, "off") == "on")}
+			p.Save = &ui.Action{Label: label, Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Told, WhereField, WhereApp, AppField, c.Name, ConnectField, c.Name)}
+		}
+		return
+	}
 	where := ui.Choices{Name: WhereField, Label: "What is it?", Items: []ui.Choice{{Value: WhereAny, Title: "A page or a file", Line: "Mergepace sees which from its address."}}}
 	var apps []Source
 	for _, s := range from {
@@ -232,9 +297,7 @@ func (d Desk) Address(p *ui.Panel, from []Source) {
 	}
 	must := d.was(MustField, "off")
 	p.Groups = []ui.Choices{where, mustRead(MustField, must == "on")}
-	p.Fields = append(p.Fields, ui.PanelField{Name: AddressField, Label: "Its address", Value: d.was(AddressField, ""), Placeholder: "https://docs.example.com/handbook",
-		Hint: "In a repository: acme/handbook:docs/rules.md, one you can read yourself.", Wrong: p.Problem != ""},
-		ui.PanelField{Name: WhenField, Label: "For a skill: when do agents use it?", Value: d.was(WhenField, ""), Placeholder: "Before fixing any failing test"})
+	p.Fields = append(p.Fields, address, ui.PanelField{Name: WhenField, Label: "For a skill: when do agents use it?", Value: d.was(WhenField, ""), Placeholder: "Before fixing any failing test"})
 	d.Scope.Ask(p, ScopeDoc, d.was(ScopeField, ""))
 	p.Save = &ui.Action{Label: "Add it", Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Told)}
 }

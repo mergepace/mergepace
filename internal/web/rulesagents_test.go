@@ -435,14 +435,14 @@ func TestAgentRulesShowLastGoodRead(t *testing.T) {
 		LastRead: failed}}}}
 	app.Launch.Store = fake
 	_, sec := agentRulesGet(t, c, srv.URL, "")
-	if want := `Pinned version v1, last read <time datetime="2026-11-20T06:00:00Z">`; !strings.Contains(sec, want) {
+	if want := `Read <time datetime="2026-11-20T06:00:00Z">`; !strings.Contains(sec, want) {
 		t.Errorf("section lacks %q:\n%s", want, sec)
 	}
 	if strings.Contains(sec, "2026-11-27") {
 		t.Errorf("the failed read shows as the last read:\n%s", sec)
 	}
 	fake.repo[0].LastGood = time.Time{}
-	if _, sec = agentRulesGet(t, c, srv.URL, ""); !strings.Contains(sec, "Pinned version v1.") || strings.Contains(sec, "last read") {
+	if _, sec = agentRulesGet(t, c, srv.URL, ""); !strings.Contains(sec, "Version v1.") || strings.Contains(sec, "Read <time") {
 		t.Errorf("day not known: section says more than it knows:\n%s", sec)
 	}
 }

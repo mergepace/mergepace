@@ -2,28 +2,34 @@
 
 Give your agents a Notion page to read, such as a product plan. Add it under
 **Knowledge › Documents and skills**. Mergepace reads only the pages you name; it
-never searches your Notion account, not even to list titles.
+searches Notion only to show an admin who connects it the pages its key can
+see.
 
 ## What to connect
 
-1. In Notion, make an **internal integration** (notion.so/profile/integrations).
-   Give it only **Read content**. It needs no comment, user or write access.
-2. Share each page you want agents to read with that integration (the page's
-   **...** menu, then **Connections**). Sharing a page shares its child pages.
-3. A workspace admin connects Notion once for the workspace: open the
+1. Open [Notion's connections page](https://www.notion.so/profile/integrations)
+   and press **New connection**. Allow only **Read content**: it needs no
+   comment, user or write access. Choose the pages it may see (or add it to a
+   page later, in the page's **...** menu, then **Connections**); a page's child
+   pages come with it.
+2. A workspace admin connects Notion once for the workspace: open the
    workspace's **Knowledge** page and, under **Documents**, press **Connect** on
-   Notion. Then paste the integration's token, list the pages it may read, one
-   address per line, and choose the private repositories it may serve.
+   Notion. Paste the key: Mergepace lists the pages it can see. Tick those
+   agents may read, and the private repositories it may serve. Or [paste a
+   page's link](pick-pages.md#paste-a-link-to-an-app-that-isnt-connected) in a
+   repository, and paste the key there.
+3. Press **Connect**. Mergepace reads the pages first and says which it read;
+   when it can't read one, nothing is saved and it says what to change.
 4. Add a page under **Knowledge › Documents and skills**: pick it by its title
    (below), or paste its address.
 
-The token is kept sealed and is never shown again, logged or put in an error.
+The key is kept sealed and is never shown again, logged or put in an error.
 A connection that lists no pages reads nothing.
 
 ## Pick pages
 
 Pages can be picked by their titles instead of pasting links: see
-[Pick pages](pick-pages.md). Mergepace lists the titles of the connection's own pages (at most 20, one read each): only those may be read, so Notion's search isn't used.
+[Pick pages](pick-pages.md). Mergepace lists the titles of the connection's own pages (at most 20, one read each): only those may be read, so Notion's search isn't used here.
 
 ## Address
 
@@ -56,7 +62,7 @@ text says how many were left out.
 
 ## Who may read it
 
-Notion's integration token has no idea who is asking, so the list of pages on
+Notion's key has no idea who is asking, so the list of pages on
 the connection is the limit on what a reference can name. Its pages are
 private: they are never sent to a public repository. Mergepace checks the
 list again every time it sends a page, saved text included: a page taken off

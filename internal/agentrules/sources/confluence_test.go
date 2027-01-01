@@ -284,7 +284,7 @@ func TestConfluenceTest(t *testing.T) {
 	c, f := cfSetup(t, "", s)
 	conn, _ := cfConn(f, "")(context.Background())
 	msg, err := c.Test(context.Background(), conn)
-	if err != nil || msg != "Read 2 of the connection's spaces." {
+	if err != nil || msg != "Read 2 spaces: ENG, OPS." {
 		t.Errorf("Test = %q, %v", msg, err)
 	}
 	conn.Scope = map[string]string{}

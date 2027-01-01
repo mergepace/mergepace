@@ -181,7 +181,7 @@ func TestConnectATrackerInItsPanel(t *testing.T) {
 	// Without script the page comes back with what was typed, and still says
 	// that there is a key.
 	_, page = postPage(t, st.c, st.srv.URL, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "OPS"))
-	has(t, trackerRow(t, page), "<details open>", unseen, `value="OPS"`, "Paste a new one to replace it", "Set at ")
+	has(t, trackerRow(t, page), "<details open>", unseen, `value="OPS"`, "Paste a new one to replace it", "Saved by ")
 	// Trackers feed private repositories only, from the panel too.
 	settleBackground(t, st.app) // nothing the page started still reads RepoPublic
 	st.app.RepoPublic = func(context.Context, string) (bool, error) { return true, nil }

@@ -149,6 +149,9 @@ type Server struct {
 	// ReadDoc reads a repository's document now, as the reader of references
 	// does, saving nothing: before one is added (cantReadDoc). nil reads none.
 	ReadDoc func(ctx context.Context, r store.StoredReference) agentrules.Read
+	// ReadAgain reads the saved document id now and saves what it finds, as
+	// its daily read does; read is false when another read of it runs.
+	ReadAgain func(ctx context.Context, id int64) (now store.StoredReference, read bool, err error)
 	// changeLocks keeps one press of such a change per repository at a
 	// time.
 	changeLocks changeLocks
@@ -1067,7 +1070,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"removed":         nil,
 	"stopusing":       nil,
 	"team_modelkey":   nil,
-	"knowledge":       nil,
+	"knowledge":       {"templates/integration_fields.html"},
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
