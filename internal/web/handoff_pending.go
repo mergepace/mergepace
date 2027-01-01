@@ -562,7 +562,7 @@ func (s *Server) recordLeftover(d branchclean.Deleted) {
 	case branchclean.No:
 		mark = events.BranchMerged
 	}
-	s.Events.Add(events.Event{At: d.At, Repo: d.Repo, Kind: events.BranchDeleted, Agent: "Mergepace", Task: "#" + strconv.Itoa(d.Task),
+	s.Events.Add(events.Event{At: d.At, Repo: d.Repo, Kind: events.BranchDeleted, Agent: healthBy, Task: "#" + strconv.Itoa(d.Task),
 		Detail: events.BranchDeletedDetail(d.Head, mark, d.Branch)})
 }
 
