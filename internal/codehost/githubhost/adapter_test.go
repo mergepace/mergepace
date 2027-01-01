@@ -775,3 +775,26 @@ func TestAdapterTellsRefusalsFromMissingRepositories(t *testing.T) {
 		})
 	}
 }
+
+// A cut list (github.ErrListCut) still gives the pull requests it read.
+func TestOpenChangesKeepsCutList(t *testing.T) {
+	t.Parallel()
+	api := &cutAPI{&fakeAPI{full: "acme/app", head: "abc123"}}
+	a := NewAdapter(api, "gh", "", "")
+	ctx := context.Background()
+	r, err := a.Repo(ctx, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.OpenChanges(ctx, r.ID)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("OpenChanges = %d changes, %v; want 1 and no error", len(got), err)
+	}
+}
+
+type cutAPI struct{ *fakeAPI }
+
+func (c *cutAPI) OpenPulls(ctx context.Context, owner, name string) ([]github.PullRequest, error) {
+	ps, _ := c.fakeAPI.OpenPulls(ctx, owner, name)
+	return ps, github.ErrListCut
+}
