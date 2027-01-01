@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -245,6 +247,7 @@ func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.De
 			return nil, p
 		}
 	}
+	change = stampKindsOn(c, d, change, s.now())
 	var notes, looser []string
 	if change.Op == store.SetValue {
 		if err := (levels.Level{Ref: c.ref, Settings: map[levels.Setting]levels.Entry{d.Setting: {Value: change.Value}}}).Validate(); err != nil {
@@ -285,6 +288,24 @@ func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.De
 	}
 	ck.change = change
 	return ck, nil
+}
+
+// stampKindsOn sets, in a change of the kinds of work, when each kind was
+// turned on for builders (reviewkinds.StampOn, #1737): from the level's own
+// saved kinds, never from what was sent. Every save of a level's kinds, a
+// panel's or the settings API's, is checked here first, so the locks and
+// "Looser:" lines see the value that is saved.
+func stampKindsOn(c *levelCall, d levels.Def, change store.Change, at time.Time) store.Change {
+	if d.Setting != levels.Kinds || change.Op != store.SetValue {
+		return change
+	}
+	now, ok := change.Value.([]reviewkinds.Kind)
+	if !ok {
+		return change
+	}
+	was, _ := c.own.Level.Settings[levels.Kinds].Value.([]reviewkinds.Kind)
+	change.Value = reviewkinds.StampOn(was, now, at)
+	return change
 }
 
 // inForceLooserText is the "Looser:" line of a change whose value in force,

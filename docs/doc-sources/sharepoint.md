@@ -32,6 +32,11 @@ The client secret is sealed when it is saved and never shown again. A
 document on a site the connection doesn't list is refused before anything is
 sent; a connection that lists no sites reads nothing.
 
+## Pick pages
+
+Pages can be picked by their titles instead of pasting links: see
+[Pick pages](pick-pages.md). Mergepace lists the folders, Word files, pages and text files of the connection's sites: one search in each listed site (at most 10), with Microsoft's own search, which an app with read access to a site may use there.
+
 ## What Mergepace reads
 
 - Only the documents a level names, and only on the sites the connection lists.

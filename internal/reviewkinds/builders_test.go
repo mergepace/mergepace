@@ -5,7 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 )
 
 func withBuilders(k Kind, text string) Kind {
@@ -146,5 +149,71 @@ func TestBuilderOnlyKindsAreCalledByALabel(t *testing.T) {
 	bad.Builders = &Builders{}
 	if bad.Validate() == nil {
 		t.Error("a kind with neither half says nothing")
+	}
+}
+
+// When a kind was turned on for builders is Mergepace's (#1737): kept while
+// it stays on, whatever else changes; new when it is turned on again, is
+// new or was saved before the time existed; none while off; never what was
+// sent.
+func TestStampOn(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	at := t0.Add(48*time.Hour + 500*time.Millisecond)
+	on := func(name, text string, since time.Time) Kind {
+		return Kind{Name: name, Files: []string{"**/*.sql"}, Text: "Locks", Size: SizeStandard, Builders: &Builders{On: true, Text: text, OnSince: since}}
+	}
+	off := func(k Kind) Kind { k.Builders.On = false; return k }
+	forged := t0.AddDate(-1, 0, 0)
+	was := []Kind{on("Database", "Add first", t0), on("Old", "Saved before", time.Time{}), off(on("Tests", "Fail first", t0)), on("Speed", "Cap lists", t0)}
+	now := []Kind{
+		on(" database ", "Add first, remove later", forged),                          // text changed, time sent
+		on("Old", "Saved before", forged),                                            // no time saved yet
+		on("Tests", "Fail first", forged),                                            // off, then on again
+		on("Design", "Use its words", forged),                                        // new
+		off(on("Speed", "Cap lists", t0)),                                            // turned off
+		{Name: "Labels only", Labels: []string{"db"}, Text: "x", Size: SizeStandard}, // nothing for builders
+	}
+	got := StampOn(was, now, at)
+	want := []time.Time{t0, at.Truncate(time.Second), at.Truncate(time.Second), at.Truncate(time.Second), {}}
+	for i, w := range want {
+		if g := got[i].Builders.OnSince; !g.Equal(w) {
+			t.Errorf("%s: since %v, want %v", now[i].Name, g, w)
+		}
+	}
+	if got[5].Builders != nil {
+		t.Errorf("a kind for reviewers only got %+v", got[5].Builders)
+	}
+	if !now[0].Builders.OnSince.Equal(forged) {
+		t.Error("StampOn changed the list it was given")
+	}
+	if StampOn(was, nil, at) != nil {
+		t.Error("no kinds stamped into some")
+	}
+	if !Same(now[0], got[0]) || Same(now[0], now[1]) {
+		t.Error("Same should leave the time out, and only the time")
+	}
+}
+
+// The time is never read from .mergepace.yml, and a saved record keeps it.
+func TestOnSinceFromFileAndRecord(t *testing.T) {
+	t.Parallel()
+	var k Kind
+	if err := yaml.Unmarshal([]byte("name: Database\nfiles: ['**/*.sql']\nbuilders: {on: true, text: Add first, on_since: 2020-01-01T00:00:00Z}\n"), &k); err != nil {
+		t.Fatal(err)
+	}
+	if k.Builders == nil || !k.Builders.OnSince.IsZero() {
+		t.Fatalf("read from the file: %+v", k.Builders)
+	}
+	t0 := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	k.Builders.OnSince = t0
+	b, _ := json.Marshal(k)
+	var back Kind
+	if err := json.Unmarshal(b, &back); err != nil || !back.Builders.OnSince.Equal(t0) {
+		t.Fatalf("saved and read again: %+v %v", back.Builders, err)
+	}
+	k.Builders.OnSince = time.Time{}
+	if b, _ := json.Marshal(k); strings.Contains(string(b), "on_since") {
+		t.Errorf("no time saved as one: %s", b)
 	}
 }
