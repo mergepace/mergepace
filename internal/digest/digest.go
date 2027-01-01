@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/todayline"
 )
 
 // Limits on what one digest holds, so it stays small however busy a
@@ -293,7 +294,7 @@ func Build(f Facts) Digest {
 		if len(d.Merged.Pulls) == MaxPulls {
 			break
 		}
-		d.Merged.Pulls = append(d.Merged.Pulls, Pull{Number: p.Number, Title: Clean(p.Title), MergedAt: p.MergedAt.UTC()})
+		d.Merged.Pulls = append(d.Merged.Pulls, Pull{Number: p.Number, Title: Clean(todayline.Plain(p.Title)), MergedAt: p.MergedAt.UTC()})
 	}
 	lines := func(in []Line) []Line {
 		out := []Line{}
