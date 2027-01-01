@@ -72,11 +72,13 @@ func knowledgeMoveFields(t *testing.T, page string) url.Values {
 func TestAddForEveryone(t *testing.T) {
 	t.Parallel()
 	o, _ := scopeSite(t)
+	o.app.keepVisibility("acme/app", true) // kept from a read or a webhook; the others aren't known, so count as public
 	code, page := o.get("/r/acme/app/knowledge?open=addrule")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, page)
 	}
-	wantIn(t, "add panel", page, "Who gets it?", `value="here" checked`, "Only acme/app", "Everyone in acme", "4 repositories.")
+	wantIn(t, "add panel", page, "Who gets it?", `value="here" checked`, "Only acme/app", "Everyone in acme",
+		"4 repositories. On the 3 public ones, only people and agents with write access get it.")
 	before := settingsNow(t.Context(), o.app, "acme/app")
 	code, page = o.post("/r/acme/app/rules/agent-rules", url.Values{"action": {agentRulesAdd}, "v": {agentRulesVersion(before)},
 		knowledge.WordsField: {"Never log an email address."}, knowledge.CheckField: {"no"}, knowledge.ScopeField: {knowledge.ScopeAll}})
