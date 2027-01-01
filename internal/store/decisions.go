@@ -206,6 +206,96 @@ func (db *DB) strikeDecision(ctx context.Context, at decisionPlace, id int64, wh
 	return tag.RowsAffected() == 1, nil
 }
 
+// errDecisionMoveWhen refuses a move without its time, which the cleanup
+// of the place it goes to needs.
+var errDecisionMoveWhen = errors.New("a decision's move needs its time")
+
+// MoveDecision moves a standing decision from the repository m.Repo to the
+// workspace with ID m.Workspace, or back with m.Back, in one transaction:
+// the same row changes place, so it is in one place before and after, never
+// in both or neither, and keeps its ID, words, issue, who recorded it and
+// when. It answers the decision as it is now. decisions.ErrGone: it isn't
+// standing where it was to move from (struck, moved or gone since it was
+// read); decisions.ErrFull: the other place already has
+// decisions.MaxPerRepo standing, and nothing standing is deleted to make
+// room; workspaces.ErrNotFound: no such workspace. Past
+// decisions.MaxPerRepo rows there, the struck ones decisions.Keep picks go
+// in the same transaction, as for SaveDecision.
+func (db *DB) MoveDecision(ctx context.Context, m decisions.Move) (decisions.Decision, error) {
+	repo, ws := repoDecisions(m.Repo), workspaceDecisions(m.Workspace)
+	if m.When.IsZero() {
+		return decisions.Decision{}, errDecisionMoveWhen
+	}
+	if m.ID <= 0 || repo.key == "" {
+		return decisions.Decision{}, decisions.ErrGone
+	}
+	if !isUUID(ws.key) {
+		return decisions.Decision{}, workspaces.ErrNotFound
+	}
+	from, to := repo, ws
+	if m.Back {
+		from, to = ws, repo
+	}
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return decisions.Decision{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Both places' locks, always the repository's first, so two moves the
+	// other way round wait for each other instead of deadlocking.
+	for _, at := range []decisionPlace{repo, ws} {
+		if err := lockDecisions(ctx, tx, at); err != nil {
+			return decisions.Decision{}, err
+		}
+	}
+	// The workspace is held until the end, as for SaveDecision.
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE id = $1::uuid FOR KEY SHARE`, ws.key).Scan(&ws.key); errors.Is(err, pgx.ErrNoRows) {
+		return decisions.Decision{}, workspaces.ErrNotFound
+	} else if err != nil {
+		return decisions.Decision{}, err
+	}
+	var standing int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM decisions WHERE `+to.where+` AND struck_at IS NULL`, to.key).Scan(&standing); err != nil {
+		return decisions.Decision{}, err
+	}
+	if standing >= decisions.MaxPerRepo {
+		return decisions.Decision{}, decisions.ErrFull
+	}
+	// A workspace's row has repo '' (0241_workspace_decisions.sql); one
+	// moved back is the repository's again.
+	newRepo, newWS := "", &ws.key
+	if m.Back {
+		newRepo, newWS = repo.key, nil
+	}
+	rows, err := tx.Query(ctx, `UPDATE decisions SET repo = $3, workspace_id = $4::uuid
+		WHERE `+from.where+` AND id = $2 AND struck_at IS NULL
+		RETURNING id, repo, issue, text, who, created, struck_by, struck_at, coalesce(workspace_id::text, '')`, from.key, m.ID, newRepo, newWS)
+	if err != nil {
+		return decisions.Decision{}, err
+	}
+	moved, err := scanDecisions(rows)
+	if err != nil {
+		return decisions.Decision{}, err
+	}
+	if len(moved) != 1 {
+		return decisions.Decision{}, decisions.ErrGone
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM decisions WHERE `+to.where, to.key).Scan(&n); err != nil {
+		return decisions.Decision{}, err
+	}
+	if n > decisions.MaxPerRepo {
+		// At most MaxPerRepo stand there, so only struck ones go.
+		if _, err := keepDecisions(ctx, tx, to, m.When.UTC()); err != nil {
+			return decisions.Decision{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return decisions.Decision{}, err
+	}
+	return moved[0], nil
+}
+
 // WorkspaceDecisions lists up to limit of the decisions that hold for the
 // whole workspace with ID ws, struck ones included, newest first. A limit
 // past decisions.MaxPerRepo lists that many; an ID that isn't one lists

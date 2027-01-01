@@ -82,3 +82,45 @@ func StrikeForWorkspace(ctx context.Context, st WorkspaceStore, ws, id, who stri
 	}
 	return nil
 }
+
+// Moving one of a repository's decisions to its whole workspace, and back
+// (knowledge design, "Who gets it?": one save, with one Undo). The row
+// moves as it is: its words, the issue it answers, who recorded it and
+// when. The caller has checked who may (a person with write access who may
+// change the workspace's rules, asked fresh at the save).
+
+// ErrFull refuses a move to a place that already has MaxPerRepo decisions
+// standing: nothing standing is ever deleted to make room.
+var ErrFull = errors.New("nothing was moved: there are already 5,000 decisions there, the most that is kept. Strike one that no longer holds, then try again")
+
+// Move is one decision moving between the repository Repo and the
+// workspace with ID Workspace: to the workspace, or back to Repo, at When.
+type Move struct {
+	ID        int64
+	Repo      string
+	Workspace string
+	Back      bool
+	When      time.Time
+}
+
+// Mover moves a decision (store.DB). It answers the decision where it is
+// now, ErrGone when it isn't standing where it was to move from (struck or
+// moved since it was read), and ErrFull when the other place is full.
+type Mover interface {
+	MoveDecision(ctx context.Context, m Move) (Decision, error)
+}
+
+// MoveForWorkspace moves the decision with the ID in id between repo and
+// the workspace ws, or back when back, at now: ErrUnknownID for an ID that
+// isn't one, ErrNoPlace without both places, and the Mover's errors.
+func MoveForWorkspace(ctx context.Context, st Mover, repo, ws, id string, back bool, now time.Time) (Decision, error) {
+	n, err := ParseID(id)
+	if err != nil {
+		return Decision{}, err
+	}
+	repo, ws = strings.TrimSpace(repo), strings.TrimSpace(ws)
+	if repo == "" || ws == "" {
+		return Decision{}, ErrNoPlace
+	}
+	return st.MoveDecision(ctx, Move{ID: n, Repo: repo, Workspace: ws, Back: back, When: now})
+}

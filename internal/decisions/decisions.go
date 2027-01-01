@@ -60,9 +60,12 @@ var ErrNoPlace = errors.New("a decision holds for one repository or for one work
 // Decision is one recorded decision. It holds for one repository (Repo) or
 // for a whole workspace (Workspace), never both.
 type Decision struct {
-	ID    int64  // the saved row, for deleting
-	Repo  string // owner/name; "" for a workspace's
-	Issue int    // the issue it answers; 0 for none (always 0 for a workspace's)
+	ID   int64  // the saved row, for deleting
+	Repo string // owner/name; "" for a workspace's
+	// Issue is the issue it answers; 0 for none. One recorded for a
+	// workspace answers none; one moved there from a repository keeps the
+	// issue it answered there, so moving it back gives it back whole.
+	Issue int
 	// Workspace is the workspace's ID for a decision that holds for every
 	// repository in it; "" for a repository's own.
 	Workspace string
