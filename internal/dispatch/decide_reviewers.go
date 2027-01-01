@@ -378,8 +378,7 @@ func (d *decider) reviewKinds() {
 			if k.Size == reviewkinds.SizeStrong {
 				tier = TierStrong
 			}
-			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name,
-				Reason: fmt.Sprintf("Mergepace started you: pull request #%d in %s changes files the %s reviewer reads. Review it for %s only.", w.PR, f.Repo, k.Name, k.Name)}
+			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name, Reason: kindReason(f.Repo, w, k)}
 			if tier == TierStrong && !d.strongReviewer() {
 				d.holdCode(HoldNoLauncher, d.about(req, Hold{Why: KindNoStrongWhy(k.Name, w.PR)}))
 				continue
@@ -392,6 +391,19 @@ func (d *decider) reviewKinds() {
 			d.start(req)
 		}
 	}
+}
+
+// kindReason is the start text of kind k's reviewer for head w. Try the app
+// (docs/design/kinds/tryit.md) is told it starts the app: w comes only from
+// WaitingReview or WaitingKinds, which hold heads whose tests passed and
+// never a fork's pull request (the web package leaves forks out, and a head
+// whose repository can't be told counts as a fork), so its run never starts
+// code from someone who can't write to the repository.
+func kindReason(repo string, w PRHead, k reviewkinds.Kind) string {
+	if reviewkinds.IsTryIt(k.Name) {
+		return fmt.Sprintf("Mergepace started you: pull request #%d in %s passed its tests at %s. Try its app at that commit, with the steps in docs/qa.md on the default branch.", w.PR, repo, wording.ShortSHA(w.Head, 7))
+	}
+	return fmt.Sprintf("Mergepace started you: pull request #%d in %s changes files the %s reviewer reads. Review it for %s only.", w.PR, repo, k.Name, k.Name)
 }
 
 // HostFileCap is how many changed files a git host lists for a pull

@@ -37,6 +37,23 @@ func (db *DB) ServerFact(ctx context.Context, name string) (f ServerFact, ok boo
 	return f, true, nil
 }
 
+// ServerFacts reads the facts whose name starts with prefix, by name.
+func (db *DB) ServerFacts(ctx context.Context, prefix string) (map[string]ServerFact, error) {
+	rows, err := db.pool.Query(ctx, `SELECT name, value, sealed, at FROM server_facts WHERE starts_with(name, $1)`, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ServerFact{}
+	var name string
+	var f ServerFact
+	_, err = pgx.ForEachRow(rows, []any{&name, &f.Value, &f.Sealed, &f.At}, func() error {
+		out[name] = f
+		f.Sealed = nil // the next row gets its own bytes
+		return nil
+	})
+	return out, err
+}
+
 // SetServerFact saves the fact name as f, in place of any saved before.
 func (db *DB) SetServerFact(ctx context.Context, name string, f ServerFact) error {
 	if f.Sealed == nil {

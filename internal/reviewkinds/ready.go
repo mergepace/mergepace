@@ -24,7 +24,8 @@ func ready() []readyMade {
 	for i := range rs {
 		rs[i].kind.Builders = &Builders{On: true, Text: builderTexts[rs[i].kind.Name]}
 	}
-	return rs
+	// Try the app is advice only at first (tryit.go).
+	return append(rs, readyMade{kind: tryIt()})
 }
 
 func readyBase() []readyMade {
@@ -39,9 +40,8 @@ func readyBase() []readyMade {
 	}
 }
 
-// ReadyMade returns the seven ready-made kinds with their texts (for
-// reviewers and for builders) and no files: nothing is on until an admin
-// turns it on.
+// ReadyMade returns the ready-made kinds with their texts (for reviewers and
+// for builders) and no files: nothing is on until an admin turns it on.
 func ReadyMade() []Kind {
 	rs := ready()
 	out := make([]Kind, len(rs))

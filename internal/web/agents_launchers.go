@@ -248,6 +248,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 	// (dispatch's AddersGone, #5313): from the access answers Mergepace
 	// keeps, so a page load reads nothing new while nothing changes.
 	gone := s.AddersGone(ctx, repo, all)
+	off := agentsStopped(ctx, s, all, nil)
 	seen := map[string][]seenLauncher{}
 	for _, l := range all {
 		if l.Kind == launcher.KindWorker {
@@ -358,6 +359,8 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 			// only to the level's admins (setUpAgainAsks).
 			as.Status, as.Detail = statusStopped, stoppedText(why)
 			as.SetUpAgain = s.setUpAgainHref(repo, l)
+		} else if why := off[l.ID]; why != "" {
+			as.Status, as.Detail = statusStopped, stoppedText(why) // nothing to do here: it starts again by itself
 		}
 		if line, fix := s.approvalKeyLine(l); line != "" && as.Inherited == nil {
 			as.Also = append(as.Also, line)

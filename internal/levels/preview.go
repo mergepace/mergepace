@@ -325,7 +325,7 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train, TrainsAtOnce, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode, SaveWork:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, TrainsAtOnce, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode, SaveWork, LeftoverBranches:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
@@ -485,6 +485,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.AboutCodeChoices, config.CleanAboutCode(v.(string))), true
 	case SaveWork:
 		return -slices.Index(config.SaveWorkChoices, config.CleanSaveWork(v.(string))), true
+	case LeftoverBranches:
+		return -slices.Index(config.LeftoverChoices, config.CleanLeftover(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -655,6 +657,7 @@ var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
 	MustReadNotReceived: mustReadLines,
 	AboutCode:           aboutCodeLines,
 	SaveWork:            saveWorkLines,
+	LeftoverBranches:    leftoverLines,
 	Kinds:               kindsLines,
 }
 
@@ -1059,7 +1062,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, TrainsAtOnce, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, SaveWork, MustReadNotReceived:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, SaveWork, LeftoverBranches, MustReadNotReceived:
 		return true
 	}
 	return false

@@ -16,7 +16,7 @@ launcher has:
     ([start-event.md](start-event.md)); on GitHub, with a ready-made
     workflow file ([github-actions.md](github-actions.md));
   - `issue_label`: Mergepace adds a label to a free task, and the agent
-    starts on it (Jules starts on `jules`); builders only; needs Issues:
+    starts on it; builders only; needs Issues:
     write ([issue-label.md](issue-label.md));
 - its **roles**: `builder` (takes tasks), `reviewer` (reviews and merges,
   never takes tasks), or both. A `webhook` or `claude_code_task` launcher
@@ -122,7 +122,7 @@ Some agents need no URL and no key from Mergepace. Each has its own guide:
 - [Codex](codex.md): sign in once, then ask Mergepace for tasks;
 - [Cursor](cursor.md): add Mergepace to its settings, then ask for tasks;
 - [GitHub Copilot](copilot.md): a person assigns it a ready issue;
-- [Jules](jules.md): Mergepace adds the `jules` label to a free task.
+- [Google Antigravity](antigravity.md): add Mergepace to it, then ask for tasks.
 
 ### When an agent you connected can't reach Mergepace
 
@@ -203,7 +203,7 @@ later step; today every launcher you add belongs to one repository.
   the previous `MERGEPACE_TOKEN_KEY` back instead.
 - `MERGEPACE_API_TOKEN`: the server-wide access key, the only key the
   launcher API takes. Repository admins don't need it: they connect the
-  routine, and test, pause and resume launchers, on the repository's Agents page ([below](#on-the-team-page)). On a server with the GitHub App, the
+  routine, and test, pause and resume launchers, on the repository's Agents page ([below](#on-the-agents-page)). On a server with the GitHub App, the
   server starts with it only when `MERGEPACE_ALLOW_SHARED_TOKEN=1` is also
   set (see [The server-wide access key](../github-app.md#the-server-wide-access-key)):
   set both to use the launcher API, and keep the key as safe as an admin
@@ -220,7 +220,7 @@ An access key is held by an agent, not by a repository admin, so it can't
 change launchers. A refusal says: "The launcher API takes only the
 server-wide access key. Repository admins add, test, pause and resume connections on Agents."
 
-### On the Team page
+### On the Agents page
 
 A repository admin, signed in with GitHub, connects the routine on the repository's **Agents** page: under **Add an agent**, "One routine for every
 role" has a small form with the two values the routine's API trigger shows
@@ -257,12 +257,11 @@ a failed or limited start it shows **Failing** or **Limited** (see
 **Connected** (with its last start and when the run called back), **Test
 failed** or **No call-back**, each with what to fix. A launcher that has
 started agents (a test counts) but has no test or call-back in the last day
-shows **Quiet** and "Last start" with the time, in your time zone, however
-long ago that was. That's not a problem: unlike an agent's Quiet, it isn't
-marked as a warning. **Not tested yet** is only for a launcher that never
+shows **Idle** and "Last start" with the time, in your time zone, however
+long ago that was. That's not a problem, so it isn't marked as a warning. **Not tested yet** is only for a launcher that never
 started anything: press **Test**.
 
-Each connection's row under **How agents start** on the Agents page has
+Each connection's row under **Agents › Connections** has
 **Test**, **Pause** (or **Resume**) and **Change** for the repository's admins.
 A paused connection's row says "Paused · Mergepace starts no agents with it
 until you resume it"; runs already going finish. If its last test had failed
@@ -996,7 +995,7 @@ answers 405, with the ones it does in `Allow`.
 ### Add a launcher
 
 Repository admins connect the routine and add webhooks on the Agents page
-([On the Agents page](#on-the-team-page)); the API is for whoever runs
+([On the Agents page](#on-the-agents-page)); the API is for whoever runs
 the server, and for the other kinds.
 
 `POST /api/v1/launchers` with `repo`, `kind`, `url`, `runs_as` (needed when

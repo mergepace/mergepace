@@ -88,14 +88,9 @@ var openCodeOptions = map[string]looserOpt{
 // profile or --pure leaves the permissions and plugins to OpenCode's own
 // settings, which Mergepace can't read, so that counts as looser.
 func (OpenCode) Looser(args []string) []string {
-	out := looserArgs(args, openCodeOptions)
-	if len(optionsNamed(args, "--agent")) == 0 {
-		out = append(out, "no agent profile: the permissions in OpenCode's own settings apply, which Mergepace can't compare")
-	}
-	if len(optionsNamed(args, "--pure")) == 0 {
-		out = append(out, "no --pure: plugins of the account are loaded, which Mergepace can't compare")
-	}
-	return out
+	return looserWithout(args, openCodeOptions,
+		[2]string{"--agent", "no agent profile: the permissions in OpenCode's own settings apply, which Mergepace can't compare"},
+		[2]string{"--pure", "no --pure: plugins of the account are loaded, which Mergepace can't compare"})
 }
 
 // SetByTier is nil: there are no tier presets to clash with.

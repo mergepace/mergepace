@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
@@ -45,10 +47,10 @@ func kindsDesk(ctx context.Context, s *Server, v *panelValues, at panels.Page, l
 		}
 	}
 	if t, ok := s.trees().Cached(v.sp.repo); ok {
-		d.Tree = t.Files
+		d.Tree, d.TreeWhole = t.Files, t.Whole()
 	} else if live {
 		if t, ok := s.cachedRiskyTree(ctx, v.sp.repo); ok {
-			d.Tree = t.Files
+			d.Tree, d.TreeWhole = t.Files, t.Whole()
 		}
 	}
 	for _, m := range s.savedMerges(ctx, v.sp.repo) {
@@ -163,6 +165,8 @@ func kindsPress(p *panelSave, at panels.Page, id string) (panels.Result, int) {
 	switch {
 	case press.Ask != "":
 		return askKindFiles(p.ctx, p.s, p.sp.repo, press.Ask)
+	case press.Guide != nil:
+		return makeGuideTask(p.ctx, p.s, p.sp.repo, p.s.user(p.r), *press.Guide)
 	case press.Stale:
 		return refusedPanel(http.StatusConflict, p.staleText(panels.Change{Setting: levels.Kinds}))
 	case press.Problem != "":
@@ -175,6 +179,33 @@ func kindsPress(p *panelSave, at panels.Page, id string) (panels.Result, int) {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)
 	}
 	return p.save([]panels.Change{{Key: string(levels.Kinds), Setting: levels.Kinds, Value: press.Own, Text: string(text)}}, press.Said)
+}
+
+// makeGuideTask puts t, the task that writes the steps Try the app starts the
+// app with, on Mergepace's own list: one per repository (its ref is fixed),
+// so a second press makes none. Nothing is saved or turned on, and Mergepace
+// writes nothing to the repository: a builder pushes with its own access.
+func makeGuideTask(ctx context.Context, s *Server, repo, who string, t reviewkindsui.GuideTask) (panels.Result, int) {
+	b := s.ownList()
+	if b == nil {
+		return panels.Result{Problem: "Nothing was made: Mergepace's task list needs the database. Ask whoever runs this server to connect it."}, http.StatusServiceUnavailable
+	}
+	res, err := b.Put(ctx, repo, who, route.TaskInput{Ref: t.Ref, Title: t.Title, Paths: t.Paths, DoneWhen: t.DoneWhen})
+	var te *route.TaskError
+	switch {
+	case errors.As(err, &te):
+		return panels.Result{Problem: "Nothing was made: " + te.Message}, http.StatusUnprocessableEntity
+	case err != nil:
+		s.Log.Warn("kinds: making the task that writes docs/qa.md", "repo", repo, "err", err)
+		return panels.Result{Problem: "Nothing was made: Mergepace couldn't save the task. Try again in a minute."}, http.StatusServiceUnavailable
+	}
+	switch res.Did {
+	case route.TaskWasAdded:
+		return panels.Result{Note: "The task is made: a builder writes the steps to start your app in one pull request. Try the app uses them once it merges."}, http.StatusOK
+	case route.TaskWasIgnored:
+		return panels.Result{Note: "Nothing was made: the task that writes them is done already. Write the steps in docs/qa.md yourself, under Start it."}, http.StatusOK
+	}
+	return panels.Result{Note: "Nothing more was made: the task that writes them is open already, and a builder takes it."}, http.StatusOK
 }
 
 // canAskKindFiles is whether one of the team's agents can be asked which

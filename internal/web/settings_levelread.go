@@ -934,6 +934,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.MustReadNotReceived: c.MustReadNotReceivedIn(),
 		levels.AboutCode:           config.CleanAboutCode(c.Prompts.AboutCode), // on unless the file turns it off
 		levels.SaveWork:            config.CleanSaveWork(c.SaveWork),           // off unless the file turns it on
+		levels.LeftoverBranches:    config.CleanLeftover(c.LeftoverBranches),   // off unless the file turns it on
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
 		levels.QAURL:               c.QAAddress(), // empty: the deploy fact's address

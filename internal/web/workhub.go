@@ -166,6 +166,9 @@ type waiter struct {
 	// Agents screen says what to run. agentName is the agent adapter it
 	// named, when Mergepace knows it ("" otherwise).
 	agentState, agentName string
+	// agentOff is why its agent gets no work on this server (agentStopped),
+	// with agentState agentTurnedOff; "" otherwise.
+	agentOff string
 }
 
 // ready reports whether the wait's agent is ready to take work.

@@ -51,7 +51,7 @@ Mergepace counts what agents use, in tokens, from reports the agents (or tools r
    - `503` "Usage needs a database. Whoever runs this server sets DATABASE_URL.";
    - `503` "Couldn't read <repo>'s usage budgets just now, so the report can't be counted. Send it again in a minute." The report isn't saved; ignoring a report (above) can answer the same.
 2. **`report_usage`** (connector tool, write access): the same fields as the body above, numbers only. With a `start_id`, the rule above applies; it needs the start to be the caller's (its launcher runs as them).
-3. **`mergepace work`** reports by itself for its `claude`, `codex` and `opencode` presets (below).
+3. **`mergepace work`** reports by itself for its `claude`, `codex`, `opencode` and `antigravity` presets (below).
 4. **`mergepace usage codex`** for Codex runs outside the worker:
 
    ```sh
@@ -97,13 +97,14 @@ Today's "Up next" shows a task's size only when it matters: a task whose estimat
 
 ## `mergepace work`
 
-For `--agent claude` (`claude -p --output-format json`), `--agent codex` (`codex exec --json`) and `--agent opencode` (`opencode run --format json`), the worker reads the agent's output as it runs:
+For `--agent claude` (`claude -p --output-format json`), `--agent codex` (`codex exec --json`), `--agent opencode` (`opencode run --format json`) and `--agent antigravity` (`agy -p --output-format stream-json`), the worker reads the agent's output as it runs:
 
 - **Claude Code:** the result's `usage` (input → read, output → written, cache read and cache creation), the per-model breakdown, `num_turns` as steps and `total_cost_usd` as a cost estimate.
 - **Codex:** the sum of every `turn.completed` usage. `cached_input_tokens` is part of `input_tokens`, so fresh input is input − cached; `reasoning_output_tokens` is part of `output_tokens`, so written is output − reasoning and reasoning is kept apart (counted once).
 - **OpenCode:** the sum of every `step_finish` event's tokens, and the number of steps. Its counts don't overlap, so they are added as they are.
+- **Google Antigravity:** the tokens of the last event, `result`, for the whole run. Cached and thinking tokens that the total already counts as input and output are counted once.
 
-It sends a **snapshot** (totals so far) before each claim renewal when it has any (Codex reports as each turn completes and OpenCode as each step does; Claude Code only at the end, so its runs get the final report only) and a **final** report per task once the agent ends, with the start ID, task and role, using the run's start key. Its report IDs are the start ID and a random part made once per run (`s-7f3c01a9b2-4e9a1c07d2b85f36-final`, `…-snap-1`); a report that couldn't reach Mergepace is sent once more under the same ID. For any other agent command nothing is sent (its runs stay "not known"), and the worker says so once when it starts. A report that can't be sent never stops the work: one line on stderr.
+It sends a **snapshot** (totals so far) before each claim renewal when it has any (Codex reports as each turn completes and OpenCode as each step does; Claude Code and Google Antigravity only at the end, so their runs get the final report only) and a **final** report per task once the agent ends, with the start ID, task and role, using the run's start key. Its report IDs are the start ID and a random part made once per run (`s-7f3c01a9b2-4e9a1c07d2b85f36-final`, `…-snap-1`); a report that couldn't reach Mergepace is sent once more under the same ID. For any other agent command nothing is sent (its runs stay "not known"), and the worker says so once when it starts. A report that can't be sent never stops the work: one line on stderr.
 
 ## Claude Code
 
@@ -122,7 +123,7 @@ The start ID and agent name come from `.git/mergepace-agent`, which `mergepace w
 
 ### Set up (both options)
 
-The quickest way is **Add the usage report** on **Setup** (see "Check it on Set up"): Mergepace opens a pull request with both files, and you merge it. By hand:
+The quickest way is **Add the usage report** on **Setup** (see "Check it on Set up"): Mergepace opens a pull request with both files, and you merge it. For several repositories at once, press **Set up several** on the workspace's **Home**, pick **Token counts** and tick them: each gets its own pull request. By hand:
 
 1. Copy `docs/agents/claude-code/mergepace-usage.sh` to `.claude/hooks/mergepace-usage.sh` in your repository.
 2. Merge `docs/agents/claude-code/settings.json` (its `env` and `hooks`) into your `.claude/settings.json`. Each hook has a `timeout`, so a slow Mergepace never holds the agent for long. Its `env` sets `MERGEPACE_URL` to an example address: the copy on **Setup** has your server's address in it, so copy it from there. For option B, replace that line with `"env": { "MERGEPACE_USAGE_MODE": "agent" },` (the option B snippet on **Setup** has it).

@@ -121,8 +121,8 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 		v.KeySecret = ad.Setup().KeyEnv // the adapter says; nothing to ask
 	}
 	a.CI = v
-	if v.Agent == "" && len(a.Agents) > 0 {
-		v.Agent = a.Agents[0].Value
+	if v.Agent == "" && len(a.CIAgents) > 0 {
+		v.Agent = a.CIAgents[0].Value
 	}
 	server := strings.TrimSpace(s.PublicURL)
 	if !strings.HasPrefix(strings.ToLower(server), "https://") {
@@ -200,6 +200,9 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 		agentName = v.Command
 	} else if _, ok := agentpkg.For(agentName); !ok {
 		v.Err = "Pick an agent from the list."
+		return
+	} else if why := agentStopped(ctx, s, agentName); why != "" {
+		v.Err = "Pick another agent: " + why + "."
 		return
 	}
 	b, err := actions.Workflow(actions.Options{Server: server, Agent: agentName, KeySecret: v.KeySecret})

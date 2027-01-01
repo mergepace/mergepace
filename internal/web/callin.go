@@ -897,6 +897,9 @@ func (s *Server) startTest(ctx context.Context, l launcher.Launcher, role launch
 	if s.Launch.Sealer == nil {
 		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusServiceUnavailable, msg: launchersNoKey}
 	}
+	if why := agentStopped(ctx, s, kindAgent(s, string(l.Kind))); why != "" {
+		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusConflict, msg: "Nothing was started: " + why + "."}
+	}
 	now := s.Now()
 	var recent []launcher.Start
 	var err error

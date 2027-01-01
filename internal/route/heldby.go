@@ -26,7 +26,7 @@ type TakenTask struct {
 // MaxTaken is the most tasks Status.Taken lists.
 const MaxTaken = 50
 
-// heldWords is who holds t, in plain words: "octocat", or "the "jules"
+// heldWords is who holds t, in plain words: "octocat", or "the "my-agent"
 // label".
 func heldWords(t Task) string {
 	if t.heldByLabel {

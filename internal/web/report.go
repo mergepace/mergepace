@@ -505,9 +505,6 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	s.rememberRepo(w, r, repo)
 	look := r.WithContext(withKeptHost(r.Context()))
 	b := reportBodyOf(s, look, repo, s.days(r, repo), false, reportKeptOldest)
-	if b.Again == "" && !b.Poll && s.Auth != nil && !s.keptAccessKnown(r, repo) {
-		b.Again = "load"
-	}
 	look = look.WithContext(context.WithValue(look.Context(), reportBodyKey{}, b))
 	rd := &reportData{Repo: repo, Days: b.Days, Head: reportHead, Body: b}
 	for _, p := range reportPeriods {
@@ -521,17 +518,24 @@ type reportBodyKey struct{}
 
 // reportBodyOf is the Report's body as r asks for it: the filter, the page of
 // events and the suggestions passed over are in its address. oldest is how old
-// kept numbers may be (reportNumbers).
+// kept numbers may be (reportNumbers). Drawn from kept state alone, with no kept
+// role for the person, it asks for itself again at once: that request reads the
+// role. The role is looked up before the body is drawn, as one that arrives
+// meanwhile may not be in it.
 func reportBodyOf(s *Server, r *http.Request, repo string, days int, start bool, oldest time.Duration) *reportBody {
 	if b, _ := r.Context().Value(reportBodyKey{}).(*reportBody); b != nil && b.Repo == repo {
 		here := *b
 		return &here
 	}
+	roleUnread := keptHost(r.Context()) && s.Auth != nil && !s.keptAccessKnown(r, repo)
 	facts, saved := s.reportFactsFor(r, repo)
 	see := s.usageShown(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, see, s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts, oldest)
 	b.Saved, b.Skip = saved, skipOf(r)
 	b.WouldHave = s.wouldHaveFor(r, repo, days)
+	if roleUnread && !b.Poll {
+		b.Again = "load"
+	}
 	b.Learned = reportLearned(s, r, repo, days)
 	if see {
 		b.TokenReport = s.tokenReportCardFor(r.Context(), repo)

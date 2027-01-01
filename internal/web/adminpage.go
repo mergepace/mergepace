@@ -246,6 +246,9 @@ func registerOperator(s *Server, mux *http.ServeMux) operator.Deps {
 			}
 			return tasks
 		},
+		Agents: func() operator.AgentSwitches {
+			return operator.AgentSwitches{List: switchedAgents(s), Switches: s.Launch.Agents}
+		},
 		Weak: func() operator.Weak {
 			return operator.Weak{Who: keep.Who(s.Config), Tasks: s.Config.WeakSpots.Tasks, To: WeakTasks(s, os.Getenv)}
 		},
