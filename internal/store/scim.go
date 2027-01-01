@@ -235,19 +235,30 @@ type SyncLeaving struct {
 type CodeAccount struct{ Key, Login string }
 
 // SyncLeaving reads, from what is saved only, whom changes about people
-// (their company sync IDs) of workspace reach. Someone removed keeps their
-// company ID, so they are found too. With no account known for them, the
-// answer has no Sources either: there is nothing to check.
+// (their company sync IDs, or scim.FormerID of an externalId someone had
+// before) of workspace reach. Someone removed keeps their company ID, so
+// they are found too; a former externalId finds the accounts that signed in
+// with it, in this workspace's company sign-in only (#1749). With no
+// account known for them, the answer has no Sources either: there is
+// nothing to check.
 func (db *DB) SyncLeaving(ctx context.Context, workspace string, people []string) (SyncLeaving, error) {
 	var out SyncLeaving
-	ids := slices.DeleteFunc(slices.Clone(people), func(id string) bool { return !isUUID(id) })
-	if !isUUID(workspace) || len(ids) == 0 {
+	ids, former := []string{}, []string{}
+	for _, p := range people {
+		if ext, ok := scim.ParseFormerID(p); ok {
+			former = append(former, ext)
+		} else if isUUID(p) {
+			ids = append(ids, p)
+		}
+	}
+	if !isUUID(workspace) || len(ids)+len(former) == 0 {
 		return out, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT DISTINCT g.subject FROM company_people p JOIN company_signins c ON c.org_id = p.org_id
-		JOIN identities i ON i.provider_config = c.provider_config AND i.subject = p.external_id
-		JOIN identities g ON g.account_id = i.account_id AND g.provider_config = $3
-		WHERE p.org_id = $1 AND p.id = ANY($2::uuid[]) ORDER BY 1`, workspace, ids, codeHostIdentity)
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT g.subject FROM company_signins c
+		JOIN identities i ON i.provider_config = c.provider_config
+		JOIN identities g ON g.account_id = i.account_id AND g.provider_config = $4
+		WHERE c.org_id = $1 AND i.subject = ANY($3::text[] || ARRAY(SELECT p.external_id FROM company_people p WHERE p.org_id = $1 AND p.id = ANY($2::uuid[])))
+		ORDER BY 1`, workspace, ids, former, codeHostIdentity)
 	if err != nil {
 		return out, err
 	}
