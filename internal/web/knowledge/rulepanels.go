@@ -226,8 +226,11 @@ func (d Desk) fromReviews(p *ui.Panel) {
 		}
 		p.Rows = append(p.Rows, row)
 	}
-	p.Fields = append(p.Fields, ui.PanelField{Name: AppliesField, Label: "Only for these files", Value: d.was(AppliesField, f.Files),
-		Hint: "From the reviews. A check looks only at these. Clear it for every file."})
+	// A rule that is only told keeps no files, so the field is for a checked one.
+	if d.was(CheckField, "yes") == "yes" {
+		p.Fields = append(p.Fields, ui.PanelField{Name: AppliesField, Label: "Only for these files", Value: d.was(AppliesField, f.Files),
+			Hint: "From the reviews. A check looks only at these. Clear it for every file."})
+	}
 	p.Save.Fields = append(p.Save.Fields, hidden(FilesField, f.Files, PullsField, pullsText(f.Pulls))...)
 }
 
