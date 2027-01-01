@@ -91,8 +91,9 @@ type addAgentsData struct {
 	SetupNames *setupNames
 	// Where is whereComputer or whereCI; the links keep the choices.
 	Where string
-	// Agents is "Which agent?".
-	Agents []agentChoice
+	// Agents is "Which agent?", and CIAgents those of them that can sign in
+	// in CI, with a key.
+	Agents, CIAgents []agentChoice
 	// The choices, filled in from the plan (or the Add link).
 	Builder, Reviewer bool
 	Tiers             []string
@@ -177,6 +178,20 @@ type eventsView struct {
 	Builder, Reviewer string // the role texts to paste, as start_info gives them
 }
 
+// agentChoices is "Which agent?" for a computer, and for CI: there only an
+// agent that signs in with a key can run.
+func agentChoices() (all, inCI []agentChoice) {
+	for _, ad := range agentpkg.All() {
+		c := agentChoice{ad.Name(), ad.Spec().Title}
+		all = append(all, c)
+		if ad.Setup().KeyEnv != "" {
+			inCI = append(inCI, c)
+		}
+	}
+	command := agentChoice{agentAnyCommand, "Any command"}
+	return append(all, command), append(inCI, command)
+}
+
 // agentsAdd fills d's top and "Add agents" parts.
 func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	a := &d.Add
@@ -194,10 +209,7 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	}
 	a.MaxSlots = setupSlotsMax
 	a.Back = repoPath(d.Repo) + "/agents"
-	for _, ad := range agentpkg.All() {
-		a.Agents = append(a.Agents, agentChoice{ad.Name(), ad.Spec().Title})
-	}
-	a.Agents = append(a.Agents, agentChoice{agentAnyCommand, "Any command"})
+	a.Agents, a.CIAgents = agentChoices()
 
 	var plan agentplan.Plan
 	if s.Router != nil {
@@ -375,14 +387,12 @@ func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
 		other.Ways = []uiChoice{{Value: howConnector, Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"}}
 	}
 	other.Ways = append(other.Ways, machine...)
-	jules := namedAgent{Value: "jules", Title: "Jules", Docs: "docs/launchers/jules.md"}
 	for _, f := range a.Forms {
 		way := uiChoice{Value: f.ID, Title: f.Tile(), Line: "Another service starts the agent when Mergepace calls it.", Icon: "link"}
 		if f.Kind == launcher.KindIssueLabel {
-			jules.Ways = append(jules.Ways, way)
-		} else {
-			other.Ways = append(other.Ways, way)
+			way.Line = "Your agent starts when Mergepace adds its label to a task."
 		}
+		other.Ways = append(other.Ways, way)
 	}
 	// It works on the main code host only: a task there is assigned to it.
 	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
@@ -398,7 +408,8 @@ func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
 		{Value: "cursor", Title: "Cursor", Docs: "docs/launchers/cursor.md", Ways: signIn},
 		copilot,
 		{Value: "opencode", Title: "OpenCode", Preset: "opencode", Docs: "docs/agents/opencode.md", Ways: machine},
-		jules,
+		// No CI: its docs give no way to sign in to its plan there.
+		{Value: "antigravity", Title: "Google Antigravity", Preset: "antigravity", Docs: "docs/launchers/antigravity.md", Ways: slices.Concat(signIn, machine[:min(1, len(machine))])},
 		other,
 	}
 	return slices.DeleteFunc(all, func(n namedAgent) bool { return len(n.Ways) == 0 })
@@ -519,6 +530,9 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 		add("Add Mergepace to Cursor", "In Cursor's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Cursor asks.", "Text for Cursor's settings",
 			"{\n  \"mcpServers\": {\n    \"mergepace\": { \"url\": "+string(address)+" }\n  }\n}")
 		give(" For Cursor's cloud agents, a team admin adds the server in Cursor's dashboard instead.")
+	case how == howSignIn && n.Value == "antigravity":
+		add("Add Mergepace to Antigravity", "In Antigravity, open Plugins, then Installed. Next to MCP Servers, press +, then Custom, and paste this address. Then press Authenticate and sign in with "+hostName+".", "Address to paste", d.ConnectorURL)
+		give(" When it asks, allow Mergepace's tools.")
 	case how == howAssign:
 		add("Check that Copilot can work here", "It is on by default with Copilot Pro and Pro+. On Copilot Business or Enterprise, an organization admin turns it on.", "", "")
 		add("Hand it a task", "Open a ready issue on "+hostName+" and assign it to Copilot. Mergepace counts the task as taken once it's assigned.", "", "")

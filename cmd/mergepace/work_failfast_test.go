@@ -49,6 +49,9 @@ not json
 	if last != "I can't run git without permission." || strings.Join(denied, ",") != "WebFetch,mcp__x__y" {
 		t.Fatalf("last %q, denied %v", last, denied)
 	}
+	if last, _ := agentWhy(`{"event":"result","result":{"status":"SUCCESS","response":"Nothing to change."}}`); last != "Nothing to change." {
+		t.Fatalf("the message in a result object: %q", last)
+	}
 	line := fastEndLine(20*time.Second, errors.New("exit status 1"), tail, 5*time.Minute)
 	for _, want := range []string{"ended with an error (exit status 1)", "after 20s", "I can't run git", "WebFetch, mcp__x__y", "5m0s"} {
 		if !strings.Contains(line, want) {

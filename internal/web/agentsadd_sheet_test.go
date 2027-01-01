@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -140,8 +141,14 @@ func TestPickNamedAgent(t *testing.T) {
 	for _, n := range names {
 		titles = append(titles, n.Title)
 	}
-	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Jules, Another agent" {
+	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
 		t.Errorf("the names are %s", got)
+	}
+	all, inCI := agentChoices()
+	if in := func(l []agentChoice) bool {
+		return slices.ContainsFunc(l, func(c agentChoice) bool { return c.Value == "antigravity" })
+	}; !in(all) || in(inCI) || inCI[0].Value != "claude" {
+		t.Errorf("an agent with no key to sign in with is offered in CI: %v", inCI)
 	}
 	for _, c := range []struct{ query, form, made, agent, how string }{
 		{query: ""}, {query: "how=nope"}, {query: "role=builder&tier=strong"},
@@ -161,7 +168,10 @@ func TestPickNamedAgent(t *testing.T) {
 		{query: "where=ci&ci_agent=opencode", agent: "opencode", how: howCI},
 		{query: "where=ci&ci_agent=any", agent: agentOther, how: howCI},
 		{query: "how=launcher-hook", agent: agentOther, how: "launcher-hook"},
-		{query: "how=launcher-issue_label", agent: "jules", how: "launcher-issue_label"},
+		{query: "agent=antigravity", agent: "antigravity", how: howSignIn},
+		{query: "agent=antigravity&how=computer", agent: "antigravity", how: howComputer},
+		{query: "agent=antigravity&how=ci", agent: "antigravity", how: howSignIn}, // it can't sign in there
+		{query: "how=launcher-issue_label", agent: agentOther, how: "launcher-issue_label"},
 		// A refused Save shows its own form.
 		{query: "agent=codex", form: "launcher-hook", agent: agentOther, how: "launcher-hook"},
 	} {
@@ -213,6 +223,8 @@ func TestAddAgentSignInSteps(t *testing.T) {
 	for agent, want := range map[string]string{
 		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp\ncodex mcp login mergepace",
 		"cursor": `"mergepace": { "url": "https://mp.example.com/mcp" }`,
+
+		"antigravity": "https://mp.example.com/mcp",
 	} {
 		got := app.shortStepsOf(d, namedAgent{Value: agent}, howSignIn)
 		if got == nil || len(got.Steps) != 2 || !strings.Contains(got.Steps[0].Copy.Value, want) || got.Steps[1].Copy.Value != "Get your next task from Mergepace in acme/app." {

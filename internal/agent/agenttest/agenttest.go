@@ -1,6 +1,7 @@
 // Package agenttest is the conformance kit every agent adapter passes:
 // Run checks its Spec, that its command carries the person's arguments
-// untouched and the task as the one last argument after "--", that its
+// untouched and the task as the one last argument after "--" (or after the
+// option an agent.TaskOptioner names), that its
 // headless defaults are there and, like its tier presets, never skip
 // every permission (in one argument or an option and its value), that it
 // finds the options its defaults set (SetByDefaults) and its tier presets
@@ -42,7 +43,13 @@ func Run(t *testing.T, a agent.Adapter) {
 	}
 
 	// A task that tries to be an option, with spaces and a newline: it is
-	// one argument, the last, after "--".
+	// one argument, the last, after "--" or the option that takes it.
+	sep := "--"
+	if o, ok := a.(agent.TaskOptioner); ok {
+		if sep = o.TaskOption(); !strings.HasPrefix(sep, "-") {
+			t.Errorf("TaskOption is %q: want an option", sep)
+		}
+	}
 	tasks := []string{"do #7", "--model x --dangerously", "line one\nline two", "-- -p"}
 	extras := [][]string{nil, {"--a", "b c"}, {"--allowedTools", "Bash", "Edit"}}
 	for _, task := range tasks {
@@ -53,21 +60,21 @@ func Run(t *testing.T, a agent.Adapter) {
 				t.Errorf("Command changed the extra arguments: %q, was %q", extra, before)
 			}
 			n := len(argv)
-			if n < len(extra)+3 || argv[n-1] != task || argv[n-2] != "--" {
-				t.Errorf("Command(%q, %q) = %q: want the task as the last argument after \"--\"", extra, task, argv)
+			if n < len(extra)+3 || argv[n-1] != task || argv[n-2] != sep {
+				t.Errorf("Command(%q, %q) = %q: want the task as the last argument after %q", extra, task, argv, sep)
 				continue
 			}
 			if argv[0] == "" {
 				t.Errorf("Command(%q, %q) has no program to run", extra, task)
 			}
 			if tail := argv[n-2-len(extra) : n-2]; len(extra) > 0 && !slices.Equal(tail, extra) {
-				t.Errorf("Command(%q, %q) = %q: the extra arguments must come just before \"--\", unchanged", extra, task, argv)
+				t.Errorf("Command(%q, %q) = %q: the extra arguments must come just before %q, unchanged", extra, task, argv, sep)
 			}
 			if r, ok := a.(agent.Resumer); ok {
 				checkResume(t, r, argv)
 			}
 			if slices.Contains(argv[:n-2], task) && len(task) > 0 {
-				t.Errorf("Command(%q, %q) = %q: the task appears before \"--\"", extra, task, argv)
+				t.Errorf("Command(%q, %q) = %q: the task appears before %q", extra, task, argv, sep)
 			}
 		}
 	}

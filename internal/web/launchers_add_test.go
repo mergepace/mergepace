@@ -457,7 +457,7 @@ func (labelAccessHost) Release(string)                                      {}
 func (labelAccessHost) AddLabel(context.Context, string, int, string) error { return nil }
 func (h labelAccessHost) CanLabel(context.Context, string) (bool, error)    { return h.can, h.err }
 
-// A label launcher (Jules) is added with its label in "url", as a builder
+// A label launcher (an agent that starts on one) is added with its label in "url", as a builder
 // whatever roles are left out, with no secret asked for or shown; without
 // Issues: write it isn't added, and the answer says what to turn on.
 func TestLauncherAddIssueLabel(t *testing.T) {
@@ -465,7 +465,7 @@ func TestLauncherAddIssueLabel(t *testing.T) {
 
 	app, u, db := launcherServer(t)
 	app.Launch.Kinds.Register(&label.Kind{Host: labelAccessHost{can: true}})
-	code, body := call(t, "POST", u, sharedToken, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`)
+	code, body := call(t, "POST", u, sharedToken, `{"repo":"acme/app","kind":"issue_label","url":"my-agent"}`)
 	if code != http.StatusCreated {
 		t.Fatalf("%d %s", code, body)
 	}
@@ -474,7 +474,7 @@ func TestLauncherAddIssueLabel(t *testing.T) {
 	if v.Kind != launcher.KindIssueLabel || v.Role != "builder" || v.SecretShownOnce != "" || strings.Contains(body, "secret") {
 		t.Fatalf("got %+v\n%s", v, body)
 	}
-	if saved := db.saved[v.ID]; saved.URL != "jules" || len(saved.Sealed) == 0 || saved.Role != launcher.RoleBuilder || len(saved.Roles) > 1 {
+	if saved := db.saved[v.ID]; saved.URL != "my-agent" || len(saved.Sealed) == 0 || saved.Role != launcher.RoleBuilder || len(saved.Roles) > 1 {
 		t.Fatalf("saved %+v", saved)
 	}
 
@@ -484,11 +484,11 @@ func TestLauncherAddIssueLabel(t *testing.T) {
 		body string
 		want string
 	}{
-		"a secret":          {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"jules","secret":"x"}`, `Leave \"secret\" out`},
-		"a reviewer":        {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"jules","roles":["builder","reviewer"]}`, "never reviews"},
+		"a secret":          {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"my-agent","secret":"x"}`, `Leave \"secret\" out`},
+		"a reviewer":        {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"my-agent","roles":["builder","reviewer"]}`, "never reviews"},
 		"a bad label":       {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"a,b"}`, "no commas"},
-		"no Issues: write":  {labelAccessHost{}, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`, "turn on Issues: write"},
-		"can't tell access": {labelAccessHost{err: errors.New("down")}, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`, "Try again in a minute"},
+		"no Issues: write":  {labelAccessHost{}, `{"repo":"acme/app","kind":"issue_label","url":"my-agent"}`, "turn on Issues: write"},
+		"can't tell access": {labelAccessHost{err: errors.New("down")}, `{"repo":"acme/app","kind":"issue_label","url":"my-agent"}`, "Try again in a minute"},
 	} {
 		app, u, db := launcherServer(t)
 		app.Launch.Kinds.Register(&label.Kind{Host: c.host})

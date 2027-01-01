@@ -134,7 +134,8 @@ type keptLabels struct {
 
 // launcherLabels is repo's label launchers' labels, for route.Router's
 // LauncherLabels: from the launchers of repo that exist (paused and broken
-// ones too: the label is still on its issues), read through read and kept
+// ones too: the label is still on its issues, but not one whose agent has
+// closed, as nobody works on those), read through read and kept
 // for labelsKeep. While read fails, the labels last read are kept (the
 // router's settings read doesn't wait on it again), and with none read yet
 // there are none to add. nil read adds none.
@@ -166,7 +167,7 @@ func launcherLabels(read func(ctx context.Context, repo string) ([]launcher.Laun
 		}
 		var out []string
 		for _, l := range ls {
-			if l.Kind == launcher.KindIssueLabel {
+			if l.Kind == launcher.KindIssueLabel && label.Closed(l.URL) == "" {
 				out = append(out, l.URL)
 			}
 		}

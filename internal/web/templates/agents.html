@@ -72,7 +72,7 @@
   {{template "launcherform" launcherFormOf $ .}}{{end}}{{end}}
   {{range .Add.Forms}}{{if eq $.Add.How .ID}}
   <h3 id="{{.ID}}">{{.Tile}}</h3>
-  <p>{{if eq $.Add.Named.Value "jules"}}First, in Jules, give its {{hostName}} app access to {{$.Repo}}. When there is work, Mergepace adds the label to a task, and Jules starts.{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
+  <p>{{if eq .Kind "issue_label"}}For an agent that starts by itself when an issue gets a label. When there is work, Mergepace adds the label to a task, and your agent starts.{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
   {{template "launcherform" launcherFormOf $ .}}
   {{end}}{{end}}
   {{end}}
@@ -254,7 +254,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         {{if .LinkRole}}<input type="hidden" name="role" value="{{.LinkRole}}">{{range .LinkTiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}{{end}}
         <label for="ci-agent">Which agent?</label>
         <select id="ci-agent" name="ci_agent">
-          {{range $.Add.Agents}}<option value="{{.Value}}"{{if eq .Value $ci.Agent}} selected{{end}}>{{.Title}}</option>{{end}}
+          {{range $.Add.CIAgents}}<option value="{{.Value}}"{{if eq .Value $ci.Agent}} selected{{end}}>{{.Title}}</option>{{end}}
         </select>
         <label for="ci-command">Command, for Any command</label>
         <input id="ci-command" name="ci_command" value="{{.Command}}">
