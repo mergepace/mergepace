@@ -90,7 +90,14 @@ type Report struct {
 	// end code_host_limit the code host's, clamped to MaxCodeHostWait from
 	// now; with end plan_limit the agent's own plan's, clamped to MaxWindow.
 	// No other end has one.
-	ResetsAt string        `json:"resets_at,omitempty"`
+	ResetsAt string `json:"resets_at,omitempty"`
+	// Provider is, with end plan_limit only, the AI provider whose account
+	// refused (ValidProvider: a short fixed-form name such as "acme"), for
+	// an agent that runs several providers' models: the hold for credits
+	// then covers that provider's account of the run's login
+	// (docs/design/resume/README.md, section 5; #1736). It is only ever
+	// compared, never shown.
+	Provider string        `json:"provider,omitempty"`
 	Tokens   Tokens        `json:"tokens"`
 	Models   []ModelTokens `json:"models,omitempty"`
 	Cost     *Cost         `json:"cost,omitempty"`
@@ -301,6 +308,7 @@ var (
 	taskRe     = regexp.MustCompile(`^[A-Za-z0-9._:/#-]{1,200}$`)
 	modelRe    = regexp.MustCompile(`^[A-Za-z0-9._:/@-]{1,100}$`)
 	currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
+	providerRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 )
 
 // maxRun is the longest run ID accepted. It is only ever hashed.
@@ -362,6 +370,11 @@ func (r *Report) Validate(now time.Time) []string {
 		// Only a final report ends a run (#1440): an end on a report with no
 		// kind would set or lift a code host hold the run never ended with.
 		add(`"end" goes only on the final report: send it with "kind": "final".`)
+	}
+	if r.Provider != "" && r.End != EndPlanLimit {
+		add(`"provider" goes only with "end": %q, for the provider whose account ran out of credits.`, EndPlanLimit)
+	} else if r.Provider != "" && !ValidProvider(r.Provider) {
+		add(`"provider" must be 1 to 40 characters from a-z, 0-9, "_" and "-", starting with a letter or digit, such as "acme".`)
 	}
 	if r.ResetsAt != "" && r.End != EndCodeHostLimit && r.End != EndPlanLimit {
 		add(`"resets_at" goes only with "end": %q or %q, for when that limit resets; for a plan window, put it in "plan".`, EndCodeHostLimit, EndPlanLimit)
@@ -438,6 +451,11 @@ func (r *Report) Validate(now time.Time) []string {
 	r.clampResets(now)
 	return p
 }
+
+// ValidProvider says whether name can name an AI provider (Report.Provider):
+// 1 to 40 characters from a-z, 0-9, "_" and "-", starting with a letter or
+// digit. Anything else never names one.
+func ValidProvider(name string) bool { return providerRe.MatchString(name) }
 
 // WindowLength is the longest a plan window may run from now: 5 hours for
 // five_hour, MaxWindow for any other name.

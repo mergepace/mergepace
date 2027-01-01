@@ -1,6 +1,7 @@
 package interrupted
 
 import (
+	"cmp"
 	"context"
 	"hash/fnv"
 	"maps"
@@ -11,10 +12,13 @@ import (
 	"unicode"
 )
 
-// Account holds (docs/design/resume/README.md, section 5; #1468). Credits
-// belong to an account: one run that stopped for credits holds every
-// launcher whose runs sign in as that account, and one run of that account
-// that calls in again frees them all. While an account is held, one start
+// Account holds (docs/design/resume/README.md, section 5; #1468, #1736).
+// Credits belong to an account at one AI provider: one run that stopped for
+// credits holds every launcher that uses that provider's account (the login
+// its runs sign in as, and the provider: AccountKey), and one run of that
+// account that calls in again frees them all. Launchers of the same login
+// and another provider keep starting. When the provider can't be told, only
+// the launcher whose run stopped is held. While an account is held, one start
 // tries whether its credits are back: at the reset time when the stop said
 // it, else 30 minutes after the stop, then every hour. A reset more than a
 // day away is tried once a day until then. Once a run calls in, the
@@ -75,6 +79,20 @@ type Answer struct {
 type AccountHold struct {
 	// Account is the login the runs sign in as, in lower case.
 	Account string
+	// Provider is the AI provider whose account ran out: the short
+	// fixed-form name the stop's final report named (usage.ValidProvider),
+	// else the one its launcher's kind runs (launcher.ProviderOf). It holds
+	// the launchers of Account whose kind runs that provider, and those in
+	// Launchers. "" when it names none.
+	Provider string
+	// Connection is the ID of the launcher whose run stopped, when the
+	// provider can't be told: the hold holds that launcher only. "" when it
+	// holds more.
+	//
+	// A hold with neither Provider nor Connection holds every launcher of
+	// Account, as every hold saved before #1736 did (and a stop whose
+	// launcher isn't known): the strictest.
+	Connection string
 	// Repo and Start are the stop that made the hold: the repository
 	// whose run said it was out of credits, which makes the tries, and
 	// that run's start ID.
@@ -100,6 +118,62 @@ type AccountHold struct {
 
 // Freed says whether a run of the account called in again.
 func (h AccountHold) Freed() bool { return !h.FreedAt.IsZero() }
+
+// AccountKey names one account held for credits: a login (lower case) and
+// what of it the hold covers (AccountHold.Provider and Connection).
+type AccountKey struct {
+	Account, Provider, Connection string
+}
+
+// Key is h's AccountKey, in lower case.
+func (h AccountHold) Key() AccountKey {
+	return AccountKey{Account: strings.ToLower(h.Account), Provider: strings.ToLower(h.Provider), Connection: h.Connection}
+}
+
+// Covers says whether the hold is about launcher id, whose runs sign in as
+// login (lower or any case; "" when no start showed it) and whose kind runs
+// provider ("" when it runs none Mergepace can tell; launcher.ProviderOf):
+//   - a hold of one connection (Connection) covers that launcher only;
+//   - a hold of a provider's account covers the launchers of the login
+//     whose kind runs that provider, and those it keeps (Launchers);
+//   - a hold of the whole login covers every launcher of the login, as
+//     holds saved before #1736 did.
+//
+// A launcher it keeps whose login no newer start showed counts as the
+// hold's login, so it stays held once the starts that showed it are older
+// than a run reads.
+func (h AccountHold) Covers(id, login, provider string) bool {
+	kept := slices.Contains(h.Launchers, id)
+	same := strings.EqualFold(login, h.Account) || (login == "" && kept)
+	switch {
+	case h.Connection != "":
+		return id == h.Connection && (login == "" || strings.EqualFold(login, h.Account))
+	case h.Provider != "":
+		return same && (kept || (provider != "" && strings.EqualFold(provider, h.Provider)))
+	}
+	return same
+}
+
+// Scoped is stop s (a fresh hold from a final report: Account, Provider
+// as the report named it, Launchers the launcher whose run stopped, when
+// known) with what it holds decided (docs/design/resume/README.md, section
+// 5): the provider the report named; else the one the stopped launcher's
+// kind runs (provider: launcher ID to that name, "" for none); else that
+// launcher alone. A stop whose launcher isn't known holds the whole login,
+// the strictest.
+func (s AccountHold) Scoped(provider func(id string) string) AccountHold {
+	s.Provider, s.Connection = strings.ToLower(s.Provider), ""
+	if s.Provider != "" || len(s.Launchers) == 0 {
+		return s
+	}
+	id := s.Launchers[0]
+	if p := provider(id); p != "" {
+		s.Provider = strings.ToLower(p)
+		return s
+	}
+	s.Connection = id
+	return s
+}
 
 // NextTry is when the hold's next try is due: before a known reset, at
 // that reset or a day after the latest try (or the stop) if that is
@@ -170,15 +244,20 @@ func FollowOffset(id string) time.Duration {
 	return time.Duration(f.Sum32()%uint32(FollowSpread/time.Second)) * time.Second
 }
 
-// MergeStop is the hold kept after stop s (a fresh hold: Account, Repo,
-// Start, Since and ResetsAt) arrives, given the account's hold before it
-// (nil: none), and whether anything changed. A stop while the account is
-// held keeps the hold and its tries, and takes the later of the two
-// resets (the strictest; a known one over none); a stop received after the hold was freed makes a
-// new one; an older stop changes nothing.
+// MergeStop is the hold kept after stop s (a fresh hold: Account,
+// Provider, Connection, Repo, Start, Since, ResetsAt and the launcher whose
+// run stopped in Launchers) arrives, given the hold of the same account
+// (AccountKey) before it (nil: none), and whether anything changed. A stop
+// while the account is held keeps the hold and its tries, takes the later
+// of the two resets (the strictest; a known one over none) and keeps the
+// stop's launcher too; a stop received after the hold was freed makes a new
+// one; an older stop changes nothing.
 func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
-	s.Account = strings.ToLower(s.Account)
+	k := s.Key()
+	s.Account, s.Provider = k.Account, k.Provider
+	stopped := s.Launchers
 	s.TriedAt, s.FreedAt, s.Answers, s.Launchers = time.Time{}, time.Time{}, nil, nil
+	s, _ = s.WithLaunchers(stopped)
 	if !s.ResetsAt.IsZero() && s.ResetsAt.After(s.Since.Add(MaxReset)) {
 		s.ResetsAt = s.Since.Add(MaxReset)
 	}
@@ -193,11 +272,12 @@ func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 		}
 		return h, false
 	}
+	changed := false
 	if s.ResetsAt.After(h.ResetsAt) {
-		h.ResetsAt = s.ResetsAt
-		return h, true
+		h.ResetsAt, changed = s.ResetsAt, true
 	}
-	return h, false
+	h, added := h.WithLaunchers(stopped)
+	return h, changed || added
 }
 
 // WithAnswer is h with a added, the oldest dropped past MaxAnswers, and
@@ -280,7 +360,7 @@ func earliest(a, b time.Time) time.Time {
 // tests. The database keeps them on a server.
 type AccountMemory struct {
 	mu   sync.Mutex
-	rows map[string]AccountHold // by account, lower case
+	rows map[AccountKey]AccountHold
 }
 
 // HoldAccount keeps stop s for its account (MergeStop) and returns the
@@ -289,9 +369,9 @@ func (m *AccountMemory) HoldAccount(_ context.Context, s AccountHold) (AccountHo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.rows == nil {
-		m.rows = map[string]AccountHold{}
+		m.rows = map[AccountKey]AccountHold{}
 	}
-	key := strings.ToLower(s.Account)
+	key := s.Key()
 	var prev *AccountHold
 	if h, ok := m.rows[key]; ok {
 		prev = &h
@@ -308,9 +388,9 @@ func (m *AccountMemory) AccountHolds(_ context.Context, accounts, launchers []st
 	defer m.mu.Unlock()
 	want := lowered(accounts)
 	var out []AccountHold
-	for _, a := range slices.Sorted(maps.Keys(m.rows)) {
-		h := m.rows[a]
-		if !slices.Contains(want, a) && !slices.ContainsFunc(h.Launchers, func(id string) bool { return slices.Contains(launchers, id) }) {
+	for _, k := range slices.SortedFunc(maps.Keys(m.rows), compareKeys) {
+		h := m.rows[k]
+		if !slices.Contains(want, k.Account) && !slices.ContainsFunc(h.Launchers, func(id string) bool { return slices.Contains(launchers, id) }) {
 			continue
 		}
 		h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
@@ -323,7 +403,7 @@ func (m *AccountMemory) AccountHolds(_ context.Context, accounts, launchers []st
 // only while it is still held and its latest try is still prev (zero:
 // none): two runs never both take the same try. It says whether this one
 // did.
-func (m *AccountMemory) TakeAccountTry(_ context.Context, account string, since, prev, now time.Time) (bool, error) {
+func (m *AccountMemory) TakeAccountTry(_ context.Context, account AccountKey, since, prev, now time.Time) (bool, error) {
 	return m.update(account, since, func(h *AccountHold) bool {
 		if h.Freed() || !h.TriedAt.Equal(prev) {
 			return false
@@ -334,7 +414,7 @@ func (m *AccountMemory) TakeAccountTry(_ context.Context, account string, since,
 }
 
 // FreeAccount frees account's hold since since at at, if it is still held.
-func (m *AccountMemory) FreeAccount(_ context.Context, account string, since, at time.Time) (bool, error) {
+func (m *AccountMemory) FreeAccount(_ context.Context, account AccountKey, since, at time.Time) (bool, error) {
 	return m.update(account, since, func(h *AccountHold) bool {
 		if h.Freed() {
 			return false
@@ -345,7 +425,7 @@ func (m *AccountMemory) FreeAccount(_ context.Context, account string, since, at
 }
 
 // NoteAccountAnswer keeps a on account's hold since since (WithAnswer).
-func (m *AccountMemory) NoteAccountAnswer(_ context.Context, account string, since time.Time, a Answer) error {
+func (m *AccountMemory) NoteAccountAnswer(_ context.Context, account AccountKey, since time.Time, a Answer) error {
 	m.update(account, since, func(h *AccountHold) bool {
 		*h = h.WithAnswer(a)
 		return true
@@ -355,7 +435,7 @@ func (m *AccountMemory) NoteAccountAnswer(_ context.Context, account string, sin
 
 // NoteAccountLaunchers adds ids to account's hold since since
 // (WithLaunchers).
-func (m *AccountMemory) NoteAccountLaunchers(_ context.Context, account string, since time.Time, ids []string) error {
+func (m *AccountMemory) NoteAccountLaunchers(_ context.Context, account AccountKey, since time.Time, ids []string) error {
 	m.update(account, since, func(h *AccountHold) bool {
 		var added bool
 		*h, added = h.WithLaunchers(ids)
@@ -366,10 +446,10 @@ func (m *AccountMemory) NoteAccountLaunchers(_ context.Context, account string, 
 
 // update runs f on account's hold since since, if there is one, and keeps
 // what f did when it says it changed something.
-func (m *AccountMemory) update(account string, since time.Time, f func(*AccountHold) bool) bool {
+func (m *AccountMemory) update(account AccountKey, since time.Time, f func(*AccountHold) bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := strings.ToLower(account)
+	key := AccountHold{Account: account.Account, Provider: account.Provider, Connection: account.Connection}.Key()
 	h, ok := m.rows[key]
 	if !ok || !h.Since.Equal(since) {
 		return false
@@ -382,12 +462,22 @@ func (m *AccountMemory) update(account string, since time.Time, f func(*AccountH
 	return true
 }
 
-// Hold is account's hold (AccountHolds without its context, for tests).
+// Hold is the hold of account's whole login (HoldOf, for tests).
 func (m *AccountMemory) Hold(account string) (AccountHold, bool) {
+	return m.HoldOf(AccountKey{Account: account})
+}
+
+// HoldOf is the hold of key (AccountHolds without its context, for tests).
+func (m *AccountMemory) HoldOf(key AccountKey) (AccountHold, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	h, ok := m.rows[strings.ToLower(account)]
+	h, ok := m.rows[AccountHold{Account: key.Account, Provider: key.Provider, Connection: key.Connection}.Key()]
 	return h, ok
+}
+
+// compareKeys orders account keys by login, provider and connection.
+func compareKeys(a, b AccountKey) int {
+	return cmp.Or(strings.Compare(a.Account, b.Account), strings.Compare(a.Provider, b.Provider), strings.Compare(a.Connection, b.Connection))
 }
 
 func lowered(list []string) []string {
