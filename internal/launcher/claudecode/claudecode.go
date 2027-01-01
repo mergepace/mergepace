@@ -78,11 +78,10 @@ type Kind struct {
 }
 
 var (
-	_ launcher.Kind         = (*Kind)(nil)
-	_ launcher.StillRunner  = (*Kind)(nil)
-	_ launcher.HowItRunner  = (*Kind)(nil)
-	_ launcher.AgentKind    = (*Kind)(nil)
-	_ launcher.ProviderKind = (*Kind)(nil)
+	_ launcher.Kind        = (*Kind)(nil)
+	_ launcher.StillRunner = (*Kind)(nil)
+	_ launcher.HowItRunner = (*Kind)(nil)
+	_ launcher.AgentKind   = (*Kind)(nil)
 )
 
 // Name returns "claude_code_task".

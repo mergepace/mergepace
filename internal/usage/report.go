@@ -308,7 +308,6 @@ var (
 	taskRe     = regexp.MustCompile(`^[A-Za-z0-9._:/#-]{1,200}$`)
 	modelRe    = regexp.MustCompile(`^[A-Za-z0-9._:/@-]{1,100}$`)
 	currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
-	providerRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 )
 
 // maxRun is the longest run ID accepted. It is only ever hashed.
@@ -451,6 +450,9 @@ func (r *Report) Validate(now time.Time) []string {
 	r.clampResets(now)
 	return p
 }
+
+// providerRe is the form of a provider's name (ValidProvider).
+var providerRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 
 // ValidProvider says whether name can name an AI provider (Report.Provider):
 // 1 to 40 characters from a-z, 0-9, "_" and "-", starting with a letter or
