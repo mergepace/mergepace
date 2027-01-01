@@ -251,3 +251,64 @@ func TestWorkspaceDecisionMemberRefused(t *testing.T) {
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
+
+// #1547: the workspace's Knowledge page has Decisions for everyone under
+// For everyone, with how many stand. Its panel asks "What was decided?" and
+// lists them, each with Strike posted to the workspace's address; pressed
+// in the panel, Record it answers the panel as it is now.
+func TestWorkspaceDecisionsPanel(t *testing.T) {
+	t.Parallel()
+	o, f := wsDecisionSite(t)
+	f.record(t, "", fabrikamID, "Dates are UTC", 1)
+	f.record(t, "acme/app", "", "Only the repository's", 2)
+	struck := f.record(t, "", fabrikamID, "Old and replaced", 3)
+	if _, err := f.StrikeWorkspaceDecision(context.Background(), fabrikamID, struck.ID, "octo", struck.When); err != nil {
+		t.Fatal(err)
+	}
+
+	code, page := o.get("/w/fabrikam/knowledge")
+	row := between(page, `id="feature-wsdec"`, "</li>")
+	if code != http.StatusOK || !strings.Contains(row, "Decisions for everyone") || !strings.Contains(row, "1 decision<") {
+		t.Fatalf("Knowledge: %d, row %q", code, row)
+	}
+
+	code, panel := o.getHX("/w/fabrikam/panel/wsdec")
+	if code != http.StatusOK {
+		t.Fatalf("panel: %d\n%s", code, panel)
+	}
+	for _, want := range []string{"What was decided?", "Record it", `action="/w/fabrikam/decisions"`, "Dates are UTC", "Old and replaced", `/w/fabrikam/decisions/strike`} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("panel lacks %q\n%s", want, panel)
+		}
+	}
+	if strings.Contains(panel, "Only the repository's") {
+		t.Errorf("panel lists a repository's own decision\n%s", panel)
+	}
+
+	code, panel = o.postHX("/w/fabrikam/decisions", form("text", "Use Postgres"))
+	if code != http.StatusOK || !strings.Contains(panel, "Decision recorded for everyone in this workspace.") || !strings.Contains(panel, "Use Postgres") || strings.Contains(panel, "<html") {
+		t.Fatalf("record in the panel: %d\n%s", code, panel)
+	}
+	// Refused, the panel says why and keeps what was typed.
+	long := strings.Repeat("a", decisions.MaxText+1)
+	if _, panel = o.postHX("/w/fabrikam/decisions", form("text", long)); !strings.Contains(panel, long+"</textarea>") || strings.Contains(panel, "Decision recorded") {
+		t.Errorf("refused in the panel: what was typed is gone, or it says recorded\n%s", panel)
+	}
+}
+
+// #1547: a member who may not change the workspace's rules sees its
+// decisions, without the form or Strike, and is told who may.
+func TestWorkspaceDecisionsPanelMember(t *testing.T) {
+	t.Parallel()
+	o, f := wsDecisionSite(t)
+	o.role(acmeMember, http.StatusOK)
+	o.perm("write")
+	f.record(t, "", fabrikamID, "Dates are UTC", 1)
+	code, panel := o.getHX("/w/fabrikam/panel/wsdec")
+	if code != http.StatusOK || !strings.Contains(panel, "Dates are UTC") || !strings.Contains(panel, "can record or strike these.") {
+		t.Fatalf("member's panel: %d\n%s", code, panel)
+	}
+	if strings.Contains(panel, "Record it") || strings.Contains(panel, "Strike") {
+		t.Errorf("member's panel offers Record it or Strike\n%s", panel)
+	}
+}

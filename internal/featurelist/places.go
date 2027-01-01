@@ -37,6 +37,8 @@ var placeFeatures = []Feature{
 		Words: w("default house rules shared company wide everywhere"), Holds: []string{"addrule", "docs2", "r2", "files", "code"}},
 	{ID: "d6", Name: "Documents", Line: "Connect Confluence, Notion, Google Docs or SharePoint once.", Page: WorkspaceKnowledge, Section: "For everyone",
 		Words: w("connect confluence notion google sharepoint documents")},
+	{ID: "wsdec", Name: "Decisions for everyone", Line: "Settled once, and every repository's agents read it.", Page: WorkspaceKnowledge, Section: "For everyone",
+		Words: w("decision decisions decided settled agreed answer everyone workspace"), Routes: ws("decisions", "decisions/strike")},
 	{ID: "defaults", Name: "How careful", Line: "What a repository starts with, and if it may change it.", Page: Defaults, Section: "Merging",
 		Words:  w("workspace defaults rules for a workspace all repositories lock same settings every repo setup one copy standard template everywhere company wide"),
 		Routes: ws("rules"), Holds: []string{"level", "who", "risky", "approval", "speed"}},

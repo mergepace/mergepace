@@ -370,6 +370,8 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 		if len(own) > 0 {
 			row.Value = plural(len(own), "rule", "rules")
 		}
+	case wsDecisionsID:
+		row.Value, row.Tone = workspaceDecisionsCount(ctx, s, v), ""
 	case "d6":
 		row.Value, row.Tone = "None connected", ""
 		if db := s.connectionStore(); db != nil {
@@ -652,6 +654,8 @@ func heldPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, va
 		}
 		v.Linked = &linkedView{Docs: workspaceDocs(ctx, s, r, c, mo, s.orgPageRole(ctx, r, c, mo, false), sp.base()+"/"+workspaceTabPath(orgTabLinked), v.at.own)}
 		draw("workspace-docs", v)
+	case wsDecisionsID:
+		workspaceDecisionsPanel(ctx, s, r, v, p)
 	case "addrule", "docs2":
 		if v.AgentRules = s.levelAgentRules(ctx, r, v, c, repos); v.AgentRules != nil {
 			v.AgentRules.In = f.ID
