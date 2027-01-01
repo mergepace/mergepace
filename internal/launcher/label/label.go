@@ -1,9 +1,9 @@
 // Package label is the issue label launcher kind: Mergepace starts an agent
-// that the code host starts by itself when an issue gets a label (Jules
-// starts on the label "jules"). When a task is free, Mergepace picks it as
-// it would for a connected agent, claims it under the agent's name and adds
-// the label to the task's issue. Mergepace keeps no agent secret and needs
-// no address: the launcher's URL field holds the label.
+// that the code host starts by itself when an issue gets a label. When a
+// task is free, Mergepace picks it as it would for a connected agent, claims
+// it under the agent's name and adds the label to the task's issue.
+// Mergepace keeps no agent secret and needs no address: the launcher's URL
+// field holds the label.
 //
 // The code host and the task queue sit behind Host, so this package names
 // no vendor: each adapter implements it (cmd/mergepace builds the one for
@@ -31,8 +31,16 @@ const Name = launcher.KindIssueLabel
 // Docs is the kind's docs page.
 const Docs = "docs/launchers/issue-label.md"
 
-// JulesLabel is the label Jules starts on: the kind's preset.
-const JulesLabel = "jules"
+// closed are the labels of agents that no longer exist, with what to say
+// about a connection that names one: nothing starts on the label any more.
+var closed = map[string]string{
+	"jules": "Jules closed on December 31, 2026, so nothing starts on its label any more. Remove this connection, and add Google Antigravity or another agent.",
+}
+
+// Closed is why nothing starts on label any more, and what to do; "" for a
+// label an agent may start on. An issue that carries a closed label isn't
+// taken by anyone.
+func Closed(label string) string { return closed[AgentName(label)] }
 
 // NoLabelAccess is why a launcher is broken when the code host refuses to
 // add the label.
@@ -100,10 +108,10 @@ func (k *Kind) Name() string { return Name }
 // and no secret.
 func (k *Kind) Spec() integration.Spec {
 	return integration.Spec{
-		Name: Name, Title: "Start by a label (Jules)", Area: integration.AreaLauncher, Docs: Docs,
+		Name: Name, Title: "Start by a label", Area: integration.AreaLauncher, Docs: Docs,
 		Options: []integration.Option{{
-			Key: "label", Label: "Label", Kind: integration.OptionText, Default: JulesLabel,
-			Help:     "The label that starts the agent, e.g. jules. Mergepace adds it to a free task.",
+			Key: "label", Label: "Label", Kind: integration.OptionText,
+			Help:     "The label that starts the agent, e.g. my-agent. Mergepace adds it to a free task.",
 			Validate: k.CheckLabel,
 		}},
 	}
@@ -120,7 +128,7 @@ func (k *Kind) HourlyLimit() int { return 0 }
 // CheckLabel checks the label a launcher names.
 func (k *Kind) CheckLabel(label string) error {
 	if !launcher.ValidLabel(label) {
-		return fmt.Errorf("give the label that starts the agent, e.g. %s: 1 to %d characters, no commas.", JulesLabel, launcher.MaxLabel)
+		return fmt.Errorf("give the label that starts the agent, e.g. my-agent: 1 to %d characters, no commas.", launcher.MaxLabel)
 	}
 	return nil
 }
@@ -129,13 +137,16 @@ func (k *Kind) CheckLabel(label string) error {
 func (k *Kind) CheckURL(label string) error { return k.CheckLabel(label) }
 
 // CheckAdd says whether a launcher naming label can be added for repo now:
-// the kind has a Host, and a Host that can tell (AccessChecker) says
-// Mergepace may add labels there. Its error says what to do; a Host that
-// can't tell lets it be added, and the first start then says so
-// (NoLabelAccess). Nothing is written.
+// the kind has a Host, an agent may still start on the label (Closed), and a
+// Host that can tell (AccessChecker) says Mergepace may add labels there. Its
+// error says what to do; a Host that can't tell lets it be added, and the
+// first start then says so (NoLabelAccess). Nothing is written.
 func (k *Kind) CheckAdd(ctx context.Context, repo, label string) error {
 	if k.Host == nil {
 		return errors.New(NoHost)
+	}
+	if why := Closed(label); why != "" {
+		return errors.New(why)
 	}
 	ac, ok := k.Host.(AccessChecker)
 	if !ok {
@@ -152,7 +163,7 @@ func (k *Kind) CheckAdd(ctx context.Context, repo, label string) error {
 }
 
 // AgentName is the name the agent holds its claim under: the label, so the
-// board shows "jules" working a task.
+// board shows that name working a task.
 func AgentName(label string) string { return strings.ToLower(strings.TrimSpace(label)) }
 
 // Start picks a free task, claims it for the agent and adds the label to
@@ -172,6 +183,9 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 		return fail("Something broke in Mergepace: the start is for another repository than its connection. Nothing was started.")
 	case k.CheckLabel(l.URL) != nil:
 		return fail("The connection's label can't be used: " + k.CheckLabel(l.URL).Error())
+	}
+	if why := Closed(l.URL); why != "" {
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: why, Broken: why}, errors.New(why)
 	}
 	agent := AgentName(l.URL)
 	a, ok, err := k.Host.Assign(ctx, l.Repo, agent)

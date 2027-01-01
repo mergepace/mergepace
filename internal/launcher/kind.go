@@ -48,7 +48,7 @@ const KindWorker = "worker"
 const KindStartEvent = "code_host_event"
 
 // KindIssueLabel is the kind of the launchers that start an agent by adding
-// a label to a free task on the code host (Jules starts that way): the
+// a label to a free task on the code host (some agents start that way): the
 // launcher's URL holds the label, not an address, and it keeps no agent
 // secret. Mergepace counts the label as taken while the launcher exists
 // (agents.labels) and the agent's pull requests as agent work.

@@ -16,8 +16,8 @@ one.
    agent**.
 2. Or open **Connections**, then **Add an agent**, and pick your agent by its
    name: **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**,
-   **OpenCode**, **Jules** or **Another agent** (a chat app, a webhook or a
-   command of your own). When it can run in several places, **Where does it
+   **OpenCode**, **Google Antigravity** or **Another agent** (a chat app, a
+   webhook, a label or a command of your own). When it can run in several places, **Where does it
    run?** asks which, with the recommended one picked: for Claude Code, **A
    scheduled routine**. Its steps then show, with what to copy and
    where to paste. The last step, **Has it connected?**, changes by itself

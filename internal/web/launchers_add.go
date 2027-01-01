@@ -323,7 +323,7 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 	// start event) names a workflow file instead of an address, and keeps
 	// no secret.
 	hostKind, onHost := kind.(launcher.CodeHostKind)
-	// A kind that starts agents by a label (Jules) names its label in
+	// A kind that starts agents by a label names its label in
 	// "url" and keeps no secret either.
 	_, byLabel := kind.(launcher.LabelKind)
 	if req.Workflow = strings.TrimSpace(req.Workflow); req.Workflow != "" {
