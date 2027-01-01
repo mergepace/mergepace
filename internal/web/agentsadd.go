@@ -641,10 +641,25 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 	}
 	if how == howComputer && n.Preset+n.Value != "copilot" {
 		for _, row := range d.Add.Rows {
-			if row.State == setupDone && slices.Contains(row.Choice.Repos, d.Repo) && (n.Preset == "" || n.Preset == row.Choice.Agent) &&
-				slices.ContainsFunc(s.waitingWorkers(d.Repo), func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) }) {
-				return addSeen{Who: "The worker on " + cmp.Or(row.Machine, "your computer")}
+			if row.State != setupDone || !slices.Contains(row.Choice.Repos, d.Repo) || n.Preset != "" && n.Preset != row.Choice.Agent {
+				continue
 			}
+			workers := s.waitingWorkers(d.Repo)
+			i := slices.IndexFunc(workers, func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) })
+			if i < 0 {
+				continue
+			}
+			who := cmp.Or(workers[i].Name, "The worker on "+cmp.Or(row.Machine, "your computer"))
+			if why := workers[i].Agent; why != "" {
+				// The computer is there, its agent can't work: what to do,
+				// and the step goes on asking.
+				out.Text = who + ": " + why
+				if run := workers[i].Run; run != "" {
+					out.Text += " On that computer, run " + run + "."
+				}
+				return out
+			}
+			return addSeen{Who: who}
 		}
 	}
 	if s.SeenAgents == nil || s.SeenAgents.Store == nil {

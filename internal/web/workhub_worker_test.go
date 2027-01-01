@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // #1073: the Connect page lists each waiting worker with who its agents
@@ -75,14 +76,14 @@ func TestWaitAgentNotSignedIn(t *testing.T) {
 		{"not_installed", "nobody", "Agent not installed: it gets no work until it is.", ""},
 		{"maybe", "claude", "Agent not signed in: it gets no work until it is.", "claude"},
 	} {
-		w := &waiter{key: c2claims("builder"), agentState: waitAgentState(c.state), agentName: waitAgentName(c.name)}
+		w := &waiter{key: c2claims("builder"), agentState: workerstate.Read(c.state), agentName: waitAgentName(c.name)}
 		var l workerLine
 		agentLine(&l, w)
 		if l.Agent != c.agent || l.Run != c.run || w.ready() {
 			t.Errorf("%s %s: %+v", c.state, c.name, l)
 		}
 	}
-	if waitAgentState("") != "" {
+	if workerstate.Read("") != "" {
 		t.Error("no state isn't ready")
 	}
 

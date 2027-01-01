@@ -131,8 +131,11 @@
   <div class="ask" role="alert">
     <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} ({{.From}}, {{when .Used}}) used your code {{.Code}}. Approve?</strong></p>
     <p class="hint">It gets {{len .Choice.Roles}} key{{if gt (len .Choice.Roles) 1}}s{{end}} ({{template "andlist" .Choice.Roles}}) for {{join .Choice.Repos ", "}}. Only approve if you just ran the line there yourself.</p>
+    <p class="hint">{{or .Agent "Its agent"}} then answers one short question there, on your own account, to show that it can work.{{with .Pulls.On}} Mergepace will also open the pull requests for its finished work in {{join . ", "}}, because agents on a computer can't.{{end}}{{with .Pulls.Admin}} In {{join . ", "}} its finished work waits for a person to open the pull request, until an admin turns on <strong>Merging › An agent can't open its pull request</strong>.{{end}}</p>
     {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
-    <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="approve"><button type="submit"{{if .Next}} class="primary"{{end}}>Approve</button></form>
+    <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="approve">{{range .Pulls.On}}<input type="hidden" name="open_pulls" value="{{.}}">{{end}}
+      {{range .Pulls.Ask}}<label><input type="checkbox" name="open_pulls" value="{{.}}"> Let Mergepace open its pull requests in {{.}}. It is turned off there, so finished work would wait for a person.</label>{{end}}
+      <button type="submit"{{if .Next}} class="primary"{{end}}>Approve</button></form>
     <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="deny"><button type="submit">No, that wasn't me</button></form>
   </div>
   {{else if eq .State "approved"}}

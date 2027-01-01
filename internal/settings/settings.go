@@ -362,6 +362,10 @@ type Settings struct {
 	RerunFlaky   OnlyTrue `json:"rerun_reported_flaky_on_pulls,omitempty"`
 	FlakyIssues  OnlyTrue `json:"flaky_issues,omitempty"`
 	OpenPulls    OnlyTrue `json:"open_pull_requests,omitempty"`
+	// OpenPullsOff: somebody turned OpenPulls off here (SetOpenPulls), so
+	// adding a computer that builds asks before it turns it on again. It
+	// allows and refuses nothing itself.
+	OpenPullsOff OnlyTrue `json:"open_pull_requests_off,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),

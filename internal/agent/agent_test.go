@@ -43,7 +43,7 @@ func TestCommands(t *testing.T) {
 	}{
 		"antigravity": {[]string{"--model", "big"}, "agy --output-format stream-json --model big -p do it"},
 		"claude":      {[]string{"--model", "big"}, "claude -p --output-format json --strict-mcp-config --model big -- do it"},
-		"codex":       {nil, "codex exec --json -- do it"},
+		"codex":       {nil, "codex exec --json --skip-git-repo-check -- do it"},
 		"opencode":    {[]string{"-m", "p/m"}, "opencode run --format json --title Mergepace -m p/m -- do it"},
 	}
 	for name, c := range cases {
@@ -73,9 +73,9 @@ func TestDefaultsAndTiers(t *testing.T) {
 			"strong":   "claude -p --output-format json --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,Bash --model opus -- do it",
 		},
 		"codex": {
-			"light":    "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=low -- do it",
-			"standard": "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium -- do it",
-			"strong":   "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- do it",
+			"light":    "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=low -- do it",
+			"standard": "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium -- do it",
+			"strong":   "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- do it",
 		},
 	}
 	for name, tiers := range want {

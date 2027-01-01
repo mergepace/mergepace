@@ -349,6 +349,21 @@ from the branch the line names; the item goes away once it is open. The
 builder's own one-line reason is shown in quotes, as plain text. A saved
 branch nobody finishes ends by itself after a week.
 
+An agent on your own computer can push but never open a pull request, so this
+comes back for each of its tasks until Mergepace may open them: an admin sets
+**Merging › An agent can't open its pull request** to **Yes**. Approving a new
+computer that builds does that for its repositories, and says so first.
+
+<a id="agent-cant-work-yet"></a>
+**"Codex on build-1: … It can't work yet: Codex stopped without doing anything. It said: …"**
+(**Agents › Connections**, and the last step of **Add an agent**)
+Mergepace runs an agent on a computer once, with one short question, before it
+gives it work. It failed, or a later run ended as soon as it started. The quote
+is the agent's own last message. Fix that on the computer, for example by
+running the agent there by hand. The line says when it is tried again; to try
+it at once, press Ctrl-C in the window where `mergepace work` runs and start
+it again.
+
 **"Out of credits. The work on 4 tasks is saved. Agents start again about 15:45."**
 (the "Waiting:" line on Today, in your time zone)
 Agents stopped partway and their tasks wait for the next run, which continues

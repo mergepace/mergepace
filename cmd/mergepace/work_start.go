@@ -599,7 +599,7 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	// start key above (#6587): the agent's own settings may bring a
 	// Mergepace connector that acts as the person, which the adapter's
 	// variables turn off where the agent allows it.
-	prompt += commandsLine
+	prompt += commandsLine + w.folderLine(repo)
 	for k, v := range agentpkg.RunEnv(w.adapter()) {
 		vars[k] = v
 	}
@@ -673,6 +673,8 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	defer cancel()
 	var out io.Writer = os.Stdout
 	tail := &tailBuf{max: failTailMax}
+	errs := &tailBuf{max: failTailMax}
+	rctx = withErrors(rctx, errs)
 	out = io.MultiWriter(os.Stdout, tail) // to say why an agent that ends at once did, and what it was refused
 	if col := w.collector(); col != nil {
 		w.mu.Lock()
@@ -700,13 +702,13 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	if err != nil {
 		end = "error"
 	}
+	said := w.said(tail.String(), errs.String(), err)
 	if ew, _ := ctx.Value(endWordsKey{}).(*endWords); ew != nil {
 		// Kept for every run: the end sends it for a fix run (check), and a
 		// give-back without a pull request says it as its why (#82).
-		last, _ := agentWhy(tail.String())
-		ew.last = launcher.LastWords(last, token, w.key.Token)
+		ew.last = launcher.LastWords(said, token, w.key.Token)
 	}
-	if w.refusedTools(ctx, token, tail.String()) || w.fastEnded(ctx, token, time.Since(began), err, tail.String()) {
+	if w.refusedTools(ctx, token, tail.String()) || w.fastEnded(ctx, token, time.Since(began), err, tail.String(), launcher.LastWords(said, token, w.key.Token)) {
 		end = endFast // refused Mergepace's tools: no try for the task
 	}
 	// The final report goes out even when --max-minutes stopped the agent.
@@ -763,7 +765,7 @@ func runAgent(ctx context.Context, argv []string, env []string, stdin string, ou
 		cmd.Dir = d
 	}
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	cmd.Stdout, cmd.Stderr = out, errorOutput(ctx)
 	// The agent runs in its own process group (tree on Windows), and the
 	// whole of it is stopped when ctx ends (work_unix.go, work_windows.go).
 	stopTree(cmd)
