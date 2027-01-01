@@ -81,7 +81,9 @@ func TestFirstRunLandsWithoutAnAgent(t *testing.T) {
 	s, h, page, press := newLandSite(t)
 
 	body := page("/start?repo=acme/app&step=agent")
-	inOrder(t, body, "Step 2 of 4", "My agent is running", `<a class="button" href="/start?repo=acme%2Fapp&amp;step=land">My agents already open pull requests</a>`, "No agent or key to connect.")
+	inOrder(t, body, "Step 2 of 4", "They already open pull requests", "Nothing to connect.")
+	body = page("/start?repo=acme/app&step=agent&way=tasks")
+	inOrder(t, body, "Step 2 of 4", "My agent is running", "My own script, the guide, another repository")
 
 	body = page(landScreen)
 	inOrder(t, body, "Step 3 of 4", "Let Mergepace merge your agents&#39; pull requests", "How careful should it be?", `value="only_docs" checked`, `value="small_changes"`, `value="tests_pass"`,
@@ -142,7 +144,7 @@ func TestFirstRunLandsWithoutAnAgent(t *testing.T) {
 func TestFirstRunLandAddsNoStep(t *testing.T) {
 	t.Parallel()
 	_, _, page, _ := newLandSite(t)
-	body := page("/start?repo=acme/app&step=agent")
+	body := page("/start?repo=acme/app&step=agent&way=tasks")
 	if n := len(filledButton.FindAllString(body, -1)); n != 1 || strings.Count(body, `<li class="mp-step`) != 4 || !strings.Contains(body, `href="/start?repo=acme%2Fapp&amp;step=careful">My agent is running</a>`) {
 		t.Errorf("%d filled buttons\n%s", n, body)
 	}

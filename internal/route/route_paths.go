@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -717,6 +718,25 @@ func couldMatchAny(p string, list []string) bool {
 	return false
 }
 
+// askPerson is add_files' rule for one path p that a claim's files don't
+// cover yet (#5115), shared with claim_task (claimfiles.go): ask is true
+// when only a person can add it (an agent-rules or CI file, or a risky file
+// the task's Paths line doesn't allow); byLine is true when it is a risky
+// file that line allows. line is the task's Paths line (taskPathsLine),
+// asked only for a risky file.
+func askPerson(p string, risky []string, line func() ([]string, bool)) (ask, byLine bool) {
+	if couldMatchAny(p, NeedsPersonFiles) {
+		return true, false
+	}
+	if !couldMatchAny(p, risky) {
+		return false, false
+	}
+	if paths, ok := line(); ok && allowedByPathsLine(paths, p) {
+		return false, true
+	}
+	return true, false
+}
+
 // allowedByPathsLine reports whether the task's Paths line (paths, from
 // taskPathsLine) allows the risky path p to be added (#5115): p is one of
 // its entries as written, or a plain file (no glob) one of its entries
@@ -797,8 +817,7 @@ func (r *Router) AddFiles(ctx context.Context, id string, paths []string) (AddRe
 	// (#5115): a person with write access wrote that line. Agent rules,
 	// .mergepace.yml and CI files never are, whatever the line says. The
 	// line is read only when a risky file is asked for.
-	var line []string
-	lineRead, lineOK := false, false
+	line := sync.OnceValues(func() ([]string, bool) { return r.taskPathsLine(ctx, l.Repo, l.Task) })
 	var want, question, allowed []string
 	seen := map[string]bool{}
 	for _, p := range paths {
@@ -806,19 +825,12 @@ func (r *Router) AddFiles(ctx context.Context, id string, paths []string) (AddRe
 			continue
 		}
 		seen[p] = true
-		if couldMatchAny(p, NeedsPersonFiles) {
+		ask, byLine := askPerson(p, risky, line)
+		if ask {
 			question = append(question, p)
 			continue
 		}
-		if couldMatchAny(p, risky) {
-			if !lineRead {
-				line, lineOK = r.taskPathsLine(ctx, l.Repo, l.Task)
-				lineRead = true
-			}
-			if !lineOK || !allowedByPathsLine(line, p) {
-				question = append(question, p)
-				continue
-			}
+		if byLine {
 			allowed = append(allowed, p)
 		}
 		want = append(want, p)

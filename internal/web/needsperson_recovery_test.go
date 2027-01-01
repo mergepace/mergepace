@@ -642,6 +642,21 @@ func TestNeedsLineTidy(t *testing.T) {
 	}
 }
 
+// A line that starts with a login or an agent's name keeps its spelling.
+func TestNeedsLineNameKeepsSpelling(t *testing.T) {
+	t.Parallel()
+	r := uiRow{Line: "octo-dev asked for an answer", LineName: true}
+	tidyLine(&r)
+	if r.Line != "octo-dev asked for an answer" {
+		t.Errorf("line = %q", r.Line)
+	}
+	r = uiRow{Line: "octo-dev asked for an answer"}
+	tidyLine(&r)
+	if r.Line != "Octo-dev asked for an answer" {
+		t.Errorf("line = %q", r.Line)
+	}
+}
+
 // What was tried is said in words, never by the action's code name.
 func TestRecoveryTriedInWords(t *testing.T) {
 	t.Parallel()

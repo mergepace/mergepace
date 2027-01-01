@@ -120,6 +120,9 @@ type Row struct {
 	// LineHTML replaces Line when a line holds a time (built with when,
 	// so every piece of text in it is still escaped).
 	LineHTML template.HTML
+	// LineName says that Line starts with a login or an agent's name, which
+	// keeps its own spelling: no capital is put in front of it.
+	LineName bool
 	Pill     *Pill
 	// Action is the row's main action; Also are quieter ones that go
 	// before it ("Keep it" beside "Open").
