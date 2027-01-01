@@ -1035,7 +1035,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
 		sd.NoModes = s.Settings == nil
-		s.setupPath(r.Context(), repo, &sd)
+		sd.Landing, sd.Merged = s.landingNow(r.Context(), repo) != "", setupMerged(s.Events, repo)
 		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
 	}
 	if isHX(r) { // the row behind the panel says what is left now
@@ -1565,16 +1565,14 @@ func stepIDs(steps []setupStep) []string {
 	return ids
 }
 
-// setupPath fills in what the order and need of the steps depend on besides
-// the rows (no read of the code host): landing without tasks, and a merge
-// already done through Mergepace.
-func (s *Server) setupPath(ctx context.Context, repo string, d *setupData) {
-	d.Landing = s.landingNow(ctx, repo) != ""
+// setupMerged says whether a pull request already merged through Mergepace
+// in repo, from the events log (no read of the code host).
+func setupMerged(log *events.Log, repo string) bool {
 	f := firstFacts{repo: repo}
-	if s.Events != nil {
-		f.readEvents(s.Events.Recent(repo, events.KeepPerRepo))
+	if log != nil {
+		f.readEvents(log.Recent(repo, events.KeepPerRepo))
 	}
-	d.Merged = !f.merged.IsZero()
+	return !f.merged.IsZero()
 }
 
 // noTestRun says whether the rows show for certain that the repository runs
