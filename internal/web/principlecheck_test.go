@@ -389,10 +389,10 @@ func (d *visibilityDB) SavedPrivate(_ context.Context, repos []string) (map[stri
 
 func (d *visibilityDB) ForgetRepoVisibility(_ context.Context, repos []string) error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	for _, r := range repos {
 		delete(d.rows, strings.ToLower(r))
 	}
+	d.mu.Unlock()
 	return nil
 }
 
@@ -421,7 +421,7 @@ func TestVisibilitySavedForNewCopy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		app.KeepVisibility(db)
+		KeepVisibility(app, db)
 		return app
 	}
 	repos := []string{"acme/app", "Acme/Site", "acme/new"}
@@ -471,7 +471,7 @@ func TestVisibilityWebhookSavesAndForgets(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	app.Launch.Store = newOrgReposDB(5, "acme/zero", "acme/one")
 	db := &visibilityDB{}
-	app.KeepVisibility(db)
+	KeepVisibility(app, db)
 	deliverOK := func(event, body string) {
 		t.Helper()
 		if code := deliver(t, srv.URL, event, body, sign("s3cret", body)); code >= 300 {

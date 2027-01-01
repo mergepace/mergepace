@@ -988,7 +988,7 @@ func TestWhoGetsItCountsSaved(t *testing.T) {
 	if err := db.SaveRepoVisibility(t.Context(), "acme/app", true, o.app.Now()); err != nil {
 		t.Fatal(err)
 	}
-	o.app.KeepVisibility(db)
+	KeepVisibility(o.app, db)
 	code, page := o.get("/r/acme/app/knowledge?open=addrule")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, page)

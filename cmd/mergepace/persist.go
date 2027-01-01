@@ -753,7 +753,7 @@ func useDatabase(app *web.Server, keeper *persister) {
 	// Whether each repository is private is saved, for what pages say
 	// only, so "Who gets it?" counts the same after a restart and on every
 	// server copy (#1756).
-	app.KeepVisibility(followingDB(keeper.conn.Load, errNoDB))
+	web.KeepVisibility(app, followingDB(keeper.conn.Load, errNoDB))
 	// The last push to each branch is kept in the database, so a restart
 	// or another server copy still passes over a branch a run left behind
 	// (#4220).

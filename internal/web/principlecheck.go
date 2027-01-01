@@ -577,9 +577,9 @@ type VisibilityStore interface {
 	ForgetRepoVisibility(ctx context.Context, repos []string) error
 }
 
-// KeepVisibility saves each answer of whether a repository is private in
-// db (#1756). Set before the server starts.
-func (s *Server) KeepVisibility(db VisibilityStore) {
+// KeepVisibility has s save each answer of whether a repository is
+// private in db (#1756). Set before the server starts.
+func KeepVisibility(s *Server, db VisibilityStore) {
 	q := s.queue()
 	q.mu.Lock()
 	q.visibleDB = db
