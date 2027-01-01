@@ -32,13 +32,13 @@ func TestCleanMode(t *testing.T) {
 
 // Only a change towards Full has "Looser:" lines.
 func TestModeLooser(t *testing.T) {
-	if l := ModeLooser(ModeWatch, ModeFull); len(l) != 2 || !strings.HasPrefix(l[0], "Looser: ") || !strings.Contains(l[1], "merge") {
+	if l := ModeLooser(ModeWatch, ModeFull); len(l) != 3 || !strings.HasPrefix(l[0], "Looser: ") || !strings.Contains(l[1], "merges the pull requests") {
 		t.Fatalf("watch to full: %v", l)
 	}
 	if l := ModeLooser(ModeWatch, ModeHandOut); len(l) != 1 || strings.Contains(l[0], "merge the pull requests") {
 		t.Fatalf("watch to hand out: %v", l)
 	}
-	if l := ModeLooser(ModeHandOut, ModeFull); len(l) != 1 || !strings.Contains(l[0], "merge") {
+	if l := ModeLooser(ModeHandOut, ModeFull); len(l) != 2 || !strings.Contains(l[0], "merge") {
 		t.Fatalf("hand out to full: %v", l)
 	}
 	for _, c := range [][2]string{{ModeFull, ModeWatch}, {ModeFull, ModeHandOut}, {ModeHandOut, ModeWatch}, {ModeFull, ModeFull}} {

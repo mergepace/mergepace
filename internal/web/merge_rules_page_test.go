@@ -65,7 +65,7 @@ func TestRuleSentencesOwnRulesAndCantMeet(t *testing.T) {
 	}
 	want := []ruleSentence{
 		{Text: "Risky files: 2 reviewer agents", Title: "Risky files", Pill: "2 reviewer agents"},
-		{Text: "Up to 50 lines: merges by itself once tests pass", Title: "Up to 50 lines", Pill: "The builder merges it"},
+		{Text: "Up to 50 lines: merges by itself once tests pass", Title: "Up to 50 lines", Pill: "Merges by itself once tests pass"},
 		{Text: "Payments: 2 people approve", Title: "Payments", Pill: "2 people approve", CantMeet: true},
 		{Text: "Everything else: 1 reviewer agent", Title: "Everything else", Pill: "1 reviewer agent"},
 	}

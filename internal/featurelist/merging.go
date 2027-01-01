@@ -55,7 +55,7 @@ var mergingFeatures = []Feature{
 		typed("merging.linked_folders", List, "One group a line, joined by +", "backend/migrations + backend/db")),
 	rare("speed", "z_queue", "{host}'s own merge queue", "A second group may be tested before the first one has merged.", "merge queue {host}",
 		typed("merge.queue", Text, "The queue", "")),
-	{ID: "enforce", Name: "Enforced on {host}", Line: "Until it is on, anyone with write access can skip your rules.", Page: Merging, Section: "Your choices",
+	{ID: "enforce", Name: "Enforced on {host}", Line: "Until this is on, anyone with write access can merge and skip your rules.", Page: Merging, Section: "Your choices",
 		Words: w("required check ruleset branch protection require force block bypass mandatory"), Routes: r("settings/merge/require")},
 
 	{ID: "broken", Name: "A merge breaks main", Line: "Whether merging stops, and who undoes the merge.", Page: Merging, Section: "When something goes wrong",

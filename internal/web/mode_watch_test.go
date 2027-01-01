@@ -323,8 +323,8 @@ func TestTurnOnFromToday(t *testing.T) {
 	}
 
 	ask := press(url.Values{"mode": {settings.ModeFull}})
-	inOrder(t, ask, `data-focus`, "Mergepace will do more by itself.", "Looser: Mergepace gives agents tasks and starts them.", "Looser: Mergepace merges the pull requests your rules allow",
-		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="full"`, "Let it do more", "data-said-close>Keep it as it is</a>", "Watching only", "Turn on")
+	inOrder(t, ask, `data-focus`, "Mergepace will merge what your rules allow, without asking you.", "Looser: Mergepace gives agents tasks and starts them.", "Looser: Mergepace merges the pull requests your rules allow",
+		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="full"`, "Let Mergepace merge", "data-said-close>Keep it as it is</a>", "Watching only", "Turn on")
 	if mode() != settings.ModeWatch {
 		t.Fatal("changed before the yes button")
 	}
