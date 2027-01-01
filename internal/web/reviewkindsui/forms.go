@@ -53,9 +53,11 @@ type Desk struct {
 	// Kinds are those in force, Own the ones this repository set, Above those
 	// set for the workspace or the server.
 	Kinds, Own, Above []reviewkinds.Kind
-	// Tree is the default branch's files, nil while they aren't known.
-	Tree  []string
-	Pulls Pulls
+	// Tree is the default branch's files, nil while they aren't known, and
+	// TreeWhole tells whether that list is complete.
+	Tree      []string
+	TreeWhole bool
+	Pulls     Pulls
 	// Connections are those that start builders here, for "These agents first".
 	Connections []Connection
 	At          panels.Page
@@ -103,6 +105,9 @@ func (d Desk) Add(p *ui.Panel) {
 	pick := ui.Choices{Name: kindField, Label: "Which one?"}
 	at := max(0, slices.IndexFunc(list, func(c choice) bool { return c.name == d.Posted.Get(kindField) }))
 	for i, c := range list {
+		if reviewkinds.IsTryIt(c.name) {
+			c.line = tryItLine(d.Tree, d.TreeWhole)
+		}
 		pick.Items = append(pick.Items, ui.Choice{Value: c.name, Title: c.name, Line: c.line, On: i == at})
 		if len(c.files) > 0 {
 			hidden = append(hidden, ui.Field{Name: foundField + ID(c.name), Value: strings.Join(c.files, "\n")})
@@ -200,6 +205,10 @@ func (d Desk) Show(p *ui.Panel) (ok bool) {
 	if ask, some := d.firstAsk(h.first); some {
 		p.Fields = append(p.Fields, ask)
 	}
+	version := ui.Field{Name: panels.VersionField + setting, Value: d.Version}
+	if reviewkinds.IsTryIt(k.Name) && !only {
+		d.tryItShow(p, closed, version)
+	}
 	if closed {
 		for g := range p.Groups {
 			for c := range p.Groups[g].Items {
@@ -212,7 +221,6 @@ func (d Desk) Show(p *ui.Panel) (ok bool) {
 		}
 		return true
 	}
-	version := ui.Field{Name: panels.VersionField + setting, Value: d.Version}
 	p.Save = &ui.Action{Label: "Save", Post: d.At.Post, Fields: []ui.Field{version}}
 	p.Second = &ui.Action{Label: "Turn off", Post: d.At.Post, Target: "#panel", Fields: []ui.Field{{Name: panels.TurnField, Value: off}, version}}
 	return true
@@ -352,6 +360,9 @@ type Press struct {
 	// Ask is the kind to ask one of the team's agents which files it reads:
 	// nothing is saved.
 	Ask string
+	// Guide is the task to make on Mergepace's own list that writes the
+	// guide Try the app starts the app with: nothing is saved.
+	Guide *GuideTask
 }
 
 // noFiles is said when a kind would have nothing that calls it.
@@ -375,6 +386,13 @@ func (d Desk) Press(id string, form url.Values) Press {
 		return Press{Stale: true}
 	}
 	k := d.Own[i]
+	if form.Get(GuideField) == guideTask {
+		if !reviewkinds.IsTryIt(k.Name) {
+			return Press{Stale: true}
+		}
+		t := guideTaskOf()
+		return Press{Guide: &t}
+	}
 	if form.Get(panels.TurnField) == off {
 		return Press{Own: turnOff(d.Own, k.Name), Said: k.Name + " is off"}
 	}

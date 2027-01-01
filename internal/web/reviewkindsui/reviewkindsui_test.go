@@ -76,8 +76,8 @@ func TestAddListsFittingKindsFirst(t *testing.T) {
 	p := &ui.Panel{ID: AddID}
 	d.Add(p)
 	items := p.Groups[0].Items
-	if len(items) != 9 || items[0].Title != "Security" || !items[0].On || items[1].Title != "Database" || items[7].Title != "Bug fix" || items[8].Title != "Clean-up" {
-		t.Fatalf("cards = %+v, want Security picked, then Database, and the two for builders last, of 9", items)
+	if len(items) != 10 || items[0].Title != "Security" || !items[0].On || items[1].Title != "Database" || items[7].Title != reviewkinds.TryItName || items[8].Title != "Bug fix" || items[9].Title != "Clean-up" {
+		t.Fatalf("cards = %+v, want Security picked, then Database, Try the app, and the two for builders last, of 10", items)
 	}
 	if !strings.HasPrefix(items[0].Line, "This repository has 1 file, the files its rules already treat as risky.") {
 		t.Errorf("line = %q", items[0].Line)
