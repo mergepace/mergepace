@@ -117,6 +117,8 @@ type taskFact struct{ Name, Value, Href string }
 // files, its ID, where it comes from and who added it, all from what Mergepace
 // keeps already. Its text is outside text: shown as text.
 type taskWork struct {
+	// What is the writer's "What to do", a line each (outside text).
+	What     []string
 	DoneWhen []string
 	Facts    []taskFact
 	// Buttons are Edit and Remove, for a task on Mergepace's list and a person
@@ -136,7 +138,7 @@ func taskWorkFor(ctx context.Context, s *Server, r *http.Request, repo, task str
 		return nil
 	}
 	if own := ownTaskOf(ctx, s, repo, task); own != nil {
-		w := &taskWork{title: own.Title, DoneWhen: doneLines(own.DoneWhen)}
+		w := &taskWork{title: own.Title, What: doneLines(own.What), DoneWhen: doneLines(own.DoneWhen)}
 		w.fact("Files", own.PathsLine(), "")
 		w.fact("ID", own.Ref, "")
 		w.fact("From", sourceNameBuiltin, "")

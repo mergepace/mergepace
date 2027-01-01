@@ -52,7 +52,7 @@ func TestTaskListFolderPicker(t *testing.T) {
 	if strings.Contains(edit, `value="api/**" checked`) {
 		t.Fatalf("api/** ticked wrongly:\n%s", edit)
 	}
-	code, _, body = tp.post("edit", url.Values{"ref": {"T-1"}, "title": {"Docs"}, "paths_pick": {"api/**"}}, "")
+	code, _, body = tp.postEdit(url.Values{"ref": {"T-1"}, "title": {"Docs"}, "paths_pick": {"api/**"}})
 	if code != 303 {
 		t.Fatalf("edit: %d %s", code, body)
 	}

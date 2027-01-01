@@ -66,8 +66,8 @@ func TestCustomizeAnswersAtTheRulePressed(t *testing.T) {
 		"cond:3:size":  "",
 		"cond:3:lines": "3",
 		"drop:2:files": "2",
-		"remove:2":     "2", // the one after it
-		"remove:3":     "2", // the last one: the one before it
+		"remove:2":     "removed", // its kept place (Put it back), never the next one's Remove
+		"remove:3":     "removed",
 	} {
 		_, b := postCustomize(t, c, srv.URL, fields, action)
 		if line == "" {

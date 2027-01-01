@@ -593,7 +593,7 @@ func (s *Server) taskWriteErr(w http.ResponseWriter, repo string, err error) {
 	var te *route.TaskError
 	if errors.As(err, &te) {
 		switch te.Code {
-		case route.TaskConflict:
+		case route.TaskConflict, route.TaskChanged:
 			writeErr(w, http.StatusConflict, te.Message)
 		case route.TaskNotFound:
 			writeErr(w, http.StatusNotFound, te.Message)
