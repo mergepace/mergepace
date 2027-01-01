@@ -94,7 +94,8 @@ func (k routineFake) Spec() integration.Spec {
 		Secrets: []integration.SecretSpec{{Key: "token", Label: "Token", Help: "The trigger's token, shown once."}},
 		Steps: []integration.Step{
 			{Title: "The connector", Status: integration.StatusConnector, Copy: integration.CopyConnectorAddress},
-			{Title: "Make one routine", Copy: integration.CopyPrompt, CopyLabel: "Copy the prompt", Open: &integration.Link{Label: "Open the routines", URL: "https://example.com/routines"}},
+			{Title: "Make one routine", Copy: integration.CopyPrompt, CopyLabel: "Copy the prompt", Open: &integration.Link{Label: "Open the routines", URL: "https://example.com/routines"},
+				Acts: []string{"Press New.", "Repository: pick {repo}. Without it the runs can't work."}},
 			{Title: "Paste its Fire URL and token", Fills: []string{"url", "token"},
 				Picks: []integration.PickKey{integration.PickRunsAs, integration.PickRoles, integration.PickTier}},
 			{Title: "Save and test", Test: &integration.TestTexts{Testing: "Testing…", Connected: "Connected",
@@ -307,5 +308,22 @@ func TestRoutineFormTile(t *testing.T) {
 	}
 	if got := (&routineForm{Title: "Webhook", Tagline: "Your own server"}).Tile(); got != "Your own server" {
 		t.Errorf("tile %q", got)
+	}
+}
+
+// #1796: a step's acts are numbered lines of their own, with the page's
+// repository in place of {repo}.
+func TestAgentsRoutineStepActs(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c, _, _ := routineSite(t)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?agent=claude")
+	for _, want := range []string{`<ol class="acts"><li>Press New.</li><li>Repository: pick acme/app. Without it the runs can&#39;t work.</li></ol>`} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("missing %q in:\n%s", want, b)
+		}
+	}
+	if strings.Contains(b, "{repo}") {
+		t.Error("the placeholder was left in the page")
 	}
 }

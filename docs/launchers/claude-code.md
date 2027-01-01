@@ -1,27 +1,28 @@
-# Claude Code scheduled task
+# Claude Code routine
 
-A Claude Code scheduled task launcher lets Mergepace start one of your
-Claude Code scheduled tasks (on claude.ai) when there is work for it. Each
+A Claude Code routine launcher lets Mergepace start one of your
+routines on claude.ai when there is work for it. Each
 start is one run of that task, as if you had pressed "Run now". Its kind is
 `claude_code_task`.
 
 ## Set it up
 
-1. On claude.ai, open the scheduled task you want Mergepace to start. Its
+1. On claude.ai, add the Mergepace connector once: Settings, Connectors, Add
+   custom connector. Then press **New routine** and paste the prompt. The
    prompt is the one setup line ([../prompts.md](../prompts.md)), the same
    for every role: Mergepace hands out the role and what to do with each
-   start, so one task per tier serves builders and reviewers. Keep team text out of the task: put it in a [rule for agents](../agent-rules.md) for the role, and `start_info` adds it. With
+   start, so one routine serves builders and reviewers. Keep team text out of it: put it in a [rule for agents](../agent-rules.md) for the role, and `start_info` adds it. With
    `runs_as` set (step 5), each reviewer run gets its own approval key from
    `start_info`, so its approvals count even though it signs in as the
    same account as your builders: there's no reviewer key to make
    ([README.md](README.md#when-reviewers-sign-in-as-the-builders-account)).
-   It needs no schedule: Mergepace starts
-   it when there is work.
-2. Press **Edit**. Under **Repository**, pick the repository. Without it, its
-   runs can't open the code.
-3. Next to **Trigger**, press **+** and choose **API**.
-4. Press **Generate token**. Copy the **Fire URL** and the **token**. The
-   token is shown only once.
+   It needs no schedule: Mergepace starts it when there is work.
+2. **Repository:** pick the repository. Without it the runs can't work.
+3. **Connectors:** keep only Mergepace. claude.ai adds all of yours by
+   default.
+4. **Trigger:** add **API**, then press **Generate token**. Copy the **Fire
+   URL** and the **token** now: claude.ai shows the token once. If you lose
+   it, press **Regenerate** on the trigger and use the new one.
 5. In Mergepace, open the repository's **Agents** page, then **Add an
    agent**. Under "One routine for every role", paste the **Fire URL** and
    the **Token**, then press **Save**. You need to be an admin of the

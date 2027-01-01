@@ -41,7 +41,7 @@ func TestConnectCloudSectionNeedsAPI(t *testing.T) {
 		}
 		// In the cloud: one scheduled task Mergepace starts, or GitHub's
 		// events.
-		for _, way := range []string{"Make one scheduled task in Claude Code on claude.ai", "start it on GitHub events", `id="routine-line"`} {
+		for _, way := range []string{"Make one routine on claude.ai", "start it on GitHub events", `id="routine-line"`} {
 			if got := strings.Contains(body, way); got != on {
 				t.Errorf("api on=%v: %q shown = %v", on, way, got)
 			}

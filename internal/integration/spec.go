@@ -276,6 +276,10 @@ var pickKeys = map[PickKey]bool{PickRoles: true, PickRunsAs: true, PickTier: tru
 type Step struct {
 	Title string // e.g. "Paste its Fire URL and token"
 	Text  string // one or two plain sentences: what to do; "" for none
+	// Acts are the acts of this step, one per line, in the order the
+	// vendor's own page asks for them. "{repo}" in an act is the
+	// repository the page is for.
+	Acts []string
 	// Status is a state the step shows, e.g. whether the connector is
 	// added; "" for none.
 	Status StatusKey
@@ -470,6 +474,11 @@ func (s Spec) stepProblems() []string {
 			problems = append(problems, name+" has no title")
 		} else {
 			name = fmt.Sprintf("step %d (%q)", i+1, st.Title)
+		}
+		for _, a := range st.Acts {
+			if strings.TrimSpace(a) == "" {
+				problems = append(problems, name+" has an empty act")
+			}
 		}
 		if st.Status != "" && !statusKeys[st.Status] {
 			problems = append(problems, fmt.Sprintf("%s shows the unknown state %q", name, st.Status))

@@ -99,7 +99,7 @@ func (k *Kind) Provider() string { return "anthropic" }
 // and the token the person pastes.
 func (k *Kind) Spec() integration.Spec {
 	return integration.Spec{
-		Name: Name, Title: "Claude Code scheduled task", Tagline: "Claude Code in the cloud", Area: integration.AreaLauncher, Docs: "docs/launchers/claude-code.md",
+		Name: Name, Title: "Claude Code routine", Tagline: "Claude Code in the cloud", Area: integration.AreaLauncher, Docs: "docs/launchers/claude-code.md",
 		Options: []integration.Option{{
 			Key: "url", Label: "Fire URL", Kind: integration.OptionURL, Help: urlHelp, Validate: k.CheckURL,
 		}},
@@ -112,29 +112,34 @@ func (k *Kind) Spec() integration.Spec {
 	}
 }
 
-// steps returns the 5 setup steps of "Add an agent" for this kind
+// steps returns the 4 setup steps of "Add an agent" for this kind
 // (docs/design/ui, "Layout (amendment, 2026-11-20)", and the AddAgent
-// mockup): the connector, one routine made with the copied prompt, its
-// repository on a line of its own (without it no run can work), its
-// Fire URL and token pasted, then Save and test.
+// mockup): the connector, one routine made with the copied prompt (one
+// act a line, in the order claude.ai asks for them, the repository and the
+// connectors each on a line of their own), its Fire URL and token pasted,
+// then Save and test.
 func steps() []integration.Step {
 	return []integration.Step{
 		{
 			Title:  "The Mergepace connector",
-			Text:   "Add it on claude.ai once, so the routine can ask Mergepace for its tasks.",
+			Text:   "Add it on claude.ai once, so the routine can ask Mergepace for its tasks. On claude.ai: Settings, Connectors, Add custom connector, then paste this address.",
 			Status: integration.StatusConnector,
 			Copy:   integration.CopyConnectorAddress,
+			Open:   &integration.Link{Label: "Open claude.ai connectors", URL: "https://claude.ai/settings/connectors"},
 		},
 		{
 			Title:     "Make one routine on claude.ai",
-			Text:      "New routine → paste the prompt → Trigger: API → Generate token. One routine starts every role.",
+			Text:      "One routine starts every role.",
 			Copy:      integration.CopyPrompt,
 			CopyLabel: "Copy the prompt",
 			Open:      &integration.Link{Label: "Open claude.ai routines", URL: "https://claude.ai/code/routines"},
-		},
-		{
-			Title: "Pick its repository",
-			Text:  "In the routine, under Repository, pick this repository. Without it, its runs can't open the code.",
+			Acts: []string{
+				"New routine: paste the prompt.",
+				"Repository: pick {repo}. Without it the runs can't work.",
+				"Connectors: keep only Mergepace.",
+				"Trigger: add API.",
+				"Press Generate token. Copy the token now. claude.ai shows it once. If you lose it, press Regenerate on the trigger and paste the new one here.",
+			},
 		},
 		{
 			Title: "Paste its Fire URL and token",
