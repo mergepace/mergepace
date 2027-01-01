@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -571,6 +572,7 @@ func useDatabase(app *web.Server, keeper *persister) {
 	app.SettingsKept = true
 	app.SettingsReady = keeper.ready
 	app.Launch.Store = launcherDB{keeper}
+	app.Launch.Agents = agentswitch.New(func() (agentswitch.Store, error) { return launcherDB{keeper}.db() }, keeper.now)
 	app.EventOnce = launcherDB{keeper}
 	app.Usage = usageDB{keeper}
 	app.Why = usageDB{keeper}

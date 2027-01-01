@@ -57,6 +57,9 @@ func waitAgents(v string) string {
 const (
 	agentNotInstalled = "not_installed"
 	agentNotSignedIn  = "not_signed_in"
+	// agentTurnedOff is never sent: the server gives it to a wait whose
+	// agent is turned off here (agentStopped).
+	agentTurnedOff = "turned_off"
 )
 
 // waitAgentState is a wait's ?agent_state= value: "" (ready) only when
@@ -346,9 +349,11 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	me := &waiter{key: c, tiers: tiers, repos: repos, slots: slots, got: make(chan *offer, slots), bump: make(chan struct{}),
-		agentState: waitAgentState(r.URL.Query().Get("agent_state"))}
-	if !me.ready() {
-		me.agentName = waitAgentName(r.URL.Query().Get("agent_name"))
+		agentState: waitAgentState(r.URL.Query().Get("agent_state")), agentName: waitAgentName(r.URL.Query().Get("agent_name"))}
+	// A worker whose agent is turned off on this server waits on, and gets
+	// nothing (#1721). One from before it said its agent's name isn't known.
+	if me.agentOff = agentStopped(r.Context(), s, me.agentName); me.agentOff != "" {
+		me.agentState = agentTurnedOff
 	}
 	h := &s.hub
 	now := s.Now()

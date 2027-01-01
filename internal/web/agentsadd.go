@@ -23,6 +23,7 @@ import (
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -179,9 +180,12 @@ type eventsView struct {
 }
 
 // agentChoices is "Which agent?" for a computer, and for CI: there only an
-// agent that signs in with a key can run.
-func agentChoices() (all, inCI []agentChoice) {
+// agent that signs in with a key can run. Those in off aren't offered.
+func agentChoices(off map[string]agentswitch.Off) (all, inCI []agentChoice) {
 	for _, ad := range agentpkg.All() {
+		if _, is := off[ad.Name()]; is {
+			continue
+		}
 		c := agentChoice{ad.Name(), ad.Spec().Title}
 		all = append(all, c)
 		if ad.Setup().KeyEnv != "" {
@@ -190,6 +194,14 @@ func agentChoices() (all, inCI []agentChoice) {
 	}
 	command := agentChoice{agentAnyCommand, "Any command"}
 	return append(all, command), append(inCI, command)
+}
+
+// agentsOff is the agents turned off on this server, by name. While they
+// can't be read it is none: the page then offers every agent, and adding one
+// says why it can't be now (agentStopped).
+func agentsOff(ctx context.Context, s *Server) map[string]agentswitch.Off {
+	off, _ := s.Launch.Agents.All(ctx)
+	return off
 }
 
 // agentsAdd fills d's top and "Add agents" parts.
@@ -209,7 +221,7 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	}
 	a.MaxSlots = setupSlotsMax
 	a.Back = repoPath(d.Repo) + "/agents"
-	a.Agents, a.CIAgents = agentChoices()
+	a.Agents, a.CIAgents = agentChoices(agentsOff(r.Context(), s))
 
 	var plan agentplan.Plan
 	if s.Router != nil {
@@ -371,8 +383,29 @@ func (n namedAgent) has(how string) bool {
 }
 
 // namedAgents are the agents "Which agent?" names, in its order, each with
-// the ways to run it that this server has: one with none isn't named.
-func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
+// the ways to run it that this server has: one with none isn't named, nor is
+// one that is turned off here (off).
+func (s *Server) namedAgents(d *pageData, a *addAgentsData, off map[string]agentswitch.Off) []namedAgent {
+	return slices.DeleteFunc(s.allNamedAgents(d, a), func(n namedAgent) bool {
+		_, is := off[n.Value]
+		return is || len(n.Ways) == 0
+	})
+}
+
+// switchedAgents are the agents whoever runs the server can turn off: those
+// "Which agent?" names, without "Another agent", which names none.
+func switchedAgents(s *Server) []agentswitch.Agent {
+	var out []agentswitch.Agent
+	for _, n := range s.allNamedAgents(&pageData{}, &addAgentsData{Routine: &routineForm{}}) {
+		if n.Value != agentOther {
+			out = append(out, agentswitch.Agent{Name: n.Value, Title: n.Title})
+		}
+	}
+	return out
+}
+
+// allNamedAgents is every agent namedAgents may name.
+func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 	routine := uiChoice{Value: a.Routine.ID, Title: "A scheduled routine", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
 	var machine, signIn []uiChoice
 	if d.TokensOn && !a.Alone {
@@ -402,7 +435,7 @@ func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
 			copilot.Ways = append(copilot.Ways, machine[0])
 		}
 	}
-	all := []namedAgent{
+	return []namedAgent{
 		{Value: "claude", Title: "Claude Code", Preset: "claude", Docs: "docs/launchers/claude-code.md", Ways: append([]uiChoice{routine}, machine...)},
 		{Value: "codex", Title: "Codex", Preset: "codex", Docs: "docs/launchers/codex.md", Ways: slices.Concat(signIn, machine)},
 		{Value: "cursor", Title: "Cursor", Docs: "docs/launchers/cursor.md", Ways: signIn},
@@ -412,7 +445,6 @@ func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
 		{Value: "antigravity", Title: "Google Antigravity", Preset: "antigravity", Docs: "docs/launchers/antigravity.md", Ways: slices.Concat(signIn, machine[:min(1, len(machine))])},
 		other,
 	}
-	return slices.DeleteFunc(all, func(n namedAgent) bool { return len(n.Ways) == 0 })
 }
 
 // pickNamed is the agent picked and the way it runs: ?agent= and ?how=, or
@@ -436,7 +468,7 @@ func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent
 			how, preset = howCI, q.Get("ci_agent")
 		case how == howComputer:
 			preset = made
-		case how == "" && q.Has("add"): // the old links to the routine
+		case how == "" && q.Has("add") && len(names) > 0: // the old links to the routine
 			how = names[0].Ways[0].Value
 		}
 		if preset != "" {
@@ -464,7 +496,7 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 	if a.Routine == nil {
 		return
 	}
-	names, form, made := s.namedAgents(d, a), "", ""
+	names, form, made := s.namedAgents(d, a, agentsOff(r.Context(), s)), "", ""
 	// A refused Save, or Set up again, shows its own form.
 	for _, f := range append([]*routineForm{a.Routine}, a.Forms...) {
 		if form == "" && (f.Err != "" || f.Replaces != "") {
@@ -659,7 +691,7 @@ func (s *Server) agentsSeenPart(w http.ResponseWriter, r *http.Request) {
 		a.Rows, _ = s.setupRows(r, s.setupOwner(nil, r, false))
 	}
 	if a.Routine != nil {
-		if n, how := pickNamed(s.namedAgents(&d, a), q, "", ""); n != nil {
+		if n, how := pickNamed(s.namedAgents(&d, a, agentsOff(r.Context(), s)), q, "", ""); n != nil {
 			a.Seen = s.addSeenOf(r, &d, *n, how, since)
 		}
 	}

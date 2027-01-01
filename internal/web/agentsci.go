@@ -201,6 +201,9 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 	} else if _, ok := agentpkg.For(agentName); !ok {
 		v.Err = "Pick an agent from the list."
 		return
+	} else if why := agentStopped(ctx, s, agentName); why != "" {
+		v.Err = "Pick another agent: " + why + "."
+		return
 	}
 	b, err := actions.Workflow(actions.Options{Server: server, Agent: agentName, KeySecret: v.KeySecret})
 	if err != nil {

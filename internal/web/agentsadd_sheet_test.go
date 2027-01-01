@@ -136,7 +136,7 @@ func TestPickNamedAgent(t *testing.T) {
 	d := &pageData{Repo: "acme/app", ConnectorURL: "https://x/mcp", TokensOn: true}
 	a := &addAgentsData{Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{
 		{ID: "launcher-hook", Kind: "hook", Title: "Webhook"}, {ID: "launcher-issue_label", Kind: launcher.KindIssueLabel, Title: "Label"}}}
-	names := app.namedAgents(d, a)
+	names := app.namedAgents(d, a, nil)
 	var titles []string
 	for _, n := range names {
 		titles = append(titles, n.Title)
@@ -144,7 +144,7 @@ func TestPickNamedAgent(t *testing.T) {
 	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
 		t.Errorf("the names are %s", got)
 	}
-	all, inCI := agentChoices()
+	all, inCI := agentChoices(nil)
 	if in := func(l []agentChoice) bool {
 		return slices.ContainsFunc(l, func(c agentChoice) bool { return c.Value == "antigravity" })
 	}; !in(all) || in(inCI) || inCI[0].Value != "claude" {

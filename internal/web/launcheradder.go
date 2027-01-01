@@ -8,10 +8,59 @@ import (
 	"strings"
 	"sync"
 
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/notify"
 )
+
+// agentStopped is why nothing starts on the agent named name, in words that
+// follow "stopped: ", "" while it may start: whoever runs the server turned
+// it off for everyone (internal/agentswitch).
+func agentStopped(ctx context.Context, s *Server, name string) string {
+	title := name
+	if a, ok := agentpkg.For(name); ok {
+		title = a.Spec().Title
+	}
+	return s.Launch.Agents.Stopped(ctx, name, title)
+}
+
+// kindAgent is the agent every launcher of kind starts, "" when it isn't
+// always the same one.
+func kindAgent(s *Server, kind string) string {
+	if k, ok := s.Launch.kindFor(kind); ok {
+		if a, ok := k.(launcher.AgentKind); ok {
+			return a.Agent()
+		}
+	}
+	return ""
+}
+
+// agentsStopped adds to gone (may be nil) each of launchers that isn't in it
+// and whose agent is turned off, with the hold's words.
+func agentsStopped(ctx context.Context, s *Server, launchers []launcher.Launcher, gone map[string]string) map[string]string {
+	for _, l := range launchers {
+		if gone[l.ID] != "" {
+			continue
+		}
+		if why := agentStopped(ctx, s, kindAgent(s, string(l.Kind))); why != "" {
+			if gone == nil {
+				gone = map[string]string{}
+			}
+			gone[l.ID] = "stopped: " + why
+		}
+	}
+	return gone
+}
+
+// LaunchersStopped is dispatch.Runner.AddersGone for s: the launchers that
+// start nothing because their adder is gone (AddersGone) or their agent is
+// turned off on this server.
+func LaunchersStopped(s *Server) func(context.Context, string, []launcher.Launcher) map[string]string {
+	return func(ctx context.Context, repo string, launchers []launcher.Launcher) map[string]string {
+		return agentsStopped(ctx, s, launchers, s.AddersGone(ctx, repo, launchers))
+	}
+}
 
 // AddersGone is dispatch.Runner.AddersGone (#5313, trust design §9 "A
 // person leaving"): each of repo's launchers whose adder

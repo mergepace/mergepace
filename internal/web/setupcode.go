@@ -490,6 +490,9 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ch, problem := readSetupChoice(r.PostForm)
+	if why := agentStopped(r.Context(), s, ch.Agent); problem == "" && why != "" {
+		problem = "Pick another agent: " + why + "."
+	}
 	if problem != "" {
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, problem)
 		return
