@@ -1311,12 +1311,15 @@ func doneClosePress(s *Server) http.HandlerFunc {
 
 // tidyLine makes the line under a title start with a capital and show code
 // as code, not with its marks (#1619). A line that holds times is left to
-// the page, which marks them.
+// the page, which marks them. A line that starts with a name (LineName)
+// keeps it as written (#1653).
 func tidyLine(r *uiRow) {
 	if r.LineHTML != "" || r.Line == "" {
 		return
 	}
-	r.Line = needslist.Capital(r.Line)
+	if !r.LineName {
+		r.Line = needslist.Capital(r.Line)
+	}
 	if needslist.HasCode(r.Line) && !strings.Contains(r.Line, "\uE000") {
 		r.LineHTML, r.Line = needslist.CodeHTML(r.Line), ""
 	}
