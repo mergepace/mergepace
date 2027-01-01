@@ -910,20 +910,32 @@ func saveStartText(ctx context.Context, sv StartTextSaver, log *slog.Logger, st 
 }
 
 // startDecisions is repo's decisions block for start_info and for the
-// answers that hand out a task (decisions.Block, assignedRules), or nil when
-// none stand, the server has no database or they can't be read (the run goes
-// on without the background). Struck decisions come first from the store, so
-// it reads wider until BlockSize live ones are found.
+// answers that hand out a task (decisions.BlockWith, assignedRules): its own
+// and, marked with where they come from, its workspace's
+// (workspaceDecisionsFor), or nil when none stand, the server has no
+// database or they can't be read (the run goes on without the background).
 func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Data {
 	ds, err := s.decisionStore()
 	if err != nil {
 		return nil
 	}
+	own, err := standingDecisions(func(limit int) ([]decisions.Decision, error) { return ds.Decisions(ctx, repo, limit) })
+	if err != nil {
+		s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
+		return nil
+	}
+	from, ws := workspaceDecisionsFor(ctx, s, repo)
+	return decisions.BlockWith(own, ws, from)
+}
+
+// standingDecisions reads a list through read, wider until it holds
+// decisions.BlockSize that still stand or all there are: struck decisions
+// come first from the store.
+func standingDecisions(read func(limit int) ([]decisions.Decision, error)) ([]decisions.Decision, error) {
 	for limit := decisions.BlockSize; ; limit *= 2 {
-		list, err := ds.Decisions(ctx, repo, limit)
+		list, err := read(limit)
 		if err != nil {
-			s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
-			return nil
+			return nil, err
 		}
 		live := 0
 		for _, d := range list {
@@ -932,7 +944,7 @@ func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Dat
 			}
 		}
 		if live >= decisions.BlockSize || len(list) < limit || limit >= decisions.MaxPerRepo {
-			return decisions.Block(list)
+			return list, nil
 		}
 	}
 }

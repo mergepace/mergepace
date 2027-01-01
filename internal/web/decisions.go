@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
@@ -41,7 +42,7 @@ var ErrDecisionsNeedDatabase = errors.New("decisions are kept in Mergepace's dat
 
 // ErrDecisionNotFound is StrikeDecision's error for a decision that is
 // gone, already struck or of another repository.
-var ErrDecisionNotFound = errors.New("that decision is already replaced or no longer kept: reload the page to see the list")
+var ErrDecisionNotFound = decisions.ErrGone
 
 // decisionStore is the server's DecisionStore, or ErrDecisionsNeedDatabase
 // when it has none.
@@ -193,9 +194,9 @@ func (s *Server) strikeDecisionPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("id")), 10, 64)
-	if err != nil || id <= 0 {
-		answerDecision(s, w, r, repo, http.StatusBadRequest, "", "", "Mergepace didn't know which decision to strike. Reload the page and press Strike on it again.")
+	id, err := decisions.ParseID(r.PostFormValue("id"))
+	if err != nil {
+		answerDecision(s, w, r, repo, decisionCode(err), "", "", decisionProblem(err))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -299,7 +300,7 @@ func (s *Server) decisionEvent(repo, who, change string) {
 // decisionProblem is the plain message for a store or rules error.
 func decisionProblem(err error) string {
 	switch {
-	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, ErrDecisionsNeedDatabase), errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone):
+	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, ErrDecisionsNeedDatabase), errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone), errors.Is(err, decisions.ErrUnknownID):
 		return err.Error()
 	}
 	return "Couldn't save the decision. Nothing changed. Try again in 1 minute."
@@ -307,6 +308,8 @@ func decisionProblem(err error) string {
 
 func decisionCode(err error) int {
 	switch {
+	case errors.Is(err, decisions.ErrUnknownID):
+		return http.StatusBadRequest
 	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone):
@@ -369,7 +372,7 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 		p.Problem = sentenceOf(decisionProblem(err))
 	}
 	for _, x := range list {
-		recorded = append(recorded, decisionRow(repo, x, d.May))
+		recorded = append(recorded, decisionRow(decisionsPath(repo)+"/strike", x, d.May))
 	}
 	d.Decisions(p, decisionSuggestionRows(ctx, s, repo, d.May, open), recorded, ask, len(list) >= decisionsShown)
 	if err != nil {
@@ -391,8 +394,8 @@ func shownDecision(text string) string {
 }
 
 // decisionRow is one decision as a row: its text, who and when, the issue
-// it answers, and Strike while it stands.
-func decisionRow(repo string, d decisions.Decision, canWrite bool) uiRow {
+// it answers, and Strike (posted to strike) while it stands.
+func decisionRow(strike string, d decisions.Decision, canWrite bool) uiRow {
 	line := cells(cellText(d.Who+" · "), when(d.When))
 	if d.Issue > 0 {
 		line += cellText(fmt.Sprintf(" · answers #%d", d.Issue))
@@ -403,8 +406,288 @@ func decisionRow(repo string, d decisions.Decision, canWrite bool) uiRow {
 		return row
 	}
 	if canWrite {
-		row.Action = &uiAction{Label: "Strike", Post: repoPath(repo) + "/decisions/strike", Danger: true, Target: "#panel",
+		row.Action = &uiAction{Label: "Strike", Post: strike, Danger: true, Target: "#panel",
 			Fields: []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}, Aria: "Strike this decision"}
 	}
 	return row
+}
+
+// Decisions for a whole workspace (#1547; docs/design/knowledge/README.md,
+// "Decisions for a workspace"): recorded once on the workspace's Knowledge
+// page, kept by the workspace's ID (store.DB.SaveDecision with Workspace),
+// and given to the agents of each of its repositories beside the
+// repository's own, marked with where they come from. On a public
+// repository only callers with write access get them, as for the
+// workspace's rules (aboveShown).
+
+// workspaceDecisionStore is the part of the launcher store that keeps a
+// workspace's decisions (store.DB).
+// It holds decisions.WorkspaceStore's methods, spelled out.
+type workspaceDecisionStore interface {
+	SaveDecision(ctx context.Context, d decisions.Decision) (decisions.Decision, error)
+	StrikeWorkspaceDecision(ctx context.Context, ws string, id int64, who string, when time.Time) (bool, error)
+	WorkspaceDecisions(ctx context.Context, ws string, limit int) ([]decisions.Decision, error)
+	AccountWorkspaceDecisions(ctx context.Context, host, ownerID string, limit int) (name string, list []decisions.Decision, err error)
+}
+
+// workspaceDecisionStoreOf is s's workspaceDecisionStore, or
+// ErrDecisionsNeedDatabase when it has none.
+func workspaceDecisionStoreOf(s *Server) (workspaceDecisionStore, error) {
+	if ds, ok := s.Launch.Store.(workspaceDecisionStore); ok {
+		return ds, nil
+	}
+	return nil, ErrDecisionsNeedDatabase
+}
+
+// workspaceDecisionsFor is what the agents of repo get of its workspace's
+// decisions: the workspace it is in now, through its code account as the
+// settings at levels saved it, and the decisions that hold there (from
+// says so). None without a database or levels, while repo is in no
+// workspace, when the code host no longer names the saved owner (as for
+// the workspace's rules, levelsOwnerStill), when they can't be read, and on
+// a repository that isn't private for a caller without write access there
+// (aboveShown). Everything in doubt gives none: the run goes on with the
+// repository's own.
+func workspaceDecisionsFor(ctx context.Context, s *Server, repo string) (from string, list []decisions.Decision) {
+	ds, err := workspaceDecisionStoreOf(s)
+	if err != nil || !s.levelsOn(ctx) {
+		return "", nil
+	}
+	rid := s.readRepoID(ctx, repo)
+	sr, err := s.levelsRepo(ctx, repo, rid)
+	if err != nil || sr.Host == "" || sr.OwnerID == "" {
+		return "", nil
+	}
+	var name string
+	list, err = standingDecisions(func(limit int) ([]decisions.Decision, error) {
+		var l []decisions.Decision
+		var err error
+		name, l, err = ds.AccountWorkspaceDecisions(ctx, sr.Host, sr.OwnerID, limit)
+		return l, err
+	})
+	if err != nil {
+		s.Log.Warn("an agent's answer: reading the workspace's decisions", "repo", repo, "err", err)
+		return "", nil
+	}
+	if decisions.Standing(list) == 0 {
+		return "", nil // nothing to give: no further check is needed
+	}
+	if _, still := s.levelsOwnerStill(ctx, repo, rid, s.repoOwnerOnce(ctx, repo)); !still {
+		return "", nil
+	}
+	if !aboveShown(ctx, s, repo) {
+		return "", nil
+	}
+	return decisions.From(name), list
+}
+
+// workspaceDecisionsPath is where a workspace's decisions are recorded and
+// struck: /w/{slug}/decisions (its GET lists its repositories' decisions).
+const workspaceDecisionsPath = "/w/{owner}/" + orgTabDecisions
+
+// workspaceDecisionsRoutes adds Record it and Strike for a workspace's
+// decisions to top, the server's own routes: each goes through the
+// workspace's address first (workspaceAddress), as every /w/ page does,
+// so /w/{slug}/decisions reaches the workspace's code account.
+func workspaceDecisionsRoutes(s *Server, top *http.ServeMux) {
+	at := http.NewServeMux()
+	at.Handle("POST "+workspaceDecisionsPath, s.settingsUI(workspaceDecisionPost(s, false)))
+	at.Handle("POST "+workspaceDecisionsPath+"/strike", s.settingsUI(workspaceDecisionPost(s, true)))
+	top.Handle("POST "+workspaceDecisionsPath, s.workspaceAddress(at))
+	top.Handle("POST "+workspaceDecisionsPath+"/strike", s.workspaceAddress(at))
+}
+
+// workspaceDecisionPost is POST /w/{owner}/decisions (Record it) and, with
+// strike, POST /w/{owner}/decisions/strike (Strike): a decision for the
+// whole workspace. Only a person on the pages who may change the
+// workspace's rules may, as for its house rules (houseRulesRefusal, asked
+// again here whatever the page showed: an Admin given in Mergepace, who may
+// only make things stricter, may not); access keys and the connector
+// never. The answer is the workspace's Knowledge page, saying what was
+// done or why nothing was.
+func workspaceDecisionPost(s *Server, strike bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person on Mergepace's pages can record or strike a decision: access keys, the server-wide access key and the connector can't. Open the workspace's Knowledge page and use it there.", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		sp := levelSpot{owner: s.ownerSeen(r, r.PathValue("owner"))}
+		if sp.owner == "" {
+			s.notFound(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+		defer cancel()
+		ws, code, problem := workspaceDecisionPlace(ctx, s, r, sp, strike)
+		if code == http.StatusNotFound {
+			s.notFound(w, r)
+			return
+		}
+		res := levelResult{Problem: problem}
+		if problem == "" {
+			code, res = workspaceDecisionDo(ctx, s, r, ws, strike)
+		}
+		answerWorkspaceDecision(s, w, r, sp, code, res)
+	}
+}
+
+// workspaceDecisionDo records or, with strike, strikes what r sent for the
+// workspace ws, by the person signed in on r.
+func workspaceDecisionDo(ctx context.Context, s *Server, r *http.Request, ws string, strike bool) (int, levelResult) {
+	login, _ := s.userID(r)
+	who := pagePauseBy(login)
+	ds, err := workspaceDecisionStoreOf(s)
+	saved := "Decision recorded for everyone in this workspace. Agents of each repository read it the next time they start."
+	if strike {
+		saved = "Decision replaced. It stays in the list, marked as replaced."
+	}
+	switch {
+	case err != nil:
+	case strike:
+		err = decisions.StrikeForWorkspace(ctx, ds, ws, r.PostFormValue("id"), who, s.Now())
+	default:
+		_, err = decisions.RecordForWorkspace(ctx, ds, ws, r.PostFormValue("text"), who, s.Now())
+	}
+	if err = noDatabase(err); err != nil {
+		return decisionCode(err), levelResult{Problem: decisionProblem(err)}
+	}
+	return http.StatusOK, levelResult{Saved: saved}
+}
+
+// wsDecisionsID is the Decisions row and panel on a workspace's Knowledge
+// page, under For everyone (internal/featurelist).
+const wsDecisionsID = "wsdec"
+
+// wsDecisionsShown is the most of a workspace's decisions its panel lists.
+const wsDecisionsShown = decisionsShown
+
+// answerWorkspaceDecision answers a press in the Decisions panel: pressed in
+// the panel, the panel as it is now; without script, the page with the
+// panel open. Either says what was done or why nothing was.
+func answerWorkspaceDecision(s *Server, w http.ResponseWriter, r *http.Request, sp levelSpot, code int, res levelResult) {
+	result := wsDecisionsResult(r, res)
+	r = r.WithContext(context.WithValue(r.Context(), panelResultKey{}, result))
+	if code == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "60")
+	}
+	if !isHX(r) {
+		s.renderLevel(w, r, sp, orgTabKnowledge, code, nil, wsDecisionsID)
+		return
+	}
+	f, ok := featurelist.ByID(wsDecisionsID)
+	if !ok {
+		http.Error(w, "Mergepace can't show the Decisions panel. Reload the page.", http.StatusInternalServerError)
+		return
+	}
+	p := buildPanel(s, r, panelSpot{owner: sp.owner, base: sp.base()}, f, result)
+	s.renderHX(w, r, "repo", "mp-panel", p)
+}
+
+// wsDecisionsResult is what a press on r did, for the Decisions panel: what
+// was typed stays in the form when it was refused.
+func wsDecisionsResult(r *http.Request, res levelResult) panels.Result {
+	out := panels.Result{Saved: res.Saved, Problem: res.Problem}
+	if res.Problem != "" {
+		out.Posted = r.PostForm
+	}
+	return out
+}
+
+// workspaceDecisions is the workspace of v's decisions, newest first, struck
+// ones included; an error when they can't be read, none while the account
+// is in no workspace.
+func workspaceDecisions(ctx context.Context, s *Server, v *levelPage) ([]decisions.Decision, error) {
+	if v.at.mo == nil {
+		return nil, nil
+	}
+	ds, err := workspaceDecisionStoreOf(s)
+	if err != nil {
+		return nil, err
+	}
+	list, err := ds.WorkspaceDecisions(ctx, v.at.mo.org.ID, wsDecisionsShown)
+	return list, noDatabase(err)
+}
+
+// workspaceDecisionsCount is the Decisions row's value: how many stand.
+func workspaceDecisionsCount(ctx context.Context, s *Server, v *levelPage) string {
+	list, err := workspaceDecisions(ctx, s, v)
+	if err != nil {
+		return ""
+	}
+	n := decisions.Standing(list)
+	if n == 0 {
+		return "None yet"
+	}
+	return plural(n, "decision", "decisions")
+}
+
+// workspaceDecisionsPanel is the Decisions panel on a workspace's Knowledge
+// page: "What was decided?" and Record it for the people who may change the
+// workspace's rules (asked again when they press it), then the decisions
+// recorded for the workspace, each with Strike while it stands. A sentence
+// typed in "What should agents know?" and said to be a decision
+// (workspaceKnowledgeAdd) comes filled in; nothing is saved until Record it.
+func workspaceDecisionsPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, p *ui.Panel) {
+	c, base := v.at.c, v.at.sp.base()
+	d := knowledge.Desk{Base: base, May: v.CanEdit && c != nil && !c.grant}
+	if res, ok := r.Context().Value(panelResultKey{}).(panels.Result); ok {
+		d.Posted = res.Posted
+	}
+	if d.Posted == nil {
+		d.Posted = knowledgeTyped(r.URL.Query(), "dec")
+	}
+	switch {
+	case v.at.mo == nil:
+		d.May = false
+		p.Locked = "This account is in no workspace yet, so there is nowhere to record one. Record it on a repository's Knowledge page instead."
+	case !d.May && c != nil && c.grant:
+		p.Locked = "Only " + codeHostRoleWho(c) + " can record or strike these."
+	case !d.May:
+		p.Locked = "Only the admins of " + v.Place + " can record or strike these."
+	}
+	list, err := workspaceDecisions(ctx, s, v)
+	if err != nil && p.Problem == "" {
+		p.Problem = sentenceOf(decisionProblem(err))
+	}
+	var recorded []uiRow
+	for _, x := range list {
+		recorded = append(recorded, decisionRow(base+"/"+orgTabDecisions+"/strike", x, d.May))
+	}
+	d.Decisions(p, nil, recorded, nil, len(list) >= wsDecisionsShown)
+	if err != nil {
+		p.Cost = ""
+	}
+	if errors.Is(err, ErrDecisionsNeedDatabase) { // nothing can be recorded here
+		p.Fields, p.Save = nil, nil
+	}
+}
+
+// workspaceDecisionPlace is the ID of the workspace at sp when the person
+// on r may record or strike its decisions; else the code and the problem
+// to show (http.StatusNotFound: there is no such page for them).
+func workspaceDecisionPlace(ctx context.Context, s *Server, r *http.Request, sp levelSpot, strike bool) (ws string, code int, problem string) {
+	doing := "Nothing was recorded"
+	if strike {
+		doing = "Nothing was struck"
+	}
+	c, _, state, missing := s.readLevelPageCall(ctx, r, sp)
+	switch {
+	case missing:
+		return "", http.StatusNotFound, "no such workspace"
+	case state != nil:
+		return "", http.StatusServiceUnavailable, doing + ": " + state.Text
+	}
+	if code, why := houseRulesRefusal(ctx, s, r, c, "recording decisions for"); code != 0 {
+		return "", code, doing + why
+	}
+	mo := s.levelWorkspaceOf(ctx, c)
+	if mo == nil {
+		return "", http.StatusServiceUnavailable, doing + ". Mergepace can't tell just now which workspace this account is in. Try again in a minute."
+	}
+	return mo.org.ID, 0, ""
 }

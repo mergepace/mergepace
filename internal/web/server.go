@@ -1385,6 +1385,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/dismiss", s.ui(s.dismissSuggestionPage))
+	workspaceDecisionsRoutes(s, mux)
 	// The Security page (securitypage.go): admins only, from Rules › More.
 	mux.Handle("GET /r/{owner}/{name}/security", s.ui(s.securityPage))
 	mux.Handle("POST /r/{owner}/{name}/security/dismiss", s.ui(s.dismissSecurityPage))

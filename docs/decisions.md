@@ -29,6 +29,25 @@ can't read never shows there, a private one included. It only lists: press a
 decision to open it on its repository's Knowledge page, where it is recorded
 and struck.
 
+## For the whole workspace
+
+A decision can hold for every repository of a workspace: "Dates are stored in
+UTC", say. Open the workspace's **Knowledge** page and press **Decisions for
+everyone**, under **For everyone**. Write what was decided and press **Record
+it**. It is kept with the workspace, not with one repository.
+
+- **Who:** only the people who may change the workspace's rules (its admins,
+  with the role on the code host) can record or strike one. Everyone else who
+  can open the page sees the list, with a line saying who can.
+- **Agents:** the agents of each repository in the workspace get the newest
+  50 that still stand, beside the repository's own, each marked with where it
+  comes from (`from: workspace <name>`). One decision is given only once.
+- **Public repositories:** there, only people with write access, and their
+  agents, get the workspace's decisions, as for the workspace's house rules.
+- **Strike** works as for a repository's. When the workspace is deleted, its
+  decisions go with it; when a code account moves to another workspace, the
+  decisions stay with the workspace they were recorded for.
+
 ## Record a decision
 
 Write it in **What should agents know?** on **Knowledge** and press **A decision

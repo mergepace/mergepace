@@ -370,6 +370,8 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 		if len(own) > 0 {
 			row.Value = plural(len(own), "rule", "rules")
 		}
+	case wsDecisionsID:
+		row.Value, row.Tone = workspaceDecisionsCount(ctx, s, v), ""
 	case "d6":
 		row.Value, row.Tone = "None connected", ""
 		if db := s.connectionStore(); db != nil {
@@ -652,6 +654,8 @@ func heldPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, va
 		}
 		v.Linked = &linkedView{Docs: workspaceDocs(ctx, s, r, c, mo, s.orgPageRole(ctx, r, c, mo, false), sp.base()+"/"+workspaceTabPath(orgTabLinked), v.at.own)}
 		draw("workspace-docs", v)
+	case wsDecisionsID:
+		workspaceDecisionsPanel(ctx, s, r, v, p)
 	case "addrule", "docs2":
 		if v.AgentRules = s.levelAgentRules(ctx, r, v, c, repos); v.AgentRules != nil {
 			v.AgentRules.In = f.ID
@@ -751,8 +755,9 @@ type workspaceKnowledge struct {
 
 // workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: where the text of
 // "What should agents know?" goes on, as knowledge.Guess reads it: a link or a
-// file is a document, a sentence is a rule. The workspace has no panel for a
-// decision, so a sentence is a rule here. It saves nothing.
+// file is a document, a sentence is a rule, or a decision for everyone when
+// the person says so (its panel, wsDecisionsID, with the text filled in). It
+// saves nothing.
 func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
@@ -760,9 +765,12 @@ func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 			return
 		}
 		text := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField))
-		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", false)
-		if id == knowledge.AddressID { // a workspace takes an address in its documents panel
+		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", true)
+		switch id {
+		case knowledge.AddressID: // a workspace takes an address in its documents panel
 			id = "docs2"
+		case "dec": // a decision for everyone: its own panel (#1547)
+			id = wsDecisionsID
 		}
 		if isHX(r) { // the panel itself, in place of the page
 			movedTo(w, r, orgPageAt(r)+"/panel/"+id, q)
