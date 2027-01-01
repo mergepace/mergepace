@@ -219,11 +219,8 @@ func (f Facts) Show(id string, row *ui.Row) {
 			row.Line = "Mergepace only watches. No agent gets a task."
 		}
 	case "risky":
-		if f.Risky > 0 {
-			row.Line = wording.Thousands(f.Risky) + " found: sign-in, keys, database changes."
-			if f.AtLeast {
-				row.Line = "At least " + row.Line
-			}
+		if n := f.RiskyCount(); n != "" {
+			row.Line = n + ": sign-in, keys, database changes."
 		}
 	case "folders":
 		folders := Folders(f.Policy)
@@ -302,14 +299,12 @@ func (f Facts) Show(id string, row *ui.Row) {
 
 // Folders are the folders and files the lines of p name themselves, in the
 // order of the lines: not the risky files, which have a row of their own, nor
-// the lines of a ready-made answer.
+// the lines of a ready-made answer (a line beside them counts).
 func Folders(p mergerule.Policy) []string {
-	if _, _, ready := mergerule.ReadBack(p); ready {
-		return nil
-	}
+	_, beside, ready := mergerule.ReadBack(p)
 	var out []string
-	for _, r := range p.Rules {
-		if r.Name == mergerule.LineRisky {
+	for i, r := range p.Rules {
+		if r.Name == mergerule.LineRisky || ready && !slices.Contains(beside, i) {
 			continue
 		}
 		for _, g := range slices.Concat(r.When.Touches, r.When.OnlyIn) {

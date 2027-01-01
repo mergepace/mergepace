@@ -24,7 +24,7 @@ type Pulls [][]string
 
 // Read is how many of the pulls a kind with these files would have read.
 func (p Pulls) Read(files []string) int {
-	set := match.CompileSet(files)
+	set := match.CompileFolders(files)
 	n := 0
 	for _, changed := range p {
 		if slices.ContainsFunc(changed, func(f string) bool { return set.Any(strings.Trim(f, "/")) }) {
@@ -100,7 +100,7 @@ func ownFiles(k reviewkinds.Kind) []string {
 
 // called is how many files of tree patterns match.
 func called(patterns, tree []string) int {
-	set := match.CompileSet(patterns)
+	set := match.CompileFolders(patterns)
 	n := 0
 	for _, f := range tree {
 		if f = strings.Trim(f, "/"); f != "" && set.Any(f) {
@@ -176,10 +176,10 @@ func turnOff(ks []reviewkinds.Kind, name string) []reviewkinds.Kind {
 	return slices.DeleteFunc(slices.Clone(ks), func(k reviewkinds.Kind) bool { return same(k.Name, name) })
 }
 
-// patterns are the file patterns saved for files, called on every pull
-// request or not.
+// patterns are the file patterns saved for files as typed, called on every
+// pull request or not.
 func patterns(files []string, every bool) []string {
-	out := slices.Clone(files)
+	out := match.FolderPatterns(files)
 	if every {
 		out = append(out, reviewkinds.EveryPull)
 	}

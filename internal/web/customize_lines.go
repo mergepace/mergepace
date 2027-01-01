@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
@@ -248,7 +249,11 @@ func customizeForm(r *http.Request, risky []string) (lines []editLine, def merge
 				for _, v := range r.PostForm[pre+k] {
 					out = append(out, words(v, k == condLabels)...)
 				}
-				out = append(out, words(r.PostFormValue(pre+k+"_typed"), k == condLabels)...)
+				typed := words(r.PostFormValue(pre+k+"_typed"), k == condLabels)
+				if k != condLabels {
+					typed = match.FolderPatterns(typed) // a folder is everything in it, as a ticked one
+				}
+				out = append(out, typed...)
 				if k == condOnly && r.PostFormValue(pre+k+"_risky") == "1" {
 					out = append(out, risky...)
 				}

@@ -79,7 +79,7 @@ func CountBuilderKinds(kinds []BuilderKind, merges []BuilderMerge) map[string]Bu
 	out := make(map[string]BuilderKindResult, len(kinds))
 	for _, k := range kinds {
 		r := BuilderKindResult{Known: !k.OnSince.IsZero()}
-		set := match.CompileSet(k.Files)
+		set := match.CompileFolders(k.Files)
 		if len(set) > 0 {
 			for _, m := range merges {
 				if !callsAny(set, m.Files) {

@@ -1,9 +1,6 @@
 package match
 
-import (
-	"path"
-	"strings"
-)
+import "strings"
 
 // Matcher is one pattern read once, to match many paths: Match(p) is
 // Glob(pattern, p), without reading the pattern again and, for patterns of
@@ -12,6 +9,7 @@ type Matcher struct {
 	pattern string
 	segs    []seg
 	anys    uint64 // bit i set when segs[i] is "**" (patterns up to maxFast)
+	folder  bool   // a path in a folder the pattern matches counts too (Covers)
 }
 
 // seg is one segment of a pattern.
@@ -23,7 +21,7 @@ type seg struct {
 type segKind uint8
 
 const (
-	segOther   segKind = iota // any other wildcard: path.Match
+	segOther   segKind = iota // any other wildcard: matchSeg
 	segAny                    // "**": zero or more segments
 	segLiteral                // no wildcard: matched with ==
 	segSuffix                 // "*" then plain text ("*.go")
@@ -56,8 +54,7 @@ func (g *seg) match(s string) bool {
 	case segPrefix:
 		return strings.HasPrefix(s, g.text)
 	}
-	ok, err := path.Match(g.text, s)
-	return err == nil && ok
+	return matchSeg(g.text, s)
 }
 
 // maxFast is the most pattern segments (after "**" runs are collapsed) the
@@ -80,11 +77,12 @@ func Compile(pattern string) Matcher {
 // Pattern is the pattern m was compiled from.
 func (m Matcher) Pattern() string { return m.pattern }
 
-// Match reports whether p matches m's pattern, as Glob does.
+// Match reports whether p matches m's pattern, as Glob does (or Covers, for
+// CompileFolder's).
 func (m Matcher) Match(p string) bool {
 	n := len(m.segs)
 	if n > maxFast {
-		return glob(m.pattern, p, false)
+		return glob(m.pattern, p, false) || m.folder && glob(m.pattern+"/**", p, false)
 	}
 	// active has bit i set when pattern segments [0, i) matched the path
 	// segments read so far. Each path segment moves every active state at
@@ -111,7 +109,7 @@ func (m Matcher) Match(p string) bool {
 			}
 		}
 		active = m.closure(next)
-		if active == 0 || last {
+		if active == 0 || last || m.folder && active&(1<<n) != 0 {
 			break
 		}
 		start += end + 1

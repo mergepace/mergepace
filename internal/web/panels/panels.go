@@ -606,6 +606,9 @@ func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, w
 		if _, gone := ch.Value.(Unset); !gone && cur.V != nil && same(ch.Value, cur.V) {
 			continue
 		}
+		if saved, ok := ch.Value.([]string); ok { // as it is saved, which may say more than was typed
+			ch.Said = strings.TrimSuffix(a.Text, "?") + ": " + Say(a, now) + " → " + Say(a, b.codec.Text(a.Key, saved))
+		}
 		list = append(list, ch)
 	}
 	return list, wrongs

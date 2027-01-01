@@ -1,6 +1,8 @@
 package web
 
 import (
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -39,6 +41,7 @@ func levelChoices(on string, riskyReviewer, canPick bool) (levels *uiChoices, ch
 		if c.On {
 			chosen = l.title
 			if riskyReviewer {
+				c.Line = merging.LevelLineFor(c.Line, mergerule.Outcome{Kind: mergerule.ReviewerAgent})
 				c.Value += ":" + riskyReviewerChoice
 			}
 		}

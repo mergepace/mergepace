@@ -197,7 +197,7 @@ func countMatching(patterns, files []string) int {
 	if len(patterns) == 0 {
 		return 0
 	}
-	set := match.CompileSet(patterns)
+	set := match.CompileFolders(patterns)
 	n := 0
 	for _, f := range files {
 		if set.Any(strings.Trim(f, "/")) {

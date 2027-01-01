@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/match"
 )
 
 // "Needs no tests" (docs/design/trust/README.md, section 8, "Changes no
@@ -54,7 +56,7 @@ func NeedsNoTestsProblem(g string, risky []string) string {
 		if r == "" || r == RiskyMarker || strings.HasPrefix(r, "**/") {
 			continue
 		}
-		if !readablePattern(r) || mayOverlap(segs, strings.Split(fold(r), "/")) {
+		if !readablePattern(r) || mayOverlap(segs, strings.Split(match.FolderPattern(fold(r)), "/")) {
 			return refuse(r)
 		}
 	}

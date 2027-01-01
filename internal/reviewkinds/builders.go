@@ -77,7 +77,7 @@ func ForTask(ks []Kind, t Task) []Kind {
 }
 
 func (k Kind) calledByTask(t Task) bool {
-	set := match.CompileSet(k.Files)
+	set := match.CompileFolders(k.Files)
 	for _, p := range t.Paths {
 		if p = strings.Trim(strings.TrimSpace(p), "/"); p != "" && len(set) > 0 && set.Any(p) {
 			return true
