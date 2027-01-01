@@ -69,7 +69,8 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
     as soon as one changes; without it, only checks and GitHub Actions
     count)
   - Deployments: read (optional: lets Mergepace tell you when main isn't
-    deployed; without it, or `deploy.workflow`, that alert never comes)
+    deployed, and lets **Try the app** open a pull request's preview;
+    without it, or `deploy.workflow`, that alert never comes)
   - Administration: read and write (optional: lets the "Require Mergepace's check"
     button add the ruleset; Mergepace changes nothing else with it. It also lets Mergepace read the "up to date before merging" rule when it's set through classic branch protection; rulesets are read without it. Without it, that rule counts as unknown and the pace works as before)
   - Actions: **read and write** instead of read (optional: only for the
@@ -108,6 +109,11 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
   one changed, so it asks GitHub again only then; see "What the webhooks
   do" below. Without them everything works as before: Mergepace asks
   GitHub again every 5 minutes (every 15 for who can approve).
+  Also tick **Deployment status** (shown once Deployments is given;
+  optional): it tells **Try the app** when a preview of a pull request's
+  commit is being made or is ready, so it opens that preview instead of
+  starting the app (see [Previews](qa.md#previews)). Without it, it starts
+  the app itself.
   Also tick **Workflow job** (recommended; for an app you already have:
   the app's **Permissions & events** page, then **Save changes**). From
   Workflow run deliveries Mergepace keeps each repository's recent CI runs,
