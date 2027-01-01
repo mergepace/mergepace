@@ -1307,9 +1307,9 @@ func receiptLines(cands []mustReadCand, refs []servedRef, got []store.ReferenceR
 	for _, r := range got {
 		versions[r.ReferenceID] = append(versions[r.ReferenceID], r.Version)
 	}
-	skill := map[int64]bool{}
+	listed := map[int64]agentrules.Reference{}
 	for _, r := range refs {
-		skill[r.out.ID] = r.ref.IsSkill()
+		listed[r.out.ID] = r.ref
 	}
 	cands = slices.Clone(cands)
 	slices.SortStableFunc(cands, func(a, b mustReadCand) int {
@@ -1323,7 +1323,7 @@ func receiptLines(cands []mustReadCand, refs []servedRef, got []store.ReferenceR
 		}
 		line := &mustReadLine{Version: vs[len(vs)-1]}
 		if slices.Contains(vs, c.ref.Version) {
-			line.Version, line.Part = c.ref.Version, cutWhenRead(skill[c.id], c.text)
+			line.Version, line.Part = c.ref.Version, cutWhenRead(listed[c.id], c.text)
 		}
 		out = append(out, mustReadLineText(principleResult{
 			Rule: agentrules.Rule{Title: c.title}, Result: principles.Result{Outcome: principles.Pass}, MustRead: line,

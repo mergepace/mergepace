@@ -78,19 +78,28 @@ Pages can be picked by their titles instead of pasting links: see
 ## Address of a reference
 
 - A page's address, like
-  `https://acme.atlassian.net/wiki/spaces/ENG/pages/12345/Handbook`.
+  `https://acme.atlassian.net/wiki/spaces/ENG/pages/12345/Handbook`. The
+  address while you edit the page works too, and so does a space's start
+  page.
+- A short link (`https://acme.atlassian.net/wiki/x/D4AB`), when the connection
+  lists one space: the link doesn't say which space it is in.
 - The space and the page number, like `ENG:12345`.
 - Just the page number, when the connection lists one space.
 - Add `+` at the end (`ENG:12345+`) to read the page and its child pages too
   (at most 50, each under its own heading).
+- A folder has no text of its own: use the address of a page in it.
 
 ## What Mergepace reads
 
 - Each page is read through Mergepace's shared client for outside services:
   addresses on a private network are refused, redirects aren't followed, and
   a call that takes too long is given up.
-- The page as Confluence shows it becomes Markdown: headings, lists,
-  paragraphs and tables. Images and comments are dropped.
+- Pages on Atlassian Cloud are read through Confluence's current interface
+  (`/wiki/api/v2`), pages on a Confluence you run yourself through the one it
+  has (`/rest/api`).
+- The page as Confluence shows it becomes Markdown: headings, lists with their
+  numbers, tables, links and code blocks with their indentation. Images and
+  comments are dropped.
 - The text is data for the agent to read. It never changes a rule or a
   permission.
 - A document is cut at 200 KB (the text ends with "cut at 200 KB").

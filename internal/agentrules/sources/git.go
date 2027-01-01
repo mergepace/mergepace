@@ -448,6 +448,17 @@ func (g *Git) readDoc(ctx context.Context, a gitAddress, branch, head string) (D
 	return Doc{Title: title, Text: strings.TrimSpace(out.String()), Version: head}, nil
 }
 
+// FolderDoc is whether name can be one of the files of the folder address
+// names: a document in it, by its path in the repository. A file's address
+// has none, as no path is inside a file.
+func (*Git) FolderDoc(address, name string) bool {
+	a, err := parseGit(address)
+	if err != nil || !isDocFile(name) {
+		return false
+	}
+	return a.path == "" || strings.HasPrefix(name, a.path+"/")
+}
+
 // textOf is a file's text: it must be valid UTF-8 with no NUL bytes.
 func textOf(body []byte) (string, error) {
 	if !utf8.Valid(body) || slices.Contains(body, 0) {

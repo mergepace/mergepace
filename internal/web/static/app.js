@@ -969,6 +969,25 @@ mpInit(function (root) { mpEach(root, "label[data-pause-date]", function (label)
   show();
 }); });
 
+// The button of the panel Pause says what will happen: "Pause until Sat 9:00"
+// (#1787). Its words follow the choice picked: the day and time it means, or
+// its own words without "Until".
+mpInit(function (root) { mpEach(root, "button[data-pause-button]", function (button) {
+  var form = button.closest("form");
+  if (!form) return;
+  var say = function () {
+    var on = form.querySelector("input[name=until]:checked, select[name=until]");
+    if (!on) return;
+    var label = on.closest("label"), line = label && label.querySelector(".choice-line"), title = label && label.querySelector(".choice-title");
+    var text = line ? line.textContent : (title ? title.textContent : "").replace(/^Until /, "");
+    var date = form.elements.date;
+    if (on.value === "date" && date && date.value) text = date.value.replace("T", " ");
+    button.textContent = "Pause until " + text;
+  };
+  form.addEventListener("change", say);
+  say();
+}); });
+
 // Customize your rules: drag a rule onto another to move it there. It posts
 // the move as Move up / Move down do (they work without script), so the
 // page redraws with "Moved:" under "Before you save".

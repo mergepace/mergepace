@@ -107,6 +107,7 @@ func TestNotionAddresses(t *testing.T) {
 	n := &sources.Notion{}
 	for _, a := range []string{notionPage, notionDashd, strings.ToUpper(notionPage),
 		"https://www.notion.so/Handbook-" + notionPage + "?pvs=4", "https://notion.so/ws/Team-Rules-" + notionPage + "#frag",
+		"https://app.notion.com/p/Handbook-" + notionPage + "?pvs=4", "https://app.notion.com/p/Plans-" + strings.ReplaceAll(notionKid, "-", "") + "?p=" + notionPage,
 		"https://acme.notion.site/" + notionPage, notionPage + "+", "https://www.notion.so/Handbook-" + notionPage + " +"} {
 		if err := n.Check(a); err != nil {
 			t.Errorf("Check(%q) = %v", a, err)
@@ -354,6 +355,20 @@ func TestNotionFolderRefusesAPageNotUnderTheParent(t *testing.T) {
 				t.Error("a refused page's text was read")
 			}
 		})
+	}
+}
+
+// A page is listed by the address people copy, and kept as the ID the scope
+// check compares.
+func TestNotionPagesAreSavedByID(t *testing.T) {
+	t.Parallel()
+	spec := (&sources.Notion{}).Spec()
+	scope, err := spec.CheckScope(map[string]string{"pages": "https://app.notion.com/p/Handbook-" + notionPage + "\n" + strings.ToUpper(notionKid)})
+	if err != nil || scope["pages"] != notionDashd+"\n"+notionKid {
+		t.Errorf("saved %q, err %v", scope["pages"], err)
+	}
+	if _, err := spec.CheckScope(map[string]string{"pages": "https://example.com/Handbook"}); err == nil {
+		t.Error("an address that isn't Notion's was saved")
 	}
 }
 

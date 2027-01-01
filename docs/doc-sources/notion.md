@@ -12,12 +12,8 @@ never searches your Notion account, not even to list titles.
    **...** menu, then **Connections**). Sharing a page shares its child pages.
 3. A workspace admin connects Notion once for the workspace: open the
    workspace's **Knowledge** page and, under **Documents**, press **Connect** on
-   Notion. Then paste the integration's token, list the pages it may read, one per
-   line, each as the page's ID with dashes and lower case, like
-   `01234567-89ab-cdef-0123-456789abcdef` (the last 32 characters of the
-   page's address, with dashes added), and choose the private repositories it
-   may serve. Any other form is refused when you save, and the message shows
-   what to write. **Test** reads each page and says which ones it couldn't.
+   Notion. Then paste the integration's token, list the pages it may read, one
+   address per line, and choose the private repositories it may serve.
 4. Add a page under **Knowledge › Documents and skills**: pick it by its title
    (below), or paste its address.
 
@@ -31,11 +27,11 @@ Pages can be picked by their titles instead of pasting links: see
 
 ## Address
 
-A page to read, named in a reference, as its address, like `https://www.notion.so/Handbook-0123456789abcdef0123456789abcdef`,
-or just its ID. Addresses on `notion.so` and `notion.site` are accepted.
+A page to read, named in a reference, as its address, like `https://app.notion.com/p/Handbook-0123456789abcdef0123456789abcdef`,
+or just its ID. Addresses on `notion.com`, `notion.so` and `notion.site` are accepted.
 
 Put a `+` after the address to read its child pages too, like
-`https://www.notion.so/Handbook-0123456789abcdef0123456789abcdef+`. At most 50
+`https://app.notion.com/p/Handbook-0123456789abcdef0123456789abcdef+`. At most 50
 child pages are read, each under its own heading; when there are more, the
 text says how many were left out.
 

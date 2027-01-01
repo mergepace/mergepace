@@ -46,7 +46,7 @@ func TestCheckReferences(t *testing.T) {
 		{"long title", []Reference{{Source: "web", Address: "https://docs.example.com", Title: strings.Repeat("a", MaxTitleChars+1)}}, "Shorten it"},
 		{"no address", []Reference{{Source: "web", Title: "Doc"}}, "has no address"},
 		{"bad address", []Reference{{Source: "git", Address: "nope", Title: "Doc"}}, "isn't a repository address"},
-		{"twice", []Reference{handbook, {Source: "WEB", Address: handbook.Address + " ", Title: "Again"}}, "is the same document as reference 1"},
+		{"twice", []Reference{handbook, {Source: "WEB", Address: handbook.Address + " ", Title: "Again"}}, "Agents already get Again: it is listed at"},
 	} {
 		err := CheckReferences("acme/app", c.refs)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
