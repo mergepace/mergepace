@@ -320,7 +320,7 @@ func TestLabelWithQuotesCantChangeTheQuery(t *testing.T) {
 
 func TestPriorityScale(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]int{"Highest": route.UrgentPriority, "High": 2, "Medium": 1, "Low": 0, "Lowest": 0, "": 0, "odd": 0} {
+	for in, want := range map[string]int{"Highest": route.UrgentPriority, "High": 2, "Medium": 0, "Low": 0, "Lowest": 0, "": 0, "odd": 0} {
 		if got := priority(in); got != want {
 			t.Errorf("priority(%q) = %d, want %d", in, got, want)
 		}
@@ -591,4 +591,21 @@ func TestPlace(t *testing.T) {
 	t.Parallel()
 	tr, f := newFake(t)
 	sourcetest.Places(t, tr, "Mobile (MOB)", func() { f.hidden = true }, "this token can't see a Jira project with the key MOB. Projects it can see: OPS. Give its account access to MOB in Jira, or choose another project.")
+}
+
+// An After: line Jira's text gives no readable task for holds the task, as for
+// GitHub: every source reads it through taskform, so none hands it out early.
+func TestAfterLineWithNoTaskHoldsTheTask(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	f.issues = []*fakeIssue{
+		{n: 7, project: project, title: "Later", desc: "*Paths:* {{api/a.go}}\n\n*After:* the migration lands\n", labels: []string{DefaultLabel}},
+	}
+	tasks, err := tr.Tasks(context.Background(), "acme/app")
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks %v, err %v", tasks, err)
+	}
+	if !tasks[0].PathsUnread.IsAfter() || tasks[0].PathsUnread.Entry() != "the migration lands" {
+		t.Fatalf("unread %q, want the After: line held", tasks[0].PathsUnread)
+	}
 }

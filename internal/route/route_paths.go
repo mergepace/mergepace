@@ -31,6 +31,14 @@ const (
 // (ParsePathsChecked).
 type PathsUnread = taskhelp.PathsUnread
 
+// unreadHead starts a held-task message: "Paths line" or "Its After: line".
+func unreadHead(u PathsUnread) string {
+	if u.IsAfter() {
+		return "Its " + u.Line()
+	}
+	return u.Line()
+}
+
 // droppedMark starts a PathsUnread whose entry was dropped.
 const droppedMark = taskhelp.DroppedMark
 
@@ -503,6 +511,8 @@ type UnreadPaths struct {
 	Entry string
 	// Fix says how to write the entry so it can be read (PathsUnread.Fix).
 	Fix string
+	// After is true when the line that can't be read is the After: line.
+	After bool
 	// Since is when the task was written (Task.Order).
 	Since time.Time
 }
@@ -518,7 +528,7 @@ func (r *Router) PathsUnread(ctx context.Context, repo string) []UnreadPaths {
 	var out []UnreadPaths
 	for _, t := range tasks {
 		if t.PathsUnread != "" && !t.PathsUnread.Dropped() {
-			out = append(out, UnreadPaths{Ref: t.Ref, Entry: t.PathsUnread.Entry(), Fix: t.PathsUnread.Fix(), Since: t.Order})
+			out = append(out, UnreadPaths{Ref: t.Ref, Entry: t.PathsUnread.Entry(), Fix: t.PathsUnread.Fix(), After: t.PathsUnread.IsAfter(), Since: t.Order})
 		}
 	}
 	return out
