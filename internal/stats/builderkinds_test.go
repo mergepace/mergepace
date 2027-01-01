@@ -2,6 +2,7 @@ package stats
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,5 +57,28 @@ func TestBuilderKindsOf(t *testing.T) {
 	want := []BuilderKind{{Name: "Database", Files: []string{"**/*.sql"}, OnSince: on}, {Name: "Off", Files: []string{"a"}}, {Name: "Reviewers only"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A side under 30 tasks says "Too few to tell yet" with no percentage; a kind
+// with no "before" says only what happened since; one not on says nothing.
+func TestBuilderKindLine(t *testing.T) {
+	t.Parallel()
+	side := func(tasks, back int) BuilderSide { return BuilderSide{Tasks: tasks, SentBack: back} }
+	for _, c := range []struct {
+		name string
+		r    BuilderKindResult
+		want string
+	}{
+		{"both", BuilderKindResult{Known: true, Before: side(40, 6), Since: side(35, 3)}, "before it was on: 6 of 40 tasks sent back; since: 3 of 35 tasks sent back"},
+		{"few since", BuilderKindResult{Known: true, Before: side(40, 6), Since: side(29, 3)}, "before it was on: 6 of 40 tasks sent back; since: Too few to tell yet"},
+		{"no before", BuilderKindResult{Known: true, Since: side(30, 0)}, "0 of 30 tasks sent back since it was on"},
+		{"no before, few", BuilderKindResult{Known: true, Since: side(3, 1)}, TooFew},
+		{"both few", BuilderKindResult{Known: true, Before: side(4, 1), Since: side(5, 0)}, TooFew},
+		{"not on", BuilderKindResult{Before: side(40, 6)}, ""},
+	} {
+		if got := c.r.Line(); got != c.want || strings.Contains(got, "%") {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

@@ -95,6 +95,9 @@ func kindsBlock(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 	if f.ID == "reviewers" { // what each kind found is the reviewers' (#1237)
 		features = withFound(features, kindsFound(ctx, s, sp.repo))
 	}
+	if f.ID == agentspage.Builders { // whether a kind helps is the builders' (#1252)
+		features = withBuilderResults(features, builderKindResults(ctx, s, sp.repo, stats.BuilderKindsOf(kindsDesk(ctx, s, v, at, false).Kinds)))
+	}
 	block, err := s.partial("agents", "mp-features", features)
 	if err != nil {
 		s.Log.Error("drawing the kinds of work", "repo", sp.repo, "err", err)
@@ -288,6 +291,37 @@ func kindsFound(ctx context.Context, s *Server, repo string) map[string]stats.Ki
 		return nil
 	}
 	return got
+}
+
+// builderKindResults is, for each kind, how many of its tasks a review sent
+// back before and since it was on for builders, read from what was saved;
+// nil when the store can't say (the rows then say nothing about it).
+func builderKindResults(ctx context.Context, s *Server, repo string, kinds []stats.BuilderKind) map[string]stats.BuilderKindResult {
+	r, ok := s.Launch.Store.(BuilderKindResultsReader)
+	if !ok || len(kinds) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(kindsFoundWait))
+	defer cancel()
+	got, err := r.BuilderKindResults(ctx, repo, kinds, s.now())
+	if err != nil {
+		s.Log.Warn("kinds: does a kind help builders", "repo", repo, "err", err)
+		return nil
+	}
+	return got
+}
+
+// withBuilderResults adds each kind's numbers to its row's line.
+func withBuilderResults(f ui.Features, got map[string]stats.BuilderKindResult) ui.Features {
+	for i, row := range f.Rows {
+		if row.Panel == "" || row.ID == "feature-"+reviewkindsui.AddID {
+			continue
+		}
+		if line := got[strings.ToLower(strings.TrimSpace(row.Title))].Line(); line != "" {
+			f.Rows[i].Line = row.Line + " · " + line
+		}
+	}
+	return f
 }
 
 // kindFoundOf is the numbers of the kind called name, none when they are
