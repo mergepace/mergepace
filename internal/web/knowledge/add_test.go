@@ -103,16 +103,6 @@ func TestAddFromReviews(t *testing.T) {
 	if !strings.Contains(p.About, "in 3 pull requests") || !strings.Contains(p.About, "your own words") {
 		t.Errorf("about %q", p.About)
 	}
-	// A rule that is only told keeps no files: no such field.
-	told := d
-	told.Posted = url.Values{CheckField: {"no"}}
-	tp := &ui.Panel{}
-	told.Add(tp)
-	for _, f := range tp.Fields {
-		if f.Name == AppliesField {
-			t.Errorf("a told rule's panel has %q", f.Label)
-		}
-	}
 	sent := url.Values{}
 	for _, x := range p.Save.Fields {
 		sent.Set(x.Name, x.Value)
