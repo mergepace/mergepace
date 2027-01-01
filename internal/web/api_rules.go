@@ -349,10 +349,7 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 	if !slices.ContainsFunc(rp.Rules, fromAbove) {
 		return rp
 	}
-	if private, known := s.repoPrivate(ctx, repo); known && private {
-		return rp
-	}
-	if s.referenceWriter(ctx, repo, false) == nil {
+	if aboveShown(ctx, s, repo) {
 		return rp
 	}
 	rp.Rules = slices.DeleteFunc(slices.Clone(rp.Rules), fromAbove)
@@ -361,6 +358,19 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 		return rulesPart{}
 	}
 	return rp
+}
+
+// aboveShown says whether the caller in ctx may get what a level above
+// repo holds ("Rules text on public repositories"): repo is private now,
+// or the caller has live write there (not a grant, not the shared API
+// token). One whose visibility can't be read counts as public (fail
+// closed). The workspace's rules and its decisions (#1547) use the same
+// check, so they never disagree.
+func aboveShown(ctx context.Context, s *Server, repo string) bool {
+	if private, known := s.repoPrivate(ctx, repo); known && private {
+		return true
+	}
+	return s.referenceWriter(ctx, repo, false) == nil
 }
 
 // assignedRules is rulesFor repo, and its decisions, when res hands out (or

@@ -152,6 +152,8 @@ const (
 	PageIssues Page = "issues"
 	// PageAlerts is the repository's security alerts.
 	PageAlerts Page = "alerts"
+	// PageAlertsOn is where an admin of the repository turns them on.
+	PageAlertsOn Page = "alerts_on"
 	// PageEvents is where the host shows what it sent Mergepace (for the
 	// owner of Mergepace's install on the host).
 	PageEvents Page = "events"

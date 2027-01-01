@@ -46,6 +46,11 @@ const (
 	// KindStays: a reviewer run of that kind approved an earlier commit
 	// (KindLine.At), and none of the kind's files changed since (#1235).
 	KindStays
+	// KindAsked: a reviewer run of that kind asked for changes
+	// (request_changes, #1514) on KindLine.At, and neither a later
+	// approval of the kind nor a person's lifted it. It holds the pull
+	// request, as KindWaiting does.
+	KindAsked
 )
 
 // KindLine is one needed kind a pull request calls, for the merge check's
@@ -62,7 +67,7 @@ type KindLine struct {
 }
 
 // Approved reports whether the kind's approval is in.
-func (l KindLine) Approved() bool { return l.State != KindWaiting }
+func (l KindLine) Approved() bool { return l.State != KindWaiting && l.State != KindAsked }
 
 // Text is the line as the merge check shows it, after its mark: "Database:
 // approved", "Database: approved 4f2a91c, none of its files changed since",
@@ -76,6 +81,8 @@ func (l KindLine) Text() string {
 		return l.Kind + ": approved by a person"
 	case KindStays:
 		return l.Kind + ": approved " + l.At[:min(len(l.At), 7)] + ", none of its files changed since"
+	case KindAsked:
+		return l.Kind + ": asked for changes on " + l.At[:min(len(l.At), 7)]
 	}
 	switch {
 	case !l.Whole:
@@ -88,11 +95,14 @@ func (l KindLine) Text() string {
 	return l.Kind + ": waiting for its review"
 }
 
-// Mark is the line's mark on the merge check: ✓ once approved, ! while it
-// waits.
+// Mark is the line's mark on the merge check: ✓ once approved, ✗ while
+// its request for changes stands, ! while it waits.
 func (l KindLine) Mark() rune {
-	if l.Approved() {
+	switch {
+	case l.Approved():
 		return '✓'
+	case l.State == KindAsked:
+		return '✗'
 	}
 	return '!'
 }
@@ -111,9 +121,25 @@ type NeededKind struct {
 // waiting otherwise. files are the head's changed files, whole when that list is
 // complete. The order is called's.
 func KindLines(called []NeededKind, files []string, whole bool, person bool, approved func(kind string) (ok bool, at string)) []KindLine {
+	return KindLinesAsked(called, files, whole, person, approved, nil)
+}
+
+// KindLinesAsked is KindLines with each kind's change request that still
+// stands (#1514): asked(name) gives it, when one does (ChangeRequest.
+// Stands, against the kind's newest approval that counts). The line is
+// then KindAsked, on the request's commit, unless a person approved (a
+// person's approval counts for every kind).
+func KindLinesAsked(called []NeededKind, files []string, whole bool, person bool, approved func(kind string) (ok bool, at string), asked func(kind string) (ChangeRequest, bool)) []KindLine {
 	out := make([]KindLine, 0, len(called))
 	for _, k := range called {
 		l := KindLine{Kind: strings.TrimSpace(k.Name), Whole: whole, Files: countMatching(k.Files, files)}
+		if asked != nil && !person {
+			if r, ok := asked(k.Name); ok {
+				l.State, l.At = KindAsked, r.SHA
+				out = append(out, l)
+				continue
+			}
+		}
 		ok, at := false, ""
 		if approved != nil {
 			ok, at = approved(k.Name)
@@ -143,6 +169,18 @@ func Waiting(lines []KindLine) []string {
 	return out
 }
 
+// Asked is the names of the kinds in lines whose request for changes
+// stands (KindAsked), in their order.
+func Asked(lines []KindLine) []string {
+	var out []string
+	for _, l := range lines {
+		if l.State == KindAsked {
+			out = append(out, l.Kind)
+		}
+	}
+	return out
+}
+
 // Staying is the names of the kinds in lines whose approval of an earlier
 // commit stays (KindStays), in their order: they aren't asked again.
 func Staying(lines []KindLine) []string {
@@ -159,7 +197,7 @@ func countMatching(patterns, files []string) int {
 	if len(patterns) == 0 {
 		return 0
 	}
-	set := match.CompileSet(patterns)
+	set := match.CompileFolders(patterns)
 	n := 0
 	for _, f := range files {
 		if set.Any(strings.Trim(f, "/")) {

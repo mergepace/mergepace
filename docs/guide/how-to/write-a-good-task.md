@@ -44,8 +44,12 @@ starts with "Bug:" (`docs` for "Bug: docs wrong") or has no prefix and the
 `bug` label, `docs` for "Docs:", the `documentation` label (when the title has
 no prefix) or a docs-only task, `test` when the files are only tests, `ci` when they are
 only CI files, `chore` for "Polish:", and `feat` for everything else. The
-title part is the title without its "Bug:", "Polish:", "Idea:" or "Docs:"
-start, in lower case letters, digits and dashes, cut at 40 characters.
+title part is the title without its "Bug:", "Polish:", "Idea:", "Docs:" or
+type start (`feat:`, `fix(web):`), in lower case letters, digits and dashes, cut
+between words at 24 characters, and never ending in a word like "and" or "the".
+A title that starts with a type (`feat:`, `fix:`, `docs:`, `test:`, `ci:`,
+`chore:`) gives that type to the branch, once. A task that already has a branch
+keeps it.
 
 If a branch with that name was left by an earlier run and has no pull request,
 Mergepace passes over it and uses `<branch>-2`, then `-3`, and so on.
@@ -71,7 +75,8 @@ the later ones an `After:` line.
 connected and the planner is set to "questions and plans" or higher,
 Mergepace holds the task for up to an hour and works the files out
 ("Working out files…" in Up next). Otherwise the task goes to a builder
-with no file list, and Today says so.
+with no file list, and Today says so. A change for a task with no file list
+is never held for touching files outside it: there is nothing to be outside of.
 
 Write `Paths:` yourself when you already know the files, or when the task
 must stay off certain areas: a task with files you typed or picked is

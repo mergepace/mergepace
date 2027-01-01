@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -758,6 +760,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	for _, b := range queue.PullBlocks {
 		blocks[b.PR] = len(b.Tasks)
 	}
+	mergeWait := s.mergeWait(repo)
 	shares := pullsSharingFiles(st.InFlight)
 	// The files of each pull request that agents never edit (#6137).
 	personFiles := map[int][]string{}
@@ -1043,6 +1046,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		waiting := -1 // its place in f.WaitingReview, if it waits for a reviewer
 		ready := -1   // its place in f.ReadyToMerge, if it is ready to merge
+		kinds := -1   // its place in f.WaitingKinds, if only kinds hold it
 		if ok && !ans.Draft && ans.testsPass() {
 			if stay := approvals.Staying(ans.kindLines); len(stay) > 0 && ans.Head == p.HeadSHA {
 				if f.KindsStay == nil {
@@ -1103,6 +1107,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 					f.WaitingReview = append(f.WaitingReview, w)
 				}
 			case ans.kindsHeld && !ans.kindsUnread:
+				kinds = len(f.WaitingKinds)
 				// The rules allow it and only needed kinds of reviewers
 				// hold it (#1234): only their reviewers are started
 				// (dispatch.RepoFacts.WaitingKinds), not the general one.
@@ -1146,6 +1151,20 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			s.Log.Warn("dispatch: couldn't read a pull request's reviews or comments; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			continue
 		}
+		// A needed kind of reviewer asked for changes on this head with
+		// request_changes (#1514): saved, so no read. It starts a fixer as
+		// a review does, when nothing else asks.
+		if kc := kindChangeRequest(ans, p.Number, p.HeadSHA, ""); cr == nil && ok && kc != nil {
+			task, err := s.prTask(ctx, owner, name, p)
+			if err != nil {
+				if ctx.Err() != nil {
+					return dispatch.RepoFacts{}, ctx.Err()
+				}
+				s.Log.Warn("dispatch: couldn't read a pull request's task; trying next time", "repo", repo, "pr", p.Number, "err", err)
+				continue
+			}
+			kc.Task, cr, unchecked = task, kc, false
+		}
 		if waiting >= 0 {
 			// The merge check's reading is best-effort (a short deadline,
 			// a lookup cap, and kept until something re-runs the check),
@@ -1160,6 +1179,11 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				// more reviewer looks at the same head (#895).
 				f.WaitingReview[waiting].AnsweredAt = cr.AnsweredAt
 			}
+		}
+		if kinds >= 0 && cr != nil && cr.Writer {
+			// A kind's request on this head (or a writer's review) holds
+			// its kinds' reviewers too, until the builder's push (#1514).
+			f.WaitingKinds[kinds].ChangesAsked = true
 		}
 		if ready >= 0 {
 			// Both readings, as can_merge holds it (changesHeld): a
@@ -1198,13 +1222,17 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// near the end of this file), by the same count (#4698).
 	for _, list := range [][]dispatch.PRHead{f.WaitingReview, f.StartApproved} {
 		for i := range list {
-			list[i].Blocks = blocks[list[i].PR]
+			// WaitingSince is when CI passed on the head, not the merge
+			// line's "approved and behind" time: enough to order reviewers.
+			list[i].Blocks = reviewBlocks(blocks[list[i].PR], &queue, list[i].PR,
+				pastMergeWait(list[i].WaitingSince, s.Now(), mergeWait))
 			list[i].SharesFiles = shares[list[i].PR]
 		}
 	}
 	if len(f.Kinds) > 0 {
 		kindChanges(f.WaitingReview, st.InFlight, open)
 		kindChanges(f.WaitingKinds, st.InFlight, open)
+		fillPreviews(ctx, s, &f) // Try the app waits for a preview being made (fillPreviews, #1523)
 	}
 	// A pull request whose task waits for an answer to a question gets no
 	// fixer (#895): the question label's tasks are read only when some pull
@@ -1340,6 +1368,17 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		f.CIFailing = s.markNotMine(repo, f, s.notMineOtherPRs(ctx, repo)) // from saved facts only (#6201)
 	}
+	// A pull request whose task another one did gets no agent: it isn't
+	// needed. Unread, every one stays, as before.
+	if s.Router != nil {
+		done, err := s.Router.DoneElsewhere(ctx, repo)
+		if err != nil {
+			s.Log.Warn("dispatch: couldn't read which pull requests' tasks others did; trying next time", "repo", repo, "err", err)
+		}
+		notNeeded := func(pr int) bool { return done[pr].By > 0 }
+		f.DropPulls(notNeeded)
+		watched = slices.DeleteFunc(watched, func(w watchdogPull) bool { return notNeeded(w.pr) })
+	}
 	f.NoChanges = s.noChangesPRs(ctx, repo, owner, name, f, open, rereadCI)
 	f.CIHold = s.ciHold(stuckList.Any, repo, evs)
 	if rereadCI {
@@ -1410,4 +1449,46 @@ func freeTasksOf(queue route.Queue) []dispatch.FreeTask {
 		}
 	}
 	return out
+}
+
+// dispatchBlocksMax caps the count reviewBlocks gives, so the order a
+// reviewer sees never grows without limit.
+const dispatchBlocksMax = 1000
+
+// reviewBlocks is what waits behind pull request pr, for the reviewers'
+// order (PRHead.Blocks, #1668): the tasks that wait only for its files
+// (direct, at most route.MaxPullBlockTasks listed), and the longer chains
+// (Queue.PullChains, After: lines counted whole). A security pull request
+// (Queue.Security) and one past the repository's merge wait (pastWait) go
+// first in the merge line, so they go first here too: the cap. From saved
+// facts only, no read of the git host. At most dispatchBlocksMax.
+func reviewBlocks(direct int, q *route.Queue, pr int, pastWait bool) int {
+	if q == nil {
+		return min(direct, dispatchBlocksMax)
+	}
+	if q.Security[pr] || pastWait {
+		return dispatchBlocksMax
+	}
+	return min(max(direct, q.PullChains[pr]), dispatchBlocksMax)
+}
+
+// fillPreviews sets f.Previews: the saved preview of each waiting head
+// (#1523), one read, only while Try the app is in force. A read that fails
+// leaves them out: the run starts, and starts the app itself, as with no
+// preview.
+func fillPreviews(ctx context.Context, s *Server, f *dispatch.RepoFacts) {
+	if !slices.ContainsFunc(f.Kinds, func(k reviewkinds.Kind) bool { return reviewkinds.IsTryIt(k.Name) }) {
+		return
+	}
+	heads := map[int]string{}
+	for _, w := range slices.Concat(f.WaitingReview, f.WaitingKinds) {
+		if _, seen := heads[w.PR]; !seen && w.Head != "" {
+			heads[w.PR] = w.Head
+		}
+	}
+	p, err := deploy.OfHeads(ctx, previewStore(s), f.Repo, heads)
+	if err != nil {
+		s.Log.Warn("previews: couldn't read the saved previews", "repo", f.Repo, "err", err)
+	}
+	f.Previews = p
 }

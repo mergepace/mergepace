@@ -108,7 +108,7 @@ func flakyGroupItem(g []*flakyUnit, tasks []FlakyTask) Item {
 		it.Fix = beingFixedFix + wording.AndList(refs)
 		return it
 	}
-	it.Copy = fmt.Sprintf("Flaky tests: %d tests failed together in %s and then passed on the same commit: %s. They likely share one cause. Read the first failure in that run's log and fix that; don't fix the tests one by one, skip them or add retries. Done when: they pass 50 times in a row under the repository's own stress check.",
+	it.Copy = fmt.Sprintf("Flaky tests: %d tests failed together in %s and then passed on the same commit: %s. They likely share one cause. Read the first failure in that run's log and fix that; don't fix the tests one by one, skip them or add retries. Done when: they pass 50 times in a row.",
 		len(g), job, listed)
 	it.Fix = copyTaskFix + "\"" + it.Copy + "\""
 	return it

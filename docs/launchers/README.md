@@ -16,7 +16,7 @@ launcher has:
     ([start-event.md](start-event.md)); on GitHub, with a ready-made
     workflow file ([github-actions.md](github-actions.md));
   - `issue_label`: Mergepace adds a label to a free task, and the agent
-    starts on it (Jules starts on `jules`); builders only; needs Issues:
+    starts on it; builders only; needs Issues:
     write ([issue-label.md](issue-label.md));
 - its **roles**: `builder` (takes tasks), `reviewer` (reviews and merges,
   never takes tasks), or both. A `webhook` or `claude_code_task` launcher
@@ -122,7 +122,7 @@ Some agents need no URL and no key from Mergepace. Each has its own guide:
 - [Codex](codex.md): sign in once, then ask Mergepace for tasks;
 - [Cursor](cursor.md): add Mergepace to its settings, then ask for tasks;
 - [GitHub Copilot](copilot.md): a person assigns it a ready issue;
-- [Jules](jules.md): Mergepace adds the `jules` label to a free task.
+- [Google Antigravity](antigravity.md): add Mergepace to it, then ask for tasks.
 
 ### When an agent you connected can't reach Mergepace
 
@@ -203,7 +203,7 @@ later step; today every launcher you add belongs to one repository.
   the previous `MERGEPACE_TOKEN_KEY` back instead.
 - `MERGEPACE_API_TOKEN`: the server-wide access key, the only key the
   launcher API takes. Repository admins don't need it: they connect the
-  routine, and test, pause and resume launchers, on the repository's Agents page ([below](#on-the-team-page)). On a server with the GitHub App, the
+  routine, and test, pause and resume launchers, on the repository's Agents page ([below](#on-the-agents-page)). On a server with the GitHub App, the
   server starts with it only when `MERGEPACE_ALLOW_SHARED_TOKEN=1` is also
   set (see [The server-wide access key](../github-app.md#the-server-wide-access-key)):
   set both to use the launcher API, and keep the key as safe as an admin
@@ -220,7 +220,7 @@ An access key is held by an agent, not by a repository admin, so it can't
 change launchers. A refusal says: "The launcher API takes only the
 server-wide access key. Repository admins add, test, pause and resume connections on Agents."
 
-### On the Team page
+### On the Agents page
 
 A repository admin, signed in with GitHub, connects the routine on the repository's **Agents** page: under **Add an agent**, "One routine for every
 role" has a small form with the two values the routine's API trigger shows
@@ -257,12 +257,11 @@ a failed or limited start it shows **Failing** or **Limited** (see
 **Connected** (with its last start and when the run called back), **Test
 failed** or **No call-back**, each with what to fix. A launcher that has
 started agents (a test counts) but has no test or call-back in the last day
-shows **Quiet** and "Last start" with the time, in your time zone, however
-long ago that was. That's not a problem: unlike an agent's Quiet, it isn't
-marked as a warning. **Not tested yet** is only for a launcher that never
+shows **Idle** and "Last start" with the time, in your time zone, however
+long ago that was. That's not a problem, so it isn't marked as a warning. **Not tested yet** is only for a launcher that never
 started anything: press **Test**.
 
-Each connection's row under **How agents start** on the Agents page has
+Each connection's row under **Agents › Connections** has
 **Test**, **Pause** (or **Resume**) and **Change** for the repository's admins.
 A paused connection's row says "Paused · Mergepace starts no agents with it
 until you resume it"; runs already going finish. If its last test had failed
@@ -661,11 +660,25 @@ anything.
 
 ## When an account runs out of credits
 
-Credits belong to the account an agent signs in as, so when one run says it
+Credits belong to an account at one AI provider, so when one run says it
 stopped because that account's plan is used up (its final usage report ends
-with `plan_limit`), Mergepace holds **every** launcher whose runs sign in as
-that account, in every repository, for builders and reviewers alike. You
-don't have to press anything, and none of them is marked broken:
+with `plan_limit`), Mergepace holds **every** launcher that uses that
+provider's account, in every repository and every workspace, for builders and
+reviewers alike: a stop in one workspace also holds the same account's
+launchers in another. Launchers that sign in as the same login but run
+another provider's agent keep starting:
+
+- Launchers of the same agent and login count as one account: one of them
+  out of credits holds them all.
+- An agent that can run several providers' models says which provider
+  refused (`provider` on its final usage report, see
+  [Usage](../usage.md)). Its launchers and those of that provider's agent,
+  with the same login, are then held together.
+- When Mergepace can't tell the provider, it holds only the launcher whose
+  run stopped.
+- Mergepace never sees or saves a provider's key, also not to tell two
+  accounts apart. A stop reported while Mergepace was down counts too, for
+up to a day. You don't have to press anything, and none of them is marked broken:
 
 - **One start checks whether the credits are back.** It comes at the reset
   time the run reported for its plan, or, with none, 30 minutes after the
@@ -678,9 +691,11 @@ don't have to press anything, and none of them is marked broken:
   comes when that repository can't start a builder.
 - **One run that calls in frees them all.** Once a run of that account,
   started after the stop, calls Mergepace, its launchers start again over
-  the next few minutes, each at its own time, never all at once.
+  the next few minutes, each at its own time, never all at once. A run of
+  the same login and another provider frees nothing.
 - **Another account takes the work over meanwhile.** When a launcher of
-  another account, or of another agent tool, can build for the repository,
+  another account (another login, or the same login at another provider),
+  or of another agent tool, can build for the repository,
   Mergepace starts it for the interrupted task at once: it doesn't wait for
   the next merge because of the run that stopped. The agent gets a
   [resume note](../saved-work.md#the-next-run-goes-on-from-it) and goes on
@@ -705,7 +720,9 @@ don't have to press anything, and none of them is marked broken:
   what a service says when credits are out can be learned.
 
 A launcher's account is the connector account of its newest start that
-called in, or its **runs as** account. While it waits, the reason on the
+called in, or its **runs as** account, at the provider its agent runs.
+A hold made before holds were kept by provider still holds every launcher of
+its login until it is freed. While it waits, the reason on the
 Agents page and in repo_status says when Mergepace checks next. On your own
 computer, [`mergepace work`](../worker.md#several-roles-several-slots-a-folder-per-start)
 keeps the stopped run's folder and goes on in it when its task comes back. Waiting
@@ -809,6 +826,17 @@ refused start still doesn't count as called in. The other refusals are a
 start already taken by another run, and a run asking more than 3 hours
 after its start. If only some of the 3 were refused, the reason stays
 "never called Mergepace".
+
+One run is enough when it says itself that it can't open the repository's
+code (`start_info` with `end` set to `no_code`, in any role): no run of that
+launcher can work. Its reason then is `"Its runs call Mergepace but can't
+open the repository's code. Fix: give the agent this repository where it is
+set up."`, in the words of the service it runs on where Mergepace knows them.
+Only a test whose run opened the code makes such a launcher work again; a
+test that only calls in doesn't.
+
+A repository's own launchers that stopped also show on **Today** under
+**Needs you**, with the same fix.
 
 To check a broken launcher, fix what's wrong on its side (an expired token,
 a disabled task, a receiver that's down), then press **Test** on its row
@@ -994,7 +1022,7 @@ answers 405, with the ones it does in `Allow`.
 ### Add a launcher
 
 Repository admins connect the routine and add webhooks on the Agents page
-([On the Agents page](#on-the-team-page)); the API is for whoever runs
+([On the Agents page](#on-the-agents-page)); the API is for whoever runs
 the server, and for the other kinds.
 
 `POST /api/v1/launchers` with `repo`, `kind`, `url`, `runs_as` (needed when

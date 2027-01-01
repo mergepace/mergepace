@@ -38,6 +38,8 @@ var apiMethods = map[string]string{
 	"/api/v1/status":    http.MethodGet,
 	"/api/v1/can-merge": http.MethodPost,
 	"/api/v1/approve":   http.MethodPost,
+	// A kind of reviewer asks for changes (request_changes, #1514).
+	"/api/v1/request-changes": http.MethodPost,
 	// An agent reports the checks it ran on a pull request's head (#154).
 	"/api/v1/checks": http.MethodPost,
 	"/api/v1/usage":  http.MethodPost,
@@ -78,30 +80,31 @@ var apiMethods = map[string]string{
 func (s *Server) apiRoutes(mux *http.ServeMux) {
 	workSkillsH := workSkills(skillsNote(s))
 	handlers := map[string]http.HandlerFunc{
-		"/api/v1/next":           s.apiNext,
-		"/api/v1/claim":          s.apiClaim,
-		"/api/v1/renew":          s.apiRenew,
-		"/api/v1/release":        s.apiRelease,
-		"/api/v1/add-files":      s.apiAddFiles,
-		"/api/v1/leases":         s.apiLeases,
-		"/api/v1/tasks":          s.apiTasks,
-		"/api/v1/status":         s.apiStatus,
-		"/api/v1/can-merge":      s.apiCanMerge,
-		"/api/v1/approve":        s.apiApprove,
-		"/api/v1/checks":         s.apiChecks,
-		"/api/v1/usage":          s.apiUsage,
-		"/api/v1/export":         s.apiExport,
-		"/api/v1/stats":          s.apiStats,
-		"/api/v1/alerts":         s.apiAlerts,
-		"/api/v1/work/start-key": s.apiStartKey,
-		"/api/v1/work/logout":    s.apiWorkLogout,
-		"/api/v1/work/peek":      s.apiWorkPeek,
-		"/api/v1/work/end":       s.apiWorkEnd,
-		"/api/v1/work/wait":      s.apiWorkWait,
-		"/api/v1/work/ack":       s.apiWorkAck,
-		"/api/v1/work/git":       s.apiWorkGit,
-		"/api/v1/pause":          s.apiPause,
-		"/api/v1/resume":         s.apiResume,
+		"/api/v1/next":                             s.apiNext,
+		"/api/v1/claim":                            s.apiClaim,
+		"/api/v1/renew":                            s.apiRenew,
+		"/api/v1/release":                          s.apiRelease,
+		"/api/v1/add-files":                        s.apiAddFiles,
+		"/api/v1/leases":                           s.apiLeases,
+		"/api/v1/tasks":                            s.apiTasks,
+		"/api/v1/status":                           s.apiStatus,
+		"/api/v1/can-merge":                        s.apiCanMerge,
+		"/api/v1/approve":                          s.apiApprove,
+		"/api/v1/request-changes":                  s.apiRequestChanges,
+		"/api/v1/checks":                           s.apiChecks,
+		"/api/v1/usage":                            s.apiUsage,
+		"/api/v1/export":                           s.apiExport,
+		"/api/v1/stats":                            s.apiStats,
+		"/api/v1/alerts":                           s.apiAlerts,
+		"/api/v1/work/start-key":                   s.apiStartKey,
+		"/api/v1/work/logout":                      s.apiWorkLogout,
+		"/api/v1/work/peek":                        s.apiWorkPeek,
+		"/api/v1/work/end":                         s.apiWorkEnd,
+		"/api/v1/work/wait":                        s.apiWorkWait,
+		"/api/v1/work/ack":                         s.apiWorkAck,
+		"/api/v1/work/git":                         s.apiWorkGit,
+		"/api/v1/pause":                            s.apiPause,
+		"/api/v1/resume":                           s.apiResume,
 		"/api/v1/repos/{owner}/{name}/team-report": s.apiTeamReport,
 		"/api/v1/repos/{owner}/{name}/proposals":   s.apiPropose,
 		"/api/v1/security-findings":                s.apiSecurityFinding,
@@ -131,6 +134,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	s.levelsRoutes(mux) // settings at levels (levels.go)
 	// A run Mergepace started asks what it was started for (start_info).
 	mux.Handle("GET /api/v1/starts/{start_id}", s.auth(apiCaller(s.apiStartInfo)))
+	mux.Handle("POST /api/v1/starts/{start_id}/end", s.auth(apiCaller(s.apiEndStart)))
 	// One reference's pinned text, framed as data (references.go).
 	mux.Handle("GET /api/v1/references/{id}", s.auth(apiCaller(s.apiReference)))
 	// The new improvement proposals, for any key for the repository
@@ -179,7 +183,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 // 30 minutes.
 func (s *Server) ciFixed(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can press “CI is fixed”: access keys, the server-wide access key and the connector can't. Open the repository's page and press it under Stuck now.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can press “CI is fixed”: access keys, the server-wide access key and the connector can't. Open Today and press it under Needs you.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -231,7 +235,7 @@ func ciFixedCards(d *liveData) {
 // has no Issues: write), the answer says to remove the label on the issue.
 func (s *Server) removeQuestionLabel(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can press this button: access keys, the server-wide access key and the connector can't. Open the repository's page and press it under Stuck now.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can press this button: access keys, the server-wide access key and the connector can't. Open Today and press it under Needs you.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -350,6 +354,11 @@ type apiRequest struct {
 	// Principles are for approve only: the reviewer's answer to each
 	// principle it checked (#3723), as approve_pr's (#4555).
 	Principles []approvals.Answer `json:"principles"`
+	// Findings are for request-changes only: what a kind of reviewer asks
+	// to change (#1514), kept as outside text. Kind is never taken: a
+	// request that sends one is refused, as the kind is the start's.
+	Findings string `json:"findings"`
+	Kind     string `json:"kind"`
 }
 
 func readReq(w http.ResponseWriter, r *http.Request) (apiRequest, bool) {

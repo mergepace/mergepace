@@ -62,11 +62,38 @@ func (e *closedError) Is(target error) bool { return target == errClosed }
 // or merged.
 var errSavedBranch = errors.New("opened from a saved branch")
 
+// tryMergedFor is how long after its merge a pull request can still be
+// tried on Customize's "Try it on a pull request" (#1790).
+const tryMergedFor = 30 * 24 * time.Hour
+
+type tryMergedKey struct{}
+
+// tryMergedCtx marks ctx as a try of the rules on a merged pull request:
+// decideMerge then judges one merged in the last tryMergedFor as if it were
+// open, and notes nothing about it (no since-when times, builders, holds or
+// late merges). Only a question that changes nothing asks this way.
+func tryMergedCtx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tryMergedKey{}, true)
+}
+
+// triesMerged says whether ctx is a try on a merged pull request.
+func triesMerged(ctx context.Context) bool {
+	on, _ := ctx.Value(tryMergedKey{}).(bool)
+	return on
+}
+
+// triedMerged says whether pr is a merged pull request that the try ctx
+// asks about judges (triesMerged): merged at most tryMergedFor before now.
+func triedMerged(ctx context.Context, pr github.PullDetail, now time.Time) bool {
+	return triesMerged(ctx) && pr.Merged && !pr.MergedAt.IsZero() && now.Sub(pr.MergedAt) <= tryMergedFor
+}
+
 // notJudged is why nothing is decided about pr of repo, or nil: it is no
-// longer open, or it is a saved branch's.
-func notJudged(repo string, pr github.PullDetail) error {
+// longer open (unless tried: a try on one merged lately, triedMerged), or it
+// is a saved branch's.
+func notJudged(repo string, pr github.PullDetail, tried bool) error {
 	switch {
-	case pr.State != "open" || pr.Merged:
+	case (pr.State != "open" || pr.Merged) && !tried:
 		return prClosed(pr)
 	case pr.Head.Repo != nil && fromSavedBranch(repo, pr.Head.Repo.FullName, pr.Head.Ref):
 		return errSavedBranch
@@ -263,6 +290,10 @@ type prWho struct {
 	kinds     []reviewkinds.Kind
 	kindsErr  error
 	kindLines []approvals.KindLine
+	// kindAsks are the kinds' requests for changes the check shows
+	// (#1514): each needed kind's that holds the head, and each advice
+	// only kind's newest on the head.
+	kindAsks []approvals.ChangeRequest
 	// said: the pull request checklist's lines its description clears
 	// with a fixed "none" line (prchecks.SaidIn), read from the
 	// description the decision already read: nothing else in it is read.
@@ -493,9 +524,10 @@ func outsideTask(ctx context.Context, s *Server, repo string, pr github.PullDeta
 // outsideFacts are Facts.Task, Facts.Outside and Facts.OutsideUnread for
 // pull request pr with changed files: the files none of its task's Paths
 // covers (events.Covers, as the usage numbers count them), the Paths
-// counting the files its agents added to their claims (withAddedPaths).
-// When the task or its Paths can't be read (outsideTask, taskPathsNow),
-// unread is true and the condition holds: fail closed.
+// counting the files its agents added to their claims (withAddedPaths). A
+// task that names no files has nothing to be outside of. When the task or its
+// Paths can't be read (outsideTask, taskPathsNow), unread is true and the
+// condition holds: fail closed.
 func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDetail, agent bool, files []string) (task string, outside []string, unread bool) {
 	task, unread = outsideTask(ctx, s, repo, pr, agent)
 	if task == "" || unread {
@@ -504,6 +536,9 @@ func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDe
 	paths, ok := s.taskPathsNow(ctx, repo, task)
 	if !ok {
 		return task, nil, true
+	}
+	if len(paths) == 0 {
+		return task, nil, false // it names no files
 	}
 	for _, f := range files {
 		if !events.Covers(paths, f) {
@@ -519,32 +554,46 @@ func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDe
 // claim to fix its pull request lists the files the pull request already
 // changes, which would hide what went outside). It never reads the events
 // kept in memory: they hold only the newest ones and start empty after a
-// restart (#4325). ok is false when they can't be read: no such task or
-// saved claim, no database or an error reading it or the files added to
-// its claims, a task with no Paths line, or a claim on everything
-// (events.AllPaths: its paths couldn't all be kept). Then the caller fails
-// closed.
+// restart (#4325). None with ok true means the task is known to name no files
+// (namesNoFiles). ok is false when they can't be read: no such task or
+// saved claim, an error reading it or the files added to its claims, or a
+// claim on everything (events.AllPaths: its paths couldn't all be kept) of a
+// task not known to name none. Then the caller fails closed.
 func (s *Server) taskPathsNow(ctx context.Context, repo, task string) (paths []string, ok bool) {
 	if s.Router != nil {
-		if p, found := s.Router.TaskPaths(repo, task); found {
-			if len(p) == 0 {
-				return nil, false
-			}
+		switch p, found := s.Router.TaskPaths(repo, task); {
+		case len(p) > 0:
 			return s.withAddedPaths(ctx, repo, task, p)
+		case found && !namesNoFiles(ctx, s, repo, task):
+			return nil, false // listed, and its Paths line or kept paths can't be read
 		}
 	}
-	if s.FirstTaskClaim == nil {
-		return nil, false
+	if s.FirstTaskClaim != nil {
+		first, found, err := s.FirstTaskClaim(ctx, repo, task)
+		if err != nil {
+			s.Log.Warn("task paths unread: the first claim could not be read", "repo", repo, "task", task, "err", err)
+			return nil, false
+		}
+		// Before the list: a Paths line taken off after the hand-out still
+		// holds its work to what it named.
+		if found && first.Paths != "" && first.Paths != events.AllPaths {
+			return s.withAddedPaths(ctx, repo, task, first.Paths.List())
+		}
 	}
-	first, found, err := s.FirstTaskClaim(ctx, repo, task)
+	return nil, namesNoFiles(ctx, s, repo, task)
+}
+
+// namesNoFiles reports whether task, on repo's list, has no Paths line and no
+// paths a person kept (Router.NoPathsKnown); false while that can't be told.
+func namesNoFiles(ctx context.Context, s *Server, repo, task string) bool {
+	if s.Router == nil {
+		return false
+	}
+	none, err := s.Router.NoPathsKnown(ctx, repo, task)
 	if err != nil {
-		s.Log.Warn("task paths unread: the first claim could not be read", "repo", repo, "task", task, "err", err)
-		return nil, false
+		s.Log.Warn("task paths unread: the task list could not be read", "repo", repo, "task", task, "err", err)
 	}
-	if !found || first.Paths == "" || first.Paths == events.AllPaths {
-		return nil, false
-	}
-	return s.withAddedPaths(ctx, repo, task, first.Paths.List())
+	return err == nil && none
 }
 
 // withAddedPaths is paths plus the files task's agents added to their
@@ -588,10 +637,11 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if err != nil {
 		return mergerule.Facts{}, time.Time{}, err
 	}
-	if pr.State != "open" || pr.Merged {
+	tried := triedMerged(ctx, pr, s.Now())
+	if (pr.State != "open" || pr.Merged) && !tried {
 		s.noteLateAgentMerge(repo, pr, cfg)
 	}
-	if err := notJudged(repo, pr); err != nil {
+	if err := notJudged(repo, pr, tried); err != nil {
 		return mergerule.Facts{}, time.Time{}, err
 	}
 	who.said = prchecks.SaidIn(pr.Body)
@@ -1184,7 +1234,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// checks (its key, its account's write access, its claims, who built
 	// it, its base). A person's approval on the code host counts for each.
 	if who.kindsErr == nil && len(who.kinds) > 0 {
-		who.kindLines = s.kindLinesOn(ctx, repo, number, pr.Base.Ref, pr.Head.SHA, who.kinds, f, built, writer, onBase)
+		who.kindLines, who.kindAsks = s.kindLinesOn(ctx, repo, number, pr.Base.Ref, pr.Head.SHA, who.kinds, f, built, writer, onBase)
 	}
 
 	// The stats (ChangesAsked) come last, under their own short deadline: a
@@ -1397,6 +1447,9 @@ type mergeAnswer struct {
 	// counts that as matching), so its review needs a strong agent. Kept
 	// in memory only.
 	risky, alerts bool
+	// alertsHold: nothing but security alerts that can't be read holds it
+	// (alertsHold). Kept in memory only.
+	alertsHold bool
 	// byAgent: an agent the repository names opened it
 	// (replay.IsListedAgent: an agent branch or agents.authors, never
 	// another app's bot); only those are merged by Mergepace (Merging).
@@ -1535,6 +1588,7 @@ type mergeAnswer struct {
 	// it but a needed kind hasn't approved (or the kinds can't be read:
 	// kindsUnread), so it isn't allowed (kindsHold). Never sent.
 	kindLines   []approvals.KindLine
+	kindAsks    []approvals.ChangeRequest
 	kindsHeld   bool
 	kindsUnread bool
 	// rulesWait: a rule the reviewer checks (Block merge or Send back) has
@@ -1718,26 +1772,57 @@ const peopleKey = "\x00people"
 // write access and base checks), or one on an earlier commit that stays on
 // base (kindStays, #1235) does, or by a person when a person's approval
 // on the code host counts (f.Approvals). One that can't be checked just now
-// waits (fail closed).
+// waits (fail closed). A needed kind's saved request for changes
+// (request_changes, #1514) holds it unless an approval of that kind given
+// after it counts, or a person approved; while the requests can't be read,
+// every needed kind waits. shown are the requests the check lists: those
+// that hold, and each advice only kind's newest on the head.
 func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
-	writer func(string) (bool, error), onBase func(approvals.Approval) bool) []approvals.KindLine {
+	writer func(string) (bool, error), onBase func(approvals.Approval) bool) (_ []approvals.KindLine, shown []approvals.ChangeRequest) {
 	whole := !f.Partial
 	var called []approvals.NeededKind
+	var advice []string
 	byName := map[string]reviewkinds.Kind{}
 	for _, k := range reviewkinds.Called(kinds, reviewkinds.Changes{Files: f.Files, Labels: f.Labels, Whole: whole}) {
-		if k.Needed() {
+		switch {
+		case k.Needed():
 			called = append(called, approvals.NeededKind{Name: k.Name, Files: k.Files})
 			byName[k.Name] = k
+		case !k.NoReview:
+			advice = append(advice, k.Name)
+		}
+	}
+	if len(called)+len(advice) == 0 {
+		return nil, nil
+	}
+	// The kinds' change requests on the pull request (#1514), read once
+	// from what was saved: while they can't be read, no needed kind's
+	// approval counts (fail closed).
+	asks, askErr := s.Approvals.Requests(ctx, repo, pr)
+	if askErr != nil {
+		s.Log.Warn("couldn't read the kinds' change requests; the kinds hold the pull request", "repo", repo, "pr", pr, "err", askErr)
+	}
+	// An advice only kind's newest request on the head shows; it holds
+	// nothing.
+	for _, k := range advice {
+		if r, ok := approvals.NewestAsk(asks, k); ok && r.SHA == sha {
+			shown = append(shown, r)
 		}
 	}
 	if len(called) == 0 {
-		return nil
+		return nil, shown
 	}
-	return approvals.KindLines(called, f.Files, whole, f.Approvals > 0, func(kind string) (bool, string) {
+	approvedAt := map[string]time.Time{} // by kind: its newest approval that counts
+	kindApproved := func(kind string) (bool, string) {
 		counts := func(at string, ok func(approvals.Approval) bool) (approved bool) {
 			s.mergepaceApprovalsWhy(ctx, repo, pr, at, carryFrom{kind: kind}, built, writer, onBase, func(a approvals.Approval) bool {
-				approved = approved || ok(a)
-				return approved
+				if ok(a) {
+					approved = true
+					if a.At.After(approvedAt[kind]) {
+						approvedAt[kind] = a.At
+					}
+				}
+				return false // every one, for the newest time
 			}, nil)
 			return approved
 		}
@@ -1746,7 +1831,38 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 		}
 		at := s.kindStays(ctx, repo, pr, base, sha, byName[kind], counts)
 		return at != "", at
+	}
+	type kindVerdict struct {
+		ok bool
+		at string
+	}
+	// Each kind's approvals are read once; while the requests can't be
+	// read, none counts, so the kind waits.
+	memo := map[string]kindVerdict{}
+	verdict := func(kind string) (bool, string) {
+		if v, done := memo[kind]; done {
+			return v.ok, v.at
+		}
+		v := kindVerdict{}
+		if askErr == nil {
+			v.ok, v.at = kindApproved(kind)
+		}
+		memo[kind] = v
+		return v.ok, v.at
+	}
+	lines := approvals.KindLinesAsked(called, f.Files, whole, f.Approvals > 0, verdict, func(kind string) (approvals.ChangeRequest, bool) {
+		r, ok := approvals.NewestAsk(asks, kind)
+		if !ok || r.Advice {
+			return approvals.ChangeRequest{}, false
+		}
+		verdict(kind) // its newest approval's time
+		if !r.Stands(approvedAt[kind]) {
+			return approvals.ChangeRequest{}, false
+		}
+		shown = append(shown, r)
+		return r, true
 	})
+	return lines, shown
 }
 
 // kindsHold holds ans, decided with who, while a needed kind of reviewer
@@ -1755,7 +1871,7 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 // The rules' own outcome and needs stay, so no general reviewer is started
 // again for it: the dispatcher starts the waiting kinds (kindsWaiting).
 func kindsHold(ans *mergeAnswer, who *prWho) {
-	ans.kindLines = who.kindLines
+	ans.kindLines, ans.kindAsks = who.kindLines, who.kindAsks
 	if who.kindsErr != nil {
 		ans.kindsUnread = true
 		if ans.Allowed {
@@ -1769,7 +1885,23 @@ func kindsHold(ans *mergeAnswer, who *prWho) {
 		return
 	}
 	ans.Allowed, ans.kindsHeld = false, true
+	if asked := approvals.Asked(who.kindLines); len(asked) > 0 {
+		ans.Why += " " + KindsAskedWhy(asked)
+		if len(asked) == len(waiting) {
+			return
+		}
+		waiting = slices.DeleteFunc(waiting, func(k string) bool { return slices.Contains(asked, k) })
+	}
 	ans.Why += " " + KindsWaitWhy(waiting)
+}
+
+// KindsAskedWhy is the sentence a decision held by needed kinds of
+// reviewers that asked for changes adds (#1514): who asked, and what lifts
+// it.
+func KindsAskedWhy(kinds []string) string {
+	return fmt.Sprintf("The %s %s asked for changes: a builder fixes them, then the same %s again, or a person with write access approves it.",
+		wording.AndList(kinds), wording.Plural(len(kinds), "reviewer", "reviewers"),
+		wording.Plural(len(kinds), "reviewer approves", "reviewers approve"))
 }
 
 // kindsUnreadWhy is what a decision held because the kinds of reviewers
@@ -1985,6 +2117,12 @@ func floorFacts(f mergerule.Facts, policy mergerule.Policy, serverTrusted []stri
 // repository with the same ID.
 func (s *Server) decideMerge(ctx context.Context, repo string, number int) (mergeAnswer, error) {
 	key := strings.ToLower(repo) + "#" + strconv.Itoa(number)
+	// A try on a merged pull request notes nothing and is kept apart: no
+	// other question ever takes its answer.
+	tried := triesMerged(ctx)
+	if tried {
+		key += "#try"
+	}
 	// The ID first: a decision kept for an earlier repository with this
 	// name isn't reused, and the rules are read for this ID only. Read
 	// without the caller's cancel (readRepoID has its own time limit): a
@@ -2064,6 +2202,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	// Merge checks are urgent: they go on while the git host's budget is
 	// kept for them (#573).
 	base := integration.WithPriority(integration.WithCaller(context.Background(), "merge check"), integration.Urgent)
+	if tried {
+		base = tryMergedCtx(base)
+	}
 	rctx, cancel := context.WithTimeout(base, 30*time.Second)
 	// The settings of the repository with this ID, read once for both the
 	// rules and who counts as an agent: none while its ID isn't known (an
@@ -2101,7 +2242,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	cancel()
 	// Who built it, for the hand-outs, the pace and notifications: only
 	// what this read found (a failed read forgets them: not known).
-	s.noteBuilders(repo, number, builtFor{repoID: rid.key(), head: f.Head, logins: who.built, ids: who.builtIDs}, who.builtKnown && err == nil, now)
+	if !tried {
+		s.noteBuilders(repo, number, builtFor{repoID: rid.key(), head: f.Head, logins: who.built, ids: who.builtIDs}, who.builtKnown && err == nil, now)
+	}
 	if undecidable(err) && f.Head != "" {
 		// prFactsWith sets f.Head and f.Draft before it reads reviews and
 		// claims, so this wrap always applies: without it the check would
@@ -2126,6 +2269,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.Decision, ans.WaitsForCI = cd.Decision, cd.WaitsForCI
 		ans.Needs = inWordsOf(hostInfo(s.Router, repo), ans.Needs)
 		kindsHold(&ans, &who)
+		ans.alertsHold = alertsHold(chain, cd.Decision, &who)
 		ans.reviewInOnceGreen = reviewInOnceGreen(chain, cd, f.CIState)
 		ans.noTests = f.CIState == github.ChecksNone && chainNoTests(chain)
 		ans.RulesFrom, ans.DecidedByFloor = decidedLevels(cd.Set, len(chain), who.sets, lv, s.serverFloorOn())
@@ -2207,10 +2351,12 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.ciFailed, ans.ciFailedMore = who.ciFailed, who.ciFailedMore
 		// Since when the conflict and stopped CI have been seen on this
 		// head: kept apart from the kept decision, which events drop.
-		ans.conflictAt, ans.ciStoppedAt, ans.allowedAt = s.firstSeen(repo, number, ans.Head, ans.conflict, f.CIState == github.ChecksStopped, ans.Allowed, who.ciStoppedFrom, now)
+		if !tried {
+			ans.conflictAt, ans.ciStoppedAt, ans.allowedAt = s.firstSeen(repo, number, ans.Head, ans.conflict, f.CIState == github.ChecksStopped, ans.Allowed, who.ciStoppedFrom, now)
+		}
 		// Only agent pull requests have a Timeline, so only theirs get a
 		// phase (and pr_phase rows).
-		if ans.byAgent {
+		if ans.byAgent && !tried {
 			ans.phase = stats.Phase(decidedFacts, decidedBy, ans.Decision, s.testsSeen(repo, now))
 		}
 		if f.CIState == github.ChecksStopped && !ans.Allowed {
@@ -2243,7 +2389,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			// (#2205).
 			ans.Why += " " + approvalsUncheckedWhy
 		}
-		if ans.Allowed && ans.Head != "" && !s.Events.SharedKnown(repo) {
+		if ans.Allowed && ans.Head != "" && !tried && !s.Events.SharedKnown(repo) {
 			// What the other server copies recorded lately (their
 			// merges, for the merges-per-hour cap, and their hand-outs)
 			// can't be read: nothing merges, for can_merge and
@@ -2313,7 +2459,7 @@ func (s *Server) levelsNotYet(ctx context.Context, repo string, number int, why 
 	if err != nil {
 		return mergeAnswer{}, err
 	}
-	if err := notJudged(repo, pr); err != nil {
+	if err := notJudged(repo, pr, triedMerged(ctx, pr, s.Now())); err != nil {
 		return mergeAnswer{}, err
 	}
 	text := why.Error()

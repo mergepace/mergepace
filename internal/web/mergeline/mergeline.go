@@ -62,7 +62,7 @@ func (v View) Empty() bool { return len(v.Trains) == 0 && len(v.Next) == 0 }
 func Line(trains []Train, next []mergequeue.Place, now time.Time, wait time.Duration) View {
 	var v View
 	for _, t := range trains {
-		v.Trains = append(v.Trains, Item{Title: fmt.Sprintf("Train #%d: %s %s", t.Number, t.Refs, t.State), Line: left(t, now)})
+		v.Trains = append(v.Trains, Item{Title: fmt.Sprintf("Tested together: %s %s", t.Refs, t.State), Line: left(t, now)})
 	}
 	ordered := slices.Clone(next)
 	slices.SortStableFunc(ordered, func(a, b mergequeue.Place) int { return mergequeue.Before(a, b, now, wait) })

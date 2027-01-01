@@ -9,11 +9,15 @@ Each repository has a **mode**. It says how much Mergepace does there:
 | **Full** | yes | yes | yes, what the [merge rules](merge-rules.md) allow |
 
 A repository nobody has set a mode for is in **Full**, as before modes
-existed. The exception is a repository first installed through the first
-run (step 1 of [getting started](guide/getting-started.md)), or, on a
-server with a GitHub token instead of the GitHub App, the first time a
-webhook or an agent names it, with no saved settings, no events and no
-claims yet: it starts in **Watch only**. Setup's last card, **Agents take
+existed. The exception is a repository new to Mergepace, with no saved
+settings, no events and no claims yet: it starts in **Watch only**. That is
+every repository the GitHub App is installed on or added to, whether you chose
+one or all of them, and, on a server with a GitHub token instead of the GitHub
+App, one that a webhook or an agent names for the first time. A mode picked on
+its workspace counts instead, and a repository where GitHub already requires
+Mergepace's check keeps **Full**, as the check would hold nothing in Watch only. When GitHub can't
+say whether it requires the check, the repository starts in **Hand out work**:
+the check keeps its verdict, and nothing merges by itself. Setup's last card, **Agents take
 tasks**, then asks: **Let agents take tasks now** sets **Hand out work**, and
 **Just watch first** keeps **Watch only**. A mode Mergepace can't read (for example while it can't check the
 repository on GitHub) counts as **Watch only** until it can: nothing is

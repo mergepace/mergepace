@@ -244,7 +244,7 @@ func TestStartBuilderRefused(t *testing.T) {
 		app.Settings.Base.Pace.MaxAgents = 1
 		app.Router.Config.Pace.MaxAgents = 1
 		app.Router.Leases.Grant("acme/app", "octo/builder-a", "#50", []string{"a.go"}, time.Hour, time.Now())
-		if body := press(url.Values{"pr": {"42"}}); !strings.Contains(body, "1 agent is working in acme/app, as many as “Most agents at once” allows") {
+		if body := press(url.Values{"pr": {"42"}}); !strings.Contains(body, "1 agent is working in acme/app, as many as “Agents at once” allows") {
 			t.Errorf("not refused for Most agents at once:\n%s", body)
 		}
 		if len(asks(app)) != 0 || kicks() != 0 {

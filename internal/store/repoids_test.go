@@ -68,18 +68,18 @@ func TestRenameRepoCIOfferRace(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("rename rolled back: %v", err)
 	}
-	got, ok, err := db.CIOfferOf(ctx, "neworg/app")
+	got, ok, err := firstCIOffer(ctx, db, "neworg/app")
 	if err != nil || !ok || got.RepoID != "42" || got.FileSHA != "mine" {
 		t.Fatalf("offer under the new name: %+v ok %v err %v", got, ok, err)
 	}
-	if _, ok, _ := db.CIOfferOf(ctx, "acme/app"); ok {
+	if _, ok, _ := firstCIOffer(ctx, db, "acme/app"); ok {
 		t.Fatal("offer left under the old name")
 	}
 	// A rename that only changes the name's case keeps the offer.
 	if _, err := db.RenameRepo(ctx, "github.com", "42", "NewOrg/App"); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, err := db.CIOfferOf(ctx, "neworg/app"); err != nil || !ok || got.Repo != "NewOrg/App" || got.FileSHA != "mine" {
+	if got, ok, err := firstCIOffer(ctx, db, "neworg/app"); err != nil || !ok || got.Repo != "NewOrg/App" || got.FileSHA != "mine" {
 		t.Fatalf("offer after a case-only rename: %+v ok %v err %v", got, ok, err)
 	}
 }

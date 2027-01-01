@@ -27,40 +27,40 @@
 {{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field, and the cursor starts in the refused one, else in the title. */}}
 {{define "taskfields"}}{{$f := .Form}}{{$id := .ID}}
 <form method="post" action="/r/{{.Repo}}/tasks/{{.Kind}}" class="task-form" hx-boost="true">
-  {{if eq .Kind "edit"}}<input type="hidden" name="ref" value="{{.Ref}}">{{end}}
+  {{if eq .Kind "edit"}}<input type="hidden" name="ref" value="{{.Ref}}"><input type="hidden" name="version" value="{{$f.Version}}">{{end}}
   <p><label for="{{$id}}-title">Title</label>
     <input id="{{$id}}-title" name="title" value="{{$f.Title}}" required{{if .Starts "title"}} autofocus data-focus{{end}}{{with $f.ErrFor "title"}} aria-invalid="true" aria-describedby="{{$id}}-title-err"{{end}}>
-    {{with $f.ErrFor "title"}}<span class="error" id="{{$id}}-title-err" role="alert">{{.}}</span>{{end}}</p>
+    {{with $f.ErrFor "title"}}<span class="error" id="{{$id}}-title-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "title"}}<span class="hint" id="{{$id}}-title-now">Now it says: {{.}}</span>{{end}}</p>
   <p><label for="{{$id}}-what">What to do <span class="muted">(optional)</span></label>
     <textarea id="{{$id}}-what" name="what" rows="3"{{if .Starts "what"}} autofocus data-focus{{end}}{{with $f.ErrFor "what"}} aria-invalid="true" aria-describedby="{{$id}}-what-err"{{end}}>{{$f.What}}</textarea>
-    {{with $f.ErrFor "what"}}<span class="error" id="{{$id}}-what-err" role="alert">{{.}}</span>{{end}}</p>
+    {{with $f.ErrFor "what"}}<span class="error" id="{{$id}}-what-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "what"}}<span class="hint" id="{{$id}}-what-now">Now it says: {{.}}</span>{{end}}</p>
   {{if .Picks}}
-  <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out{{else}}none ticked: any file{{end}})</span></legend>
+  <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: Mergepace works it out{{else}}none ticked: any file{{end}})</span></legend>
     <div class="pick-list">{{range .Picks}}<label class="inline"><input type="checkbox" name="paths_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>
     {{end}}</div>
     <details{{if or .Other ($f.ErrFor "paths")}} open{{end}}><summary>Type them instead</summary>
       <label for="{{$id}}-paths">Other files or folders, one per line, such as api/users.go</label>
       <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{.Other}}</textarea>
     </details>
-    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
+    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "paths"}}<span class="hint" id="{{$id}}-paths-now">Now it says: {{.}}</span>{{end}}
     {{with .MissingLine}}<p class="hint">{{.}}</p>{{end}}
   </fieldset>
   {{else}}
-  <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
+  <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: Mergepace works it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
     <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
-    {{if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
-    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
+    {{if .NoFolders}}<span class="hint">Mergepace can't list this repository's folders, so type them.</span>{{else if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
+    {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "paths"}}<span class="hint" id="{{$id}}-paths-now">Now it says: {{.}}</span>{{end}}
     {{with .MissingLine}}<span class="hint">{{.}}</span>{{end}}</p>
   {{end}}
   <p><label for="{{$id}}-done">Done when <span class="muted">(optional)</span></label>
     <textarea id="{{$id}}-done" name="done_when" rows="3"{{if .Starts "done_when"}} autofocus data-focus{{end}}{{with $f.ErrFor "done_when"}} aria-invalid="true" aria-describedby="{{$id}}-done-err"{{end}}>{{$f.DoneWhen}}</textarea>
-    {{with $f.ErrFor "done_when"}}<span class="error" id="{{$id}}-done-err" role="alert">{{.}}</span>{{end}}</p>
+    {{with $f.ErrFor "done_when"}}<span class="error" id="{{$id}}-done-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "done_when"}}<span class="hint" id="{{$id}}-done-now">Now it says: {{.}}</span>{{end}}</p>
   <p><label for="{{$id}}-priority">Priority</label>
     <select id="{{$id}}-priority" name="priority"{{if .Starts "priority"}} autofocus data-focus{{end}}{{with $f.ErrFor "priority"}} aria-invalid="true" aria-describedby="{{$id}}-priority-err"{{end}}>
       {{range .Priorities}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Name}}</option>
       {{end}}
     </select>
-    {{with $f.ErrFor "priority"}}<span class="error" id="{{$id}}-priority-err" role="alert">{{.}}</span>{{end}}</p>
+    {{with $f.ErrFor "priority"}}<span class="error" id="{{$id}}-priority-err" role="alert">{{.}}</span>{{end}}{{with $f.NowFor "priority"}}<span class="hint" id="{{$id}}-priority-now">Now it says: {{.}}</span>{{end}}</p>
   {{if eq .Kind "add"}}
   <details{{if $f.MoreOpen}} open{{end}}>
     <summary>Your own ID and a link</summary>

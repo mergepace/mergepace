@@ -7,6 +7,8 @@
 package livepage
 
 import (
+	"cmp"
+	"math"
 	"strings"
 	"time"
 )
@@ -70,7 +72,8 @@ type Wait struct {
 // Facts is everything the caller hands over.
 type Facts struct {
 	Changes        []Change
-	TestsPass      bool
+	TestsPass      bool      // no failing test on main is known
+	TestsWords     string    // said in place of "Tests pass on main" when nobody can say that; "" otherwise
 	TestsFailSince time.Time // zero when unknown; used only when TestsPass is false
 	Merges         []Merge   // newest first
 	MergesLast7    int
@@ -78,6 +81,23 @@ type Facts struct {
 	Followed       []Step // the last merged change, opened to merged
 	FollowedTitle  string
 	Updated        time.Time // when the saved cards were made
+	// Week is the last 7 days' headline numbers; nil when there are too few
+	// finished pull requests or nothing counted yet.
+	WeekNumbers *WeekFacts
+}
+
+// WeekFacts is the week's headline numbers as the caller has them. Counts and
+// shares only: nothing here may name a token, a cost, an account, an agent or
+// a connection.
+type WeekFacts struct {
+	First, Last time.Time // the first and last day, UTC dates
+	Merged      int
+	MainGreen   float64 // share of the week with no open red, 0 to 1
+	MainBreaks  int
+	FirstTime   float64 // share merged with no changes asked, 0 to 1
+	RunsWasted  int
+	Runs        int
+	EventsLost  bool
 }
 
 // View is the public view. Its fields are the whole list the design allows.
@@ -91,6 +111,33 @@ type View struct {
 	Quiet       string       `json:"quiet,omitempty"`
 	Updated     time.Time    `json:"updated"`
 	Behind      string       `json:"behind,omitempty"`
+	// Week is left out, never 0, when there is nothing to say yet.
+	Week *WeekView `json:"week,omitempty"`
+}
+
+// WeekView is the week's numbers on the public page: counts and shares in
+// whole percent, the bad ones too.
+type WeekView struct {
+	FirstDay     string `json:"first_day"` // YYYY-MM-DD
+	LastDay      string `json:"last_day"`
+	Merged       int    `json:"merged"`
+	MainGreenPct int    `json:"main_green_pct"`
+	MainBreaks   int    `json:"main_breaks"`
+	FirstTimePct int    `json:"first_time_pct"`
+	RunsWasted   int    `json:"runs_wasted"`
+	Runs         int    `json:"runs"`
+	EventsLost   bool   `json:"events_lost"`
+}
+
+func pct(share float64) int { return int(math.Round(min(max(share, 0), 1) * 100)) }
+
+func weekView(w *WeekFacts) *WeekView {
+	if w == nil || w.First.IsZero() || w.Last.IsZero() {
+		return nil
+	}
+	return &WeekView{FirstDay: w.First.Format(time.DateOnly), LastDay: w.Last.Format(time.DateOnly),
+		Merged: max(w.Merged, 0), MainGreenPct: pct(w.MainGreen), MainBreaks: max(w.MainBreaks, 0),
+		FirstTimePct: pct(w.FirstTime), RunsWasted: max(w.RunsWasted, 0), Runs: max(w.Runs, 0), EventsLost: w.EventsLost}
 }
 
 // ChangeView is one row of "On the way to main".
@@ -149,7 +196,7 @@ func Build(f Facts, now time.Time) View {
 		}
 		v.Changes = append(v.Changes, ChangeView{Title: c.Title, Place: c.Place, Words: publicWords(c.Words)})
 	}
-	v.Main = MainView{Passing: f.TestsPass, Words: PassingWords, Merges7Days: f.MergesLast7}
+	v.Main = MainView{Passing: f.TestsPass, Words: cmp.Or(f.TestsWords, PassingWords), Merges7Days: f.MergesLast7}
 	if !f.TestsPass {
 		// Never hidden: a failing main says so, with since when when known.
 		v.Main.Words = FailingWords
@@ -175,6 +222,7 @@ func Build(f Facts, now time.Time) View {
 			v.Followed.Steps = append(v.Followed.Steps, StepView{Words: publicWords(s.Words), At: s.At})
 		}
 	}
+	v.Week = weekView(f.WeekNumbers)
 	if len(f.Changes) == 0 {
 		v.Quiet = QuietWords
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostevents"
@@ -279,6 +280,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		s.noteFlaky(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteStoppedPull(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteDeployEvent(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.Ref, p.WorkflowRun)
+		// A pull request's preview, for Try the app (notePreviewEvent, #1523).
+		notePreviewEvent(r.Context(), s, event, p.Repository.FullName, body)
 		s.noteMainCheckIn(r.Context(), event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.CheckRun, statusFor(event, body))
 		// A fix merged, or a test's job passing on main: its flaky issue may close (#331).
 		s.noteFlakyFixed(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, body)
@@ -889,7 +892,7 @@ func (s *Server) setupWakeStopped(repo string) {
 // setupEvent asks for the Setup rows of the repositories an event changes
 // to be checked again (not for the many events that change nothing Setup
 // shows): the app's installation, a label, a ruleset or branch protection,
-// the app's hook. A burst of them makes one check (Runner.Changed).
+// the app's hook, and the first pull request and tests. A burst of them makes one check (Runner.Changed).
 func (s *Server) setupEvent(event string, p *webhookPayload) {
 	switch event {
 	case "installation", "installation_repositories":
@@ -910,6 +913,19 @@ func (s *Server) setupEvent(event string, p *webhookPayload) {
 				// Which checks the base requires may have changed: the
 				// decisions and facts kept (rulesKeep) are as old.
 				s.dropAnswers(repo)
+			}
+		}
+	case "pull_request", "check_run", "workflow_run":
+		// The first updates of a repository tick rows that wait for them,
+		// so they don't stand until the next round (setupcheck.Ticks).
+		ran := p.WorkflowRun
+		if event == "check_run" {
+			ran = p.CheckRun
+		}
+		tested := ran != nil && p.Action == "completed" && len(ran.PullRequests) > 0 && ran.Name != CheckName
+		if repo := repoName(p.Repository); (event == "pull_request" || tested) && validRepo(repo) && s.Setup != nil {
+			if rows, _, ok := s.Setup.Latest(repo); ok && setupcheck.Ticks(rows, tested) {
+				s.setupChanged(repo)
 			}
 		}
 	}
@@ -961,5 +977,28 @@ func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger,
 	}
 	if err != nil {
 		log.Warn("webhook: couldn't save which CI job failed; the task's history says only that tests failed", "event", event, "repo", repo, "err", err)
+	}
+}
+
+// notePreviewEvent saves what a code host's deployment status delivery
+// says about a commit's preview (#1523), and wakes repo's dispatcher when it
+// changed, so a Try the app run that waits for it starts on the event, not
+// on a timer.
+func notePreviewEvent(ctx context.Context, s *Server, event, repo string, body []byte) {
+	st := previewStore(s)
+	if event != "deployment_status" || repo == "" || st == nil {
+		return
+	}
+	r, ok := github.PreviewOfStatus(body)
+	if !ok {
+		return
+	}
+	changed, err := deploy.Note(ctx, st, repo, github.PreviewSource, r, s.Now())
+	if err != nil {
+		s.Log.Warn("previews: couldn't save a deployment's preview", "repo", repo, "err", err)
+		return
+	}
+	if changed {
+		s.Launch.kickIfLaunchers(repo)
 	}
 }

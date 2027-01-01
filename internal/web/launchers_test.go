@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -386,7 +387,13 @@ func (f *fakeLaunchers) MarkCalledInBy(_ context.Context, repo, startID string, 
 // pasted-secret kind ("pasted") and a made-secret kind ("made").
 func launcherServer(t *testing.T) (*Server, string, *fakeLaunchers) {
 	t.Helper()
-	w := newWebTest(t, withGitHub(fakeHost(t)), withTokens(), withAPIToken(sharedToken))
+	return launcherServerOn(t, fakeHost(t))
+}
+
+// launcherServerOn is launcherServer on the git-host fake gh.
+func launcherServerOn(t *testing.T, gh *httptest.Server) (*Server, string, *fakeLaunchers) {
+	t.Helper()
+	w := newWebTest(t, withGitHub(gh), withTokens(), withAPIToken(sharedToken))
 	app, srv := w.App, w.Srv
 	db := &fakeLaunchers{saved: map[string]launcher.Launcher{}}
 	kinds := new(launcher.Registry)
@@ -739,7 +746,7 @@ func TestTeamRowShowsLauncherHeldAfterFailedStart(t *testing.T) {
 	}
 
 	// A passing Test (a sent start after the failure) lifts it.
-	db.starts = append(db.starts, launcher.Start{Repo: repo, ID: "s-t", LauncherID: "l-held", Rule: testRule, At: now, Result: launcher.ResultSent, CalledIn: now.Add(time.Second)})
+	db.starts = append(db.starts, launcher.Start{Repo: repo, ID: "s-t", LauncherID: "l-held", Rule: testRule, At: now, Result: launcher.ResultSent, CalledIn: now.Add(time.Second), Ended: now.Add(time.Minute)})
 	if r := row(); r.Status != statusConnected {
 		t.Errorf("after a passing test: %q, want %q", r.Status, statusConnected)
 	}

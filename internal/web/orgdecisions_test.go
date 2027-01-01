@@ -74,7 +74,7 @@ func TestOrgDecisionsPage(t *testing.T) {
 		t.Errorf("asked for %v, want acme/app only", fake.asked)
 	}
 	// House rules for everyone, on Defaults, leads to it.
-	wantIn(t, "rules", mustGet(t, o, "/w/acme/defaults?open=d5"), `aria-label="Open Decisions"`, `href="/w/acme/decisions"`)
+	wantIn(t, "rules", mustGet(t, o, "/w/acme/knowledge?open=d5"), `aria-label="Open Decisions"`, `href="/w/acme/decisions"`)
 }
 
 // Nothing to list, no database, a store that can't be reached and one

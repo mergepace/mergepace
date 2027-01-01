@@ -274,7 +274,10 @@ func (s *Server) digestFacts(ctx context.Context, repo string, since, until time
 		// never disagree (#5650).
 		if d, ok := s.digestCards(ctx, repo); ok {
 			f.TasksReady = d.Ready
-			f.MainRed = d.Status.MainRed
+			f.MainRed, f.MainUntested = d.Status.MainRed, d.Status.MainUntested
+			if d.Status.MainUnread {
+				unread("main")
+			}
 			f.Stuck, f.NeedsYou = s.digestLines(repo, d)
 			if d.Err != "" || d.Limited {
 				unread("stuck")
@@ -287,6 +290,7 @@ func (s *Server) digestFacts(ctx context.Context, repo string, since, until time
 			unread("stuck")
 			unread("needs_you")
 			unread("tasks")
+			unread("main")
 		}
 	}
 	f.Applied = s.appliedLines(ctx, repo, since, until, s.Now())

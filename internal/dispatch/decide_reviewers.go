@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/mergequeue"
@@ -275,7 +276,7 @@ func (d *decider) reviewer() {
 			continue
 		}
 		if busy >= limit {
-			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): #%d waits for one of them.",
+			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): #%d waits for one of them.",
 				f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, w.PR), Role: RoleReviewer, PR: w.PR})
 			return
 		}
@@ -378,20 +379,53 @@ func (d *decider) reviewKinds() {
 			if k.Size == reviewkinds.SizeStrong {
 				tier = TierStrong
 			}
-			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name,
-				Reason: fmt.Sprintf("Mergepace started you: pull request #%d in %s changes files the %s reviewer reads. Review it for %s only.", w.PR, f.Repo, k.Name, k.Name)}
+			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name, Reason: kindReason(f.Repo, w, k)}
+			if reviewkinds.IsTryIt(k.Name) && d.previewWaits(w) {
+				d.holdReason(HeldWaiting, w.PR, "", PreviewWaitWhy(w.PR, f.Previews[w.PR].At.Add(deploy.PreviewWait), f.Now))
+				continue
+			}
 			if tier == TierStrong && !d.strongReviewer() {
 				d.holdCode(HoldNoLauncher, d.about(req, Hold{Why: KindNoStrongWhy(k.Name, w.PR)}))
 				continue
 			}
 			if busy := d.reviewersBusy(); busy >= limit {
-				d.holdCode(HoldReviewParallel, d.about(req, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the %s review of #%d waits for one of them.",
+				d.holdCode(HoldReviewParallel, d.about(req, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): the %s review of #%d waits for one of them.",
 					f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, k.Name, w.PR)}))
 				return
 			}
 			d.start(req)
 		}
 	}
+}
+
+// previewWaits says whether Try the app's reviewer for head w waits for
+// its preview (docs/design/kinds/tryit.md, "How it gets a running app"): a
+// deploy of that exact commit is still being made. It waits for the deploy's
+// event, which wakes the dispatcher, never for a timer of its own; a preview
+// that failed, never started, or didn't come within deploy.PreviewWait
+// starts it at once, and its run starts the app itself.
+func (d *decider) previewWaits(w PRHead) bool {
+	p, ok := d.f.Previews[w.PR]
+	return ok && strings.EqualFold(p.Commit, w.Head) && p.Waits(d.f.Now)
+}
+
+// PreviewWaitWhy is the hold's line for pull request pr's Try the app
+// review while its preview is being made, until at.
+func PreviewWaitWhy(pr int, at, now time.Time) string {
+	return fmt.Sprintf("Try the app waits for the preview of #%d that is being made: it starts once the preview is ready, and starts the app itself if the preview fails or isn't ready by %s.", pr, wording.ResetAt(at, now))
+}
+
+// kindReason is the start text of kind k's reviewer for head w. Try the app
+// (docs/design/kinds/tryit.md) is told it starts the app: w comes only from
+// WaitingReview or WaitingKinds, which hold heads whose tests passed and
+// never a fork's pull request (the web package leaves forks out, and a head
+// whose repository can't be told counts as a fork), so its run never starts
+// code from someone who can't write to the repository.
+func kindReason(repo string, w PRHead, k reviewkinds.Kind) string {
+	if reviewkinds.IsTryIt(k.Name) {
+		return fmt.Sprintf("Mergepace started you: pull request #%d in %s passed its tests at %s. Try its app at that commit, with the steps in docs/qa.md on the default branch.", w.PR, repo, wording.ShortSHA(w.Head, 7))
+	}
+	return fmt.Sprintf("Mergepace started you: pull request #%d in %s changes files the %s reviewer reads. Review it for %s only.", w.PR, repo, k.Name, k.Name)
 }
 
 // HostFileCap is how many changed files a git host lists for a pull
@@ -661,7 +695,7 @@ func (d *decider) doneChecks() {
 			continue
 		}
 		if limit := ReviewParallel(d.f.ReviewParallel); busy >= limit {
-			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the check that task %s is already done waits for one of them.",
+			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, “How many at once?” under Reviewers on Agents): the check that task %s is already done waits for one of them.",
 				d.f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, c.Task), Role: RoleReviewer, Task: c.Task})
 			return
 		}

@@ -2,5 +2,5 @@
 {{define "content"}}{{with .SettingsView}}{{template "mp-head" .Head}}{{if $.Repo}}{{template "headfolds" $}}{{end}}{{template "notice" .Notice}}
 {{template "mp-features" .You}}
 {{with .Plan}}{{template "mp-section" .}}{{end}}
-{{template "mp-features" .Here}}{{with .HereHint}}<p class="hint">{{.}}</p>{{end}}
+{{template "mp-features" .Here}}{{with .HereHint}}<p class="hint">{{.}}{{with $.SettingsView.HereLink}} <a href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
 {{template "mp-features" .Help}}{{end}}{{end}}

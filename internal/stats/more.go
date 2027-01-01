@@ -38,6 +38,8 @@ type Revert struct {
 type MoreInput struct {
 	Pulls   []Pull
 	Reverts []Revert
+	// RevertsUnread: the period's reverts couldn't be read.
+	RevertsUnread bool
 	// People holds the pull requests with a commit or review from an account
 	// that isn't an agent's; nil when that isn't recorded.
 	People map[int]bool
@@ -89,7 +91,7 @@ func More(in MoreInput, from, to time.Time) []MoreLine {
 	}
 	if in.TestMinutes != nil && len(merged) > 0 {
 		per := *in.TestMinutes / float64(len(merged))
-		out = append(out, MoreLine{Key: MoreMinutes, Label: "Test minutes per merged",
+		out = append(out, MoreLine{Key: MoreMinutes, Label: "Test minutes per merged pull request",
 			Value: strconv.FormatFloat(per, 'f', 1, 64) + " min",
 			Of:    strconv.FormatFloat(*in.TestMinutes, 'f', 0, 64) + " min over " + strconv.Itoa(len(merged)) + " merged",
 			Why:   "The minutes the tests ran in the period, stopped runs included, divided by the pull requests merged."})
@@ -110,9 +112,13 @@ func undoneLine(in MoreInput, merged []Pull) MoreLine {
 			}
 		}
 	}
-	return MoreLine{Key: MoreUndone, Label: "Undone within 7 days", Value: strconv.Itoa(n),
+	l := MoreLine{Key: MoreUndone, Label: "Undone within 7 days", Value: strconv.Itoa(n),
 		Of:  "of " + strconv.Itoa(len(merged)) + " merged",
 		Why: "Merged agent pull requests that a revert undid within 7 days: Mergepace's own reverts, and merged pull requests that revert one. A bad merge that got past tests and review."}
+	if in.RevertsUnread {
+		l.Value, l.Of, l.Unknown = "Not known", "Mergepace couldn't read this period's events", true
+	}
+	return l
 }
 
 func personLine(in MoreInput, merged []Pull) MoreLine {
@@ -126,7 +132,7 @@ func personLine(in MoreInput, merged []Pull) MoreLine {
 	if in.People != nil {
 		why += ", or had a commit or review from someone who isn't an agent"
 	}
-	return MoreLine{Key: MorePerson, Label: "Needed a person", Value: strconv.Itoa(n*100/len(merged)) + "%",
+	return MoreLine{Key: MorePerson, Label: "Waited for a person to approve", Value: strconv.Itoa(n*100/len(merged)) + "%",
 		Of: strconv.Itoa(n) + " of " + strconv.Itoa(len(merged)) + " merged", Why: why + "."}
 }
 
@@ -139,7 +145,7 @@ func busyLine(in MoreInput, working float64, from, to time.Time) (MoreLine, bool
 	l := MoreLine{Key: MoreBusy, Label: "Agents busy",
 		Value: strconv.FormatFloat(avg, 'f', 1, 64) + " of " + strconv.Itoa(in.MostAgents),
 		Of:    "on average, of the most agents at once",
-		Why:   "The time agents spent working on pull requests that ended in the period, over the period, against Most agents at once. Low use with free tasks left points to launchers; high use with none left points to the planner."}
+		Why:   "The time agents spent working on pull requests that ended in the period, over the period, against Most agents at once. Low, with free tasks left: your agents aren't being started often enough. High, with no tasks left: you're running out of tasks."}
 	if in.FreeTasksLeft != nil {
 		l.Of += " · " + plural(*in.FreeTasksLeft, "free task", "free tasks") + " left at the end"
 	}
@@ -153,12 +159,12 @@ func TokensKnown(reported, runs int) bool {
 }
 
 func tokensLine(in MoreInput) MoreLine {
-	l := MoreLine{Key: MoreTokens, Label: "Tokens per merged",
-		Why: "Tokens are what AI agents are measured in. A number shows only when at least 70% of the period's runs reported usage."}
-	of := strconv.Itoa(in.RunsReported) + " of " + strconv.Itoa(in.Runs) + " runs report"
+	l := MoreLine{Key: MoreTokens, Label: "Usage of a merged pull request",
+		Why: "Usage is a weighted count of tokens. A number shows only when at least 70% of the period's runs reported usage."}
+	of := strconv.Itoa(in.RunsReported) + " of " + strconv.Itoa(in.Runs) + " runs reported usage"
 	if !TokensKnown(in.RunsReported, in.Runs) || len(in.Tiers) == 0 {
 		l.Value, l.Of, l.Unknown, l.SetupButton = "Not known", of, true, true
-		l.Of = "Not known: " + of
+		l.Of = "only " + of
 		return l
 	}
 	l.Of = of

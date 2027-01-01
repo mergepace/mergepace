@@ -145,10 +145,7 @@ func LinkedOf(lines []string) Linked {
 		members := linkedMembers(line)
 		ms := make([]match.Matcher, 0, len(members))
 		for _, m := range members {
-			if !hasMeta(m) {
-				m += "/**" // a folder: every file under it
-			}
-			ms = append(ms, match.Compile(m))
+			ms = append(ms, match.CompileFolder(m)) // a folder: every file under it
 		}
 		l.groups, l.names = append(l.groups, ms), append(l.names, members)
 	}

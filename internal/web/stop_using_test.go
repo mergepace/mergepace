@@ -139,7 +139,7 @@ func TestStopUsingAdminsOnly(t *testing.T) {
 	issue := &fakeStatusWriter{num: 4, open: true}
 	app.StatusIssues, app.RepoFiles = issue, noFiles{}
 	browser, _ := signIn(t, site, "good")
-	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, browser, site.URL+"/r/acme/app/setup?open=leave")
 	if strings.Contains(body, `action="/r/acme/app/stop"`) || !strings.Contains(body, "Only the repository's admins") {
 		t.Fatalf("a writer sees the button\n%s", body)
 	}
@@ -242,7 +242,7 @@ func TestStopUsingSwapsItsBlock(t *testing.T) {
 	t.Parallel()
 
 	srv, app, _, c, issue, _, _ := stopSite(t)
-	_, page := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, page := get(t, c, srv+"/r/acme/app/setup?open=leave")
 	for _, want := range []string{`method="post" action="/r/acme/app/stop"`, `hx-post="/r/acme/app/stop"`, `hx-target="#stop"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q\n%s", want, page)

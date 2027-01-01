@@ -40,11 +40,11 @@ func twoRepoWorkspace(t *testing.T) (*levelPageSite, *orgPageStore) {
 	return newOrgPageSite(t, "", []string{"acme/web"}, nil)
 }
 
-// A workspace has four tabs, each a page that opens with itself on.
+// A workspace has five tabs, each a page that opens with itself on.
 func TestWorkspaceTabs(t *testing.T) {
 	t.Parallel()
 	o, _ := twoRepoWorkspace(t)
-	want := []string{"Home", "Defaults", "People", "Workspace"}
+	want := []string{"Home", "Defaults", "Knowledge", "People", "Workspace"}
 	names, links, on := workspaceTabsOn(t, mustGet(t, o, "/w/fabrikam"))
 	if !slices.Equal(names, want) || on != "Home" {
 		t.Fatalf("tabs %v, %q on; want %v with Home on", names, on, want)
@@ -79,11 +79,11 @@ func TestOldWorkspaceAddresses(t *testing.T) {
 		"/team?x=1":               "/defaults?x=1",
 		"/rules?change=merge":     "/defaults?open=level",
 		"/team?change=agents":     "/defaults?open=atonce",
-		"/rules?open=agent-rules": "/defaults?open=addrule",
+		"/rules?open=agent-rules": "/knowledge?open=addrule",
 		"/rules?open=speed":       "/defaults?open=speed",
 		"/rules?audit=x":          "/settings?audit=x&open=ws4",
 		"/projects":               "?open=group",
-		"/settings?connect=x":     "/defaults?connect=x&open=d6",
+		"/settings?connect=x":     "/knowledge?connect=x&open=d6",
 	} {
 		code, page := o.get("/w/fabrikam" + from)
 		if code != http.StatusSeeOther || !strings.Contains(page, `href="/w/fabrikam`+to+`"`) {
@@ -195,7 +195,7 @@ func TestEveryDefaultCanBeSet(t *testing.T) {
 	panelLink := regexp.MustCompile(`hx-get="(/w/fabrikam/panel/([a-z0-9_]+))"`)
 	saved := map[levels.Setting]bool{}
 	page := mustGet(t, o, "/w/fabrikam/defaults")
-	todo, seen := []string{page}, map[string]bool{}
+	todo, seen := []string{page, mustGet(t, o, "/w/fabrikam/knowledge")}, map[string]bool{}
 	for len(todo) > 0 {
 		page, todo = todo[0], todo[1:]
 		for _, m := range panelLink.FindAllStringSubmatch(page, -1) {
@@ -219,7 +219,7 @@ func TestEveryDefaultCanBeSet(t *testing.T) {
 	}
 	for _, set := range append(append(rulesSettings(), teamSettings()...), levels.UsageBudgets, levels.AgentRules) {
 		if !saved[set] {
-			t.Errorf("%s can't be set from Defaults", set)
+			t.Errorf("%s can't be set from Defaults or Knowledge", set)
 		}
 	}
 }
@@ -343,7 +343,7 @@ func TestBudgetPanelHidesAmounts(t *testing.T) {
 	o.perm("read")
 	page := mustGet(t, o, "/w/fabrikam/defaults?open=budget")
 	wantIn(t, "reader", page, budgetHiddenText)
-	_, row, _ := strings.Cut(mustGet(t, o, "/w/fabrikam/defaults?open=d4"), "The most tokens your agents may use.")
+	_, row, _ := strings.Cut(mustGet(t, o, "/w/fabrikam/defaults?open=d4"), "The most usage your agents may spend, in weighted tokens.")
 	row, _, _ = strings.Cut(row, "Open</a>")
 	wantIn(t, "reader's row", row, budgetHiddenText)
 	wantNotIn(t, "reader's row", row, "None")

@@ -107,12 +107,36 @@ func (h *Handler) user(r *http.Request, workspace string) (int, any, error) {
 	return http.StatusOK, h.userOut(p), err
 }
 
-func (h *Handler) savePerson(r *http.Request, workspace string, p Person, code int) (int, any, error) {
+// savePerson saves p; old is who they were before (zero for someone new).
+// Turned off, Left is told; given another externalId, Left is told the old
+// one too (FormerID).
+func (h *Handler) savePerson(r *http.Request, workspace string, p, old Person, code int) (int, any, error) {
 	if err := checkPerson(p); err != nil {
 		return 0, nil, err
 	}
 	saved, err := h.Store.SaveSyncPerson(r.Context(), workspace, p, h.Now())
-	return code, h.userOut(saved), err
+	if err != nil {
+		return code, h.userOut(saved), err
+	}
+	var told []string
+	if old.Active && !saved.Active {
+		told = append(told, saved.ID)
+	}
+	if old.ExternalID != "" && old.ExternalID != saved.ExternalID {
+		told = append(told, FormerID(old.ExternalID))
+	}
+	h.left(workspace, told...)
+	return code, h.userOut(saved), nil
+}
+
+// removeUser answers a DELETE of a person; Left is told.
+func (h *Handler) removeUser(r *http.Request, workspace string) (int, any, error) {
+	id := r.PathValue("id")
+	if err := h.Store.RemoveSyncPerson(r.Context(), workspace, id, h.Now()); err != nil {
+		return 0, nil, err
+	}
+	h.left(workspace, id)
+	return http.StatusNoContent, nil, nil
 }
 
 func (h *Handler) addUser(r *http.Request, workspace string) (int, any, error) {
@@ -124,7 +148,7 @@ func (h *Handler) addUser(r *http.Request, workspace string) (int, any, error) {
 	if err := b.into(&p); err != nil {
 		return 0, nil, err
 	}
-	return h.savePerson(r, workspace, p, http.StatusCreated)
+	return h.savePerson(r, workspace, p, Person{}, http.StatusCreated)
 }
 
 func (h *Handler) putUser(r *http.Request, workspace string) (int, any, error) {
@@ -142,7 +166,7 @@ func (h *Handler) putUser(r *http.Request, workspace string) (int, any, error) {
 	if err := b.into(&p); err != nil {
 		return 0, nil, err
 	}
-	return h.savePerson(r, workspace, p, http.StatusOK)
+	return h.savePerson(r, workspace, p, old, http.StatusOK)
 }
 
 // patchBody is a PATCH: changes in order.
@@ -159,6 +183,7 @@ func (h *Handler) patchUser(r *http.Request, workspace string) (int, any, error)
 	if err != nil {
 		return 0, nil, err
 	}
+	old := p
 	var b patchBody
 	if err := read(r, &b); err != nil {
 		return 0, nil, err
@@ -197,5 +222,5 @@ func (h *Handler) patchUser(r *http.Request, workspace string) (int, any, error)
 			return 0, nil, err
 		}
 	}
-	return h.savePerson(r, workspace, p, http.StatusOK)
+	return h.savePerson(r, workspace, p, old, http.StatusOK)
 }

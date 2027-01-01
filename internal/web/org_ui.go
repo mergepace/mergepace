@@ -17,7 +17,7 @@ import (
 type menuLabel struct{ Text, Tone string }
 
 // menuStatus is the label on the right of repo in the repository menu: "Tests
-// failing", "Paused", "N need you" or "All good". The number is needs', the one list of
+// failing", "Paused", "N need you", "Checking setup" or "All good". The number is needs', the one list of
 // what needs the person, less what is about the server and no repository, so
 // it is the number the repository's row on Home has. A menu never reads the
 // code host, so there is no label (the zero menuLabel) for a repository All
@@ -44,6 +44,9 @@ func (s *Server) menuStatus(repo string, needs *needslist.List) menuLabel {
 	}
 	switch n {
 	case 0:
+		if k.row.setupUnread {
+			return menuLabel{goingUnread, toneGrey}
+		}
 		return menuLabel{"All good", toneGreen}
 	case 1:
 		return menuLabel{"1 needs you", toneAmber}
@@ -114,7 +117,7 @@ func (o orgSuggestion) Pill() *uiPill { return &uiPill{Text: o.Label, Tone: pill
 // UI is the group's table of repositories for the shared table.
 func (t orgTable) UI() *uiTable {
 	u := &uiTable{Label: t.Label, Caption: "Slowest first · this week", Stack: true, RowHead: true,
-		Head: []string{"Repository", "Needs you", "Working", "Time to merge", "Biggest wait", "Tokens per merged PR"}}
+		Head: []string{"Repository", "Needs you", "Working", "Time to merge, rounded up", "Biggest wait", "Usage of a merged pull request"}}
 	if t.Rules {
 		u.Head = append(u.Head, "Rules")
 	}
@@ -332,17 +335,17 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 	}
 	var parts []string
 	for _, p := range []struct {
-		name string
+		from string
 		n    int
-	}{{"Org", org}, {"Group", project}, {"Here", here}} {
+	}{{"from the workspace", org}, {"from the group", project}, {"of its own", here}} {
 		if p.n > 0 {
-			parts = append(parts, p.name+" "+strconv.Itoa(p.n))
+			parts = append(parts, strconv.Itoa(p.n)+" "+p.from)
 		}
 	}
 	if len(parts) == 0 {
 		return "Basic rules only"
 	}
-	return strings.Join(parts, " · ")
+	return "Rules: " + strings.Join(parts, ", ")
 }
 
 // orgGroupGaps is the group's "N repositories miss required files" line

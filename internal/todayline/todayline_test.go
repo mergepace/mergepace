@@ -120,7 +120,7 @@ func TestMinutes(t *testing.T) {
 		{Work{Since: noon.Add(-10 * time.Second)}, "Writing", ui.StateNow},
 		{Work{Since: noon.Add(time.Hour)}, "Writing", ui.StateNow}, // a clock ahead
 		{Work{}, "Writing", ui.StateNow},
-		{Work{Since: noon.Add(-time.Hour), Quiet: true}, "Quiet", ui.StateHold},
+		{Work{Since: noon.Add(-time.Hour), Quiet: true}, "No news", ui.StateHold},
 		{Work{Starting: true, Since: noon.Add(-time.Hour)}, "Starting", ui.StateNow},
 		{Work{NeedsYou: true, Since: noon.Add(-time.Hour)}, "Needs you", ui.StateStop},
 	} {
@@ -172,6 +172,24 @@ func TestPlainTitle(t *testing.T) {
 	} {
 		if got := PlainTitle(in); got != want {
 			t.Errorf("PlainTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Main's tests are never called passing when nobody could read them, or when
+// none has run (#1646).
+func TestMainUnknownSaysWhy(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		unread, untested bool
+		want             string
+	}{
+		{true, false, "Can't tell right now if tests pass on main"},
+		{false, true, "No tests have run on main yet"},
+		{false, false, ""},
+	} {
+		if got := MainUnknown(c.unread, c.untested); got != c.want {
+			t.Errorf("unread %v, untested %v: %q, want %q", c.unread, c.untested, got, c.want)
 		}
 	}
 }

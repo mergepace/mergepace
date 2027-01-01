@@ -17,7 +17,8 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    ([README.md](README.md#when-reviewers-sign-in-as-the-builders-account)).
    It needs no schedule: Mergepace starts
    it when there is work.
-2. Press **Edit**.
+2. Press **Edit**. Under **Repository**, pick the repository. Without it, its
+   runs can't open the code.
 3. Next to **Trigger**, press **+** and choose **API**.
 4. Press **Generate token**. Copy the **Fire URL** and the **token**. The
    token is shown only once.
@@ -26,7 +27,7 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    the **Token**, then press **Save**. You need to be an admin of the
    repository, signed in with GitHub. The roles come from **A ready-made team**, and
    the task runs as you (your GitHub login is its `runs_as`), so there is
-   nothing else to type ([README.md](README.md#on-the-team-page)).
+   nothing else to type ([README.md](README.md#on-the-agents-page)).
    Mergepace keeps the token encrypted and never shows it again, in a page,
    a log or an export.
 
@@ -40,8 +41,8 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
 
 6. Mergepace starts the launcher once as a test right after you save it
    (no task, no claim, and it doesn't use the day's starts). The Agents page
-   shows **Testing…**, then **Connected** with the time the run called
-   back, or why it failed with the one fix: **Test failed** (a wrong token
+   shows **Testing…**, then **Connected** once the run called back and
+   opened the code, or **Stopped starting** when it couldn't open it, or why it failed with the one fix: **Test failed** (a wrong token
    or address: remove the launcher and add it again), or **No call-back**
    (the run never called `start_info`: check that the task's prompt is the
    line from the Agents page). Press **Test** on any launcher's row to run

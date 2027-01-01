@@ -393,6 +393,7 @@ func TestMenuStatusLabels(t *testing.T) {
 	s.orgLast.put("acme/one", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/ok", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/blank", orgRow{}, nil, at)
+	s.orgLast.put("acme/new", orgRow{hasData: true, setupUnread: true}, nil, at)
 	needs := needslist.New([]needslist.Item{{ID: "a", Repo: "acme/todo"}, {ID: "b", Repo: "Acme/Todo"}, {ID: "c", Repo: "acme/one"},
 		{ID: "server", Shared: true}}) // about the server, so no repository's
 	for repo, want := range map[string]menuLabel{
@@ -401,6 +402,7 @@ func TestMenuStatusLabels(t *testing.T) {
 		"acme/todo":    {"2 need you", toneAmber},
 		"acme/ok":      {"All good", toneGreen},
 		"acme/blank":   {},
+		"acme/new":     {goingUnread, toneGrey},
 		"acme/unknown": {},
 	} {
 		if got := s.menuStatus(repo, &needs); got != want {
@@ -759,7 +761,7 @@ func TestFindIsABoxInTheBar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, string(css), `@media (max-width: 1179px) { .find-words, .find-key { display: none; }`) // a magnifying glass on a phone
+	has(t, string(css), `@media (max-width: 1399px) { .find-words, .find-key { display: none; }`) // a magnifying glass when the bar is tight
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)

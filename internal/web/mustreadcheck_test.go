@@ -180,6 +180,74 @@ func TestMustReadCheckHoldsNothingUnclaimed(t *testing.T) {
 	}
 }
 
+// With the claim's files known (the claim store reports its events), a
+// must-read marked after the claim for files the claim covers still says
+// "marked after this started": only a must-read the claim's files never
+// matched is brought in from outside.
+func TestMustReadCheckMarkedAfterWithClaimKnown(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimPathsOf(context.Background(), app.Events, app.TaskClaims, "acme/app", []string{"#6"}); len(got) == 0 {
+		t.Fatal("the claim's files are unknown: the test would only cover the fallback")
+	}
+	// Marked after #6 was claimed: the API guide, for web/** now.
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences[2].Files = []string{"web/**"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.refsDBOf(t).setFiles(9, []string{"web/**"})
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 pass,mustread:8 fail,mustread:7 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if !lines[0].MustRead.After || !strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("marked after: %+v %q", lines[0].MustRead, mustReadLineText(lines[0]))
+	}
+}
+
+// A claim that matched no must-read keeps no version, yet its pull request
+// can bring one in from a file outside the claim's paths (#1662): that one
+// waits to be read, and reading it clears it.
+func TestMustReadCheckClaimKeptNothing(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it
+	// Nothing for #6's files (web/**) is a must-read when it is claimed.
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences[0].Files = []string{"none/**"}
+		st.AgentReferences[1].Files = []string{"none/**"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.refsDBOf(t).setFiles(7, []string{"none/**"})
+	app.refsDBOf(t).setFiles(8, []string{"none/**"})
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	// The pull request also changes api/**, outside the claim: the API guide.
+	ans.files = []string{"web/a.go", "api/b.go"}
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if lines[0].MustRead.After || strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("said marked after: %+v %q", lines[0].MustRead, mustReadLineText(lines[0]))
+	}
+	if _, err := mcpTool(t, app, "get_reference")(ctx, `{"repo":"acme/app","id":9,"agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := mustReadLinesOf(t, app, ans); strings.Join(got, ",") != "mustread:9 pass" {
+		t.Fatalf("after reading: %v", got)
+	}
+}
+
 // refsDBOf is the refsDB under a mustReadCheckApp's launcher store.
 func (s *Server) refsDBOf(t *testing.T) *refsDB {
 	t.Helper()
@@ -327,7 +395,8 @@ func TestMustReadCheckCutText(t *testing.T) {
 		t.Fatalf("line %q", got)
 	}
 	// A folder counts by its first document.
-	if !cutWhenRead(false, "## a.md\n\n"+long+"\n\n## b.md\n\nShort.") || cutWhenRead(false, "## a.md\n\nShort.\n\n## b.md\n\n"+long) {
+	guides := agentrules.Reference{Source: "git", Address: "acme/handbook:docs"}
+	if !cutWhenRead(guides, "## docs/a.md\n\n"+long+"\n\n## docs/b.md\n\nShort.") || cutWhenRead(guides, "## docs/a.md\n\nShort.\n\n## docs/b.md\n\n"+long) {
 		t.Fatal("a folder's first document decides")
 	}
 }
@@ -350,5 +419,34 @@ func TestMustReadCheckStartCarriesItsReceipts(t *testing.T) {
 	carryStartReceipts(ctx, app, "acme/app", "#6")
 	if r := db.receiptsOf(7); !containsAll(r, "start:s-1@aaa111", "task:#6@aaa111") {
 		t.Fatalf("receipts %v", r)
+	}
+}
+
+// A must-read that only a file outside the task's Paths brings in (the API
+// guide, api/**, for a task on web/**) wasn't marked after the work started:
+// it waits to be read, and reading it clears it (#1662).
+func TestMustReadCheckOutsidePathsWaitsToBeRead(t *testing.T) {
+	t.Parallel()
+	app, _, ans := mustReadCheckApp(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent // as the server wires it: the claim keeps its files
+	ctx := connectorCtx("octo", 1)
+	if _, err := mcpTool(t, app, "next_task")(ctx, `{"repo":"acme/app","agent":"b1"}`); err != nil {
+		t.Fatal(err)
+	}
+	ans.files = []string{"web/a.go", "api/x.go"}
+	lines, got := mustReadLinesOf(t, app, ans)
+	if strings.Join(got, ",") != "mustread:9 fail,mustread:8 fail,mustread:7 fail" {
+		t.Fatalf("lines %v", got)
+	}
+	if lines[0].MustRead.After || strings.Contains(mustReadLineText(lines[0]), "marked after this started") {
+		t.Fatalf("outside the Paths shown as marked after: %q", mustReadLineText(lines[0]))
+	}
+	for _, args := range []string{`{"repo":"acme/app","id":7,"agent":"b1"}`, `{"repo":"acme/app","id":8,"doc":"docs/a.md","agent":"b1"}`, `{"repo":"acme/app","id":9,"agent":"b1"}`} {
+		if _, err := mcpTool(t, app, "get_reference")(ctx, args); err != nil {
+			t.Fatalf("get_reference %s: %v", args, err)
+		}
+	}
+	if _, got := mustReadLinesOf(t, app, ans); strings.Join(got, ",") != "mustread:9 pass,mustread:8 pass,mustread:7 pass" {
+		t.Fatalf("after reading: %v", got)
 	}
 }

@@ -280,7 +280,7 @@ func TestDecideFixerRefusedForClaimOrPerson(t *testing.T) {
 	if !strings.HasPrefix(claimWhy, "Waiting for the agent on #46: it holds files #9") {
 		t.Fatalf("claim hold %q doesn't read as FilesHeldWhy, so Stuck can't name the claim", claimWhy)
 	}
-	if !strings.Contains(personWhy, "#9") || !strings.Contains(personWhy, "#3 is held for a person on Today") {
+	if !strings.Contains(personWhy, "#9") || !strings.Contains(personWhy, "a person has to allow #3 on Today") {
 		t.Fatalf("person hold %q doesn't name the pull request and the reason", personWhy)
 	}
 

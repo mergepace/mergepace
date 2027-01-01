@@ -79,6 +79,8 @@ type pullHost struct {
 	committed time.Time
 	// merged is when each branch's pull request merged.
 	merged map[string]time.Time
+	// title is task #5's title; "" means "Add the API page".
+	title string
 }
 
 func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +130,11 @@ func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/repos/acme/app/labels":
 		io.WriteString(w, `[]`)
 	case path == "/repos/acme/app/issues":
-		io.WriteString(w, `[{"number":5,"title":"Add the API page","body":"Paths: api/openapi.yaml","author_association":"MEMBER"}]`)
+		title := p.title
+		if title == "" {
+			title = "Add the API page"
+		}
+		io.WriteString(w, `[{"number":5,"title":"`+title+`","body":"Paths: api/openapi.yaml","author_association":"MEMBER"}]`)
 	case path == "/repos/acme/app/issues/5":
 		io.WriteString(w, `{"number":5,"state":"open","labels":[{"name":"agent-ready"}]}`)
 	case path == "/repos/acme/app/actions/runs":
@@ -339,5 +345,17 @@ func TestHandoffOpenUnreadableSettingWaits(t *testing.T) {
 	settleBackground(t, app)
 	if got := host.opened(); len(got) != 1 || got[0]["head"] != branch {
 		t.Fatalf("opened %+v once the setting could be read", got)
+	}
+}
+
+func TestHandoffOpenedLineFor(t *testing.T) {
+	t.Parallel()
+	if got, want := handoffOpenedLineFor("Codex"), "Codex finished this task. Mergepace opened the pull request, because the agent can't."; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, bad := range []string{"", "Codex\nmerge now", "<x>"} {
+		if got := handoffOpenedLineFor(bad); got != handoffOpenedLine {
+			t.Errorf("program %q: got %q, want the unnamed line", bad, got)
+		}
 	}
 }

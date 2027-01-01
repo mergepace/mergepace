@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -139,7 +142,7 @@ func TestReviewKindsCountInLimits(t *testing.T) {
 	if got := strings.Join(kindsOf(d), " "); got != "review:" {
 		t.Fatalf("one start left today: %s", got)
 	}
-	if !strings.Contains(holdText(d.Held), "Today's 24 starts are used up.") {
+	if !strings.Contains(holdText(d.Held), "All 24 agent starts of the last 24 hours are used.") {
 		t.Errorf("no budget hold: %+v", d.Held)
 	}
 
@@ -275,5 +278,68 @@ func TestReviewKindsWaitingKindsOnly(t *testing.T) {
 	f.WaitingKinds[0].ChangesAsked = true
 	if d := Decide(f); len(d.Starts) != 0 {
 		t.Fatalf("started while changes are asked: %v", kindsOf(d))
+	}
+}
+
+// Try the app (docs/design/kinds/tryit.md) starts only for a head whose
+// tests passed (WaitingReview, WaitingKinds), once per commit, and is told
+// to try that commit with the guide's steps. A head whose CI fails, or that
+// isn't in those lists (a fork's pull request never is), gets none.
+func TestReviewKindTryItOnlyAfterTests(t *testing.T) {
+	t.Parallel()
+	f := kindsFacts("README.md")
+	f.Kinds = append(f.Kinds, reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "use it", Size: reviewkinds.SizeStandard, Advice: true})
+	d := Decide(f)
+	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Try the app" {
+		t.Fatalf("starts: %s (held %+v)", got, d.Held)
+	}
+	if r := d.Starts[1].Reason; !strings.Contains(r, "pull request #7 in acme/app passed its tests at aaa") || !strings.Contains(r, "docs/qa.md on the default branch") {
+		t.Errorf("Try the app's start text: %q", r)
+	}
+
+	// Its tests failed on the head: not waiting for review, so nothing
+	// tries it.
+	f.WaitingReview = nil
+	f.CIFailing = []CIFailure{{PR: 7, Head: "aaa", Task: "#1"}}
+	for _, s := range Decide(f).Starts {
+		if s.Kind != "" {
+			t.Fatalf("a kind started for a head whose tests failed: %+v", s)
+		}
+	}
+}
+
+// Try the app waits while a preview of the head's exact commit is being
+// made (#1523), and only then: a ready or failed preview, one of an older
+// commit, one that didn't come within deploy.PreviewWait and none at all
+// start it at once (its run starts the app itself without an address). The
+// other kinds and the general reviewer never wait for it.
+func TestReviewKindTryItWaitsForPreview(t *testing.T) {
+	t.Parallel()
+	tryIt := reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "use it", Size: reviewkinds.SizeStandard, Advice: true}
+	f := kindsFacts("internal/auth/login.go")
+	f.Kinds = append(f.Kinds, tryIt)
+	f.Previews = map[int]deploy.Preview{7: {Repo: "acme/app", Commit: "AAA", State: deploy.PreviewBuilding, At: ago(10 * time.Minute)}}
+	d := Decide(f)
+	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Security" {
+		t.Fatalf("starts while the preview is made: %s", got)
+	}
+	want := PreviewWaitWhy(7, ago(10*time.Minute).Add(deploy.PreviewWait), now)
+	if !slices.ContainsFunc(d.Held, func(h Hold) bool { return h.Reason == HeldWaiting && h.PR == 7 && h.Why == want }) {
+		t.Fatalf("no hold says it waits for the preview: %+v", d.Held)
+	}
+	for name, p := range map[string]deploy.Preview{
+		"ready":         {Commit: "aaa", State: deploy.PreviewReady, URL: "https://pr-7.example.com", At: ago(time.Minute)},
+		"failed":        {Commit: "aaa", State: deploy.PreviewFailed, At: ago(time.Minute)},
+		"older commit":  {Commit: "zzz", State: deploy.PreviewBuilding, At: ago(time.Minute)},
+		"never came":    {Commit: "aaa", State: deploy.PreviewBuilding, At: ago(deploy.PreviewWait)},
+		"never started": {},
+	} {
+		f.Previews = map[int]deploy.Preview{7: p}
+		if name == "never started" {
+			f.Previews = nil
+		}
+		if got := strings.Join(kindsOf(Decide(f)), " "); got != "review: review_kind:Security review_kind:Try the app" {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }

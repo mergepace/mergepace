@@ -513,3 +513,14 @@ func (Lanes) Width() int { return LanesWidth }
 
 // Height is the picture's drawing height.
 func (Lanes) Height() int { return LanesHeight }
+
+// PickRow is one thing to tick in a list (template "pick-rows"): Value is what
+// the box named "pick" sends.
+type PickRow struct {
+	Value, Title, Line string
+	On                 bool
+	// Have says why it needs no tick ("Added", "On already"): no box.
+	Have string
+	// WhenName is the field that asks when agents use it, for a skill.
+	WhenName, When string
+}

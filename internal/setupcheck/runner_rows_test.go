@@ -13,7 +13,12 @@ func TestFactsFromSettingsAndEvents(t *testing.T) {
 	log.Add(evlog.Event{At: runAt.Add(-3 * time.Minute), Repo: "acme/a", Kind: evlog.PROpened, PR: 1, Agent: "octo"})
 	log.Add(evlog.Event{At: runAt.Add(-2 * time.Minute), Repo: "acme/a", Kind: evlog.ClaimGranted, Agent: "octo/builder-1", Task: "#4"})
 	log.Add(evlog.Event{At: runAt.Add(-time.Minute), Repo: "acme/a", Kind: evlog.ClaimExpired, Agent: "octo/builder-9", Task: "#5"})
-	ev := LogEvents{Log: log}
+	log.Add(evlog.Event{At: runAt.Add(-5 * time.Minute), Repo: "acme/a", Kind: evlog.ModeChanged, Agent: "starter", Detail: "full watch_only"})
+	log.Add(evlog.Event{At: runAt.Add(-4 * time.Minute), Repo: "acme/a", Kind: evlog.ModeChanged, Agent: "octo", Detail: "watch_only full"})
+	ev := LogEvents{Log: log, StartedBy: "starter"}
+	if got := ev.StartedAt("acme/a"); !got.Equal(runAt.Add(-5 * time.Minute)) {
+		t.Fatalf("StartedAt %v", got)
+	}
 	if got := ev.LastEvent("acme/a"); !got.Equal(runAt.Add(-3 * time.Minute)) {
 		t.Fatalf("LastEvent %v", got)
 	}

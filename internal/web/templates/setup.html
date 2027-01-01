@@ -65,6 +65,7 @@
   <p class="step-head"><strong>{{.Title}}</strong>{{if .Optional}} {{template "pill" .OptionalPill}}{{end}} {{template "pill" .StatePill}}</p>
   {{if .Row}}{{if eq .Row.State "done"}}{{template "rows" (.Row.UIOne "done")}}{{else if eq .Row.State "optional"}}{{template "rows" (.Row.UIOne "optional")}}{{else}}{{template "setuptodo" .Row}}{{end}}
   {{else if not .Done}}{{template "empty" ($.Empty .Detail)}}{{end}}
+  {{with .Warn}}<p class="hint">{{.}}</p>{{end}}
   {{range .Actions}}{{template "ui-action" .}} {{end}}
 </li>{{end}}
 

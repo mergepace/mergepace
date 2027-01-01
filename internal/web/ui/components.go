@@ -170,6 +170,9 @@ type Row struct {
 	// NoRush: it only reports, so it folds with the suggestions and
 	// doesn't count as something that needs a person either.
 	NoRush bool
+	// First: it comes before every other one in Needs you, whatever it holds
+	// up (security).
+	First bool
 	// Holds is how many tasks and pull requests wait for this one, and Since
 	// when it began (zero when not known): Needs you lists by them. Change is
 	// the pull request it is about, 0 for none.

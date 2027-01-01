@@ -62,8 +62,11 @@ func (h *fakeHost) AddLabel(_ context.Context, _ string, issue int, label string
 	return nil
 }
 
-func jules() launcher.Launcher {
-	return launcher.Launcher{ID: "l-0a1b2c3d4e5f", Repo: "acme/app", Kind: Name, Role: launcher.RoleBuilder, URL: JulesLabel}
+// botLabel is the label the agent in these tests starts on.
+const botLabel = "for-bots"
+
+func botLauncher() launcher.Launcher {
+	return launcher.Launcher{ID: "l-0a1b2c3d4e5f", Repo: "acme/app", Kind: Name, Role: launcher.RoleBuilder, URL: botLabel}
 }
 
 func req(role launcher.Role) launcher.Request {
@@ -81,19 +84,19 @@ func TestStartLabelsTheClaimedTask(t *testing.T) {
 	h := twoTasks()
 	k := &Kind{Host: h}
 	for i, want := range []int{11, 12} {
-		out, err := k.Start(context.Background(), jules(), "", req(launcher.RoleBuilder))
+		out, err := k.Start(context.Background(), botLauncher(), "", req(launcher.RoleBuilder))
 		if err != nil || out.Result != launcher.ResultSent || out.Broken != "" {
 			t.Fatalf("start %d: %+v, %v", i, out, err)
 		}
-		if h.labelled[want] != "jules" || len(h.labelled) != i+1 {
+		if h.labelled[want] != botLabel || len(h.labelled) != i+1 {
 			t.Fatalf("start %d: labelled %v, want issue %d", i, h.labelled, want)
 		}
 	}
-	if h.claimed["a"] != "jules" || h.claimed["b"] != "jules" {
-		t.Fatalf("claims = %v, want both held by jules", h.claimed)
+	if h.claimed["a"] != botLabel || h.claimed["b"] != botLabel {
+		t.Fatalf("claims = %v, want both held by for-bots", h.claimed)
 	}
 	// Nothing is left: no label, a plain reason, no claim.
-	out, err := k.Start(context.Background(), jules(), "", req(launcher.RoleBuilder))
+	out, err := k.Start(context.Background(), botLauncher(), "", req(launcher.RoleBuilder))
 	if err == nil || out.Result != launcher.ResultFailed || out.Broken != "" || !strings.Contains(out.Detail, "no free task") || len(h.labelled) != 2 {
 		t.Fatalf("no free task: %+v, %v, labelled %v", out, err, h.labelled)
 	}
@@ -105,7 +108,7 @@ func TestStartLabelRefusedBreaksLauncher(t *testing.T) {
 	t.Parallel()
 	h := twoTasks()
 	h.labelErr = ErrNoAccess
-	out, err := (&Kind{Host: h}).Start(context.Background(), jules(), "", req(launcher.RoleBuilder))
+	out, err := (&Kind{Host: h}).Start(context.Background(), botLauncher(), "", req(launcher.RoleBuilder))
 	const want = "Mergepace can't manage labels here yet: turn on Issues: write (Setup, Optional)."
 	if err == nil || out.Result != launcher.ResultFailed || out.Broken != want || out.Detail != want {
 		t.Fatalf("got %+v, %v", out, err)
@@ -121,13 +124,13 @@ func TestStartOtherFailuresAreNotBroken(t *testing.T) {
 	h := twoTasks()
 	h.labelErr = errors.New("boom: secret-token-in-the-answer")
 	k := &Kind{Host: h}
-	out, err := k.Start(context.Background(), jules(), "", req(launcher.RoleBuilder))
+	out, err := k.Start(context.Background(), botLauncher(), "", req(launcher.RoleBuilder))
 	if err == nil || out.Result != launcher.ResultFailed || out.Broken != "" || strings.Contains(out.Detail+err.Error(), "secret-token") {
 		t.Fatalf("label failure: %+v, %v", out, err)
 	}
 	h2 := twoTasks()
 	h2.assignErr = errors.New("boom: secret-token-in-the-answer")
-	out, err = (&Kind{Host: h2}).Start(context.Background(), jules(), "", req(launcher.RoleBuilder))
+	out, err = (&Kind{Host: h2}).Start(context.Background(), botLauncher(), "", req(launcher.RoleBuilder))
 	if err == nil || out.Result != launcher.ResultFailed || out.Broken != "" || strings.Contains(out.Detail+err.Error(), "secret-token") {
 		t.Fatalf("pick failure: %+v, %v", out, err)
 	}
@@ -136,7 +139,7 @@ func TestStartOtherFailuresAreNotBroken(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h3.labelErr = context.Canceled
 	cancel()
-	out, err = (&Kind{Host: h3}).Start(ctx, jules(), "", req(launcher.RoleBuilder))
+	out, err = (&Kind{Host: h3}).Start(ctx, botLauncher(), "", req(launcher.RoleBuilder))
 	if err == nil || out.Result != launcher.ResultPending || len(h3.released) != 0 {
 		t.Fatalf("cancelled: %+v, %v, released %v", out, err, h3.released)
 	}
@@ -148,7 +151,7 @@ func TestStartRefusals(t *testing.T) {
 	t.Parallel()
 	h := twoTasks()
 	k := &Kind{Host: h}
-	bad := jules()
+	bad := botLauncher()
 	bad.URL = "a,b"
 	other := req(launcher.RoleBuilder)
 	other.Repo = "acme/other"
@@ -157,11 +160,11 @@ func TestStartRefusals(t *testing.T) {
 		l launcher.Launcher
 		r launcher.Request
 	}{
-		"reviewer":   {k, jules(), req(launcher.RoleReviewer)},
-		"planner":    {k, jules(), req(launcher.RolePlanner)},
-		"no host":    {&Kind{}, jules(), req(launcher.RoleBuilder)},
+		"reviewer":   {k, botLauncher(), req(launcher.RoleReviewer)},
+		"planner":    {k, botLauncher(), req(launcher.RolePlanner)},
+		"no host":    {&Kind{}, botLauncher(), req(launcher.RoleBuilder)},
 		"bad label":  {k, bad, req(launcher.RoleBuilder)},
-		"other repo": {k, jules(), other},
+		"other repo": {k, botLauncher(), other},
 	} {
 		out, err := c.k.Start(context.Background(), c.l, "", c.r)
 		if err == nil || out.Result != launcher.ResultFailed || out.Broken != "" {
@@ -177,13 +180,13 @@ func TestStartRefusals(t *testing.T) {
 func TestAgentName(t *testing.T) {
 	t.Parallel()
 	h := twoTasks()
-	l := jules()
-	l.URL = "Jules"
+	l := botLauncher()
+	l.URL = "For-Bots"
 	if _, err := (&Kind{Host: h}).Start(context.Background(), l, "", req(launcher.RoleBuilder)); err != nil {
 		t.Fatal(err)
 	}
-	if h.agents[0] != "jules" || h.labelled[11] != "Jules" {
-		t.Fatalf("agent %v, labelled %v: claim as jules, label as typed", h.agents, h.labelled)
+	if h.agents[0] != botLabel || h.labelled[11] != "For-Bots" {
+		t.Fatalf("agent %v, labelled %v: claim as for-bots, label as typed", h.agents, h.labelled)
 	}
 }
 
@@ -194,7 +197,7 @@ func TestKindShape(t *testing.T) {
 	if k.PastedSecret() || k.HourlyLimit() != 0 || k.Name() != "issue_label" {
 		t.Fatalf("kind: pasted %v, limit %d, name %q", k.PastedSecret(), k.HourlyLimit(), k.Name())
 	}
-	for label, ok := range map[string]bool{"jules": true, "my agent": true, "": false, " x": false, "a,b": false, strings.Repeat("x", 51): false, "x\ny": false} {
+	for label, ok := range map[string]bool{botLabel: true, "my agent": true, "": false, " x": false, "a,b": false, strings.Repeat("x", 51): false, "x\ny": false} {
 		if got := k.CheckLabel(label) == nil; got != ok {
 			t.Errorf("CheckLabel(%q) ok = %v, want %v", label, got, ok)
 		}
@@ -202,7 +205,7 @@ func TestKindShape(t *testing.T) {
 	if sp := k.Spec(); sp.Name != Name || len(sp.Options) != 1 || len(sp.Secrets) != 0 {
 		t.Fatalf("spec: %+v", sp)
 	}
-	l := jules()
+	l := botLauncher()
 	l.Secret = "made-and-never-used"
 	if err := l.Validate(); err != nil {
 		t.Fatalf("a label launcher is valid with its label in URL: %v", err)
@@ -237,7 +240,7 @@ func TestCheckAdd(t *testing.T) {
 		"can't tell":   {&accessHost{err: errors.New("down")}, CantTellAccess},
 		"doesn't tell": {&fakeHost{}, ""},
 	} {
-		err := (&Kind{Host: c.host}).CheckAdd(context.Background(), "acme/app", JulesLabel)
+		err := (&Kind{Host: c.host}).CheckAdd(context.Background(), "acme/app", botLabel)
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: %v", name, err)
@@ -247,5 +250,26 @@ func TestCheckAdd(t *testing.T) {
 		if h, ok := c.host.(*accessHost); ok && len(h.agents) != 0 {
 			t.Errorf("%s: assigned %v", name, h.agents)
 		}
+	}
+}
+
+// The label of an agent that has closed can't be added, and a connection that
+// names one stops with what to do: no task is claimed or labelled for it.
+func TestClosedAgentsLabel(t *testing.T) {
+	t.Parallel()
+	h := &accessHost{can: true}
+	h.free = []Assigned{{Ref: "#1", Issue: 1, LeaseID: "a"}}
+	k := &Kind{Host: h}
+	if err := k.CheckAdd(context.Background(), "acme/app", "jules"); err == nil || !strings.Contains(err.Error(), "Jules closed") {
+		t.Errorf("added: %v", err)
+	}
+	l := botLauncher()
+	l.URL = "Jules"
+	out, err := k.Start(context.Background(), l, "", req(launcher.RoleBuilder))
+	if err == nil || out.Result != launcher.ResultFailed || !strings.Contains(out.Broken, "Remove this connection") {
+		t.Errorf("started: %+v, %v", out, err)
+	}
+	if len(h.agents) != 0 || len(h.labelled) != 0 {
+		t.Errorf("claimed by %v, labelled %v", h.agents, h.labelled)
 	}
 }

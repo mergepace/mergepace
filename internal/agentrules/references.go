@@ -220,8 +220,8 @@ func CheckReferences(where string, refs []Reference) error {
 		if err := src.Check(r.Address); err != nil {
 			return fmt.Errorf("%s at %s: %w", name, where, err)
 		}
-		if j, twice := seen[r.Key()]; twice {
-			return fmt.Errorf("%s at %s is the same document as reference %d. Remove one of them.", name, where, j+1)
+		if _, twice := seen[r.Key()]; twice {
+			return fmt.Errorf("Agents already get %s: it is listed at %s.", r.Title, where)
 		}
 		seen[r.Key()] = i
 		if err := checkMustRead(name, where, r); err != nil {
@@ -325,6 +325,8 @@ func (p Pinned) Size() int64 { return int64(len(p.PinnedText) + len(p.HeldText))
 // the reference may not be sent at all now (docs/design/projects, "Who may
 // read what": checked on every read), not one that merely failed.
 type Read struct {
+	// Title is the document's own title, "" for one that has none (a file).
+	Title   string
 	Version string
 	Text    string
 	Err     error

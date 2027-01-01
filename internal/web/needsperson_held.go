@@ -29,7 +29,7 @@ import (
 const (
 	heldWhyFiles   = "Its files could change agent rules, .mergepace.yml or CI."
 	heldWhyNoPaths = "It has no Paths line."
-	heldWhyFix     = "Its Paths line can't be read, so Mergepace can't tell which files it changes. Correct the Paths line on the issue: allowing it wouldn't release it."
+	heldWhyFix     = "Mergepace can't read which files it may change. Correct the line that starts with Paths on the issue: allowing it wouldn't release it."
 )
 
 // What a person who can't allow sees instead of the button.
@@ -120,6 +120,8 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 			}
 		case q.WaitsFor == route.NeedsFixWaits:
 			row.Why, row.Fix = heldWhyFix, true
+		case waitsForNothing(q) != "":
+			row.Why, row.Fix = waitsForNothing(q), true
 		case q.WaitsFor != route.NeedsPersonWaits:
 			continue
 		case len(q.Paths) == 0:
@@ -135,6 +137,19 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 		out = append(out, row)
 	}
 	return out
+}
+
+// waitsForNothing says that q waits for a task that doesn't exist, so it
+// waits for good until a person corrects its After: line; "" when it doesn't.
+func waitsForNothing(q route.Queued) string {
+	said := route.NotInTool(q.WaitsFor)
+	for _, n := range q.AfterMissing {
+		said = append(said, "#"+strconv.Itoa(n)+" doesn't exist")
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return "It waits for a task that isn't there: " + strings.Join(said, ", ") + ". Correct its After: line."
 }
 
 // heldRowsFor is heldRows for repo with each hold's file named, read from
@@ -558,7 +573,7 @@ func setAsideLines(rows []heldRow, queue []route.Queued, have []stuckLine) []stu
 		if !h.setAside() || slices.ContainsFunc(have, func(l stuckLine) bool { return l.SetAside == h.Ref }) {
 			continue
 		}
-		why := h.Ref + " was given back twice with no pull request"
+		why := h.Ref + " was tried twice and no pull request came of it"
 		if h.ErrorAgain {
 			why = h.Ref + "'s error was seen again after a second fix"
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
@@ -575,5 +576,78 @@ func TestTeamFixPressRefused(t *testing.T) {
 	db.mu.Unlock()
 	if db.fix(7).State != operator.FixSuggested {
 		t.Errorf("a press with the database away changed %+v", db.fix(7))
+	}
+}
+
+// A helper's note about pull requests that have all merged leaves Needs you
+// and its count; one still open stays (#1619).
+func TestRecoveryNoteGoesWhenPullsMerged(t *testing.T) {
+	t.Parallel()
+	mk := func() *recoveryNeed {
+		return &recoveryNeed{Stuck: []recoveryStuck{{Kind: "review_waiting", Ref: "PR #12"}, {Kind: "review_waiting", Ref: "PR #13"}}}
+	}
+	d := &liveData{Repo: "acme/app"}
+	n := mk()
+	if n.settle(d) || !n.NoCheck || n.Items() != 0 {
+		t.Errorf("merged pulls: note kept, items %d", n.Items())
+	}
+	d.Over.Pulls = []overviewPull{{Number: 13}}
+	if n := mk(); !n.settle(d) || n.Items() != 1 {
+		t.Error("an open pull request must keep the note")
+	}
+	d.Over.Pulls = nil
+	d.PullsUnread = true
+	if n := mk(); !n.settle(d) {
+		t.Error("unread pulls must keep the note")
+	}
+	// The status read failed or the limit is low: the overview wasn't read,
+	// so the empty list says nothing (#1629).
+	d.PullsUnread = false
+	d.Limited = true
+	if n := mk(); !n.settle(d) {
+		t.Error("with the limit low the note must stay")
+	}
+	d.Limited = false
+	d.Err = "couldn't read"
+	if n := mk(); !n.settle(d) {
+		t.Error("with the status unread the note must stay")
+	}
+	d.Err = ""
+	// A cut list: the pull request may be open past the cut.
+	d.Over.Pulls = make([]overviewPull, overviewMax)
+	if n := mk(); !n.settle(d) {
+		t.Error("a note about a pull request past the cut must stay")
+	}
+	// A task, claimed or not, keeps its note.
+	d.Over.Pulls = nil
+	d.Working = []working{{Lease: lease.Lease{Agent: "a", Task: "#40"}}}
+	task := &recoveryNeed{Stuck: []recoveryStuck{{Kind: "claim_quiet", Ref: "#40"}}}
+	if !task.settle(d) {
+		t.Error("a note about a claimed task must stay")
+	}
+}
+
+// The line under a title starts with a capital and shows code as code.
+func TestNeedsLineTidy(t *testing.T) {
+	t.Parallel()
+	r := uiRow{Line: "may this task also change `web/x.sql`?"}
+	tidyLine(&r)
+	if r.Line != "" || string(r.LineHTML) != "May this task also change <code>web/x.sql</code>?" {
+		t.Errorf("row = %q / %q", r.Line, r.LineHTML)
+	}
+	r = uiRow{Line: "no connection is working"}
+	tidyLine(&r)
+	if r.Line != "No connection is working" || r.LineHTML != "" {
+		t.Errorf("row = %q / %q", r.Line, r.LineHTML)
+	}
+}
+
+// What was tried is said in words, never by the action's code name.
+func TestRecoveryTriedInWords(t *testing.T) {
+	t.Parallel()
+	r := liveData{Repo: "acme/app"}.recoveryRow(recoveryNeed{Helper: "Mergepace's rules", Tried: "hand_out_again #42, recheck_merge PR #4"})
+	want := "Mergepace already tried this: hand out again #42, recheck merge PR #4. It won't try it twice."
+	if !slices.Contains(r.Details, want) {
+		t.Errorf("details %q lack %q", r.Details, want)
 	}
 }

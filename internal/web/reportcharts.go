@@ -339,7 +339,7 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		}
 		a.Text += "."
 	case f.BigName != "":
-		a.Text = "The biggest wait: " + f.BigName + ", " + f.BigShare + " of all waiting."
+		a.Text = "The biggest wait, open changes included: " + f.BigName + ", " + f.BigShare + " of all waiting."
 	}
 	return a
 }
@@ -362,7 +362,7 @@ func (c *reportCard) Apply() *uiAction {
 	if c.Href == "" {
 		return nil
 	}
-	return &uiAction{Label: "Apply", Href: c.Href, Primary: true, Aria: "Apply: " + c.Link}
+	return &uiAction{Label: "Open the setting", Href: c.Href, Primary: true, Aria: "Open the setting: " + c.Link}
 }
 
 // CardAt is the suggestion to show after skip have been skipped: the
@@ -396,7 +396,7 @@ func (s *Server) chartsFor(repo string, days int, rep *replay.Report, v *reportS
 		eps = v.RedTime.episodes
 	}
 	c.Main = mainStripOf(redSpansOf(eps, rep, s.Events != nil, now), from, to, now)
-	c.MainLine = "Red is broken."
+	c.MainLine = "Red: main's tests were failing."
 	if v == nil || !v.Counted {
 		c.MergedNone = "Shows once Mergepace has counted the merges."
 		c.TimeNone = c.MergedNone

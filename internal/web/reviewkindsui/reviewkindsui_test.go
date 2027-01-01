@@ -64,30 +64,42 @@ func posted(p *ui.Panel, set ...string) url.Values {
 	return f
 }
 
-// Add one lists the kinds that fit first, with why and how many pull requests
-// each would have read; one that is on isn't offered again.
+// Add one lists the kinds Mergepace found files for first (Security, from
+// the risky files), then the rest in the design's order, then the two for
+// builders; one that is on isn't offered again. Mergepace names no files for
+// the rest: it offers to ask one of the team's agents (one run, said first),
+// every pull request, or a label.
 func TestAddListsFittingKindsFirst(t *testing.T) {
 	t.Parallel()
+	d := desk()
+	d.Tree, d.CanAsk = append(slices.Clone(tree), "go.mod"), true
 	p := &ui.Panel{ID: AddID}
-	desk().Add(p)
+	d.Add(p)
 	items := p.Groups[0].Items
-	if len(items) != 9 || items[0].Title != "Database" || !items[0].On || items[1].Title != "Design" || items[7].Title != "Bug fix" || items[8].Title != "Clean-up" {
-		t.Fatalf("cards = %+v, want Database picked, then Design, and the two for builders last, of 9", items)
+	if len(items) != 10 || items[0].Title != "Security" || !items[0].On || items[1].Title != "Database" || items[7].Title != reviewkinds.TryItName || items[8].Title != "Bug fix" || items[9].Title != "Clean-up" {
+		t.Fatalf("cards = %+v, want Security picked, then Database, Try the app, and the two for builders last, of 10", items)
 	}
-	if want := "This repository has 2 migration and SQL files. It would have read 1 of the last 4 pull requests."; items[0].Line != want {
-		t.Errorf("line = %q, want %q", items[0].Line, want)
+	if !strings.HasPrefix(items[0].Line, "This repository has 1 file, the files its rules already treat as risky.") {
+		t.Errorf("line = %q", items[0].Line)
 	}
-	for _, c := range items[2:7] {
-		if c.Line != "Mergepace found no files for it here." {
-			t.Errorf("%s: %q", c.Title, c.Line)
+	for _, c := range items[1:7] {
+		if c.Line != "" {
+			t.Errorf("%s: %q, want nothing said about its files", c.Title, c.Line)
 		}
 	}
 	calls := p.Groups[1].Items
-	if !calls[0].On || calls[0].Title != "Files that match" || calls[1].Line != "It would have read 4 of the last 4 pull requests. Builders are told on every task." {
-		t.Errorf("which pull requests = %+v, want files picked first", calls)
+	if len(calls) != 4 || !calls[0].On || calls[0].Title != "Files that match" || calls[1].Value != byAsk || calls[2].Value != byEvery || calls[3].Value != byLabel {
+		t.Errorf("which pull requests = %+v, want the files found picked first", calls)
 	}
-	if len(p.Fields) != 0 {
-		t.Errorf("Add one asks to type %+v", p.Fields)
+	p = &ui.Panel{ID: AddID}
+	d.Posted = form(kindField, "Database")
+	d.Add(p)
+	calls = p.Groups[1].Items
+	if len(calls) != 3 || calls[0].Value != byAsk || !calls[0].On || !strings.HasPrefix(calls[0].Line, "Uses one run of your agents.") || calls[1].Value != byEvery || calls[2].Value != byLabel {
+		t.Fatalf("for a kind with no files found = %+v, want Ask (one run, said first), Every pull request, a label", calls)
+	}
+	if p.Groups[1].Other != nil || len(p.Fields) != 0 {
+		t.Errorf("nothing to type before asking: %+v %+v", p.Groups[1].Other, p.Fields)
 	}
 	p = &ui.Panel{ID: AddID}
 	desk(database("**/*.sql")).Add(p)
@@ -96,8 +108,25 @@ func TestAddListsFittingKindsFirst(t *testing.T) {
 	}
 }
 
-// With nothing saved yet no number is said, no kind is said not to fit, and
-// the files are asked for at once.
+// TestNoFileNamesOffered fails when Add one offers files for a kind by a
+// language, a framework or a folder name again (owner, 2026-12-27).
+func TestNoFileNamesOffered(t *testing.T) {
+	t.Parallel()
+	d := desk()
+	d.Tree = []string{"db/migrations/001.sql", "web/templates/a.html", "src/app.test.ts", "package.json", "api/openapi.yaml"}
+	p := &ui.Panel{ID: AddID}
+	d.Add(p)
+	for _, f := range p.Save.Fields {
+		// Security's are the files the repository's rules already treat as
+		// risky: no file ending or folder of a language.
+		if strings.HasPrefix(f.Name, foundField) && f.Name != foundField+ID("Security") {
+			t.Errorf("Add one offers files Mergepace made up: %s = %q", f.Name, f.Value)
+		}
+	}
+}
+
+// With no agent to ask, the files are named by the admin; nothing is said
+// before anything is saved.
 func TestAddWithNothingSaved(t *testing.T) {
 	t.Parallel()
 	d := desk()
@@ -110,35 +139,59 @@ func TestAddWithNothingSaved(t *testing.T) {
 		}
 	}
 	for _, c := range p.Groups[1].Items {
-		if strings.Contains(c.Line, "last") {
+		if strings.Contains(c.Line, "last") || c.Value == byAsk {
 			t.Errorf("%s says %q", c.Title, c.Line)
 		}
 	}
-	if len(p.Fields) != 1 || p.Fields[0].Name != filesField || p.Fields[0].Wrong {
-		t.Errorf("fields = %+v, want the files", p.Fields)
+	if o := p.Groups[1].Other; o == nil || o.Name != filesField || o.Wrong {
+		t.Errorf("other = %+v, want the files", o)
 	}
 	if got := line(database("**/*.sql"), nil); got != "builders not told · review needed" {
 		t.Errorf("row = %q, want no count of files", got)
 	}
 }
 
-// Turning on takes the pick alone: the files are those Mergepace found, and
-// the approval is needed.
+// Turning on takes the pick alone where Mergepace found the files; every pull
+// request keeps them, and a label needs no files.
 func TestTurnOn(t *testing.T) {
 	t.Parallel()
 	d := desk()
+	d.Tree = append(slices.Clone(tree), "go.mod")
 	p := &ui.Panel{ID: AddID}
 	d.Add(p)
 	got := d.Press(AddID, posted(p))
-	if got.Problem != "" || len(got.Own) != 1 || got.Said != "Database is on" {
+	if got.Problem != "" || len(got.Own) != 1 || got.Said != "Security is on" {
 		t.Fatalf("press = %+v", got)
 	}
-	if k := got.Own[0]; !k.Needed() || k.Every() || !slices.Contains(k.Files, "**/*.sql") || k.Builders == nil || !k.Builders.On {
-		t.Errorf("saved %+v, want Database, needed, on its files, builders told", k)
+	if k := got.Own[0]; !k.Needed() || k.Every() || !slices.Contains(k.Files, "go.mod") || k.Builders == nil || !k.Builders.On {
+		t.Errorf("saved %+v, want Security, needed, on its files, builders told", k)
 	}
 	every := d.Press(AddID, posted(p, callsField, byEvery))
-	if len(every.Own) != 1 || !slices.Contains(every.Own[0].Files, "**") || !slices.Contains(every.Own[0].Files, "**/*.sql") {
+	if len(every.Own) != 1 || !slices.Contains(every.Own[0].Files, "**") || !slices.Contains(every.Own[0].Files, "go.mod") {
 		t.Errorf("every pull request saved %+v, want ** and its files kept", every.Own)
+	}
+	label := d.Press(AddID, form(kindField, "Database", callsField, byLabel, labelsField, "db\n"))
+	if len(label.Own) != 1 || len(label.Own[0].Files) != 0 || !slices.Equal(label.Own[0].Labels, []string{"db"}) || !label.Own[0].Needed() {
+		t.Errorf("by a label = %+v", label)
+	}
+	if none := d.Press(AddID, form(kindField, "Database", callsField, byLabel)); none.Own != nil || none.Problem == "" {
+		t.Errorf("a label left out = %+v", none)
+	}
+}
+
+// Asking an agent saves nothing and turns nothing on: the press names the
+// kind to ask about. Without an agent to ask it is refused in words.
+func TestAskAnAgent(t *testing.T) {
+	t.Parallel()
+	d := desk()
+	d.CanAsk = true
+	got := d.Press(AddID, form(kindField, "Database", callsField, byAsk))
+	if got.Ask != "Database" || got.Own != nil || got.Problem != "" || got.Said != "" {
+		t.Fatalf("press = %+v, want Ask Database and nothing saved", got)
+	}
+	d.CanAsk = false
+	if got := d.Press(AddID, form(kindField, "Database", callsField, byAsk)); got.Ask != "" || got.Own != nil || got.Problem != noAsk {
+		t.Errorf("with no agent to ask = %+v", got)
 	}
 }
 
@@ -149,14 +202,14 @@ func TestTurnOnAsksForFilesItCantFind(t *testing.T) {
 	d := desk()
 	f := form(kindField, "Speed", callsField, byFiles)
 	got := d.Press(AddID, f)
-	if got.Own != nil || got.Problem != "Name the files Speed reads, one a line, or pick Every pull request." {
+	if got.Own != nil || got.Problem != "Name the files Speed reads, one a line, or pick another way." {
 		t.Fatalf("press = %+v", got)
 	}
 	d.Posted = f
 	p := &ui.Panel{ID: AddID, Problem: got.Problem}
 	d.Add(p)
-	if len(p.Fields) != 1 || p.Fields[0].Name != filesField || !p.Fields[0].Wrong {
-		t.Fatalf("fields = %+v, want its files", p.Fields)
+	if o := p.Groups[1].Other; o == nil || o.Name != filesField || !o.Wrong {
+		t.Fatalf("other = %+v, want its files", p.Groups[1].Other)
 	}
 	if got = d.Press(AddID, posted(p, filesField, " internal/report/** \n\ninternal/report/**")); len(got.Own) != 1 || !slices.Equal(got.Own[0].Files, []string{"internal/report/**"}) {
 		t.Errorf("press = %+v", got)
@@ -169,7 +222,6 @@ func TestTurnOnAsksForFilesItCantFind(t *testing.T) {
 	}
 }
 
-// The row says the files, and what each half does.
 func TestBlock(t *testing.T) {
 	t.Parallel()
 	bug := reviewkinds.Kind{Name: "Bug fix", Labels: []string{"bug"}, NoReview: true, Builders: &reviewkinds.Builders{On: true, Text: "x"}}
@@ -411,5 +463,32 @@ func TestAddSaysWhenFull(t *testing.T) {
 	desk(ks...).Add(p)
 	if p.Save != nil || !strings.HasPrefix(p.About, "8 kinds is the most") {
 		t.Errorf("panel = %+v", p)
+	}
+}
+
+// Accepting an agent's files: a kind that is on reads them in place of its
+// own (one on every pull request stays so); a ready-made kind that is off is
+// turned on with them by the admin's press; one set above can't be changed.
+func TestAccept(t *testing.T) {
+	t.Parallel()
+	on := []reviewkinds.Kind{database("db/**"), {Name: "Speed", Files: []string{"hot/**", reviewkinds.EveryPull}, Text: "x", Size: reviewkinds.SizeStandard}}
+	got, was, err := Accept(on, nil, "database", []string{"schema/**", "db/**"})
+	if err != nil || !was || !slices.Equal(got[0].Files, []string{"schema/**", "db/**"}) || !slices.Equal(on[0].Files, []string{"db/**"}) {
+		t.Fatalf("on: %+v %v %v (the list given stays as it was)", got, was, err)
+	}
+	if got, _, _ := Accept(on, nil, "Speed", []string{"cpu/**"}); !got[1].Every() {
+		t.Errorf("a kind on every pull request stays so: %+v", got[1])
+	}
+	got, was, err = Accept(on, nil, "Design", []string{"ui/**"})
+	if err != nil || was || len(got) != 3 || got[2].Name != "Design" || !slices.Equal(got[2].Files, []string{"ui/**"}) || !got[2].Needed() {
+		t.Fatalf("off: %+v %v %v", got, was, err)
+	}
+	if _, _, err := Accept(nil, []reviewkinds.Kind{database("db/**")}, "Database", []string{"x/**"}); err != ErrSetAbove {
+		t.Errorf("set above: %v", err)
+	}
+	for _, name := range []string{"Clean-up", "Nope"} {
+		if _, _, err := Accept(nil, nil, name, []string{"x/**"}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

@@ -10,7 +10,7 @@ With `merge.queue` on, Mergepace adds the pull requests the
 itself. Nothing else changes: the merge rules decide what may merge exactly
 as without a queue, Mergepace adds only the exact commit the decision is
 about, and only after CI passed. Everything that holds Mergepace's own merge
-holds adding to the queue too (merging turned off on the Settings page, a
+holds adding to the queue too (**People** picked under **Merging › Who merges**, a
 pause, the merges-per-hour cap, changes asked). A pull request that changed
 after the decision isn't added; Mergepace looks at it again. Where your code
 host has no queue, Mergepace's own merge train does the batching (see
@@ -32,7 +32,7 @@ host has no queue, Mergepace's own merge train does the batching (see
   however long it waited in the queue.
 - **Taken out by the queue** (its tests failed in the queue, it conflicts
   with a pull request ahead of it, someone took it out): Mergepace treats it
-  like a merge the code host refused. Stuck now shows it with the reason, and
+  like a merge the code host refused. **Needs you** on Today shows it with the reason, and
   Mergepace adds it again after 10 minutes, or sooner with a new commit.
 - **Not taken by the queue** (the branch has no merge queue, the app lacks
   the permission): the same, with the code host's answer.
@@ -40,8 +40,8 @@ host has no queue, Mergepace's own merge train does the batching (see
 Mergepace's check also runs on each commit the queue tests. It passes only
 when Mergepace's check passed on the pull request at exactly the commit the
 queue is merging; otherwise it fails and the queue takes the pull request
-out. With merging turned off on the Settings page, or everything paused, it
-fails for the agents' pull requests, so turning merging off stops the queue
+out. When you pick **People** under **Merging › Who merges**, or pause
+everything, it fails for the agents' pull requests, so turning merging off stops the queue
 too; a person's pull request still passes.
 
 ## Turn it on
@@ -134,7 +134,7 @@ train batches them instead:
   requests, in the merge line's order (see "Who goes first"). It merges the exact commit each
   decision is about, never a newer one.
 - A pull request that conflicts with the train is left out. Its line says
-  "Left out of the merge train: it conflicts with #12 in the train." No agent
+  "Left out of the group tested together: it conflicts with #12 in the group." No agent
   is started for it while #12 is still in the train: the conflict isn't on the
   default branch yet, so there is nothing to fix. Once the train lands and the
   conflict is on the default branch, Mergepace starts an agent to fix it, as
@@ -300,15 +300,15 @@ minutes: what it hadn't merged yet goes into a new train.
 ### Where you see trains
 
 - **Today:** one line for the running train in "Pull requests on their way",
-  such as "Train: #1431, #1432 and #1433 testing (4 min)", linking to the
-  train's branch. Each pull request in it says "In train" and links to the
+  such as "Tested together: #1431, #1432 and #1433 testing (4 min)", linking to the
+  train's branch. Each pull request in it says "Tested together" and links to the
   train.
 - **Merging:** in **Speed**, under **Changed less often**, **Merge changes
   together** has the switch and **Most changes together** the most pull requests
   in a train. A workspace's **Defaults** page has the same two, with
   the usual lock for the repositories below. Turning the train off saves at
   once; turning it on lists what gets looser first.
-- **Report:** **CI runs saved by trains**: the pull requests trains merged in
+- **Report:** **Test runs saved by testing together**: the pull requests trains merged in
   the period, the train runs they took, and the difference. A train whose pull
   requests all merged counts; a red train counts as a run and merges nothing.
   Mergepace keeps a repository's newest 50 ended trains, so a very busy

@@ -1,7 +1,8 @@
-# SharePoint and OneDrive doc source
+# SharePoint and OneDrive
 
-The `sharepoint` source reads Word files, pages and text files in Microsoft 365
-as text, so an agent can be given them as a reference. The address is the one
+Give your agents Word files, pages and text files from Microsoft 365 to read, such
+as your team's rules. Add them under **Knowledge › Documents and skills**.
+Mergepace reads them as text. The address is the one
 in your browser for a document, a page or a folder, like
 `https://contoso.sharepoint.com/sites/handbook/Shared%20Documents/Rules.docx`.
 Addresses on `*.sharepoint.com` and `onedrive.live.com` are accepted. A short
@@ -12,7 +13,7 @@ address from your browser.
 ## Connect it
 
 A workspace admin connects Microsoft 365 once for the workspace, on its
-**Defaults** page under **Documents**, and then
+**Knowledge** page under **Documents**, and then
 adds a document by pasting its address under **Knowledge › Documents and
 skills**. You need a Microsoft Entra
 app that can read only what you choose:
@@ -30,6 +31,11 @@ app that can read only what you choose:
 The client secret is sealed when it is saved and never shown again. A
 document on a site the connection doesn't list is refused before anything is
 sent; a connection that lists no sites reads nothing.
+
+## Pick pages
+
+Pages can be picked by their titles instead of pasting links: see
+[Pick pages](pick-pages.md). Mergepace lists the folders, Word files, pages and text files of the connection's sites: one search in each listed site (at most 10), with Microsoft's own search, which an app with read access to a site may use there.
 
 ## What Mergepace reads
 
@@ -54,9 +60,7 @@ written to SharePoint or OneDrive.
 
 ## How changes are found
 
-When Microsoft Graph change notifications are set up for the connection,
-Microsoft tells Mergepace, and a notification is accepted only with the
-connection's client state. Otherwise Mergepace reads the document once a day.
+Mergepace reads the document again once a day.
 
-See [Integrations](../integrations.md#doc-sources) for how doc sources are
-built.
+**For engineers:** in the API and the settings file this source is `sharepoint`. See
+[Integrations](../integrations.md#doc-sources) for how these sources are built.

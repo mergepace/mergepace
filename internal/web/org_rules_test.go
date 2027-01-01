@@ -99,7 +99,7 @@ func TestOrgRulesColumnAndMissingFilesLine(t *testing.T) {
 	o := app.orgFor(keptIDsOnly(context.Background()), r, []string{"acme/app", "acme/web"})
 	body := renderOrg(t, app, o)
 	for _, want := range []string{`<th scope="col">Rules</th>`, `<td data-label="Rules">Basic rules only</td>`,
-		"2 repositories miss required files", "Missing: AGENTS.md", "/settings?repo=acme/app&amp;open=setup"} {
+		"2 repositories miss required files", "Missing: AGENTS.md", "/r/acme/app/setup?open=setup"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q\n%s", want, body)
 		}
@@ -144,14 +144,14 @@ func TestOrgRulesColumnCountsOwnRules(t *testing.T) {
 			cells[r.Name] = r.Rules
 		}
 	}
-	if !strings.HasSuffix(cells["acme/app"], "Here 1") || cells["acme/web"] != "Basic rules only" {
-		t.Errorf("Rules cells = %v, want acme/app ending in \"Here 1\" and acme/web \"Basic rules only\"", cells)
+	if !strings.HasSuffix(cells["acme/app"], "Rules: 1 of its own") || cells["acme/web"] != "Basic rules only" {
+		t.Errorf("Rules cells = %v, want acme/app ending in \"Rules: 1 of its own\" and acme/web \"Basic rules only\"", cells)
 	}
 }
 
 // All repositories counts the signed-in person's unconfirmed "Looser:"
 // changes as Today › Needs you does (#5507, follow-up of #5733): in the
-// repository's Needs you cell, in Waiting for you and as a line of Needs
+// repository's Needs you cell, in Needs you and as a line of Needs
 // you; another person's, and a repository not listed, count nothing.
 func TestOrgCountsLooserChangesAsToday(t *testing.T) {
 	t.Parallel()
@@ -189,8 +189,8 @@ func TestOrgCountsLooserChangesAsToday(t *testing.T) {
 	if got := row(o, "acme/web").Needs; got != goingNone {
 		t.Errorf("acme/web's Needs you: %q, want %q", got, goingNone)
 	}
-	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Keep or undo: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/settings?repo=acme/app&open=changes" {
-		t.Errorf("Waiting for you %d, lines %+v; want the one Looser change", o.Needs, o.NeedsYou)
+	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Keep or undo: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/r/acme/app/setup?open=changes" {
+		t.Errorf("Needs you %d, lines %+v; want the one Looser change", o.Needs, o.NeedsYou)
 	}
 	// Today lists the same one for acme/app (looserNeedRows).
 	if got := app.looserNeedRows(context.Background(), signed, "acme/app"); len(got) != 1 {
@@ -199,6 +199,6 @@ func TestOrgCountsLooserChangesAsToday(t *testing.T) {
 	// Signed out: nothing is the person's.
 	o = app.orgForView(context.Background(), httptest.NewRequest(http.MethodGet, "/", nil), repos, orgView{Show: orgShowAll, Page: 1}, orgFakeBuild(app, nil, &builds))
 	if got := row(o, "acme/app").Needs; got != goingNone || o.Needs != 0 {
-		t.Errorf("signed out: Needs you %q, Waiting for you %d", got, o.Needs)
+		t.Errorf("signed out: Needs you %q, Needs you %d", got, o.Needs)
 	}
 }

@@ -251,7 +251,7 @@ func (l Launcher) Validate() error {
 	} else if l.Kind == KindIssueLabel {
 		// The label that starts the agent, not an address.
 		if !ValidLabel(l.URL) {
-			problems = append(problems, fmt.Sprintf("a label launcher names its label, e.g. jules: 1 to %d characters, no commas or control characters", MaxLabel))
+			problems = append(problems, fmt.Sprintf("a label launcher names its label, e.g. my-agent: 1 to %d characters, no commas or control characters", MaxLabel))
 		}
 	} else if !plaintext.Plain(l.URL) {
 		problems = append(problems, "the URL contains a line break, tab or other invisible or control character; type it again, e.g. https://example.com/start")
@@ -512,11 +512,15 @@ const (
 	// RefusedNoAccess: the account the run signed in as has no write
 	// access to the start's repository.
 	RefusedNoAccess Refusal = "no_access"
+	// RefusedNoCode isn't start_info's refusal but the code host's, as the
+	// run said itself (runend.NoCode): it called Mergepace and couldn't open
+	// the repository's code.
+	RefusedNoCode Refusal = "no_code"
 )
 
 // Known reports whether r is one of the refusals above.
 func (r Refusal) Known() bool {
-	return r == RefusedTaken || r == RefusedClosed || r == RefusedNoAccess
+	return r == RefusedTaken || r == RefusedClosed || r == RefusedNoAccess || r == RefusedNoCode
 }
 
 // MaxKindChars is the most characters of a start's Kind

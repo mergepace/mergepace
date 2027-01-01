@@ -208,6 +208,12 @@ func (*SharePoint) Check(address string) error {
 	return err
 }
 
+// Hosts is whether only SharePoint can read the file or page at u.
+func (*SharePoint) Hosts(u *url.URL) bool {
+	_, err := parseSPAddress(u.String())
+	return err == nil
+}
+
 func parseSPAddress(address string) (*url.URL, error) {
 	address = strings.TrimSpace(address)
 	u, err := url.Parse(address)
@@ -287,7 +293,8 @@ func siteOf(u *url.URL) string {
 
 // spReaches places each call in the scope: the sign-in reaches the site it is made for, a call under /shares/<id>/ reaches
 // the site of the address <id> names, a file download reaches the site its
-// address is on. Anything else
+// address is on, a search or list of a site's files (spDriveSite) that
+// site. Anything else
 // is refused.
 func spReaches(r integration.Request) (integration.Reach, bool) {
 	u, err := url.Parse(r.URL)
@@ -308,6 +315,9 @@ func spReaches(r integration.Request) (integration.Reach, bool) {
 		return integration.Reach{}, false
 	case strings.HasSuffix(u.Path, "/_layouts/15/download.aspx"):
 		return integration.Reach{Key: sitesKey, Entry: siteOf(u)}, true
+	}
+	if site, ok := spDriveSite(u); ok {
+		return integration.Reach{Key: sitesKey, Entry: site}, true
 	}
 	_, rest, ok := strings.Cut(u.EscapedPath(), "/shares/")
 	if !ok {
@@ -420,6 +430,13 @@ func (s *SharePoint) readFolder(ctx context.Context, address, title string) (Doc
 		return Doc{}, errors.New("That folder has no Word files, text files or pages Mergepace can read.")
 	}
 	return Doc{Title: title, Text: strings.TrimSpace(out.String()), Version: VersionOf(strings.Join(versions, "\n"))}, nil
+}
+
+// FolderDoc is whether name can be one of the files of the folder at an
+// address: a file Read has a reading for. The address alone doesn't say
+// whether it is a folder's.
+func (*SharePoint) FolderDoc(_, name string) bool {
+	return !strings.Contains(name, "/") && readable(name)
 }
 
 // readable is whether Read has a reading for a file of this name.

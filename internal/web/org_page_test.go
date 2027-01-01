@@ -96,7 +96,7 @@ func TestOrgLoadingWhileReadRunsNotYoung(t *testing.T) {
 	if o.Loading != 1 || o.Refresh == 0 || !strings.Contains(body, "Still getting the numbers for 1 repository.") {
 		t.Errorf("loading = %d, refresh = %d with a read running:\n%s", o.Loading, o.Refresh, body)
 	}
-	for _, label := range []string{"Agents working", "Waiting for you", "Tests failing on main"} {
+	for _, label := range []string{"Agents working", "Needs you", "Tests failing on main"} {
 		if got := orgTile(t, body, label); got != "—" {
 			t.Errorf("%s tile = %q with a read running, want —", label, got)
 		}
@@ -201,13 +201,13 @@ func TestOrgTotalsFloorWhileLoading(t *testing.T) {
 
 	s, _ := orgSite(t)
 	body := renderOrg(t, s, orgData{Loading: 1, MergedLoading: 1, Agents: 2, Merged: 5, Needs: 3, Red: 1})
-	for label, want := range map[string]string{"Agents working": "at least 2", "Merged this week": "at least 5", "Waiting for you": "at least 3", "Tests failing on main": "at least 1"} {
+	for label, want := range map[string]string{"Agents working": "at least 2", "Merged this week": "at least 5", "Needs you": "at least 3", "Tests failing on main": "at least 1"} {
 		if got := orgTile(t, body, label); got != want {
 			t.Errorf("%s tile = %q, want %q", label, got, want)
 		}
 	}
 	body = renderOrg(t, s, orgData{Agents: 2, Merged: 5, Needs: 3, Red: 1})
-	for label, want := range map[string]string{"Agents working": "2", "Merged this week": "5", "Waiting for you": "3", "Tests failing on main": "1"} {
+	for label, want := range map[string]string{"Agents working": "2", "Merged this week": "5", "Needs you": "3", "Tests failing on main": "1"} {
 		if got := orgTile(t, body, label); got != want {
 			t.Errorf("%s tile = %q with every number held, want %q", label, got, want)
 		}
@@ -241,7 +241,7 @@ func TestOrgOrderAndTotals(t *testing.T) {
 	}
 	html := renderOrg(t, s, o)
 	for _, want := range []string{"All repositories", "Numbers for the last 7 days, updated", "Slowest first · this week", "Agents working", "Merged this week",
-		"Waiting for you", "Tests failing on main", "Time to merge", "2 h"} {
+		"Needs you", "Tests failing on main", "Time to merge", "2 h"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page lacks %q", want)
 		}

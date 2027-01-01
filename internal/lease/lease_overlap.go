@@ -20,6 +20,8 @@ import (
 // test file (match.TestFilesOf: "a/x.go" overlaps "a/x_test.go" and
 // "a/*_test.go"), so a task's tests stay free for it (#1149); the paths a
 // claim stores don't change, so the merge rules' paths check doesn't either.
+// A name in square brackets ("app/[slug]") is a name here, not a class of
+// letters (match.Wild), so two dynamic pages don't overlap (#1770).
 func Overlap(a, b string) bool {
 	if overlap(a, b) {
 		return true
@@ -44,7 +46,7 @@ func overlap(a, b string) bool {
 	wa, wb := hasWild(a), hasWild(b)
 	switch {
 	case !wa && !wb:
-		return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/")
+		return a == b || strings.HasPrefix(b, a+"/") || strings.HasPrefix(a, b+"/") || classHolds(a, b) || classHolds(b, a)
 	case wa && !wb:
 		return plainVsGlob(b, a, db)
 	case !wa && wb:
@@ -59,6 +61,13 @@ func overlap(a, b string) bool {
 		pa, pb := FixedPrefix(a), FixedPrefix(b)
 		return nested(pa, pb) || nested(pb, pa)
 	}
+}
+
+// classHolds reports whether a, a path with a name in square brackets, holds
+// b when the brackets are read as a class of letters: what a claim on a
+// covers (events.Covers), which also clashes here.
+func classHolds(a, b string) bool {
+	return strings.Contains(a, "[") && (match.Glob(a, b) || match.Glob(a+"/**", b))
 }
 
 // OverlapAny returns the pairs (one from each list) that overlap.
@@ -103,7 +112,7 @@ func looksDir(p string) bool {
 	return !strings.Contains(last, ".")
 }
 
-func hasWild(p string) bool { return strings.ContainsAny(p, "*?[") }
+func hasWild(p string) bool { return match.Wild(p) }
 
 // FixedPrefix returns the directory segments before the first wildcard.
 func FixedPrefix(p string) []string {

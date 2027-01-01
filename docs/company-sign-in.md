@@ -96,7 +96,7 @@ owner turns it on under **Members sign in with …**.
 | --- | --- |
 | Adds someone | They are known before their first sign-in |
 | Changes someone's groups | Their role follows within a minute |
-| Turns someone off, or removes them | Their sign-ins through the company and the agent apps signed in with it end within a minute, they can't sign in with it again, and the role given to them in this workspace is removed |
+| Turns someone off, or removes them | Their sign-ins through the company and the agent apps signed in with it end within a minute, they can't sign in with it again, and the role given to them in this workspace is removed. A document connection they signed in for (such as Google Docs) stops at once when they have no role left |
 | Turns them on again | Their groups' roles are back; a role given to them by name isn't |
 
 - Mergepace never changes who has access on GitHub or GitLab. **People** says

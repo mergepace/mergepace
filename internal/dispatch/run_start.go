@@ -243,7 +243,7 @@ func (r *Runner) noteCreditsAnswer(ctx context.Context, h interrupted.AccountHol
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
-	if err := r.Credits.NoteAccountAnswer(sctx, h.Account, h.Since, a); err != nil {
+	if err := r.Credits.NoteAccountAnswer(sctx, h.Key(), h.Since, a); err != nil {
 		r.log().Warn("dispatch: the answer to a start checking an account's credits couldn't be saved", "start", a.Start, "error", err)
 	}
 }

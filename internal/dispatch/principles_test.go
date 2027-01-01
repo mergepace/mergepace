@@ -134,7 +134,7 @@ func TestSendBackRoundCap(t *testing.T) {
 func TestSendBackRoundsUnreadStartsNothing(t *testing.T) {
 	t.Parallel()
 	d := Decide(sendBackFacts(func(b *SendBack) { b.EarlierUnread = true }))
-	if len(d.Starts) != 0 || !heldSays(d, "Couldn't read how many times #812 was sent back") {
+	if len(d.Starts) != 0 || !heldSays(d, "couldn't read how many times #812 was sent back") {
 		t.Fatalf("starts %+v held %+v, want none while the rounds can't be read", d.Starts, d.Held)
 	}
 }

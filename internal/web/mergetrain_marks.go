@@ -146,7 +146,7 @@ func trainGathering(gs *mergequeue.Gathers, repo string, now time.Time) bool {
 
 // trainFormingWhy is why a pull request ready for a train isn't brought up
 // to date on its own (mayCatchUp).
-const trainFormingWhy = "Ready for the next merge train"
+const trainFormingWhy = "Ready to be tested with the next group"
 
 // memTrainMarks keeps train marks in this copy's memory (trainState.marks):
 // the store when none is saved.

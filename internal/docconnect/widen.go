@@ -23,8 +23,6 @@ import (
 
 // Words of the step.
 const (
-	// WidenLabel is the button.
-	WidenLabel = "Let it read this document"
 	// AskAnAdmin is what anyone else reads after Ask.
 	AskAnAdmin = "Ask an admin of the workspace."
 	// RemoveLabel is the button of each entry on the connection's page.
@@ -40,6 +38,30 @@ type Widening struct {
 	Entry      string
 	// Scope is the connection's scope with Entry added.
 	Scope map[string]string
+}
+
+// what is the entry in words: "the project KAN", or "this page" for one that
+// only has an ID.
+func (w Widening) what() string {
+	one := strings.TrimSuffix(strings.ToLower(w.Label), "s")
+	if len(w.Entry) > maxEntryWords {
+		return "this " + one
+	}
+	return "the " + one + " " + w.Entry
+}
+
+// maxEntryWords is the longest entry a sentence names.
+const maxEntryWords = 20
+
+// Do is the button: what Mergepace may read from then on.
+func (w Widening) Do() string { return "Let Mergepace read " + w.what() }
+
+// Says is the question over it.
+func (w Widening) Says() string {
+	if len(w.Entry) > maxEntryWords {
+		return "Mergepace may read " + w.what() + " in " + w.Title + " then."
+	}
+	return "Mergepace may read all of " + w.what() + " in " + w.Title + " then, not only this document."
 }
 
 // Ask is the line over the question: the source can't read the document
@@ -59,7 +81,7 @@ func (w Widening) Refused() string { return w.Ask() + " " + AskAnAdmin }
 // Google): there the chooser takes the place of the step, as only it gives
 // Mergepace access; more is its button ("Choose documents in Google").
 func (w Widening) PickInstead(more string) string {
-	return w.Ask() + " A workspace admin can pick it with " + more + ", under Defaults › Documents."
+	return w.Ask() + " A workspace admin can pick it with " + more + ", under the workspace's Knowledge › Documents."
 }
 
 // errWiderStill is a widening that wouldn't make the document readable: it

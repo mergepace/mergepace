@@ -160,12 +160,20 @@ type waiter struct {
 	// when it was not recorded there.
 	joinedAt time.Time
 	kept     []keptStart
-	// agentState: the wait says its agent isn't installed or signed in
-	// (agentNotInstalled or agentNotSignedIn, #1071; "" when ready). Such a
-	// wait gets no offer and doesn't count as a connected agent; the
-	// Agents screen says what to run. agentName is the agent adapter it
-	// named, when Mergepace knows it ("" otherwise).
+	// agentState: the wait says its agent isn't ready (workerstate; ""
+	// when it is). Such a wait gets no offer and doesn't count as a
+	// connected agent; the Agents screen says why. agentName is the agent
+	// adapter it named, when Mergepace knows it ("" otherwise).
 	agentState, agentName string
+	// agentWhy is the agent's own last words (outside text, cleaned) and
+	// agentNext when it is tried again, for one that couldn't work; machine
+	// is the computer's name ("" when the worker didn't say).
+	agentWhy  string
+	agentNext time.Time
+	machine   string
+	// agentOff is why its agent gets no work on this server (agentStopped),
+	// with agentState workerstate.TurnedOff; "" otherwise.
+	agentOff string
 }
 
 // ready reports whether the wait's agent is ready to take work.

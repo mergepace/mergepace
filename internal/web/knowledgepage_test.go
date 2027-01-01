@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/integration/integrationtest"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
@@ -21,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // Knowledge (knowledgepage.go): what agents read before every task, as one
@@ -861,5 +864,116 @@ func TestKnowledgeFound(t *testing.T) {
 	wantNotIn(t, "after Not now", knowledgeOf(t, p.c, p.srv.URL), head)
 	if _, _, trees, _ := fake.counts(); trees != 1 {
 		t.Fatalf("read the code host %d times", trees)
+	}
+}
+
+// A rule that is only told keeps no files: the panel opened from repeated
+// review findings carries "Only for these files" beside the choice, and
+// app.js hides it while "No, only tell them" is picked (#1702).
+func TestAddFromReviewsHidesFilesWhenTold(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	q := knowledge.ReviewsQuery(knowledge.FromReviews{Files: "internal/web/*.go", Pulls: []int{12, 9}})
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/panel/addrule?"+q.Encode(), nil)
+	if code != http.StatusOK {
+		t.Fatalf("panel: %d\n%s", code, body)
+	}
+	wantIn(t, "panel", body, `name="check" value="yes" checked`, `name="check" value="no"`, `name="applies_to" value="internal/web/*.go"`, "Only for these files")
+	js, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`input[type=radio][name=check]`, `input[name=applies_to]`, `field.hidden = told`, `box.disabled = told`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("app.js lacks %q: the field would stay on a told rule", want)
+		}
+	}
+}
+
+// slugLevels are acme's levels, in the workspace at /w/acme.
+type slugLevels struct{ *histLevels }
+
+func (l slugLevels) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
+	c, err := l.histLevels.ReadChain(ctx, r)
+	c.Slug = "acme"
+	return c, err
+}
+
+// pagesSite is pickSite with acme's Confluence connected, serving acme/app,
+// on a fake that answers a search of ENG with the page "Runbook" (and one
+// the answer says is in HR, which is never shown).
+func pagesSite(t *testing.T) (*panelSite, *integrationtest.Fake, *fakeConnections, func() int) {
+	t.Helper()
+	p, _ := pickSite(t, "docs/a.md")
+	fake, conns, sealer, calls := confluenceConnected(t, "github.com:5", []string{"acme/app"}, confluenceAnswer)
+	settleBackground(t, p.app)
+	p.app.Connections, p.app.Launch.Sealer, p.app.pageClient = conns, sealer, fake.Client
+	p.app.Launch.Store = &fakeRefs{}
+	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return slugLevels{p.hl} })
+	p.app.LevelsChanged()
+	p.app.keepRepoFacts("acme/app", true, 5)
+	return p, fake, conns, calls
+}
+
+// Pages are picked from a connected app: the panel offers it without asking
+// it anything, a search asks once and shows only what the connection may
+// read, and a ticked page is saved by its address, under the title the list
+// showed.
+func TestPickPages(t *testing.T) {
+	t.Parallel()
+	p, _, _, calls := pagesSite(t)
+	body := p.open("docs2")
+	wantIn(t, "panel", body, "Where is it?", `value="app:confluence"`, `value="app:notion"`)
+	open := p.files(url.Values{"in": {"app:confluence"}})
+	wantIn(t, "list", open, "Runbook", "value=\"page confluence ENG:7\tRunbook\"", "1 found.")
+	wantNotIn(t, "list", open, "Salaries", "HR:9")
+	if n := calls(); n != 1 {
+		t.Fatalf("%d calls for one search, want 1", n)
+	}
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"page confluence ENG:7\tRunbook", "page confluence HR:9", "page web https://x.example/"}}
+	wantIn(t, "added", p.press("/rules/agent-rules", form), "Saved:")
+	refs := agentSaved(t, p.app).AgentReferences
+	if len(refs) != 2 || refs[0].Source != "confluence" || refs[0].Address != "ENG:7" || refs[0].Title != "Runbook" {
+		t.Fatalf("saved %+v", refs)
+	}
+	// What agents get now says so, and a search keeps what is ticked.
+	list := p.files(url.Values{"in": {"app:confluence"}, "pick": {"page confluence HR:9"}})
+	wantIn(t, "again", list, "Added", `value="page confluence HR:9" checked`)
+}
+
+// An app with no connection here offers Connect in a new tab and reads
+// again on coming back; a connection gone meanwhile keeps the ticks; Google
+// opens its own chooser; a public repository lists nothing. None of them
+// asks the app anything.
+func TestPickPagesNotConnected(t *testing.T) {
+	t.Parallel()
+	p, _, conns, calls := pagesSite(t)
+	list := p.files(url.Values{"in": {"app:notion"}})
+	wantIn(t, "notion", list, "Notion isn't connected for acme/app.", `href="/w/acme/knowledge?open=d6&connect=notion" target="_blank"`, `hx-trigger="focus from:window"`)
+	wantIn(t, "google", p.files(url.Values{"in": {"app:googledocs"}}), "own file chooser", "Choose documents in Google")
+	conns.mu.Lock()
+	conns.rows = nil
+	conns.mu.Unlock()
+	list = p.files(url.Values{"in": {"app:confluence"}, "pick": {"page confluence ENG:7"}})
+	wantIn(t, "gone", list, "Confluence isn't connected for acme/app.", `value="page confluence ENG:7" checked`)
+	if n := calls(); n != 0 {
+		t.Errorf("%d calls to an app that may not be read", n)
+	}
+	p, _, _, calls = pagesSite(t)
+	p.app.keepRepoFacts("acme/app", false, 5)
+	wantIn(t, "public", p.files(url.Values{"in": {"app:confluence"}}), "acme/app is public")
+	if n := calls(); n != 0 {
+		t.Errorf("%d calls for a public repository", n)
+	}
+}
+
+// Only someone who may add a document here can list pages.
+func TestPickPagesOnlyForAdmins(t *testing.T) {
+	t.Parallel()
+	p, _, _, calls := pagesSite(t)
+	p.setPerm("write")
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/files?in=app:confluence", nil)
+	if code != http.StatusForbidden || strings.Contains(body, "Runbook") || calls() != 0 {
+		t.Errorf("a member listed pages: %d %s (%d calls)", code, body, calls())
 	}
 }

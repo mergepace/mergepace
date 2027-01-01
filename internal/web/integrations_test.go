@@ -294,7 +294,7 @@ func TestIntegrationsAPI(t *testing.T) {
 
 	const token = "tok-very-secret-123"
 	if code, body := call("PUT", "/tracker/secret", `{"secrets":{"token":"`+token+`"}}`); code != http.StatusOK || strings.Contains(body, token) || strings.Contains(body, signing) ||
-		!strings.Contains(body, "Set at ") || !strings.Contains(body, " by octo") {
+		!strings.Contains(body, "Saved by octo, ") {
 		t.Fatalf("set the token: %d %s", code, body)
 	}
 	if made() != signing {
@@ -589,7 +589,7 @@ func TestIntegrationsWithoutSignIn(t *testing.T) {
 // from the registry: saved values, never a secret, only its state.
 func TestIntegrationFieldsPart(t *testing.T) {
 	t.Parallel()
-	tmpl := template.Must(template.New("x").ParseFS(templateFS, "templates/integration_fields.html"))
+	tmpl := template.Must(template.New("x").Funcs(template.FuncMap{"localTimes": func(text string) string { return text }}).ParseFS(templateFS, "templates/integration_fields.html"))
 	app := &Server{}
 	spec := (&fakeTracker{}).Spec()
 	now := time.Date(2026, 11, 16, 14, 2, 0, 0, time.UTC)
@@ -609,7 +609,7 @@ func TestIntegrationFieldsPart(t *testing.T) {
 		`name="scope:projects" rows="3"`, ">WEB\nMOB</textarea>",
 		`type="password" id="integration-tracker-secret-token" name="secret:token"`,
 		`placeholder="Paste a new one to replace it"`,
-		`Set at 14:02 UTC on Nov 16 by alex. From your settings.`,
+		`Saved by alex, Mon Nov 16, 14:02 UTC. From your settings.`,
 		`<strong>Signing secret</strong>: Not set. Mergepace makes it when you save.`,
 		`The team&#39;s key.`,
 	} {
@@ -1110,7 +1110,7 @@ func TestRepoIntegrationsRefuseWorkspaceOnly(t *testing.T) {
 	for _, path := range []string{"/confluence", "/confluence/secret", "/confluence/test"} {
 		method := map[bool]string{true: "PUT", false: "POST"}[!strings.HasSuffix(path, "/test")]
 		code, body := call(method, path, `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"secrets":{"token":"x"}}`)
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Defaults › Documents") {
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Knowledge › Documents") {
 			t.Errorf("%s: %d %s", path, code, body)
 		}
 	}

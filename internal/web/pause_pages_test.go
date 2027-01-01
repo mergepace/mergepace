@@ -104,7 +104,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	set("write")
 	if b := page(""); !strings.Contains(b, `id="pause-open"`) {
 		t.Fatal("write access isn't offered the pause")
-	} else if p := panelOf(page("/today?open=pause")); strings.Contains(p, `<details class="pause-form"`) || !strings.Contains(p, `class="primary">Pause</button>`) || !strings.Contains(p, `name="until" value="" checked><span class="choice-title">I resume it<`) {
+	} else if p := panelOf(page("/today?open=pause")); strings.Contains(p, `<details class="pause-form"`) || !strings.Contains(p, `>Pause until I resume</button>`) || !strings.Contains(p, `name="until" value="" checked><span class="choice-title">Until I resume<`) {
 		t.Fatalf("the pause isn't one button with its \"Until\" list shown:\n%s", p)
 	}
 	if code := post("pause", "", url.Values{"until": {"1h"}}); code != http.StatusSeeOther {
@@ -135,10 +135,10 @@ func TestPauseEverythingPages(t *testing.T) {
 		t.Fatalf("write access changed until: %d", code)
 	}
 	set("admin")
-	if b := page(""); !strings.Contains(b, ">Resume now</button>") || !strings.Contains(b, "Looser:") {
+	if b := page(""); !strings.Contains(b, ">Resume</button>") || strings.Contains(b, "Looser:") {
 		t.Fatal("an admin isn't offered Resume")
 	}
-	if code := post("pause", "", url.Values{"until": {""}}); code != http.StatusSeeOther || !app.Settings.For("acme/app").Paused.Until.IsZero() {
+	if code := post("pause", "", url.Values{"until": {""}, "was": {pauseWas(app.Settings.For("acme/app").Paused)}}); code != http.StatusSeeOther || !app.Settings.For("acme/app").Paused.Until.IsZero() {
 		t.Fatalf("admin changing until: %d", code)
 	}
 	if code := post("resume", "", nil); code != http.StatusSeeOther || app.Settings.For("acme/app").Paused != nil {
@@ -289,9 +289,9 @@ func TestPausedCardAndResumeLooser(t *testing.T) {
 	}{
 		{"until someone resumes", pauseBanner{Repo: "acme/app", On: true, Today: true, By: "octo", Since: time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC), CanResume: true, Counted: true, Ready: 3, Tasks: 5},
 			[]string{"Paused until someone resumes", "octo paused everything", "no merging, no new starts, no work handed out", "Running agents stop at their next step.",
-				"Waiting while paused: 3 pull requests could merge, 5 tasks ready.", "Looser: merging and starting agents come back: 3 pull requests can merge, and agents can start on 5 ready tasks.", "Resume now"}, nil},
+				"Waiting while paused: 3 pull requests could merge, 5 tasks ready.", "Merging and starting agents come back: 3 pull requests can merge, and agents can start on 5 ready tasks.", ">Resume</button>"}, []string{"Looser:", "Resume now"}},
 		{"until a time, nothing counted", pauseBanner{Repo: "acme/app", On: true, Today: true, By: "octo", Since: time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC), Until: time.Date(2026, 11, 22, 13, 0, 0, 0, time.UTC), CanResume: true},
-			[]string{"Paused until ", "Looser: merging and starting agents come back."}, []string{"Waiting while paused", "until someone resumes"}},
+			[]string{"Paused until ", "Merging and starting agents come back."}, []string{"Waiting while paused", "until someone resumes", "Looser:"}},
 		{"not an admin", pauseBanner{Repo: "acme/app", On: true, Today: true, By: "octo", Since: time.Now()},
 			[]string{"Only an admin of this repository can resume."}, []string{"Resume now", "Looser:"}},
 	} {
@@ -320,8 +320,8 @@ func TestPausedCardAndResumeLooser(t *testing.T) {
 	rec = httptest.NewRecorder()
 	app.render(rec, "repo", "pausefields", map[string]any{"Repo": "acme/app", "Until": pauseUntils(quiethours.Clock{At: time.Now()})})
 	body := rec.Body.String()
-	if !strings.Contains(body, `class="primary">Pause</button>`) || !strings.Contains(body, "The fix for main is held too, unless a person merges it.") ||
-		strings.Index(body, `>I resume it</span>`) < 0 || strings.Index(body, `>I resume it</span>`) > strings.Index(body, `value="1h"`) {
+	if !strings.Contains(body, `>Pause until I resume</button>`) || !strings.Contains(body, "The fix for main is held too, unless a person merges it.") ||
+		strings.Index(body, `>Until I resume</span>`) < 0 || strings.Index(body, `>Until I resume</span>`) > strings.Index(body, `value="1h"`) {
 		t.Errorf("pause form:\n%s", body)
 	}
 }
@@ -345,11 +345,15 @@ func TestPauseEndsSayWhen(t *testing.T) {
 		return b.String()
 	}
 	evening := time.Date(2026, 12, 29, 0, 30, 0, 0, time.UTC) // Monday, 19:30 there
-	if got, want := lines(evening), "I resume it: \nIn an hour: Mon Dec 28, 20:30\nTonight at 22:00: Mon Dec 28, 22:00\nTomorrow at 9:00: Tue Dec 29, 09:00\nA day I pick: \n"; got != want {
+	if got, want := lines(evening), "Until I resume: \nFor an hour: Mon Dec 28, 20:30\nUntil tomorrow morning: Tue Dec 29, 09:00\nUntil a day I pick: \nUntil 22:00 today: Mon Dec 28, 22:00\n"; got != want {
 		t.Errorf("at 19:30:\n%s", got)
 	}
-	if got := lines(evening.Add(3*time.Hour + 28*time.Minute)); strings.Contains(got, "Tonight") || !strings.Contains(got, "In an hour: Mon Dec 28, 23:58") {
+	if got := lines(evening.Add(3*time.Hour + 28*time.Minute)); strings.Contains(got, "22:00") || !strings.Contains(got, "For an hour: Mon Dec 28, 23:58") {
 		t.Errorf("at 22:58:\n%s", got)
+	}
+	// After midnight and before 9:00 the morning is this one's, not a day later.
+	if got := lines(evening.Add(6 * time.Hour)); !strings.Contains(got, "Until this morning: Tue Dec 29, 09:00") { // 01:30 there
+		t.Errorf("at 01:30:\n%s", got)
 	}
 	if got := pauseUntils(quiethours.Clock{At: evening}).Items[1].Line; got != "Tue Dec 29, 01:30 UTC" {
 		t.Errorf("no zone named: %q", got)
@@ -417,7 +421,7 @@ func TestWorkSaysPaused(t *testing.T) {
 	}
 	zone, _ := quiethours.ZoneNamed("America/Toronto")
 	until := app.Settings.For("acme/app").Paused.Until
-	if got := page("/tasks"); !strings.Contains(got, "Paused by octo since") || !strings.Contains(got, "until "+string(when(until))) || !strings.Contains(got, "Resume now") || strings.Contains(got, "in its turn") {
+	if got := page("/tasks"); !strings.Contains(got, "Paused by octo since") || !strings.Contains(got, "until "+string(when(until))) || !strings.Contains(got, ">Resume</button>") || strings.Contains(got, "in its turn") {
 		t.Fatalf("Work while paused:\n%s", got)
 	}
 	if got := page("/today?open=pause"); !strings.Contains(got, "Paused until "+until.In(zone).Format("Mon Jan 2, 15:04")+"<") {
@@ -436,7 +440,7 @@ func TestWorkSaysPaused(t *testing.T) {
 	if note, _ := workQueueNote(d, route.Queued{}, 0); note != pausedNote {
 		t.Errorf("a ready task says %q", note)
 	}
-	if got := workEmpty(d, "").Text; !strings.Contains(got, "while the repository is paused") {
+	if got := workEmpty(d, "", "agent-ready").Text; !strings.Contains(got, "while the repository is paused") {
 		t.Errorf("empty board says %q", got)
 	}
 	cached := []stuckLine{{Kind: stuck.PausedWork, Refs: []string{"#1"}}, {Kind: stuck.PausedWork, Fix: stuck.ResumeStartsFix}}

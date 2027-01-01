@@ -2,20 +2,26 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/par"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/several"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -61,6 +67,7 @@ func oldSettingsPage(s *Server) http.HandlerFunc {
 			}
 		case q.Get("open") == agentRulesJump:
 			q.Set("open", "addrule")
+			page = "/" + orgTabKnowledge
 			if q.Has("changes") {
 				q.Set("open", "docs2")
 			}
@@ -68,6 +75,9 @@ func oldSettingsPage(s *Server) http.HandlerFunc {
 			q.Set("open", "defaults")
 		}
 		q.Del("change")
+		if page == "/"+orgTabDefaults && wspages.OnKnowledge(q.Get("open")) {
+			page = "/" + orgTabKnowledge
+		}
 		movedTo(w, r, orgPageAt(r)+page, q)
 	}
 }
@@ -151,6 +161,8 @@ func fillWorkspacePage(ctx context.Context, s *Server, r *http.Request, v *level
 		v.Answer = v.Home.Answer
 	case orgTabDefaults:
 		fillDefaults(ctx, s, r, v)
+	case orgTabKnowledge:
+		fillWorkspaceKnowledge(ctx, s, r, v)
 	case orgTabPeople:
 		v.State = nil // the list says who may change it
 		s.fillLevelPeople(r, v, at.sp, at.people)
@@ -228,6 +240,8 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 		if v.Home != nil && v.Home.Projects > 0 {
 			row.Value = plural(v.Home.Projects, "group", "groups")
 		}
+	case "several":
+		row.Value = "Pick"
 	case "newws":
 		row.Value = "Add"
 	case "people":
@@ -287,13 +301,20 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 // repositories the person sees differ from it.
 func fillDefaults(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
 	at := v.at
-	sp := panelSpot{owner: at.sp.owner, base: at.sp.base()}
+	changed := namesBySetting(s.changedIn(ctx, at.c, at.repos))
+	fillFeatureSections(ctx, s, r, v, featurelist.Defaults, changed)
+}
+
+// fillFeatureSections adds the rows of every section of page to v, the
+// values read once for all of them; changed says, per setting, where it
+// differs (nil when not known).
+func fillFeatureSections(ctx context.Context, s *Server, r *http.Request, v *levelPage, page featurelist.Page, changed map[levels.Setting][]string) {
+	sp := panelSpot{owner: v.at.sp.owner, base: v.at.sp.base()}
 	vals := readPanelValues(ctx, s, withLevelPage(r, v), sp)
 	if vals.problem != "" {
 		v.State = &levelState{Text: vals.problem}
 	}
-	changed := namesBySetting(s.changedIn(ctx, at.c, at.repos))
-	for _, sec := range featurelist.Sections(featurelist.Defaults) {
+	for _, sec := range featurelist.Sections(page) {
 		out := panels.Rows(sec, vals, sp.at(sec.Features[0]))
 		for i, f := range sec.Features {
 			defaultRow(ctx, s, v, vals, f, changed, &out.Rows[i])
@@ -349,6 +370,8 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 		if len(own) > 0 {
 			row.Value = plural(len(own), "rule", "rules")
 		}
+	case wsDecisionsID:
+		row.Value, row.Tone = workspaceDecisionsCount(ctx, s, v), ""
 	case "d6":
 		row.Value, row.Tone = "None connected", ""
 		if db := s.connectionStore(); db != nil {
@@ -512,6 +535,8 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 	case "group":
 		v.Proj = s.buildProjectsView(ctx, r, c, v.CanGroup, v.Owner, v.at.projects)
 		draw("projects", v)
+	case "several":
+		severalPanel(ctx, s, r, v, p, draw)
 	case "newws":
 		form := &newOrgView{Failed: newOrgNotAllowedText}
 		if _, ok := s.newOrgMaker(r); ok {
@@ -629,6 +654,8 @@ func heldPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, va
 		}
 		v.Linked = &linkedView{Docs: workspaceDocs(ctx, s, r, c, mo, s.orgPageRole(ctx, r, c, mo, false), sp.base()+"/"+workspaceTabPath(orgTabLinked), v.at.own)}
 		draw("workspace-docs", v)
+	case wsDecisionsID:
+		workspaceDecisionsPanel(ctx, s, r, v, p)
 	case "addrule", "docs2":
 		if v.AgentRules = s.levelAgentRules(ctx, r, v, c, repos); v.AgentRules != nil {
 			v.AgentRules.In = f.ID
@@ -681,4 +708,370 @@ func auditPageAt(sp levelSpot) string {
 		return sp.base() + "?"
 	}
 	return fmt.Sprintf("%s/%s?open=ws4&", sp.base(), workspaceTabPath(orgTabLinked))
+}
+
+// movedKnowledge is the part of a link to Defaults that is on Knowledge now:
+// a panel that page holds (?open=d5, d6, addrule, docs2, r2, files, code) or
+// a connection (?connect=, ?signin=). It is what the person came to see.
+func movedKnowledge(q url.Values) bool {
+	return wspages.OnKnowledge(q.Get("open")) || q.Has("connect") || q.Has("signin")
+}
+
+// defaultsPage is GET on a workspace's Defaults. What moved to its Knowledge
+// page leads there, with the rest of the address kept, after the check the
+// page makes, so the redirect never tells whether a workspace exists.
+func defaultsPage(s *Server) http.HandlerFunc {
+	page := s.ownerPage(orgTabDefaults)
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if !movedKnowledge(q) {
+			page(w, r)
+			return
+		}
+		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
+			s.notFound(w, r)
+			return
+		}
+		if !wspages.OnKnowledge(q.Get("open")) {
+			q.Set("open", "d6")
+		}
+		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, q)
+	}
+}
+
+// workspaceKnowledge is what a workspace's Knowledge page shows beside its
+// rows (docs/design/knowledge/README.md, "The pages"): the box, and what the
+// repositories below it added.
+type workspaceKnowledge struct {
+	// Box is the box (the repository's own, knowledge.Box); nil for a person
+	// who may not change the workspace's rules.
+	Box *knowledge.Box
+	// Page is the page's own address, for the search and See all.
+	Page    string
+	Further wspages.Further
+	// All: See all was pressed.
+	All bool
+}
+
+// workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: where the text of
+// "What should agents know?" goes on, as knowledge.Guess reads it: a link or a
+// file is a document, a sentence is a rule, or a decision for everyone when
+// the person says so (its panel, wsDecisionsID, with the text filled in). It
+// saves nothing.
+func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
+			s.notFound(w, r)
+			return
+		}
+		text := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField))
+		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", true)
+		switch id {
+		case knowledge.AddressID: // a workspace takes an address in its documents panel
+			id = "docs2"
+		case "dec": // a decision for everyone: its own panel (#1547)
+			id = wsDecisionsID
+		}
+		if isHX(r) { // the panel itself, in place of the page
+			movedTo(w, r, orgPageAt(r)+"/panel/"+id, q)
+			return
+		}
+		q.Set("open", id)
+		movedTo(w, r, orgPageAt(r)+"/"+orgTabKnowledge, q)
+	}
+}
+
+// fillWorkspaceKnowledge fills Knowledge: the rows of what everyone gets, and
+// "Further down", worked out from the rules and documents already saved for
+// the repositories the person sees. It reads no repository one by one and
+// asks the code host nothing.
+func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
+	at := v.at
+	fillFeatureSections(ctx, s, r, v, featurelist.WorkspaceKnowledge, nil)
+	k := &workspaceKnowledge{Page: at.sp.base() + "/" + orgTabKnowledge}
+	if v.CanEdit && !at.c.grant {
+		base := at.sp.base()
+		k.Box = &knowledge.Box{To: k.Page + "/add", Pick: &ui.Action{Label: "Browse files and pages", Href: k.Page + "?open=docs2", Get: base + "/panel/docs2", Target: "#panel"}}
+	}
+	q := r.URL.Query()
+	k.All = q.Get("all") != ""
+	own := s.repeatedOwn(at.repos)
+	added := make([]wspages.Added, 0, len(at.repos))
+	used := receiptUses(ctx, s, at.repos) // one query for every repository the person sees
+	for _, repo := range at.repos {
+		o := own[repo]
+		a := wspages.Added{Name: repo, Docs: len(o.refs), Href: knowledgePath(repo), Sent: used[strings.ToLower(repo)].Runs}
+		for _, b := range o.rules {
+			if !b.IsPrinciple() {
+				a.Rules++
+			}
+		}
+		added = append(added, a)
+	}
+	k.Further = wspages.FurtherDown(added, q.Get("find"), k.All)
+	v.Knowledge = k
+}
+
+// Set up several (internal/web/several): what a repository's own Setup turns
+// on, for the ticked repositories of a workspace.
+
+// severalView is the panel (template "several"): the question and the list,
+// or after a press the repositories it goes on with (Going) or what it did in
+// one of them (Did).
+type severalView struct {
+	Post     string
+	Thing    several.Thing
+	Ask      *ui.Choices
+	List     several.List
+	Going    []string
+	LeftOver string
+	// Runs: each line of Going asks for its own answer. Without script it has
+	// a button instead.
+	Runs bool
+	Did  []ui.Row
+}
+
+// severalKey holds what a press left for the panel (a severalView).
+type severalKey struct{}
+
+// severalThings are what can be turned on in the repositories of v on this
+// server, from what is known here: no read of a code host.
+func severalThings(ctx context.Context, s *Server, v *levelPage) (out []several.Thing) {
+	if slices.ContainsFunc(v.at.repos, func(repo string) bool { return s.canSaveWork(ctx, repo) }) && s.Setup != nil {
+		out = append(out, several.SavedWork)
+	}
+	if s.Setup != nil && s.changeHostOf() != nil && slices.ContainsFunc(v.at.repos, func(repo string) bool { return sourceElsewhere(s.Router, repo) == nil }) {
+		out = append(out, several.TokenCounts)
+	}
+	return out
+}
+
+// severalShown is whether Home has the row: for the workspace's members, with
+// two repositories or more. Which of them the person may change is asked where
+// the list is read.
+func severalShown(ctx context.Context, s *Server, v *levelPage) bool {
+	return v.CanGroup && len(v.at.repos) > 1 && len(severalThings(ctx, s, v)) > 0
+}
+
+// severalPanel fills the panel. Its first answer reads no code host: the list
+// asks for itself, or is read here for a browser without script (list=1).
+func severalPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, p *ui.Panel, draw func(string, any)) {
+	base := v.at.sp.base()
+	if press, ok := r.Context().Value(severalKey{}).(severalView); ok {
+		press.Post = base + "/several"
+		p.About = ""
+		p.Back = &ui.Action{Label: "Back", Href: base + "?open=several", Get: base + "/panel/several"}
+		draw("several", press)
+		return
+	}
+	offered := severalThings(ctx, s, v)
+	thing, ok := several.Pick(r.URL.Query().Get(several.FieldThing), offered)
+	if !ok || !severalShown(ctx, s, v) {
+		p.Locked = "This is for a workspace with two repositories or more on " + hostName + ", and for its members."
+		return
+	}
+	list := several.List{From: base + "/several", Plain: base + "?open=several&list=1", Wait: true}
+	if r.URL.Query().Get("list") == "1" {
+		list = readSeveral(ctx, s, r, v, thing)
+	}
+	draw("several", severalView{Post: base + "/several", Thing: thing, Ask: several.Ask(thing, offered), List: list})
+}
+
+// severalLevel is the workspace r's address is about, for the list and the
+// press; nil when there is none for the person, or it can't be read, and r is
+// answered.
+func severalLevel(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request) *levelPage {
+	owner := s.ownerSeen(r, r.PathValue("owner"))
+	if owner == "" || noCodeOrgOf(r) != nil {
+		s.notFound(w, r)
+		return nil
+	}
+	v, missing := openLevel(ctx, s, r, levelSpot{owner: owner}, orgTabHome)
+	switch {
+	case missing:
+		s.notFound(w, r)
+		return nil
+	case v.at.c == nil:
+		http.Error(w, "Nothing changed: "+levelReadFailedText, http.StatusServiceUnavailable)
+		return nil
+	}
+	return v
+}
+
+// severalList is GET /w/{owner}/several: the list to tick. It may wait for the
+// code host, as nothing else of the panel does.
+func severalList(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(codehost.ReadTimeout))
+		defer cancel()
+		v := severalLevel(ctx, s, w, r)
+		if v == nil {
+			return
+		}
+		thing, ok := several.Pick(r.URL.Query().Get(several.FieldThing), severalThings(ctx, s, v))
+		if !ok || !isHX(r) { // the page has it open
+			http.Redirect(w, r, v.at.sp.base()+"?open=several&list=1", http.StatusSeeOther)
+			return
+		}
+		s.renderHX(w, r, "levels", "several-list", readSeveral(ctx, s, r, v, thing))
+	}
+}
+
+// readSeveral reads the list for thing, a few repositories at a time. What
+// can't be read counts as the strictest: no access, or public.
+func readSeveral(ctx context.Context, s *Server, r *http.Request, v *levelPage, thing several.Thing) several.List {
+	names := slices.Clone(v.at.repos)
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	names = names[:min(len(names), several.Listed)]
+	repos := make([]several.Repo, len(names))
+	par.Each(ctx, len(names), 6, func(ctx context.Context, i int) error {
+		repos[i] = severalRepo(ctx, s, r, names[i], thing)
+		return nil
+	})
+	l := several.Rows(thing, repos, len(v.at.repos))
+	l.From = v.at.sp.base() + "/several"
+	return l
+}
+
+// severalRepo is what is known about repo for thing. For saved work the script
+// is looked for only where the setting is on: without it saving isn't on.
+func severalRepo(ctx context.Context, s *Server, r *http.Request, repo string, thing several.Thing) several.Repo {
+	x := several.Repo{Name: repo, Can: sourceElsewhere(s.Router, repo) == nil}
+	if thing == several.SavedWork {
+		x.Can = s.canSaveWork(ctx, repo)
+	}
+	if !x.Can {
+		return x
+	}
+	may, err := s.editAccess(ctx, r, repo, false)
+	if x.May = may && err == nil; !x.May {
+		return x
+	}
+	change := usageChangeName
+	if thing == several.SavedWork {
+		change = saveChangeName
+		private, known := s.repoPrivate(ctx, repo)
+		x.Private = private && known
+		lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		if err != nil || lv == nil || !levels.SaveWorkOn(lv.eff, s.Config) {
+			return x
+		}
+		x.On, _ = s.saveScriptOnMain(ctx, repo, true)
+		x.Half = !x.On
+	} else {
+		x.On = s.usageHookOnMain(ctx, repo)
+	}
+	if s.Router != nil && !x.On {
+		pulls, _, _ := s.Router.CachedOpenPulls(repo)
+		for _, pr := range pulls {
+			if pr.Branch == mergerule.SetupBranchPrefix+change {
+				x.PR = pr.Number
+			}
+		}
+	}
+	return x
+}
+
+// severalPress is POST /w/{owner}/several. With the ticked repositories it
+// answers at once with a line for each; every line then sends its own
+// repository (repo), which does what the button on that repository's Setup
+// does, with every check it makes.
+func severalPress(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person can do this, not an access key. An admin does it on the workspace's Home.", http.StatusForbidden)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+		defer cancel()
+		v := severalLevel(ctx, s, w, r)
+		if v == nil {
+			return
+		}
+		thing := several.Thing(r.PostFormValue(several.FieldThing))
+		if !slices.Contains(severalThings(ctx, s, v), thing) {
+			http.Error(w, "Nothing changed: pick what to turn on. Reload the page.", http.StatusUnprocessableEntity)
+			return
+		}
+		if r.PostFormValue(several.FieldOne) == "" && r.PostFormValue(several.FieldListed) != string(thing) {
+			// The ticks were made in the other thing's list, which may not
+			// say what this one does (who can read unfinished edits).
+			if !isHX(r) {
+				http.Redirect(w, r, v.at.sp.base()+"?open=several&list=1&"+several.FieldThing+"="+string(thing), http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "Nothing changed: the list was still being read. Look at the ticks and press again.", http.StatusConflict)
+			return
+		}
+		one, picked := r.PostFormValue(several.FieldOne), r.PostForm[several.FieldPick]
+		if one != "" {
+			picked = []string{one}
+		}
+		start, left := several.Start(picked, v.at.repos)
+		if len(start) == 0 {
+			text := "Nothing changed: tick at least one repository."
+			if len(picked) > 0 {
+				text = "Nothing changed: that repository isn't in this workspace. Reload the page."
+			}
+			http.Error(w, text, http.StatusUnprocessableEntity)
+			return
+		}
+		out := severalView{Thing: thing, Going: start, LeftOver: several.LeftOver(left), Runs: isHX(r)}
+		if one != "" {
+			out = severalView{Thing: thing, Did: []ui.Row{severalOne(s, r, start[0], thing).Row()}}
+			if s.renderHX(w, r, "levels", "row", out.Did[0]) {
+				return
+			}
+		}
+		r = r.WithContext(context.WithValue(r.Context(), severalKey{}, out))
+		if !isHX(r) {
+			s.renderLevelTab(w, r, v.at.sp, orgTabHome, http.StatusOK, nil, "several", nil, nil, nil)
+			return
+		}
+		if sp, ok := workspaceSpot(s, r); ok {
+			if f, ok := sp.feature(ctx, s, "several"); ok {
+				renderPanel(s, w, r, sp, f, panels.Result{})
+			}
+		}
+	}
+}
+
+// severalOne turns thing on in repo as its own Setup button does (setupAction):
+// who presses is asked fresh from the code host. It goes on when the browser
+// leaves, so no branch is left without its pull request.
+func severalOne(s *Server, r *http.Request, repo string, thing several.Thing) several.Did {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+	defer cancel()
+	r = r.WithContext(ctx)
+	did := several.Did{Repo: repo, Setup: setupAt(repo)}
+	may, problem := s.mayEdit(ctx, r, repo)
+	switch {
+	case problem != "":
+		did.Why = problem
+		return did
+	case !may:
+		did.Why = "Only the repository's admins can do this."
+		return did
+	}
+	var opened changeOpened
+	if thing == several.SavedWork {
+		opened, _, did.Why = s.saveWorkPress(r, repo, s.user(r))
+	} else {
+		var err error
+		if opened, err = s.addUsageReport(r, repo, s.user(r)); err != nil {
+			var stop *changeStop
+			if !errors.As(err, &stop) {
+				s.Log.Warn("setup: adding the usage report", "repo", repo, "err", err)
+				stop = &changeStop{changeFailed}
+			}
+			did.Why = stop.Error()
+		}
+	}
+	did.Number, did.URL, did.Updated, did.Same = opened.Number, opened.URL, opened.Updated, opened.Same
+	return did
 }

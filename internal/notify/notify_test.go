@@ -37,7 +37,7 @@ func TestFromEvent(t *testing.T) {
 		{events.Event{Kind: events.PausedEverything, Agent: "octo"}, KindPaused, Writers, "octo paused everything in acme/app.", false},
 		{events.Event{Kind: events.LauncherBroken, Agent: "builder"}, KindLauncherBroken, Writers, "Mergepace stopped starting agents in acme/app.", false},
 		{events.Event{Kind: events.CIHoldStarted}, KindCINotStarted, Writers, "", false},
-		{events.Event{Kind: events.AgentMergedInHandOut, PR: 7, Agent: "bot"}, KindAgentMerged, Writers, "An agent merged #7 in acme/app, where people merge.", false},
+		{events.Event{Kind: events.AgentMergedInHandOut, PR: 7, Agent: "bot"}, KindAgentMerged, Writers, "An agent merged #7 in acme/app, but only people should merge there.", false},
 	} {
 		c.e.Repo, c.e.At = "acme/app", t0
 		d, ok := FromEvent(c.e, "head1", links)
@@ -122,7 +122,7 @@ func TestFromStuckNoRunner(t *testing.T) {
 	it := Stuck{Kind: items[0].Kind, Ref: items[0].Ref, Why: items[0].Why, Since: items[0].Since, NoRunner: items[0].NoRunner}
 	d, ok := FromStuck("acme/app", it, links)
 	if !ok || d.Kind != KindCINotRun || d.PR != 8 || d.To != Followers || d.Link != "https://host/acme/app/pull/8" ||
-		d.Text != "Tests didn't run on #8 in acme/app: no machine was free." {
+		d.Text != "Tests didn't run on #8 in acme/app: no machine picked them up." {
 		t.Fatalf("got %+v %v", d, ok)
 	}
 	if again, _ := FromStuck("acme/app", it, links); again.Key != d.Key {
@@ -176,7 +176,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 	e := events.Event{Repo: "acme/app", At: t0, Kind: events.LauncherBroken, Launcher: "l-ac8512e1fad4",
 		Detail: "l-ac8512e1fad4 (claude_code_task reviewer, api.anthropic.com): Its last 3 starts never called Mergepace."}
 	d, ok := FromEvent(e, "", links)
-	want := "The reviewer agent stopped starting in acme/app."
+	want := "Mergepace can't start the reviewer agent in acme/app."
 	if !ok || d.Text != want || d.Link != "/r/acme/app/agents?open=connections#launcher-l-ac8512e1fad4" {
 		t.Fatalf("got %q (%q), want %q", d.Text, d.Link, want)
 	}
@@ -186,7 +186,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 		}
 	}
 	e.Kind, e.Detail = events.LauncherFixed, "l-ac8512e1fad4 (claude_code_task builder+reviewer, api.anthropic.com): its Test start called Mergepace."
-	if d, _ := FromEvent(e, "", links); d.Text != "The builder and reviewer agent starts again in acme/app." || d.Kind != KindLauncherFixed {
+	if d, _ := FromEvent(e, "", links); d.Text != "The builder and reviewer agent works again in acme/app." || d.Kind != KindLauncherFixed {
 		t.Fatalf("fixed: %+v", d)
 	}
 }
@@ -382,8 +382,8 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 		return items
 	}
 	got := list(1)
-	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/settings?repo=acme/app&open=changes" ||
-		got[0].Text != "maker made this looser in acme/app: Agent starts a day: 200 → 1,000." {
+	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/r/acme/app/setup?open=changes" ||
+		got[0].Text != "maker made a rule less strict in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("maker's list: %+v", got)
 	}
 	if len(list(3)) != 0 {
@@ -428,7 +428,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 // only a path, one of the code host only a whole https address.
 func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 	t.Parallel()
-	const changes = "/settings?repo=acme/app&open=changes"
+	const changes = "/r/acme/app/setup?open=changes"
 	l := Links{Repo: func(r string) string { return "/r/" + r }}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -438,7 +438,7 @@ func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 		want string
 	}{
 		{"at", SettingsLooserAt, "", changes},
-		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
+		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/r/acme/app/setup?open=setup#setup-admin_bypass"},
 		{"at", SettingsLooserAt, "https://evil.example/", changes},
 		{"to", SettingsLooserTo, "https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
 		{"to", SettingsLooserTo, "javascript:alert(1)", changes},

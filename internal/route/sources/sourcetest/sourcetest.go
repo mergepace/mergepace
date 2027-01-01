@@ -108,6 +108,10 @@ type Fixture struct {
 	// Foreign are refs of other sources' forms, which Source must not
 	// own and must not act on.
 	Foreign []string
+	// Gone is a ref Source owns and has no task of, as after a person
+	// deleted it ("" when that can't be tried): RefState must answer
+	// route.ErrRefMissing for it.
+	Gone string
 	// ReadsAfter is true when the fake keeps Item.After in the task's text
 	// (AfterText): the kit then checks the source reads the "After:" line
 	// into the task, and says whether a task of its own is done (RefStater).
@@ -408,8 +412,11 @@ func checkAfter(ctx context.Context, _ integration.Spec, fx Fixture) (p problems
 	if err := fx.Source.Done(ctx, fx.Repo, refs[1]); err != nil {
 		return append(p, "Done: "+err.Error())
 	}
-	if st, err := rs.RefState(ctx, fx.Repo, refs[1]); err != nil || (fx.DoneCloses && st != "closed") {
+	if st, err := rs.RefState(ctx, fx.Repo, refs[1]); err != nil || (fx.DoneCloses && st == route.RefOpen) {
 		p.addf("RefState(%q) after Done is %q, %v, want closed", refs[1], st, err)
+	}
+	if st, err := rs.RefState(ctx, fx.Repo, fx.Gone); fx.Gone != "" && !errors.Is(err, route.ErrRefMissing) {
+		p.addf("RefState(%q), a task that isn't there, answered %q, %v, want route.ErrRefMissing", fx.Gone, st, err)
 	}
 	for _, ref := range fx.Foreign {
 		if _, err := rs.RefState(ctx, fx.Repo, ref); !errors.Is(err, route.ErrRefNotHere) {

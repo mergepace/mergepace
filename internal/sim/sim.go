@@ -436,6 +436,7 @@ func newServer(h *Host, clk *clock, ccfg config.Config, log *slog.Logger, key st
 	if err != nil {
 		return nil, nil, err
 	}
+	leases.Now = clk.now
 	app.Router = &route.Router{Src: gh, Leases: leases, Config: ccfg, Now: clk.now, Events: app.Events, Log: log}
 	// Claims taken and ended go to the event log, as the server does: the
 	// fix-main claim's branch is read back from it.
@@ -579,6 +580,7 @@ func Run(ctx context.Context, cfg Config) (*Report, error) {
 	if s.db.leases, err = lease.Open(""); err != nil {
 		return nil, err
 	}
+	s.db.leases.Now = s.clock.now
 	defer s.stopCopies()
 	s.http = &http.Client{Timeout: time.Minute, Transport: &http.Transport{MaxIdleConnsPerHost: 256}}
 	if err := s.startCopies(); err != nil {

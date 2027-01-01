@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -32,6 +33,7 @@ import (
 	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/runend"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/taskbrief"
@@ -611,6 +613,12 @@ type startInfoAnswer struct {
 	// started for the same commit, also named in RoleText, so it doesn't
 	// go deep where they look. Left out when there are none.
 	KindsAlsoLook []string `json:"kinds_also_look,omitempty"`
+	// Preview, for a Try the app run, is the https address of a ready
+	// preview of exactly why.head (#1523, startPreview): the run opens it
+	// instead of starting the app. Mergepace never opens it. Outside text
+	// from a deploy tool, checked as an address only. Left out when there
+	// is none, and for every other start.
+	Preview string `json:"preview,omitempty"`
 	// TakeNewWork is a builder start's answer to "then take new work": false
 	// when no free task fits its tier or the open pull request limit is
 	// reached (#6453), with NoNewWorkWhy saying which. Left out for the
@@ -778,6 +786,10 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		accountID = u.ID
 	}
 	s.noteStartInfoCallIn(st.Repo, st.ID, login, accountID)
+	if st.Role == launcher.RoleReviewer && st.PR > 0 {
+		// Its run starts: the check says a reviewer is reading it (#1806).
+		s.recheckHold(st.Repo, st.PR)
+	}
 	tier, _, err := s.Launch.Store.StartTier(ctx, st.Repo, st.ID)
 	if err != nil {
 		s.Log.Warn("start_info: reading a start's tier", "repo", st.Repo, "start", st.ID, "err", err)
@@ -839,7 +851,8 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
-		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also}
+		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also,
+		Preview: startPreview(ctx, s, st)}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
 	// A reviewer of an advice-only kind can't approve, so it gets no key;
 	// one of a needed kind approves, as the general reviewer does (#1234).
@@ -910,20 +923,32 @@ func saveStartText(ctx context.Context, sv StartTextSaver, log *slog.Logger, st 
 }
 
 // startDecisions is repo's decisions block for start_info and for the
-// answers that hand out a task (decisions.Block, assignedRules), or nil when
-// none stand, the server has no database or they can't be read (the run goes
-// on without the background). Struck decisions come first from the store, so
-// it reads wider until BlockSize live ones are found.
+// answers that hand out a task (decisions.BlockWith, assignedRules): its own
+// and, marked with where they come from, its workspace's
+// (workspaceDecisionsFor), or nil when none stand, the server has no
+// database or they can't be read (the run goes on without the background).
 func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Data {
 	ds, err := s.decisionStore()
 	if err != nil {
 		return nil
 	}
+	own, err := standingDecisions(func(limit int) ([]decisions.Decision, error) { return ds.Decisions(ctx, repo, limit) })
+	if err != nil {
+		s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
+		return nil
+	}
+	from, ws := workspaceDecisionsFor(ctx, s, repo)
+	return decisions.BlockWith(own, ws, from)
+}
+
+// standingDecisions reads a list through read, wider until it holds
+// decisions.BlockSize that still stand or all there are: struck decisions
+// come first from the store.
+func standingDecisions(read func(limit int) ([]decisions.Decision, error)) ([]decisions.Decision, error) {
 	for limit := decisions.BlockSize; ; limit *= 2 {
-		list, err := ds.Decisions(ctx, repo, limit)
+		list, err := read(limit)
 		if err != nil {
-			s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
-			return nil
+			return nil, err
 		}
 		live := 0
 		for _, d := range list {
@@ -932,7 +957,7 @@ func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Dat
 			}
 		}
 		if live >= decisions.BlockSize || len(list) < limit || limit >= decisions.MaxPerRepo {
-			return decisions.Block(list)
+			return list, nil
 		}
 	}
 }
@@ -1280,22 +1305,22 @@ func mayTakeStart(c agenttoken.Claims, isKey bool, st launcher.Start) bool {
 	return false
 }
 
-// apiStartInfo is GET /api/v1/starts/{start_id}[?repo=owner/name]: what
-// start_info answers on the connector.
-func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
+// apiStart is the start the path of an /api/v1/starts/{start_id} call names
+// (with ?repo=owner/name when given), once its key may have it, and the
+// holder it is bound to; the error is a *startInfoErr when the caller can be
+// told why not.
+func apiStart(s *Server, r *http.Request) (st launcher.Start, holder string, err error) {
 	id := strings.TrimSpace(r.PathValue("start_id"))
 	if !validStartID(id) {
-		writeErr(w, http.StatusUnprocessableEntity, "The start ID must look like s-7f3c01a9b2: take it from the end of the message that started you.")
-		return
+		return st, "", &startInfoErr{http.StatusUnprocessableEntity, "The start ID must look like s-7f3c01a9b2: take it from the end of the message that started you."}
 	}
 	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
 	if repo != "" && !validRepo(repo) {
-		writeErr(w, http.StatusUnprocessableEntity, `"repo" must be owner/name, for example acme/app.`)
-		return
+		return st, "", &startInfoErr{http.StatusUnprocessableEntity, `"repo" must be owner/name, for example acme/app.`}
 	}
 	c, isKey := keyClaims(r)
 	worker := isKey && c.Kind == agenttoken.KindWorker
-	st, err := s.lookupStart(r.Context(), repo, id, func(st launcher.Start) (bool, error) {
+	st, err = s.lookupStart(r.Context(), repo, id, func(st launcher.Start) (bool, error) {
 		return keyMaySee(r, st), nil
 	})
 	if err == nil && !mayTakeStart(c, isKey, st) {
@@ -1306,27 +1331,57 @@ func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
 		// still have write access to this one (#388).
 		err = s.workerMayStart(r.Context(), c, st.Repo)
 	}
+	holder = apiHolder(r)
+	if worker && c.Nonce != "" {
+		holder = "token:" + c.Nonce // a worker key holds no claims, so its holder isn't set
+	}
+	return st, holder, err
+}
+
+// answerStart answers an /api/v1/starts/{start_id} call with ans, or err.
+func answerStart(w http.ResponseWriter, ans any, err error) {
+	var se *startInfoErr
+	switch {
+	case errors.As(err, &se):
+		if se.code == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "60")
+		}
+		writeErr(w, se.code, se.msg)
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "Couldn't answer. Try again in a minute.")
+	default:
+		writeJSON(w, http.StatusOK, ans)
+	}
+}
+
+// apiStartInfo is GET /api/v1/starts/{start_id}[?repo=owner/name]: what
+// start_info answers on the connector.
+func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
+	st, holder, err := apiStart(s, r)
 	var ans startInfoAnswer
 	if err == nil {
-		holder := apiHolder(r)
-		if worker && c.Nonce != "" {
-			holder = "token:" + c.Nonce // a worker key holds no claims, so its holder isn't set
-		}
 		ans, err = s.startInfo(r.Context(), st, holder, "")
 	}
-	if err != nil {
-		var se *startInfoErr
-		if errors.As(err, &se) {
-			if se.code == http.StatusServiceUnavailable {
-				w.Header().Set("Retry-After", "60")
-			}
-			writeErr(w, se.code, se.msg)
-			return
-		}
-		writeErr(w, http.StatusInternalServerError, "Couldn't answer. Try again in a minute.")
+	answerStart(w, ans, err)
+}
+
+// apiEndStart is POST /api/v1/starts/{start_id}/end[?repo=owner/name] with
+// {"end": "done"} or {"end": "no_code"}: start_info's end on the connector
+// (endSaid).
+func (s *Server) apiEndStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		End string `json:"end"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req) != nil {
+		writeErr(w, http.StatusUnprocessableEntity, runend.Unknown)
 		return
 	}
-	writeJSON(w, http.StatusOK, ans)
+	st, holder, err := apiStart(s, r)
+	var ans runend.Answer
+	if err == nil {
+		ans, err = endSaid(r.Context(), s, st, holder, strings.TrimSpace(req.End))
+	}
+	answerStart(w, ans, err)
 }
 
 // apiOrgRefuse answers with checkOrgRepo's or takeOnRepo's refusal, if
@@ -1552,7 +1607,7 @@ func kindsAlsoLook(ctx context.Context, db LauncherStore, log *slog.Logger, st l
 }
 
 // kindText is the text of st, a reviewer start made for one kind
-// (prompts.ReviewKind), with the kind as it is in force now (read with
+// (prompts.ReviewKind, or prompts.TryIt for Try the app), with the kind as it is in force now (read with
 // reads): its name, what it looks for and its files. A kind no longer
 // in force, or kinds that can't be read, refuse the start: its run stops,
 // and reviews nothing with a text Mergepace can't check. needed says the
@@ -1564,7 +1619,13 @@ func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (text string
 		log.Warn("start_info: couldn't read the kinds of reviewers", "repo", st.Repo, "start", st.ID, "err", err)
 		return "", false, &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
 	}
-	if k, ok := kindNamed(kinds, st.Kind); ok {
+	if k, ok := kindNamed(kinds, st.Kind); ok && reviewkinds.IsTryIt(k.Name) {
+		// Try the app is advice only for now (docs/design/kinds/tryit.md,
+		// "Build order"): its run never approves, so it gets no key. Saved
+		// as needed anyway, its approval never comes and a person approves
+		// instead: stricter, never looser.
+		return prompts.TryIt(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text}), false, nil
+	} else if ok {
 		return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files, Needed: k.Needed()}), k.Needed(), nil
 	}
 	return "", false, &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
@@ -1612,4 +1673,18 @@ func (k kindReads) kinds(repo string) ([]reviewkinds.Kind, error) {
 		own = st
 	}
 	return kindsInForce(nil, nil, server, own.Kinds), nil
+}
+
+// startPreview is the address of the ready preview of st's exact commit
+// (#1523), for a Try the app run only: "" for any other start, with none
+// saved, or when it can't be read (the run then starts the app itself).
+func startPreview(ctx context.Context, s *Server, st launcher.Start) string {
+	if st.Role != launcher.RoleReviewer || !reviewkinds.IsTryIt(st.Kind) {
+		return ""
+	}
+	url, err := deploy.ReadyOf(ctx, previewStore(s), st.Repo, st.Head)
+	if err != nil {
+		s.Log.Warn("start_info: couldn't read the commit's preview", "repo", st.Repo, "start", st.ID, "err", err)
+	}
+	return url
 }

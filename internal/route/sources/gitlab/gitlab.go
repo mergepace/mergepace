@@ -11,7 +11,6 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -266,8 +265,11 @@ func priority(labels []string) int {
 	return best
 }
 
-// RefState says whether the issue ref names is closed. A ref of another
-// project than the one set is not this source's.
+// RefState says whether the issue ref names is closed. GitLab has one way to
+// close an issue and doesn't say whether its work was done. It answers 404
+// both for an issue that isn't there and for a project the token can't open,
+// so the issue is missing only while the token opens the project. A ref of
+// another project than the one set is not this source's.
 func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
 	project, iid, ok := splitRef(ref)
 	if !ok || project != t.project {
@@ -276,17 +278,29 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	var is struct {
 		State string `json:"state"`
 	}
-	if _, err := t.client.JSON(ctx, integration.Request{Header: t.header(), URL: t.issuesURL() + "/" + strconv.Itoa(iid)}, nil, &is); err != nil {
-		var ie *integration.Error
-		if errors.As(err, &ie) && ie.Status == http.StatusNotFound {
-			return "", route.ErrRefMissing
+	_, err := t.client.JSON(ctx, integration.Request{Header: t.header(), URL: t.issuesURL() + "/" + strconv.Itoa(iid)}, nil, &is)
+	if taskhelp.NotFound(err) {
+		if _, err := t.Place(ctx); err != nil {
+			return "", err
 		}
+		return "", route.ErrRefMissing
+	}
+	if err != nil {
 		return "", err
 	}
 	if is.State == "closed" {
-		return "closed", nil
+		return route.RefClosedUnsaid, nil
 	}
-	return "open", nil
+	return route.RefOpen, nil
+}
+
+// Place is the project's path, when the token can open the project set.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
+	_, err := t.client.JSON(ctx, integration.Request{Header: t.header(), URL: strings.TrimSuffix(t.issuesURL(), "/issues")}, nil, nil)
+	if taskhelp.NotFound(err) {
+		return "", fmt.Errorf("GitLab can't find %s with this token. Check the path, and that the token's account can open the project", t.project)
+	}
+	return t.project, err
 }
 
 // Done closes the issue ref names. A ref it doesn't own, or one of another

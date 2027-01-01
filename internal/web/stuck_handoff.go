@@ -6,10 +6,12 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -77,7 +79,24 @@ func (s *Server) savedStops(ctx context.Context, repo string) []interrupted.Stop
 		s.Log.Warn("web: couldn't read the interrupted tasks", "repo", repo, "err", err)
 		return nil
 	}
-	return stops
+	return notTakenAgain(s, repo, stops)
+}
+
+// notTakenAgain is stops without those whose task an agent holds a claim on
+// now: they ended, though the next decision is what deletes them
+// (route.readInterrupted). Claims that can't be read leave every stop in.
+func notTakenAgain(s *Server, repo string, stops []interrupted.Stop) []interrupted.Stop {
+	if s.Router.Leases == nil || len(stops) == 0 {
+		return stops
+	}
+	active, err := s.Router.Leases.ReadActive(repo, s.Now())
+	if err != nil {
+		s.Log.Warn("web: couldn't read the claims beside the interrupted tasks", "repo", repo, "err", err)
+		return stops
+	}
+	return slices.DeleteFunc(stops, func(st interrupted.Stop) bool {
+		return slices.ContainsFunc(active, func(l lease.Lease) bool { return strings.EqualFold(l.Task, st.Task) })
+	})
 }
 
 // interruptedLine is Today's one line for all of repo's interrupted tasks

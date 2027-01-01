@@ -76,7 +76,7 @@ func issueJSON(text string) []byte {
 func TestJiraConformance(t *testing.T) {
 	t.Parallel()
 	sourcetest.Run(t, sourcetest.Fixture{
-		Bad: []string{"", "not a key", "proj-123", "PROJ", "PROJ-0", "PROJ-12 x", "https://acme.atlassian.net/browse/PROJ-1"},
+		Bad: []string{"", "not a key", "http://acme.atlassian.net/browse/PROJ-1", "PROJ", "PROJ-0", "PROJ-12 x", "https://acme.atlassian.net/browse/PROJ"},
 		New: func(t *testing.T, f *integrationtest.Fake) sourcetest.Setup {
 			return sourcetest.Setup{
 				Source:  jiraFor(t, f, "MOB\nPROJ"),
@@ -203,7 +203,7 @@ func TestJiraWithinSaysWhatToFix(t *testing.T) {
 		return c
 	}
 	src := registered(t)
-	for _, address := range []string{"MOB-1", " FIN-22 "} {
+	for _, address := range []string{"MOB-1", " FIN-22 ", "mob-1", "https://acme.atlassian.net/browse/MOB-1?focusedCommentId=3", "https://acme.atlassian.net/jira/software/projects/MOB/boards/1?selectedIssue=mob-1"} {
 		if err := src.Within(ok, address); err != nil {
 			t.Errorf("Within(%q) = %v", address, err)
 		}
@@ -215,7 +215,8 @@ func TestJiraWithinSaysWhatToFix(t *testing.T) {
 	}{
 		"another project": {ok, "HR-3", "can't reach project HR"},
 		"no projects":     {with(nil, map[string]string{"projects": ""}), "MOB-1", "can't reach project MOB"},
-		"bad key":         {ok, "mob-1", "issue's key, like PROJ-123"},
+		"bad key":         {ok, "mob", "its key, like PROJ-123"},
+		"another site":    {ok, "https://other.atlassian.net/browse/MOB-1", "isn't on acme.atlassian.net"},
 		"http site":       {with(map[string]string{"url": "http://acme.atlassian.net"}, nil), "MOB-1", "Jira site"},
 		"site path":       {with(map[string]string{"url": "https://acme.atlassian.net/jira"}, nil), "MOB-1", "nothing after the name"},
 		"no email":        {with(map[string]string{"email": ""}, nil), "MOB-1", "account email"},

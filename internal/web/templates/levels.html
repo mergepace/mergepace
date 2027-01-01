@@ -8,8 +8,10 @@
 {{with .State}}{{template "notice" .UI}}{{end}}
 {{with .Home}}{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{partial "home" "ws-home" .}}{{end}}
 {{with .People}}{{template "people" $v}}{{end}}
+{{with .Knowledge}}{{template "knowledge-box" .Box}}{{end}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}
+{{with .Knowledge}}{{template "ws-knowledge-further" .}}{{end}}
 {{with .Roles}}<section class="mp-section" id="roles" aria-labelledby="roles-title"><h2 id="roles-title">What each role may do</h2>
   {{template "rows" .}}
   <p class="hint">Taking work, pausing agents, merging and loosening a rule always need access on {{hostName}}.</p>
@@ -266,7 +268,7 @@
 <p class="hint">{{.Work}}</p>
 {{end}}{{end}}
 
-{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. Above the form, what the connection may read, by title where a document on Rules is known, each with Remove (docwiden.go docsReads). */}}
+{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. The open form takes the place of the rows. It asks for the key first and then lists what that key can see, to tick (docsLook); Save tries it and saves nothing when it can't work (docsSave), saying why beside the button. Above the form, what the connection may read, by title where a document on Rules is known, each with Remove (docwiden.go docsReads). */}}
 {{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
 <section id="documents" aria-label="Documents">
   <p class="hint">{{.What}}</p>
@@ -276,22 +278,32 @@
   {{template "rows" .Rows}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   {{with .Form}}
+  {{if not .Connected}}<h3 tabindex="-1" data-focus>Connect {{.Title}}</h3>{{end}}
   {{if or .Reads .NoReads}}<h3>What {{.Title}} may read</h3>{{template "rows" .Reads}}{{with .NoReads}}<p class="hint">{{.}}</p>{{end}}{{end}}
-  <form method="post" action="{{.Post}}" id="{{.ID}}" hx-boost="true">
+  <form method="post" action="{{.Post}}" id="{{.ID}}" hx-post="{{.Post}}" hx-target="#docs-said" hx-swap="innerHTML" hx-sync="this:drop">
     <input type="hidden" name="act" value="docs-save">
     <input type="hidden" name="integration" value="{{.Name}}">
     {{with .Account}}{{template "choices" .}}{{end}}
     {{template "integration-fields" .Fields}}
+    {{if .Fields.Late}}<div class="docs-look"><div role="status" id="docs-seen" hx-post="{{.Post}}" hx-vals='{"act":"docs-look"}' hx-trigger="load, click from:#docs-look-again, change from:#{{.ID}} delay:200ms" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"></div>
+      <button type="button" class="secondary" id="docs-look-again">Look again</button></div>{{end}}
     <fieldset class="pick"><legend>Which repositories may use it</legend>
       {{if .Repos}}<p><label><input type="checkbox" name="all" value="1"> Select all</label></p>
       {{range .Repos}}<p><label><input type="checkbox" name="repo" value="{{.Name}}"{{if .Ticked}} checked{{end}}{{if .Locked}} disabled{{end}}> {{.Name}}{{with .Line}} <span class="hint">{{.}}</span>{{end}}</label></p>{{end}}
       {{else}}<p class="hint">{{.NoRepo}}</p>{{end}}
     </fieldset>
-    <p><button type="submit" class="primary">Save</button> <a class="button" href="{{.Back}}">Cancel</a></p>
+    <div id="docs-said" data-asks></div>
+    <p><button type="submit" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button> <a class="button" href="{{.Back}}">Cancel</a></p>
   </form>
   {{with .Remove}}<p>{{template "ui-action" .}}</p>{{end}}
   {{end}}
 </section>{{end}}{{end}}
+
+{{/* What a source's form finds with its key (docsLook), and the places to tick. */}}
+{{define "docs-look"}}{{if .Bad}}{{template "notice" (uiNotice "bad" .Text nil)}}{{else}}{{.Text}}{{end}}{{with .Place}}{{template "integration-field" .}}{{end}}{{end}}
+
+{{/* Why a source's form saved nothing, over its button. */}}
+{{define "docs-said"}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "bad" . nil)}}</div>{{end}}
 
 {{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}
@@ -351,6 +363,7 @@
   <p><button type="submit" name="action" value="starter" class="secondary">Copy these rules here</button></p>
   <p class="hint">Copies the basic rules from this server in as your own, so you can edit them. They stay in force from this server either way.</p>
 </form>{{end}}
+{{if eq .In "docs2"}}{{with .Pick}}<div id="level-docpick">{{template "docpick" .}}</div>{{end}}{{end}}
 <form id="agent-rules-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
 <input type="hidden" name="v" value="{{.Version}}">
 {{with .RefsVersion}}<input type="hidden" name="rv" value="{{.}}">{{end}}
@@ -458,3 +471,29 @@
 <p class="hint">{{.Order}}</p>
 </section>{{end}}
 
+{{/* ws-knowledge is what a workspace's Knowledge page shows besides its rows (workspacepages.go; docs/design/knowledge, "The pages"): the box, then "Further down", the repositories below with what each added and a search over all of them the person may see. It works without script: both forms are plain GETs. */}}
+{{define "ws-knowledge-further"}}{{with .Further}}{{if .Total}}<section class="mp-section" id="further-down" aria-labelledby="further-down-title"><h2 id="further-down-title">Further down</h2>
+<p class="hint">What each repository added for itself. Agents there get it besides what everyone gets.</p>
+{{if gt .Total 5}}<form class="mp-panel-form" method="get" action="{{$.Page}}#further-down" role="search"><label class="mp-panel-field"><span>Find a repository</span><input type="search" name="find" value="{{.Find}}" maxlength="100" autocomplete="off"></label>
+<div class="mp-panel-actions"><button type="submit">Search</button>{{if .Find}} <a href="{{$.Page}}#further-down">Show fewer</a>{{end}}</div></form>{{end}}
+{{if .Rows}}{{template "rows" .Rows}}{{else if .Find}}<p class="hint" role="status">No repository matches "{{.Find}}".</p>{{else}}<p class="hint" role="status">No repository added anything of its own yet.</p>{{end}}
+{{if .More}}<p class="hint" role="status">{{.More}} more. Search to narrow them down.</p>{{end}}
+{{if and .SeeAll (not $.All)}}<p><a href="{{$.Page}}?all=1#further-down">See all {{.Total}} repositories</a></p>{{end}}</section>{{end}}{{end}}{{end}}
+
+{{/* several is the panel Set up several (internal/web/several): what to turn on, the repositories to tick and one button. After the press, Going holds a line for each repository: each asks for its own answer, one after the other, so a slow or refused one holds up no other line. */}}
+{{define "several"}}{{if .Going}}
+{{with .LeftOver}}<p>{{.}}</p>{{end}}
+<ul class="ui-rows" aria-live="polite">{{range .Going}}{{template "several-going" (duo $ .)}}{{end}}</ul>
+{{if .Runs}}<p class="hint">Keep this open until every line has its answer.</p>{{end}}
+{{else if .Did}}{{template "rows" .Did}}
+{{else}}<form class="mp-panel-form" id="several-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+<div class="mp-panel-ask" id="several-what" hx-get="{{.List.From}}" hx-trigger="change" hx-include="this" hx-target="#several-list" hx-swap="outerHTML" hx-sync="this:replace"><p class="mp-panel-q">{{.Ask.Label}}</p>{{template "choices" .Ask}}</div>
+{{template "several-list" .List}}</form>{{end}}{{end}}
+{{define "several-list"}}<div id="several-list"{{if .Wait}} hx-get="{{.From}}" hx-trigger="load" hx-include="#several-what" hx-target="this" hx-swap="outerHTML" hx-sync="#several-what:replace" data-load-part{{end}}>
+{{if .Wait}}<p class="hint" role="status" data-loading>Reading your repositories…<noscript> <a href="{{.Plain}}">Show them</a></noscript></p><div data-load-failed hidden>{{template "notice" (uiNotice "bad" "Couldn't read your repositories just now. Close this and open it again in a minute." nil)}}</div>
+{{else}}<input type="hidden" name="listed" value="{{.Of}}">{{template "pick-rows" .Rows}}
+<p class="hint" role="status">{{.Say}}</p>{{with .Left}}<p class="hint">{{.}}</p>{{end}}
+{{if not .None}}<div class="mp-panel-actions"><button type="submit" class="primary">Turn it on</button></div>{{end}}{{end}}</div>{{end}}
+{{define "several-going"}}{{$v := index . 0}}{{$repo := index . 1}}<li class="ui-row"><form class="ui-row-main" method="post" action="{{$v.Post}}"{{if $v.Runs}} hx-post="{{$v.Post}}" hx-trigger="load, submit" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest ul:queue all" data-load-part{{end}}>
+<input type="hidden" name="what" value="{{$v.Thing}}"><input type="hidden" name="repo" value="{{$repo}}"><span class="ui-row-title">{{$repo}}</span>
+{{if $v.Runs}}<span class="ui-row-line" data-loading>Opening its pull request…</span><span class="ui-row-line" data-load-failed hidden>Mergepace didn't answer. <button type="submit" class="secondary">Try again<span class="sr-only">: {{$repo}}</span></button></span>{{else}}<button type="submit">Turn it on<span class="sr-only"> in {{$repo}}</span></button>{{end}}</form></li>{{end}}

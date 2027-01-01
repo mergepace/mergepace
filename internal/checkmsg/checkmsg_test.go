@@ -55,7 +55,16 @@ func TestBuild(t *testing.T) {
 	}{
 		{"ready, a person merges", in(func(i *Input) { i.Allowed = true }), "Ready to merge", "completed", "success", "A person with write access merges it."},
 		{"ready, Mergepace merges", in(func(i *Input) { i.Allowed, i.MergesItself = true, true }), "Ready to merge", "completed", "success", "Nothing to do. Mergepace merges it."},
-		{"ready, changes asked", in(func(i *Input) { i.Allowed, i.MergesItself, i.Held = true, true, true }), "Ready to merge", "completed", "success", "The agent that built it pushes a fix"},
+		{"ready, changes asked", in(func(i *Input) { i.Allowed, i.MergesItself, i.Held = true, true, true }), "Waiting: a reviewer asked for changes", "completed", "success", "The agent that built it pushes a fix"},
+		{"changes asked, a reviewer must approve", in(func(i *Input) {
+			i.Outcome, i.ReviewerStarts, i.ChangesAsked = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer asked for changes", "in_progress", "", "The agent that built it pushes a fix"},
+		{"changes asked, no reviewer starts", in(func(i *Input) { i.Outcome, i.ChangesAsked = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: a reviewer asked for changes", "in_progress", "", "The agent that built it pushes a fix"},
+		{"a reviewer is reading it", in(func(i *Input) {
+			i.Outcome, i.ReviewerStarts, i.ReviewerReading = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer agent is reviewing it", "in_progress", "", "when it gives its verdict"},
+		{"a reviewer is reading it, none starts", in(func(i *Input) { i.Outcome, i.ReviewerReading = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: a reviewer agent is reviewing it", "in_progress", "", "when it gives its verdict"},
+		{"one of 2 reviewers is reading it", in(func(i *Input) { i.Outcome, i.Reviewers, i.ReviewerReading = rule(mergerule.ReviewerAgent, 2), 1, true }), "Waiting: reviewer agents, 1 of 2 approved", "in_progress", "", "when it gives its verdict"},
 		{"draft", in(func(i *Input) { i.Draft = true }), "Waiting: it's still a draft", "in_progress", "", ""},
 		{"tests running", ciWait(TestsRunning, nil), "Waiting: tests are running", "in_progress", "", ""},
 		{"suites empty", ciWait(TestsRunning, func(i *Input) { i.NotStartedApps, i.SuiteWait = "`CI`", 10*time.Minute }), "Waiting: tests haven't started", "in_progress", "", ""},
@@ -64,8 +73,8 @@ func TestBuild(t *testing.T) {
 		{"a conflict while tests run", ciWait(TestsRunning, clash), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
 		{"a conflict, suites empty", ciWait(TestsRunning, func(i *Input) { clash(i); i.NotStartedApps, i.SuiteWait = "`CI`", 10*time.Minute }), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
 		{"a conflict before the review", in(func(i *Input) { clash(i); i.Outcome, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
-		{"a conflict, ready", in(func(i *Input) { clash(i); i.Allowed, i.MergesItself = true, true }), "Ready to merge", "completed", "success", "fixes the conflict"},
-		{"a conflict, changes asked", in(func(i *Input) { clash(i); i.Allowed, i.Held = true, true }), "Ready to merge", "completed", "success", "The agent that built it pushes a fix"},
+		{"a conflict, ready", in(func(i *Input) { clash(i); i.Allowed, i.MergesItself = true, true }), "Waiting: it conflicts with main", "completed", "success", "fixes the conflict"},
+		{"a conflict, changes asked", in(func(i *Input) { clash(i); i.Allowed, i.Held = true, true }), "Waiting: a reviewer asked for changes", "completed", "success", "The agent that built it pushes a fix"},
 		{"a conflict, tests failed", ciWait(TestsFailed, clash), "Blocked: tests failed", "completed", "failure", "fixes the failure"},
 		{"a conflict, tests stopped", ciWait(TestsStopped, clash), "Blocked: tests were stopped", "completed", "failure", ""},
 		{"setup failed, no test ran", ciWait(TestsFailed, func(i *Input) { i.SetupStep = "Set up Go" }), "Blocked: tests didn't run", "completed", "failure", "runs the tests again"},
@@ -81,6 +90,10 @@ func TestBuild(t *testing.T) {
 		{"2 reviewers", in(func(i *Input) { i.Outcome, i.Reviewers, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 2), 1, true }), "Waiting: reviewer agents, 1 of 2 approved", "in_progress", "", ""},
 		{"1 person", in(func(i *Input) { i.Outcome = rule(mergerule.People, 1) }), "Needs a person: approve it", "in_progress", "", ""},
 		{"2 people", in(func(i *Input) { i.Outcome, i.Approvals = rule(mergerule.People, 2), 1 }), "Needs a person: 1 of 2 approved", "in_progress", "", ""},
+		{"alerts unread", in(func(i *Input) { i.Outcome, i.AlertsHold = rule(mergerule.People, 1), true }), "Needs a person: turn on security alerts", "in_progress", "", "An admin turns security alerts on"},
+		{"alerts unread, a reviewer starts", in(func(i *Input) {
+			i.Outcome, i.AlertsHold, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer agent must approve", "in_progress", "", "Mergepace starts a reviewer agent"},
 		{"agent checks", in(func(i *Input) { i.ChecksOnly = true }), "Waiting: the agent must report its checks", "in_progress", "", ""},
 		{"rules not met", in(func(*Input) {}), "Waiting: the rules aren't met yet", "in_progress", "", ""},
 		{"a hold without words", in(func(i *Input) { i.Brake = "Waiting: something" }), "Waiting: Mergepace holds it for now", "in_progress", "", ""},
@@ -90,7 +103,7 @@ func TestBuild(t *testing.T) {
 		{"which first unread", held(FreshUnread), "Can't tell: which one merges first", "in_progress", "", ""},
 		{"too many at once", held(FreshFull(20, 30*time.Minute)), "Waiting: too many merging here at once", "in_progress", "", ""},
 		{"another first", held(FreshFirst(12, "folder internal/web")), "Waiting: #12 merges first", "in_progress", "", ""},
-		{"main moved", held(FreshBase(false, "main", "folder internal/web", false)), "Waiting: tests must run with the latest main", "in_progress", "", "Update the branch"},
+		{"main moved", held(FreshBase(false, "main", "folder internal/web", false)), "Waiting: tests must run with the latest main", "in_progress", "", "presses Update branch"},
 		{"base moved anywhere", held(FreshBase(false, "", "", true)), "Waiting: tests must run with the latest base branch", "in_progress", "", ""},
 		{"base unread", held(FreshBase(true, "main", "", false)), "Can't tell: what changed on main", "in_progress", "", ""},
 		{"base unknown, unread", held(FreshBase(true, "", "", false)), "Can't tell: what changed on the base branch", "in_progress", "", ""},
@@ -234,10 +247,10 @@ func TestReadyWhy(t *testing.T) {
 		passed bool
 		want   string
 	}{
-		{mergerule.Outcome{Kind: mergerule.AgentMerges}, true, "Tests passed, and the rules let an agent merge it."},
-		{mergerule.Outcome{Kind: mergerule.AgentMerges}, false, "No tests are needed for these files, and the rules let an agent merge it."},
-		{mergerule.Outcome{Kind: mergerule.ReviewerAgent}, true, "A reviewer agent approved it and tests passed."},
-		{mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}, true, "2 reviewer agents approved it and tests passed."},
+		{mergerule.Outcome{Kind: mergerule.AgentMerges}, true, "Tests passed, and your rules ask for no review here."},
+		{mergerule.Outcome{Kind: mergerule.AgentMerges}, false, "No tests are needed for these files, and your rules ask for no review here."},
+		{mergerule.Outcome{Kind: mergerule.ReviewerAgent}, true, "It has the approval it needs and tests passed."},
+		{mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}, true, "It has the 2 approvals it needs and tests passed."},
 		{mergerule.Outcome{Kind: mergerule.People, People: 2}, true, "2 people approved it and tests passed."},
 	} {
 		if got := ReadyWhy(c.o, c.passed); got != c.want {
@@ -281,7 +294,7 @@ func TestPausedKeepsTheOtherHold(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	red := MainRed(`"ci" failed`, "09:00 UTC", false)
 	h := Paused(time.Time{}, now, red)
-	if h.Title() != "Needs a person: merging is paused" || h.Why != "An admin paused merging in this repository. "+red.Why {
+	if h.Title() != "Needs a person: merging is paused" || h.Why != "Someone with write access paused this repository, so nothing merges. "+red.Why {
 		t.Errorf("no end: %+v", h)
 	}
 	h = Paused(now.Add(3*time.Hour), now, Hold{})
@@ -331,7 +344,7 @@ func TestLinkLabel(t *testing.T) {
 // starts the reviewer, or what to do so that one comes.
 func TestPrinciplesSayWhoStartsTheReviewer(t *testing.T) {
 	t.Parallel()
-	for starts, want := range map[bool]string{true: "Mergepace starts a reviewer", false: "Add an agent that reviews on the Agents page"} {
+	for starts, want := range map[bool]string{true: "Mergepace starts a reviewer", false: "an admin adds an agent that reviews on the Agents page"} {
 		for _, waiting := range [][]string{{"Clean code"}, {"Clean code", "Docs in step"}} {
 			var c Check
 			ApplyPrinciples(&c, Principles{Holds: true, Text: "lines", Waiting: waiting, ReviewerStarts: starts})

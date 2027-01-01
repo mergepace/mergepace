@@ -10,8 +10,9 @@ package web
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -65,6 +66,9 @@ type recentChange struct {
 	Setting string
 	Version int64
 	Restore string
+	// Rule, with Setting and Version, says Restore puts back that one rule
+	// of the house rules, or of the documents and skills, and no other.
+	Rule string
 }
 
 // recentChanges is the section: nil when it isn't shown (no database).
@@ -103,12 +107,17 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 		out.Problem = recentUnreadable
 		return out
 	}
-	restorable := s.recentRestorable(ctx, repo, list)
-	for i, c := range list {
-		d, _ := levels.Lookup(c.Setting)
-		line := recentChange{Who: recentWho(c.By), What: d.Name, Change: recentChangeText(c), At: c.At}
+	c := recentCall(ctx, s, repo, len(list))
+	restorable := recentRestorableWith(ctx, s, c, list)
+	for i, ch := range list {
+		d, _ := levels.Lookup(ch.Setting)
+		if lines := ruleLines(ctx, s, c, d, ch); lines != nil {
+			out.List = append(out.List, lines...)
+			continue
+		}
+		line := recentChange{Who: recentWho(ch.By), What: d.Name, Change: recentChangeText(ch), At: ch.At}
 		if restorable[i] {
-			line.Setting, line.Version, line.Restore = string(c.Setting), c.Version, recentRestoreWords(c.Setting)
+			line.Setting, line.Version, line.Restore = string(ch.Setting), ch.Version, recentRestoreWords(ch.Setting)
 		}
 		out.List = append(out.List, line)
 	}
@@ -121,11 +130,11 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 // SettingChanged events rather than the settings history: waivers given
 // with Let it merge (#3741: which principle and which commit,
 // letMergeChange), security findings dismissed (#5352: the finding's
-// severity and ID, never its text), and decisions recorded and struck
-// (#1586), and the repository's own rules, documents and list, which its row
+// severity and ID, never its text), and decisions recorded, struck
+// (#1586) and moved (#1752), and the repository's own rules, documents and list, which its row
 // keeps without a history. None has Restore: a newer commit is checked again
 // by itself, a dismissed finding is gone, and the others change on their page.
-var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName}
+var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName, decisionMovedName}
 
 // rowOnlyChanges are those that come joined, after others (settingMoves).
 var rowOnlyChanges = []string{houseRulesName, documentsName, ownListName}
@@ -518,12 +527,26 @@ func (c runsAsChange) name(tier string) string {
 // Restore. Whether the person may make it is the page's to say (an admin,
 // asked fresh again on Restore).
 func (s *Server) recentRestorable(ctx context.Context, repo string, list []store.RecentChange) []bool {
-	out := make([]bool, len(list))
-	if len(list) == 0 || !s.levelsOn(ctx) {
-		return out
+	return recentRestorableWith(ctx, s, recentCall(ctx, s, repo, len(list)), list)
+}
+
+// recentCall is the repository's level as Restore reads it; nil when there
+// is nothing to restore (no changes, no settings levels, or a level that
+// can't be read).
+func recentCall(ctx context.Context, s *Server, repo string, n int) *levelCall {
+	if n == 0 || !s.levelsOn(ctx) {
+		return nil
 	}
 	c := &levelCall{db: s.levelsStore()}
 	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return nil
+	}
+	return c
+}
+
+func recentRestorableWith(ctx context.Context, s *Server, c *levelCall, list []store.RecentChange) []bool {
+	out := make([]bool, len(list))
+	if c == nil {
 		return out
 	}
 	for i, ch := range list {
@@ -538,6 +561,73 @@ func (s *Server) recentRestorable(ctx context.Context, repo string, list []store
 		out[i] = p == nil
 	}
 	return out
+}
+
+// ruleLines is a change of the house rules, or of the documents and skills,
+// as one line for each rule that moved, each with its own Undo (ruleUndoable);
+// nil for any other change, or when no rule can be named.
+func ruleLines(ctx context.Context, s *Server, c *levelCall, d levels.Def, ch store.RecentChange) []recentChange {
+	if d.Setting != levels.AgentRules && d.Setting != levels.References {
+		return nil
+	}
+	var out []recentChange
+	for _, m := range ruleMoves(ch.Before, ch.After) {
+		line := recentChange{Who: recentWho(ch.By), What: d.Name, Change: string(m.kind) + " " + m.name, At: ch.At}
+		if ruleUndoable(ctx, s, c, d, ch, m.key) {
+			line.Setting, line.Version, line.Rule, line.Restore = string(d.Setting), ch.Version, m.key, "Undo"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// ruleUndoable reports whether the one rule of key, moved by change ch, can
+// be put back now: it is as the change left it, and the level's checks
+// (checkLevelChange) would let the list without that change be saved.
+func ruleUndoable(ctx context.Context, s *Server, c *levelCall, d levels.Def, ch store.RecentChange, key string) bool {
+	if c == nil || c.own == nil {
+		return false
+	}
+	value, err := ruleUndo(ch.Before, ch.After, c.own.Level.Settings[d.Setting].Value, key)
+	if err != nil {
+		return false
+	}
+	_, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: value, Version: c.own.Version(d.Setting)})
+	return p == nil
+}
+
+// planRuleUndo is planRestore for one rule: the change that puts back the
+// rule of key as it was before the change that made version, and leaves
+// every later change of the other rules as it is. When that rule changed
+// again since it says so and changes nothing. It saves nothing.
+func planRuleUndo(ctx context.Context, s *Server, c *levelCall, d levels.Def, version int64, key string) (store.Change, *levelProblem) {
+	ldb, ok := locksStoreOf(c.db)
+	if !ok {
+		return store.Change{}, &levelProblem{code: http.StatusServiceUnavailable, detail: levelsNoDBText}
+	}
+	list, err := ldb.History(ctx, c.ref, d.Setting)
+	if err != nil {
+		s.Log.Warn("settings API: couldn't read history", "level", c.ref.Kind, "setting", d.Setting, "err", err)
+		return store.Change{}, &levelProblem{code: http.StatusServiceUnavailable, detail: levelReadFailedText}
+	}
+	i := slices.IndexFunc(list, func(h store.HistoryEntry) bool { return h.Version == version })
+	if i < 0 {
+		return store.Change{}, &levelProblem{code: http.StatusNotFound, detail: d.Name + " has no earlier version here to put back."}
+	}
+	cur := c.own.Level.Settings[d.Setting].Value
+	after := cur
+	if i > 0 {
+		after = list[i-1].ValueBefore
+	}
+	value, err := ruleUndo(list[i].ValueBefore, after, cur, key)
+	switch {
+	case errors.Is(err, agentrules.ErrChangedSince):
+		return store.Change{}, &levelProblem{code: http.StatusConflict, detail: "that rule changed again since, so it is as it is now."}
+	case err != nil:
+		return store.Change{}, &levelProblem{code: http.StatusUnprocessableEntity, detail: "that rule can't be read, so nothing was put back."}
+	}
+	return store.Change{Setting: d.Setting, Op: store.SetValue, Value: value, Version: c.own.Version(d.Setting),
+		Summary: d.Name + ": put one rule back for " + levelName(c.ref) + "."}, nil
 }
 
 // recentRestoreWords is the words of a change's Restore button.
@@ -600,56 +690,107 @@ func recentChangeText(c store.RecentChange) string {
 
 // namedChanges is a change of the house rules, or of the documents and
 // skills, by their titles: "added “No raw SQL”, removed “Old style”". ""
-// for any other setting, or when nothing it can name moved.
+// for any other setting, or when nothing it can name moved. A rule that only
+// got a new title is "renamed “Old” to “New”", one press that changes one
+// rule is one change (agentrules.Diff).
 func namedChanges(before, after any) string {
-	was, now := titled(before), titled(after)
+	moves := ruleMoves(before, after)
 	var parts []string
-	say := func(word string, of, not []titledText) {
+	for _, kind := range []agentrules.ChangeKind{agentrules.Added, agentrules.Removed, agentrules.Changed, agentrules.Renamed} {
 		var names []string
-		for _, x := range of {
-			if x.title != "" && !slices.ContainsFunc(not, func(y titledText) bool { return x.title == y.title }) {
-				names = append(names, "“"+clipUndoText(x.title)+"”")
+		for _, m := range moves {
+			if m.kind == kind {
+				names = append(names, m.name)
 			}
 		}
 		if more := len(names) - 2; more > 0 {
 			names = append(names[:2:2], strconv.Itoa(more)+" more")
 		}
 		if len(names) > 0 {
-			parts = append(parts, word+" "+strings.Join(names, ", "))
+			parts = append(parts, string(kind)+" "+strings.Join(names, ", "))
 		}
 	}
-	say("added", now, was)
-	say("removed", was, now)
-	var changed []titledText
-	for _, x := range now {
-		if i := slices.IndexFunc(was, func(y titledText) bool { return x.title == y.title }); i >= 0 && was[i].rest != x.rest {
-			changed = append(changed, x)
-		}
-	}
-	say("changed", changed, nil)
 	return strings.Join(parts, "; ")
 }
 
-// titledText is a rule or a document: its title, and the rest of it to tell
-// a change by.
-type titledText struct{ title, rest string }
+// ruleMove is one rule that moved: what it did, its name in words (its title
+// in quotes; for a rename both) and the key Undo finds it by.
+type ruleMove struct {
+	kind agentrules.ChangeKind
+	name string
+	key  string
+}
 
-func titled(v any) (out []titledText) {
-	add := func(title string, v any) {
-		b, _ := json.Marshal(v)
-		out = append(out, titledText{strings.Join(strings.Fields(title), " "), string(b)})
+// ruleMoves is what moved between two lists of house rules, or of documents
+// and skills; none for any other value.
+func ruleMoves(before, after any) []ruleMove {
+	was, okWas := ruleList[agentrules.Block](before)
+	now, okNow := ruleList[agentrules.Block](after)
+	if okWas && okNow && (before != nil || after != nil) {
+		return movesOf(agentrules.BlockShape, was, now)
 	}
-	switch list := v.(type) {
-	case []agentrules.Block:
-		for _, x := range list {
-			add(x.Title, x)
+	refWas, okWas := ruleList[agentrules.Reference](before)
+	refNow, okNow := ruleList[agentrules.Reference](after)
+	if okWas && okNow && (before != nil || after != nil) {
+		return movesOf(agentrules.ReferenceShape, refWas, refNow)
+	}
+	return nil
+}
+
+// ruleList is v as a list of T: nil is an empty one; ok is false for any
+// other type.
+func ruleList[T any](v any) ([]T, bool) {
+	if v == nil {
+		return nil, true
+	}
+	l, ok := v.([]T)
+	return l, ok
+}
+
+func movesOf[T any](sh agentrules.Shape[T], was, now []T) []ruleMove {
+	var out []ruleMove
+	for _, ch := range agentrules.Diff(sh, was, now) {
+		if ch.Title == "" && ch.OldTitle == "" {
+			continue // nothing to name it by
 		}
-	case []agentrules.Reference:
-		for _, x := range list {
-			add(cmp.Or(x.Title, x.Name), x)
+		name := "“" + clipUndoText(ch.Title) + "”"
+		if ch.Kind == agentrules.Renamed {
+			name = "“" + clipUndoText(ch.OldTitle) + "” to " + name
 		}
+		out = append(out, ruleMove{kind: ch.Kind, name: name, key: ch.Key})
 	}
 	return out
+}
+
+// ruleUndo is current with the one rule of key put back as it was before the
+// change that made after from before, every other rule left as it is. The
+// error is agentrules.ErrChangedSince when that rule isn't as the change left
+// it, and another error when a value can't be read.
+func ruleUndo(before, after, current any, key string) (any, error) {
+	if out, ok, err := undoIn(agentrules.BlockShape, before, after, current, key); ok {
+		return out, err
+	}
+	out, ok, err := undoIn(agentrules.ReferenceShape, before, after, current, key)
+	if !ok {
+		return nil, errors.New("the rules can't be read")
+	}
+	return out, err
+}
+
+func undoIn[T any](sh agentrules.Shape[T], before, after, current any, key string) (any, bool, error) {
+	was, ok1 := ruleList[T](before)
+	now, ok2 := ruleList[T](after)
+	cur, ok3 := ruleList[T](current)
+	if !ok1 || !ok2 || !ok3 || (before == nil && after == nil && current == nil) {
+		return nil, false, nil
+	}
+	for _, ch := range agentrules.Diff(sh, was, now) {
+		if ch.Key == key {
+			out, err := agentrules.Undo(sh, cur, ch)
+			return out, true, err
+		}
+	}
+	return nil, true, agentrules.ErrChangedSince
 }
 
 // recentValueText is a value in words; ok is false when it doesn't fit on

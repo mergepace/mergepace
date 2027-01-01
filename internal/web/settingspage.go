@@ -41,12 +41,25 @@ type settingsView struct {
 	Plan     *ui.Section
 	Here     *ui.Features
 	HereHint string
+	// HereLink leads from Settings, opened from a repository, to the
+	// repository's own page.
+	HereLink *ui.Action
 	Help     *ui.Features
+	// OfRepo marks the repository's own page, which is no Settings.
+	OfRepo bool
 }
 
-// settingsAt is the address of Settings with panel open: repo's, or the
-// person's with "".
+// repoPanels are the panels of a repository's own page (/r/{owner}/{name}/setup):
+// they left Settings, which holds only what is the person's.
+var repoPanels = []string{"setup", "changes", "data", "leave"}
+
+// settingsAt is the address of panel's page, open: the repository's own page
+// for its Setup, changes, data and Stop using; otherwise Settings, with repo
+// as the one it was opened from, or the person's with "".
 func settingsAt(repo, panel string) string {
+	if validRepo(repo) && slices.Contains(repoPanels, panel) {
+		return repoPath(repo) + "/setup?open=" + panel
+	}
 	if !validRepo(repo) {
 		return "/settings?open=" + panel
 	}
@@ -101,6 +114,11 @@ func (s *Server) companyOnly(r *http.Request) bool {
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	repo := s.settingsRepo(r)
+	if open := r.URL.Query().Get("open"); repo != "" && slices.Contains(repoPanels, open) && r.Method == http.MethodGet {
+		// Their old address, from before they left Settings.
+		settingsMovedTo(w, r, settingsAt(repo, open))
+		return
+	}
 	if repo != "" {
 		s.rememberRepo(w, r, repo)
 	}
@@ -111,37 +129,19 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	for _, sec := range featurelist.Sections(featurelist.Settings) {
-		sp := panelSpot{from: repo}
-		if sec.Name == featurelist.ThisRepository {
-			if repo == "" {
-				continue
-			}
-			sp = panelSpot{repo: repo, base: repoPath(repo)}
-		}
-		pv := &panelValues{s: s, r: r, ctx: ctx, sp: sp, base: s.Config} // no row here says a setting
-		out := panels.Rows(sec, pv, sp.at(sec.Features[0]))
-		rows := out.Rows[:0]
-		for i, f := range sec.Features {
-			if _, ok := sp.feature(ctx, s, f.ID); ok && settingsHas(s, r, f.ID) {
-				settingsRow(ctx, s, r, sp, f, &out.Rows[i])
-				rows = append(rows, out.Rows[i])
-			}
-		}
-		out.Rows = rows
-		switch sec.Name {
-		case featurelist.ThisRepository:
-			out.Title, v.Here = repo, &out
-		case "You":
+		out := settingsSection(ctx, s, r, panelSpot{from: repo}, sec)
+		if sec.Name == "You" {
 			v.You = &out
-		default:
+		} else {
 			v.Help = &out
 		}
 	}
 	if s.Plans.Provider != nil && !s.companyOnly(r) {
 		v.Plan = s.settingsPlanSection(w, r)
 	}
-	if repo == "" && !s.companyOnly(r) {
-		v.HereHint = "Open Settings from a repository to see what changed there, its setup and its data, or to stop using Mergepace there."
+	if repo != "" {
+		v.HereHint = "Setup, what changed, its data and Stop using Mergepace are on the page of " + repo + "."
+		v.HereLink = &ui.Action{Label: "Open " + repo, Href: repoPath(repo) + "/setup"}
 	}
 	d := s.page(r, pageData{Title: "Settings", Repo: repo, Help: settingsGuides[r.URL.Query().Get("open")], SettingsView: v})
 	if d.Help == "" {
@@ -152,6 +152,46 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		if d.Away != nil {
 			d.Away.NoLink = true
 		}
+	}
+	s.render(w, "settingspage", "layout.html", d)
+}
+
+// settingsSection is sec's rows at sp for the person on r, those there is
+// something of here only.
+func settingsSection(ctx context.Context, s *Server, r *http.Request, sp panelSpot, sec featurelist.Section) ui.Features {
+	pv := &panelValues{s: s, r: r, ctx: ctx, sp: sp, base: s.Config} // no row here says a setting
+	out := panels.Rows(sec, pv, sp.at(sec.Features[0]))
+	rows := out.Rows[:0]
+	for i, f := range sec.Features {
+		if _, ok := sp.feature(ctx, s, f.ID); ok && settingsHas(s, r, f.ID) {
+			settingsRow(ctx, s, r, sp, f, &out.Rows[i])
+			rows = append(rows, out.Rows[i])
+		}
+	}
+	out.Rows = rows
+	return out
+}
+
+// repoSetupPage is GET /r/{owner}/{name}/setup: the repository's own light
+// page, with Setup, what changed here, its data and Stop using Mergepace. The
+// frame comes from what is saved; each panel reads behind its own row.
+func (s *Server) repoSetupPage(w http.ResponseWriter, r *http.Request, repo string) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	v := &settingsView{OfRepo: true, Head: ui.PageHead{Title: "Setup for " + repo, Line: "What is left to set up here, what changed, and how to stop."}}
+	sp := panelSpot{repo: repo, base: repoPath(repo)}
+	for _, sec := range featurelist.Sections(featurelist.Repository) {
+		out := settingsSection(ctx, s, r, sp, sec)
+		out.Title, v.Here = repo, &out
+	}
+	d := s.page(r, pageData{Title: "Setup for " + repo, Repo: repo, Help: settingsGuides[r.URL.Query().Get("open")], SettingsView: v})
+	if d.Help == "" {
+		d.Help = "/docs/reference/setup-in-detail"
+	}
+	d.Pause, d.Away = s.pauseBannerFor(r, repo, false), s.awayBlockFor(r, repo)
+	if d.Away != nil {
+		d.Away.NoLink = true
 	}
 	s.render(w, "settingspage", "layout.html", d)
 }
@@ -229,8 +269,8 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 // with (settingsAgain).
 type panelBodyKey struct{}
 
-// settingsAgain answers a form posted without script with Settings, panel id
-// open: res is what the press did, and body the panel's own content where the
+// settingsAgain answers a form posted without script with Settings (or, for
+// the repository's own panels, its page), panel id open: res is what the press did, and body the panel's own content where the
 // handler drew it with more to say than the panel by itself ("" otherwise).
 func settingsAgain(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, res panels.Result, body template.HTML) {
 	ctx := context.WithValue(r.Context(), panelResultKey{}, res)
@@ -242,6 +282,10 @@ func settingsAgain(s *Server, w http.ResponseWriter, r *http.Request, repo, id s
 	page.Form, page.PostForm = nil, nil
 	page.URL, _ = url.Parse(settingsAt(repo, id))
 	page.RequestURI = page.URL.RequestURI()
+	if slices.Contains(repoPanels, id) && validRepo(repo) {
+		s.repoSetupPage(w, page, repo)
+		return
+	}
 	s.settingsPage(w, page)
 }
 
@@ -294,7 +338,7 @@ func settingsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot
 		}
 		p.Body = body
 	case "data":
-		p.About = "Its numbers and its pull requests, as one file."
+		p.About = "The Report's numbers, as one JSON file."
 		// The Report has the file once its numbers are read.
 		p.Save = &ui.Action{Label: "Download it on the Report", Href: weekrows.At(repoPath(sp.repo), 0, "download")}
 	case "leave":
@@ -452,8 +496,12 @@ func changesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot,
 	for i, c := range rc.List {
 		row := ui.Row{Title: c.What + ": " + c.Change, Times: true, LineHTML: cells(cellText(c.Who+" · "), when(c.At))}
 		if c.Restore != "" && may {
-			row.Action = &ui.Action{Label: "Undo", Aria: "Undo: " + c.What, Post: at.Post, Target: "#panel",
-				Fields: []ui.Field{{Name: panels.UndoField, Value: url.Values{"s." + c.Setting: {strconv.FormatInt(c.Version, 10)}}.Encode()}}}
+			back := url.Values{"s." + c.Setting: {strconv.FormatInt(c.Version, 10)}}
+			if c.Rule != "" {
+				back.Set("r."+c.Setting, c.Rule) // that one rule, no other
+			}
+			row.Action = &ui.Action{Label: "Undo", Aria: "Undo: " + c.What + " " + c.Change, Post: at.Post, Target: "#panel",
+				Fields: []ui.Field{{Name: panels.UndoField, Value: back.Encode()}}}
 		}
 		if i < recentChangesShown {
 			p.Rows = append(p.Rows, row)
@@ -494,7 +542,7 @@ func (s *Server) settingsPlanSection(w http.ResponseWriter, r *http.Request) *ui
 	if err != nil {
 		s.Log.Error("settings page", "section", "plan", "err", err)
 	}
-	return &ui.Section{ID: "plan", Title: "Plan", Line: "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", Body: body}
+	return &ui.Section{ID: "plan", Title: "Plan", Line: "Each workspace's plan and its merged agent pull requests this month. Only an admin of the account its code is in can change its plan.", Body: body}
 }
 
 // settingsHref is the app bar's Settings link: naming the repository the

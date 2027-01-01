@@ -30,6 +30,8 @@ const (
 	goingRed   = "Tests failing on main"
 	goingSetup = "Setup to finish"
 	goingIdle  = "No tasks yet"
+	// Setup was never checked yet (setupState.Unread).
+	goingUnread = "Checking setup"
 	// While everything, or only starting agents, is paused.
 	goingPaused   = wspages.Paused
 	goingNoStarts = wspages.StartsPaused
@@ -232,7 +234,9 @@ type orgRow struct {
 	hasData    bool
 	hasReport  bool // a 7-day report is held (merged is real)
 	setupTodo  int  // Setup steps left that need a person (optional ones don't count), for the answer card's button
-	stats      orgRepoStats
+	// setupUnread: Setup was never checked yet, so setupTodo isn't known.
+	setupUnread bool
+	stats       orgRepoStats
 }
 
 // orgGroup is a set of repositories under one heading.
@@ -665,7 +669,7 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	for i := range d.Groups {
 		d.Groups[i].Open = orgProblem(d.Groups[i].Going) < orgNoProblem || len(d.Groups[i].Limits) > 0 || len(d.Groups) == 1
 	}
-	sort.SliceStable(needs, func(i, j int) bool { return needs[i].red && !needs[j].red })
+	orgNeedsOrder(needs)
 	d.NeedsYou = needs
 	if len(needs) > orgNeedsMax {
 		d.NeedsYou, d.NeedsMore = needs[:orgNeedsMax], needs[orgNeedsMax:]
@@ -1010,4 +1014,15 @@ func applyOrgRules(o *orgData, read []orgGroup) {
 			break
 		}
 	}
+}
+
+// orgNeedsOrder puts security first, then a broken main, and keeps the
+// order of the rest.
+func orgNeedsOrder(needs []orgNeed) {
+	sort.SliceStable(needs, func(i, j int) bool {
+		if a, b := needs[i].item.First, needs[j].item.First; a != b {
+			return a
+		}
+		return needs[i].red && !needs[j].red
+	})
 }

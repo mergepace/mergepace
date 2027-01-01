@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // tierChoice is what the person chose about tiers and arguments.
@@ -157,7 +158,7 @@ func (w *workCmd) argv(tier, prompt string) (argv []string, stdin string) {
 	if a := w.adapter(); a != nil {
 		// The task comes after "--", so an option taking a list (such as
 		// --allowedTools) can't swallow it.
-		return a.Command(splitArgs(args), prompt), ""
+		return a.Command(agentpkg.ForHelp(a, w.help, splitArgs(args)), prompt), ""
 	}
 	command := w.agent
 	if args != "" {
@@ -291,9 +292,24 @@ var checkAgent = func(ctx context.Context, argv []string) (string, error) {
 // What the worker knows of its agent (sent on each wait as
 // agent_state, #1071): ready (""), not installed, or not signed in.
 const (
-	agentNotInstalled = "not_installed"
-	agentNotSignedIn  = "not_signed_in"
+	agentNotInstalled = workerstate.NotInstalled
+	agentNotSignedIn  = workerstate.NotSignedIn
 )
+
+// agentHelp is what the installed agent's own help says, for an adapter
+// whose arguments depend on its version; "" for any other, or when it can't
+// be read.
+func agentHelp(ctx context.Context, a agentpkg.Adapter) string {
+	h, ok := a.(agentpkg.Helper)
+	if !ok {
+		return ""
+	}
+	out, err := checkAgent(ctx, h.Help())
+	if err != nil {
+		return ""
+	}
+	return out
+}
 
 // agentState is whether the adapter's agent is ready here: "" when it is
 // (or for any command, which has nothing to check), agentNotInstalled, or

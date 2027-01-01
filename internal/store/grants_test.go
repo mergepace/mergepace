@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/scim"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -496,8 +498,8 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 }
 
 // CodeHostGrants says whether a code host account has an account grant at
-// a workspace, of any role, and whether the workspace gives a role to a
-// group (#1366); a grant elsewhere, or to another account, doesn't count,
+// a workspace, of any role, and what the workspace's group roles say of it
+// (#1366, #1639: with no company sign-in, nothing can be told); a grant elsewhere, or to another account, doesn't count,
 // and a removed one no longer does.
 func TestCodeHostGrants(t *testing.T) {
 	t.Parallel()
@@ -511,16 +513,16 @@ func TestCodeHostGrants(t *testing.T) {
 	if _, err := db.AddGrant(ctx, testGrant(other, 8, "5000", GrantAdmin, t0), GrantOwner); err != nil {
 		t.Fatal(err)
 	}
-	check := func(key string, uid int64, wantAccount, wantGroups bool) {
+	check := func(key string, uid int64, wantAccount bool, wantGroups GroupRole) {
 		t.Helper()
 		account, groups, err := db.CodeHostGrants(ctx, key, "github.com", uid)
 		if err != nil || account != wantAccount || groups != wantGroups {
 			t.Errorf("%s %d: account %v groups %v (%v), want %v %v", key, uid, account, groups, err, wantAccount, wantGroups)
 		}
 	}
-	check(org, 4242, true, false)
-	check(org, 5000, false, false) // a grant at another workspace
-	check(other, 5000, true, false)
+	check(org, 4242, true, NoGroupRoles)
+	check(org, 5000, false, NoGroupRoles) // a grant at another workspace
+	check(other, 5000, true, NoGroupRoles)
 	if a, _, err := db.CodeHostGrants(ctx, org, "gitlab.example", 4242); err != nil || a {
 		t.Errorf("another code host's account counted: %v %v", a, err)
 	}
@@ -529,12 +531,137 @@ func TestCodeHostGrants(t *testing.T) {
 	if _, err := db.AddGrant(ctx, group, GrantOwner); err != nil {
 		t.Fatal(err)
 	}
-	check(org, 5000, false, true)
+	check(org, 5000, false, GroupsUnknown)
 	if _, ok, err := db.RemoveGrant(ctx, levels.Org, org, GranteeAccount, "7", Who{ID: "1", Login: "owner"}, t0, GrantOwner); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	check(org, 4242, false, true)
+	check(org, 4242, false, GroupsUnknown)
 	if _, _, err := db.CodeHostGrants(ctx, org, "github.com", 0); err == nil {
 		t.Error("no account ID: no error")
 	}
+}
+
+// codeHostAndCompany is a person signed in with the code host as uid (a
+// session sess of their own), whose account also has an identity through
+// the company sign-in provider with subject: that identity's ID.
+func codeHostAndCompany(t *testing.T, db *DB, sess string, uid int64, provider, subject string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	account, err := db.SaveSignIn(ctx, session(sess, uid, fmt.Sprint("user", uid), time.Now().UTC()), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO identities (account_id, provider_config, issuer, subject, display, linked_at)
+		VALUES ($1, $2, 'https://login.example.com', $3, $3, now()) RETURNING id`, account, provider, subject).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// checkGroupRole fails unless CodeHostGrants says want of uid's groups at
+// the workspace whose code account's key is key, with no account grant.
+func checkGroupRole(t *testing.T, db *DB, key string, uid int64, want GroupRole, what string) {
+	t.Helper()
+	account, groups, err := db.CodeHostGrants(context.Background(), key, "github.com", uid)
+	if err != nil || account || groups != want {
+		t.Errorf("%s: account %v, groups %v (%v), want %v", what, account, groups, err, want)
+	}
+}
+
+// In a workspace that gives a company group a role (#1639), a person counts
+// as in it only when the group is among the groups their newest company
+// sign-in carried, kept beyond the session; a later sign-in without it, or
+// one in another tenant, says they aren't; nothing kept for them (no
+// company sign-in, no account) can't be told. A workspace with no group
+// roles says so for everyone.
+func TestCodeHostGrantsGroupRoles(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	owner := Who{ID: "7", Login: "owner"}
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{ID: "7", Login: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	key := OrgKey("github.com", "100")
+	if _, err := db.SaveCompanySignIn(ctx, companySignIn(t, companySealer(t), o.ID, "p-fab", "https://login.example.com", "t1")); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, db, key, 501, NoGroupRoles, "no group roles")
+	ana := codeHostAndCompany(t, db, "s-ana", 501, "p-fab", "ana")
+	at := time.Date(2100, 1, 1, 9, 0, 0, 0, time.UTC)
+	signIn := func(sess string, identity int64, at time.Time, tenant string, groups ...string) {
+		t.Helper()
+		if err := db.SaveSessionSignIn(ctx, sess, identity, access.SignIn{Provider: "p-fab", Org: access.Org(o.ID, o.Name), Tenant: tenant, At: at, Groups: groups}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn("s-ana", ana, at, "t1", "g-team", "g-other")
+	if _, err := db.GrantGroup(ctx, o.ID, "g-team", GrantMember, owner, at); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, db, key, 501, InRoleGroup, "in the group")
+	checkGroupRole(t, db, o.ID, 501, InRoleGroup, "asked by the workspace's ID")
+	checkGroupRole(t, db, key, 502, GroupsUnknown, "no account")
+	codeHostAndCompany(t, db, "s-bo", 503, "p-other", "bo")
+	checkGroupRole(t, db, key, 503, GroupsUnknown, "never signed in with the company")
+
+	db.DeleteSignIn(ctx, "s-ana")
+	checkGroupRole(t, db, key, 501, InRoleGroup, "after the session ended")
+	if _, err := db.SaveSignIn(ctx, session("s-ana2", 501, "user501", time.Now().UTC()), 20); err != nil {
+		t.Fatal(err)
+	}
+	signIn("s-ana2", ana, at.Add(time.Hour), "t1", "g-other")
+	checkGroupRole(t, db, key, 501, NotInRoleGroup, "a sign-in without the group")
+	signIn("s-ana2", ana, at.Add(time.Minute), "t1", "g-team")
+	checkGroupRole(t, db, key, 501, NotInRoleGroup, "an older sign-in came late")
+	signIn("s-ana2", ana, at.Add(2*time.Hour), "t2", "g-team")
+	checkGroupRole(t, db, key, 501, NotInRoleGroup, "the group of another tenant")
+	signIn("s-ana2", ana, at.Add(3*time.Hour), "t1", "g-team")
+	checkGroupRole(t, db, key, 501, InRoleGroup, "in it again")
+
+	if _, err := db.RemoveGroupGrant(ctx, o.ID, "g-team", owner, at); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, db, key, 501, NoGroupRoles, "the group's role removed")
+}
+
+// While the company keeps its people in sync, a person's groups are the
+// ones it sent, whatever a sign-in carried: in a group with a role, in
+// none, turned off, or never sent (signs in with no group) (#1639).
+func TestCodeHostGrantsSyncedGroupRoles(t *testing.T) {
+	t.Parallel()
+	s, ctx := newSyncSite(t), context.Background()
+	if err := s.db.LinkWorkspaceSource(ctx, s.ws, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{ID: "7", Login: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	key := OrgKey("github.com", "100")
+	ana := s.person("ana")
+	eng := s.group("Engineering", ana.ID)
+	if _, err := s.db.GrantGroup(ctx, s.ws, "Engineering", GrantMember, syncOwner, s.now); err != nil {
+		t.Fatal(err)
+	}
+	codeHostAndCompany(t, s.db, "s-ana", 601, "p1", "ana")
+	checkGroupRole(t, s.db, key, 601, InRoleGroup, "in the group the company sent")
+	codeHostAndCompany(t, s.db, "s-cy", 602, "p1", "cy")
+	checkGroupRole(t, s.db, key, 602, NotInRoleGroup, "never sent by the company")
+	if _, err := s.db.SaveSyncGroup(ctx, s.ws, eng, scim.Members{Remove: []string{ana.ID}}, s.now); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, s.db, key, 601, NotInRoleGroup, "taken out of the group")
+	if _, err := s.db.SaveSyncGroup(ctx, s.ws, eng, scim.Members{Add: []string{ana.ID}}, s.now); err != nil {
+		t.Fatal(err)
+	}
+	ana.Active = false
+	if _, err := s.db.SaveSyncPerson(ctx, s.ws, ana, s.now); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, s.db, key, 601, NotInRoleGroup, "turned off by the company")
+	if _, err := s.db.SaveSignIn(ctx, session("s-dee", 603, "dee", time.Now().UTC()), 20); err != nil {
+		t.Fatal(err)
+	}
+	checkGroupRole(t, s.db, key, 603, GroupsUnknown, "never signed in with the company")
 }

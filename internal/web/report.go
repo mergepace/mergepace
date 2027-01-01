@@ -174,6 +174,8 @@ type reportBody struct {
 	// State is what to draw: "start" (nothing read yet: the page asks the
 	// part to start one), "reading", "failed" or "ready".
 	State string
+	// mainUntested is reportFacts.MainUntested.
+	mainUntested bool
 	// Saved is "Updated 3 minutes ago · updating" while the git-host facts
 	// shown are saved ones (reportFactsFor); "" otherwise.
 	Saved    string
@@ -420,6 +422,7 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 		for _, h := range c.Report.HotFiles {
 			b.Hot = append(b.Hot, hotRow{Path: h.Path, AtOnce: h.MaxOverlap + 1})
 		}
+		b.mainUntested = facts != nil && facts.MainUntested
 		b.Stats, made = reportNumbers(ctx, s, repo, days, seeUsage, mayUndo, facts, oldest)
 		b.RepWindow = periodWords(c.Report.From, c.Report.To)
 	}
@@ -502,9 +505,6 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	s.rememberRepo(w, r, repo)
 	look := r.WithContext(withKeptHost(r.Context()))
 	b := reportBodyOf(s, look, repo, s.days(r, repo), false, reportKeptOldest)
-	if b.Again == "" && !b.Poll && s.Auth != nil && !s.keptAccessKnown(r, repo) {
-		b.Again = "load"
-	}
 	look = look.WithContext(context.WithValue(look.Context(), reportBodyKey{}, b))
 	rd := &reportData{Repo: repo, Days: b.Days, Head: reportHead, Body: b}
 	for _, p := range reportPeriods {
@@ -518,17 +518,24 @@ type reportBodyKey struct{}
 
 // reportBodyOf is the Report's body as r asks for it: the filter, the page of
 // events and the suggestions passed over are in its address. oldest is how old
-// kept numbers may be (reportNumbers).
+// kept numbers may be (reportNumbers). Drawn from kept state alone, with no kept
+// role for the person, it asks for itself again at once: that request reads the
+// role. The role is looked up before the body is drawn, as one that arrives
+// meanwhile may not be in it.
 func reportBodyOf(s *Server, r *http.Request, repo string, days int, start bool, oldest time.Duration) *reportBody {
 	if b, _ := r.Context().Value(reportBodyKey{}).(*reportBody); b != nil && b.Repo == repo {
 		here := *b
 		return &here
 	}
+	roleUnread := keptHost(r.Context()) && s.Auth != nil && !s.keptAccessKnown(r, repo)
 	facts, saved := s.reportFactsFor(r, repo)
 	see := s.usageShown(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, see, s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts, oldest)
 	b.Saved, b.Skip = saved, skipOf(r)
 	b.WouldHave = s.wouldHaveFor(r, repo, days)
+	if roleUnread && !b.Poll {
+		b.Again = "load"
+	}
 	b.Learned = reportLearned(s, r, repo, days)
 	if see {
 		b.TokenReport = s.tokenReportCardFor(r.Context(), repo)
@@ -584,8 +591,14 @@ func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.R
 
 // reportPanel fills the panel of a Report row: its chart, then its parts. days
 // comes from the panel's address.
+//
+// The first answer is built from saved data alone, as the page is (withKeptHost,
+// reportKeptOldest): it never waits on the code host or on new numbers. Numbers
+// older than a minute say their age and the panel asks for new ones behind it
+// (reportBodyPart).
 func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Feature, p *ui.Panel) {
-	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false, reportKeptNow)
+	r = r.WithContext(withKeptHost(r.Context()))
+	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false, reportKeptOldest)
 	b.Panel = f.ID
 	at := reportPanelAt(v.sp, f, b.Days)
 	p.Self, p.Close.Href = at.Self, at.Close
@@ -641,7 +654,9 @@ func weekFactsOf(b *reportBody, now time.Time) weekrows.Facts {
 		f.Steps, f.Unit = v.timeStack.Items, v.timeStack.Unit
 	}
 	from, to := statsPeriod(b.Days, now)
+	f.Untested = b.mainUntested && b.Rep.MainRuns == 0
 	f.Red, f.Length = v.mainRed, min(now.Sub(from), to.AddDate(0, 0, 1).Sub(from))
+	f.GreenText, f.Green = v.greenText, v.green
 	if v.RedTime != nil {
 		f.Breaks = len(v.RedTime.episodes)
 	}
@@ -761,8 +776,8 @@ type reportStatsView struct {
 	// MoreSetupAt is the setup the tokens line sends people to.
 	MoreLines   []stats.MoreLine
 	MoreSetupAt string
-	// ReadyToMerged is "Ready to merged" for the details beside "Open to
-	// merged" (MergeUsual, MergeSlow): "usual 3 h, slowest 10%: 9 h", or "".
+	// ReadyToMerged is "From start to merged" for the details beside "Open to
+	// merged" (MergeUsual, MergeSlow): "3 h usual, 1 in 10 took over 9 h", or "".
 	ReadyToMerged string
 
 	// Where the time went.
@@ -847,6 +862,8 @@ type reportStatsView struct {
 	timeStack          *ui.Stack
 	timeLine           string
 	mainRed            time.Duration
+	greenText          string  // main's share as Today shows it (the headline's)
+	green              float64 // the same share, 0 to 1
 	weekThis, weekLast int
 	hasWeek            bool
 	timeTotal          time.Duration
@@ -921,7 +938,7 @@ type reportFlaky struct {
 }
 
 // reportFlakyRow is one flaky test: how many main and pull request runs
-// it broke and the minutes of held work.
+// it broke and how long merging waited.
 type reportFlakyRow struct {
 	Name, Kind      string // Kind: "test", or "CI job (matched by job only)"
 	Main, PRs, Held string
@@ -938,8 +955,8 @@ func reportFlakyFor(f stats.FlakySummary) *reportFlaky {
 		Count: f.Total,
 		Summary: plural(f.Total, "test", "tests") + " failed and then passed on the same commit in the last 7 days: " +
 			plural(f.Main, "run", "runs") + " on main and " + plural(f.PRs, "run", "runs") + " on pull requests broke, " +
-			"and agents' new work was held for " + stats.Duration(f.Held) + ".",
-		Note: "Held work counts the time main was failing on those commits, until its tests passed again. Pull request runs hold none.",
+			"and merging waited " + stats.Duration(f.Held) + ".",
+		Note: "Merging waits while main's tests fail on those commits, until they pass again. A failed run on a pull request holds up only that pull request.",
 	}
 	for _, t := range f.Tests {
 		kind := "test"
@@ -1257,7 +1274,7 @@ func (v *reportStatsView) TimeTable() *uiTable {
 // AgentsTable is "Agents": one row per agent name.
 func (v *reportStatsView) AgentsTable() *uiTable {
 	t := &uiTable{Label: "Agents", RowHead: true,
-		Head: []string{"Agent", "Tasks taken", "Pull requests", "Merged", "Changes asked, average", "Usual time to merge", "Runs", "Did nothing", "Given back"}}
+		Head: []string{"Agent", "Tasks taken", "Pull requests", "Merged", "Changes asked, average", "Usual time to merge, rounded up", "Runs", "Did nothing", "Given back"}}
 	if v.AgentsUsage {
 		t.Head = append(t.Head, "Usage")
 	}
@@ -1278,7 +1295,7 @@ func (v *reportStatsView) AgentsTable() *uiTable {
 
 // AccountsTable is "Not through Mergepace".
 func (v *reportStatsView) AccountsTable() *uiTable {
-	t := &uiTable{Label: "Not through Mergepace", RowHead: true, Head: []string{"Account", "Pull requests", "Merged", "Usual time to merge"}}
+	t := &uiTable{Label: "Not through Mergepace", RowHead: true, Head: []string{"Account", "Pull requests", "Merged", "Usual time to merge, rounded up"}}
 	for _, a := range v.Accounts {
 		t.Rows = append(t.Rows, []template.HTML{cellText(a.Name), cellText(a.PRs), cellText(a.Merged), cellText(a.Usual)})
 	}
@@ -1287,7 +1304,7 @@ func (v *reportStatsView) AccountsTable() *uiTable {
 
 // Table is the flaky tests.
 func (f *reportFlaky) Table() *uiTable {
-	t := &uiTable{Label: "Flaky tests", RowHead: true, Head: []string{"Test", "Commits", "Runs on main", "Runs on pull requests", "Held agents"}}
+	t := &uiTable{Label: "Flaky tests", RowHead: true, Head: []string{"Test", "Commits", "Runs on main", "Runs on pull requests", "Merging held"}}
 	for _, r := range f.Rows {
 		name := cellText(r.Name)
 		if r.Kind != "test" {

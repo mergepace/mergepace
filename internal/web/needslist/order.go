@@ -14,12 +14,28 @@ import (
 // LaterTitle is the heading over what holds nothing up.
 const LaterTitle = "When you have time"
 
-// Order sorts rows as Needs you lists them: what holds up the most tasks and
-// pull requests first, then the oldest. A row with no known age comes after
-// the ones with one.
+// CanWait says row r goes under LaterTitle: it holds nothing up and isn't
+// security.
+func CanWait(r ui.Row) bool { return r.Holds == 0 && !r.First }
+
+// before puts what is always first before the rest, then what holds up the
+// most.
+func before(aFirst, bFirst bool, aHolds, bHolds int) int {
+	switch {
+	case aFirst && !bFirst:
+		return -1
+	case bFirst && !aFirst:
+		return 1
+	}
+	return cmp.Compare(bHolds, aHolds)
+}
+
+// Order sorts rows as Needs you lists them: security first, then what holds
+// up the most tasks and pull requests, then the oldest. A row with no known
+// age comes after the ones with one.
 func Order(rows []ui.Row) {
 	slices.SortStableFunc(rows, func(a, b ui.Row) int {
-		if c := cmp.Compare(b.Holds, a.Holds); c != 0 {
+		if c := before(a.First, b.First, a.Holds, b.Holds); c != 0 {
 			return c
 		}
 		switch {
@@ -55,7 +71,7 @@ func OnePerChange(rows []ui.Row) []ui.Row {
 
 // join is r with what other, about the same pull request, says and offers.
 func join(r, other ui.Row) ui.Row {
-	r.Holds = max(r.Holds, other.Holds)
+	r.Holds, r.First = max(r.Holds, other.Holds), r.First || other.First
 	if r.Since.IsZero() || !other.Since.IsZero() && other.Since.Before(r.Since) {
 		r.Since = other.Since
 	}
@@ -132,27 +148,33 @@ func (b Board) Up(refs ...string) int {
 	return n
 }
 
-// Now are the items that hold something up.
-func (g Group) Now() []Item { return g.holding(true) }
+// Now are the items that can't wait: security, and what holds something up.
+func (g Group) Now() []Item { return g.waiting(false) }
 
 // LaterTitle is the heading over Later.
 func (Group) LaterTitle() string { return LaterTitle }
 
 // Later are the ones that hold up nothing, for "When you have time".
-func (g Group) Later() []Item { return g.holding(false) }
+func (g Group) Later() []Item { return g.waiting(true) }
 
-func (g Group) holding(some bool) (out []Item) {
+func (g Group) waiting(can bool) (out []Item) {
 	for _, it := range g.Items {
-		if (it.Holds > 0) == some {
+		if CanWait(ui.Row{Holds: it.Holds, First: it.First}) == can {
 			out = append(out, it)
 		}
 	}
 	return out
 }
 
-// byHolds puts what holds up the most first; Today's order stays otherwise.
-func byHolds(items []Item) {
-	slices.SortStableFunc(items, func(a, b Item) int { return b.Holds - a.Holds })
+// byUrgency puts security first, then what holds up the most; Today's order
+// stays otherwise.
+func byUrgency(items []Item) {
+	slices.SortStableFunc(items, func(a, b Item) int { return before(a.First, b.First, a.Holds, b.Holds) })
+}
+
+// first says g has an item that is always first.
+func (g Group) first() bool {
+	return slices.ContainsFunc(g.Items, func(it Item) bool { return it.First })
 }
 
 func (g Group) holds() (n int) {

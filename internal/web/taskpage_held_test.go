@@ -73,7 +73,7 @@ func TestTaskPageSaysWhatTheReviewerAsked(t *testing.T) {
 	at := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
 	evs := []events.Event{{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7}}
 	pull := overviewPull{Number: 7, Title: "A page", Link: "https://github.com/acme/app/pull/7", Phase: stats.PhaseChangesAsked, State: "Changes asked",
-		Next: overviewNext(stats.PhaseChangesAsked, mergeAnswer{}, "")}
+		Next: overviewNext(stats.PhaseChangesAsked, mergeAnswer{}, "", false)}
 	ans := mergeAnswer{Repo: "acme/app", PR: 7, Head: "abc", changesAsked: true, changesAskedLine: "Test the <empty> list"}
 	body := heldPage(t, "/r/acme/app/pr/7", evs, pull, &ans)
 	inOrder(t, body, `id="task-action"`, "The reviewer asks", "“Test the <empty> list”", "An agent fixes it next.",

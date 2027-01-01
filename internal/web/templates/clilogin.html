@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in a worker · Mergepace</title>
+<title>Connect this computer · Mergepace</title>
 {{template "headcommon"}}
 </head>
 <body class="plain">
 {{/* Each step swaps in the next without a reload (#3106). Approving a mergepace login sends the browser to the terminal's own address, so that form isn't boosted. */}}
 <main hx-boost="true">
-  <h1>Sign in a worker</h1>
+  <h1>Connect this computer</h1>
   {{if .Problem}}{{template "notice" (.Bad .Problem)}}{{end}}
   {{if .Off}}{{if .Admin}}{{template "notice" (.Bad "This server doesn't make access keys: set MERGEPACE_TOKEN_KEY and restart it.")}}{{else}}{{template "notice" (.Bad "This server doesn't make access keys yet. Ask whoever runs it to turn them on.")}}{{end}}
   {{else if .Done}}{{template "notice" (.Notice "Approved. Go back to your terminal: it finishes signing in within a few seconds.")}}
@@ -39,8 +39,8 @@
     {{if .Both}}<input type="hidden" name="both" value="1">{{end}}
     {{if .Planner}}<input type="hidden" name="planner" value="1">{{end}}{{end}}
     <fieldset>
-      <legend>{{if .Both}}Its role{{else}}Its one role{{end}}</legend>
-      <div class="choices" role="radiogroup" aria-label="Its role">
+      <legend>What may it do?</legend>
+      <div class="choices" role="radiogroup" aria-label="What may it do?">
         <label class="choice"><input type="radio" name="role" value="builder" required{{if eq .Role "builder"}} checked{{end}}><span class="choice-title">Builder</span><span class="choice-line">Takes tasks and opens pull requests</span></label>
         <label class="choice"><input type="radio" name="role" value="reviewer"{{if eq .Role "reviewer"}} checked{{end}}><span class="choice-title">Reviewer</span><span class="choice-line">Reviews and merges pull requests, never takes tasks</span></label>
         {{if .Both}}<label class="choice"><input type="radio" name="role" value="both"{{if eq .Role "both"}} checked{{end}}><span class="choice-title">Builder and reviewer</span><span class="choice-line">One approval, one key for each</span></label>{{end}}
@@ -131,8 +131,11 @@
   <div class="ask" role="alert">
     <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} ({{.From}}, {{when .Used}}) used your code {{.Code}}. Approve?</strong></p>
     <p class="hint">It gets {{len .Choice.Roles}} key{{if gt (len .Choice.Roles) 1}}s{{end}} ({{template "andlist" .Choice.Roles}}) for {{join .Choice.Repos ", "}}. Only approve if you just ran the line there yourself.</p>
+    <p class="hint">{{or .Agent "Its agent"}} then answers one short question there, on your own account, to show that it can work.{{with .Pulls.On}} Mergepace will also open the pull requests for its finished work in {{join . ", "}}, because agents on a computer can't.{{end}}{{with .Pulls.Admin}} In {{join . ", "}} its finished work waits for a person to open the pull request, until an admin turns on <strong>Merging › An agent can't open its pull request</strong>.{{end}}</p>
     {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
-    <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="approve"><button type="submit"{{if .Next}} class="primary"{{end}}>Approve</button></form>
+    <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="approve">{{range .Pulls.On}}<input type="hidden" name="open_pulls" value="{{.}}">{{end}}
+      {{range .Pulls.Ask}}<label><input type="checkbox" name="open_pulls" value="{{.}}"> Let Mergepace open its pull requests in {{.}}. It is turned off there, so finished work would wait for a person.</label>{{end}}
+      <button type="submit"{{if .Next}} class="primary"{{end}}>Approve</button></form>
     <form class="row" method="post" action="/cli/setup/approve"><input type="hidden" name="code" value="{{.Code}}"><input type="hidden" name="back" value="{{$.Back}}"><input type="hidden" name="do" value="deny"><button type="submit">No, that wasn't me</button></form>
   </div>
   {{else if eq .State "approved"}}

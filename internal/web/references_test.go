@@ -595,6 +595,10 @@ func TestReferenceVisibilityReadByID(t *testing.T) {
 	t.Parallel()
 	var byName atomic.Int64
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer acme/") { // as GitHub hides a private repository without its token
+			http.NotFound(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/repositories/42":
 			io.WriteString(w, `{"id": 42, "full_name": "Acme/App", "private": true}`)
@@ -613,7 +617,8 @@ func TestReferenceVisibilityReadByID(t *testing.T) {
 	ids := map[string]string{"acme/app": "42", "acme/old": "43", "acme/gone": "44", "acme/down": "45"}
 	var mu sync.Mutex
 	fetched := map[string]int{}
-	s := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, Now: time.Now,
+	token := func(_ context.Context, owner, name string) (string, error) { return owner + "/" + name, nil }
+	s := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh), RepoToken: token}, Now: time.Now,
 		RepoIDs: &github.RepoIDs{Fetch: func(_ context.Context, owner, name string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -651,14 +656,40 @@ func TestReferenceVisibilityReadByID(t *testing.T) {
 	}
 }
 
-func TestReferenceDocs(t *testing.T) {
+// One document that starts with a heading, and has headings of the same
+// name, reaches the agent whole; so does a file with headings in a folder.
+// An empty document says so.
+func TestReferenceServedWhole(t *testing.T) {
 	t.Parallel()
-	if _, _, ok := referenceDocs("# Title\n\n## Part\n\ntext"); ok {
-		t.Fatal("a document with its own headings read as a folder")
+	app, db := refsApp(t, "write")
+	app.keepRepoFacts("acme/app", true, 5)
+	plan := "## Plan\n\nShip it.\n\n## Steps\n\n1. One\n\n## Steps\n\n2. Two"
+	db.repo[0].Pinned.PinnedText = plan
+	db.repo[1].Pinned.PinnedText = "## docs/a.md\n\n## Setup\n\nFirst guide.\n\n## docs/b.md\n\nSecond guide."
+	ctx := connectorCtx("octo", 1)
+	one, err := app.serveReference(ctx, "acme/app", 7, "", "b1", true)
+	if err != nil || one.Text != plan || len(one.Docs) != 0 {
+		t.Errorf("one document: %+v, err %v", one, err)
 	}
-	names, bodies, ok := referenceDocs("Read the first 50 of 60 documents in this folder.\n\n## a.md\n\nA\n## b.md\nB\n")
-	if !ok || strings.Join(names, ",") != "a.md,b.md" || strings.Join(bodies, ",") != "A,B" {
-		t.Fatalf("folder: %v %v %v", names, bodies, ok)
+	folder, err := app.serveReference(ctx, "acme/app", 8, "", "b1", true)
+	if err != nil || strings.Join(folder.Docs, ",") != "docs/a.md,docs/b.md" || strings.Contains(folder.Note, referenceEmpty) {
+		t.Errorf("a folder: %+v, err %v", folder, err)
+	}
+	if file, err := app.serveReference(ctx, "acme/app", 8, "docs/a.md", "b1", true); err != nil || file.Text != "## Setup\n\nFirst guide." {
+		t.Errorf("a file in it: %+v, err %v", file, err)
+	}
+	db.repo[0].Pinned.PinnedText = ""
+	if empty, err := app.serveReference(ctx, "acme/app", 7, "", "b1", true); err != nil || !strings.Contains(empty.Note, referenceEmpty) {
+		t.Errorf("an empty one: %+v, err %v", empty, err)
+	}
+}
+
+// A skill's files that aren't its text are named to the admin who reads it.
+func TestSkillScriptsAreNamed(t *testing.T) {
+	t.Parallel()
+	text := sources.EncodeSkill([]sources.SkillFile{{Path: "SKILL.md", Text: "Check."}, {Path: "scripts/check.sh", Text: "echo ok"}})
+	if got := skillScripts(text); strings.Join(got, ",") != "scripts/check.sh" {
+		t.Errorf("scripts %q", got)
 	}
 }
 

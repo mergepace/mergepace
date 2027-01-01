@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ const notionName = "notion"
 const (
 	// NotionScopePages is the scope option: the pages a connection may read.
 	NotionScopePages = "pages"
-	// NotionSecretToken is the internal integration token.
+	// NotionSecretToken is the key of the connection made in Notion.
 	NotionSecretToken = "token"
 )
 
@@ -156,7 +157,13 @@ func (*Notion) Spec() integration.Spec {
 		Area: integration.AreaDocSource, Docs: "docs/doc-sources/notion.md",
 		Scope: []integration.Option{{
 			Key: NotionScopePages, Label: "Pages", Kind: integration.OptionList,
-			Help: "The pages Mergepace may read, one per line, each as the page's ID with dashes, like 01234567-89ab-cdef-0123-456789abcdef (the last 32 characters of its address, with dashes added). A reference reads a page's child pages too when its address ends with +.",
+			Clean: func(line string) string {
+				if id, err := notionPageID(line); err == nil {
+					return id
+				}
+				return line // Validate says what is wrong with it
+			},
+			Help: "The pages Mergepace may read, one address per line. Add + after the address when you give a page to agents, to give its child pages too.",
 			Validate: func(v string) error {
 				for _, line := range strings.Split(v, "\n") {
 					if strings.TrimSpace(line) == "" {
@@ -171,8 +178,8 @@ func (*Notion) Spec() integration.Spec {
 		}},
 		Reaches: notionReaches,
 		Secrets: []integration.SecretSpec{{
-			Key: NotionSecretToken, Label: "Integration token",
-			Help: "In Notion, make an internal integration (notion.so/profile/integrations) with only \"Read content\" and paste its token. Then share each page with it.",
+			Key: NotionSecretToken, Label: "Key", Page: "https://www.notion.so/profile/integrations",
+			Help: "In Notion, press New connection, allow only \"Read content\" and choose the pages it may see. Then paste its key here.",
 		}},
 	}
 }
@@ -181,8 +188,22 @@ var (
 	notionIDRe    = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
 	notionUUIDRe  = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	notionTailRe  = regexp.MustCompile(`([0-9a-fA-F]{32})$`)
-	errNotionAddr = errors.New("That isn't a Notion page. Use the page's address, like https://www.notion.so/Handbook-0123456789abcdef0123456789abcdef, or its ID.")
+	errNotionAddr = errors.New("That isn't a Notion page. Use the page's address, like https://app.notion.com/p/Handbook-0123456789abcdef0123456789abcdef, or its ID.")
 )
+
+// notionHost is whether host is one of Notion's: where people open their
+// pages (notion.com, notion.so before it) or publish them (notion.site).
+func notionHost(host string) bool {
+	host = "." + strings.ToLower(host)
+	return strings.HasSuffix(host, ".notion.com") || strings.HasSuffix(host, ".notion.so") || strings.HasSuffix(host, ".notion.site")
+}
+
+// Hosts is whether only Notion can read the page at u. Notion's own web
+// pages (its help, its blog) name no page this way and are web pages.
+func (*Notion) Hosts(u *url.URL) bool {
+	_, err := notionPageID(u.String())
+	return err == nil
+}
 
 // notionPageID reads a page's ID from its address or ID and gives it in
 // Notion's dashed form, lower case.
@@ -202,11 +223,13 @@ func notionPageID(address string) (string, error) {
 		if err != nil || u.Scheme != "https" || u.User != nil {
 			return "", errNotionAddr
 		}
-		host := strings.ToLower(u.Hostname())
-		if host != "notion.so" && host != "www.notion.so" && !strings.HasSuffix(host, ".notion.so") && !strings.HasSuffix(host, ".notion.site") {
+		if !notionHost(u.Hostname()) {
 			return "", errNotionAddr
 		}
 		last := u.Path[strings.LastIndex(u.Path, "/")+1:]
+		if open := u.Query().Get("p"); notionIDRe.MatchString(open) {
+			last = open // a page open over another: the address names both
+		}
 		m := notionTailRe.FindStringSubmatch(strings.ReplaceAll(last, "-", ""))
 		if m == nil {
 			return "", errNotionAddr
@@ -218,9 +241,9 @@ func notionPageID(address string) (string, error) {
 }
 
 // notionScopeEntry checks one line of the pages list. The guard compares a
-// call's page with the saved line exactly, so a line must already be in the
-// one form a call is placed in: the dashed, lower-case ID. Any other form
-// is refused at save, saying what to write.
+// call's page with the saved line exactly, so a line is saved in the one form
+// a call is placed in, the dashed, lower-case ID (the option's Clean); any
+// other form is refused.
 func notionScopeEntry(line string) error {
 	line = strings.TrimSpace(line)
 	id, err := notionPageID(line)
@@ -326,7 +349,7 @@ func (n *Notion) begin(ctx context.Context, id string) (*notionRead, error) {
 	}
 	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
 	if tok == "" {
-		return nil, errors.New("The connection has no token. Add the integration token to the Notion connection.")
+		return nil, errors.New("The connection has no key. Paste one in the workspace's Knowledge › Documents.")
 	}
 	return &notionRead{n: n, ctx: ctx, token: tok}, nil
 }
@@ -343,10 +366,7 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 			Type   string `json:"type"`
 			PageID string `json:"page_id"`
 		} `json:"parent"`
-		Properties map[string]struct {
-			Type  string       `json:"type"`
-			Title []notionText `json:"title"`
-		} `json:"properties"`
+		Properties notionProps `json:"properties"`
 	}
 	if err := r.get("/v1/pages/"+id, "", &page); err != nil {
 		return Doc{}, err
@@ -362,13 +382,7 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 	if page.Archived {
 		return Doc{}, errors.New("That Notion page is in the trash. Restore it, or use another page.")
 	}
-	title := ""
-	for _, p := range page.Properties {
-		if p.Type == "title" {
-			title = notionPlain(p.Title)
-			break
-		}
-	}
+	title := page.Properties.title()
 	var out strings.Builder
 	if err := r.blocks(id, "", 0, &out); err != nil {
 		return Doc{}, err
@@ -382,6 +396,22 @@ func (r *notionRead) page(id, parent string) (Doc, error) {
 		version = VersionOf(text)
 	}
 	return Doc{Title: title, Text: text, Version: version}, nil
+}
+
+// notionProps are a page's properties, of which its title is one.
+type notionProps map[string]struct {
+	Type  string       `json:"type"`
+	Title []notionText `json:"title"`
+}
+
+// title is the page's title as plain text; "" when it has none.
+func (p notionProps) title() string {
+	for _, v := range p {
+		if v.Type == "title" {
+			return notionPlain(v.Title)
+		}
+	}
+	return ""
 }
 
 // children lists the IDs of the child pages of page id, at most
@@ -470,7 +500,7 @@ func (r *notionRead) get(path, cursor string, out any) error {
 		var ie *integration.Error
 		if errors.As(err, &ie) && (ie.Status == 404 || ie.Status == 403 || ie.Status == 401) {
 			if ie.Status == 401 {
-				return errors.New("Notion refused the integration token. Paste a new one on the Connections page.")
+				return errors.New("Notion refused the key. Copy it again from the connection's page in Notion, and paste it in the workspace's Knowledge › Documents.")
 			}
 			return notionNotShared
 		}
@@ -479,36 +509,34 @@ func (r *notionRead) get(path, cursor string, out any) error {
 	return nil
 }
 
-// Test reads each of the connection's pages (at most 10) and says how many
+// Test reads each of the connection's pages (at most 10) and says which
 // it could read, for the connection's own test.
 func (n *Notion) Test(ctx context.Context, conn integration.Connection) (string, error) {
 	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
 	if tok == "" {
-		return "", errors.New("The connection has no token. Add the integration token to the Notion connection.")
+		return "", errors.New("The connection has no key. Paste one in the workspace's Knowledge › Documents.")
 	}
-	var pages []string
-	for _, line := range strings.Split(conn.Scope[NotionScopePages], "\n") {
-		if id, err := notionPageID(line); err == nil {
-			pages = append(pages, id)
-		}
-	}
+	pages := notionScopePages(conn)
 	if len(pages) == 0 {
-		return "", errors.New("The connection lists no pages. Add the pages Mergepace may read, then share each with the integration.")
+		return "", errors.New("The connection lists no pages. Pick the pages Mergepace may read; Notion shows only those the connection was given access to.")
 	}
-	if len(pages) > 10 {
-		pages = pages[:10]
-	}
-	for _, id := range pages {
+	left := max(len(pages)-10, 0)
+	var names []string
+	for _, id := range pages[:len(pages)-left] {
 		r := &notionRead{n: n, ctx: ctx, token: tok, root: id}
-		var out struct{}
-		if err := r.get("/v1/pages/"+id, "", &out); err != nil {
+		var page notionPageJSON
+		if err := r.get("/v1/pages/"+id, "", &page); err != nil {
+			if errors.Is(err, notionNotShared) {
+				return "", fmt.Errorf("The page %s: %w", id, err)
+			}
 			return "", err
 		}
+		names = append(names, cmp.Or(page.Properties.title(), "Untitled"))
 	}
-	return fmt.Sprintf("Read %d of the connection's pages.", len(pages)), nil
+	return readWords("page", "pages", names, left), nil
 }
 
-var notionNotShared = errors.New("Notion can't find that page. Share it with the integration (in Notion: the page's \"...\" menu, then Connections), and check its address.")
+var notionNotShared = errors.New("Notion can't find that page. Give the connection access to it (in Notion: the page's \"...\" menu, then Connections), and check its address.")
 
 // notionBlockJSON is one block: its type and the content under that name.
 type notionBlockJSON struct {

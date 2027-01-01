@@ -20,7 +20,7 @@ import (
 )
 
 // Question is the page's one question.
-const Question = "How careful before a change joins main, and what when it goes wrong?"
+const Question = "How careful is Mergepace before it merges, and what happens when something breaks?"
 
 // Facts are what the rows say beside a feature's own value.
 type Facts struct {
@@ -219,11 +219,8 @@ func (f Facts) Show(id string, row *ui.Row) {
 			row.Line = "Mergepace only watches. No agent gets a task."
 		}
 	case "risky":
-		if f.Risky > 0 {
-			row.Line = wording.Thousands(f.Risky) + " found: sign-in, keys, database changes."
-			if f.AtLeast {
-				row.Line = "At least " + row.Line
-			}
+		if n := f.RiskyCount(); n != "" {
+			row.Line = n + ": sign-in, keys, database changes."
 		}
 	case "folders":
 		folders := Folders(f.Policy)
@@ -239,7 +236,7 @@ func (f Facts) Show(id string, row *ui.Row) {
 		}
 	case "approval":
 		if f.Policy.CarryOn() {
-			row.Line = "It stays when only main is merged in."
+			row.Line = "An approval still counts after main is merged into the pull request."
 		} else {
 			row.Line = "A new push needs a new approval."
 		}
@@ -255,9 +252,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		row.Value = "Stop merging"
 		switch f.Policy.StopAfter() {
 		case mergerule.StopUntilGreen:
-			row.Line = "Until main is green for 30 minutes."
+			row.Line = "Until main's tests have passed for 30 minutes."
 		case mergerule.StopOff:
-			row.Value, row.Line = "Keep going", "Merging goes on while main is broken."
+			row.Value, row.Line = "Keep going", "Only the fix merges while main's tests fail. Merging goes on as soon as they pass."
 		default:
 			row.Line = "Until a person resumes."
 		}
@@ -302,14 +299,12 @@ func (f Facts) Show(id string, row *ui.Row) {
 
 // Folders are the folders and files the lines of p name themselves, in the
 // order of the lines: not the risky files, which have a row of their own, nor
-// the lines of a ready-made answer.
+// the lines of a ready-made answer (a line beside them counts).
 func Folders(p mergerule.Policy) []string {
-	if _, _, ready := mergerule.ReadBack(p); ready {
-		return nil
-	}
+	_, beside, ready := mergerule.ReadBack(p)
 	var out []string
-	for _, r := range p.Rules {
-		if r.Name == mergerule.LineRisky {
+	for i, r := range p.Rules {
+		if r.Name == mergerule.LineRisky || ready && !slices.Contains(beside, i) {
 			continue
 		}
 		for _, g := range slices.Concat(r.When.Touches, r.When.OnlyIn) {

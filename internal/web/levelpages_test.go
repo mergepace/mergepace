@@ -296,7 +296,7 @@ func TestOrgSlugCaseRedirectAndLinks(t *testing.T) {
 	if got := o.app.orgPageKept(ctx, "acme/app"); got != "/w/fabrikam-inc" {
 		t.Errorf("the organization's page from its chain: %q, want /w/fabrikam-inc", got)
 	}
-	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/w/fabrikam-inc/defaults?open=docs2" {
+	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/w/fabrikam-inc/knowledge?open=docs2" {
 		t.Errorf("a reference's Rules page: %q, want its documents", got)
 	}
 	if got := budgetChangeHref("/w/fabrikam-inc", levels.Ref{Kind: levels.Org}); got != "/w/fabrikam-inc/defaults?open=budget" {

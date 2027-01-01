@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // StatsStore reads the stored stats rows. *store.DB is one; the server
@@ -83,13 +84,13 @@ const msgStatsDays = `"days" must be 3, 7, 14 or 30, for example ?days=7.`
 var partNames = []struct{ part, name string }{
 	{stats.PartAgent, "Waiting for an agent"},
 	{stats.PartFreeTask, "Waiting for a free task"},
-	{stats.PartWorking, "Agent working"},
+	{stats.PartWorking, "Writing"},
 	{stats.PartTests, "Waiting for tests"},
 	{stats.PartFixTests, "Fixing failed tests"},
 	{stats.PartFixReview, "Fixing after changes were asked"},
 	{stats.PartReviewAgent, "Waiting for the reviewer agent"},
 	{stats.PartReviewPeople, "Waiting for people to approve"},
-	{stats.PartMerge, "Approved, waiting to be merged"},
+	{stats.PartMerge, "Waiting to merge"},
 	{stats.PartHeld, "Held by the rules"},
 	{stats.PartUnknown, "Not known (Mergepace's check isn't running here)"},
 }
@@ -584,7 +585,7 @@ func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *report
 		f.MergeLimit, f.MergeCIMinutes = s.mergeLimitFacts(ctx, repo)
 	}
 	for _, rf := range s.repeatedFindings(ctx, repo, time.Time{}) {
-		f.RepeatedFindings = append(f.RepeatedFindings, stats.RepeatedFinding{Pattern: rf.Pattern, Reviews: rf.Reviews})
+		f.RepeatedFindings = append(f.RepeatedFindings, stats.RepeatedFinding{Pattern: rf.Pattern, Reviews: rf.Reviews, PRs: rf.PRs})
 	}
 	for _, a := range s.workingLaunchers(ctx, repo) {
 		switch a.Role {
@@ -919,7 +920,11 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 
 	a.suggested = stats.Suggest(in)
 	for _, sg := range a.suggested {
-		a.Suggestions = append(a.Suggestions, advice(sg, repos))
+		adv := advice(sg, repos)
+		if top, _, ok := stats.TopRepeatedFinding(f.RepeatedFindings, nil); ok && sg.ID == stats.SuggestRepeatedFindings && len(repos) == 1 {
+			adv.Link = houseRuleFrom(repos[0], knowledge.FromReviews{Files: top.Pattern, Pulls: top.PRs})
+		}
+		a.Suggestions = append(a.Suggestions, adv)
 	}
 	if len(a.Suggestions) == 0 && a.State == statsReady {
 		a.NothingToSuggest = stats.NothingToSuggest()
@@ -1262,7 +1267,7 @@ func anchorPage(anchor string) string {
 	switch anchor {
 	case stats.AnchorRequireCheck:
 		return "setup"
-	case stats.AnchorWho, stats.AnchorInstructions, stats.AnchorPace:
+	case stats.AnchorWho, stats.AnchorInstructions, stats.AnchorPace, stats.AnchorHouseRules:
 		return "rules"
 	case stats.AnchorBudget, stats.AnchorTwoTasks, stats.AnchorYours:
 		return "agents"

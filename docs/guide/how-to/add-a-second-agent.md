@@ -16,8 +16,8 @@ one.
    agent**.
 2. Or open **Connections**, then **Add an agent**, and pick your agent by its
    name: **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**,
-   **OpenCode**, **Jules** or **Another agent** (a chat app, a webhook or a
-   command of your own). When it can run in several places, **Where does it
+   **OpenCode**, **Google Antigravity** or **Another agent** (a chat app, a
+   webhook, a label or a command of your own). When it can run in several places, **Where does it
    run?** asks which, with the recommended one picked: for Claude Code, **A
    scheduled routine**. Its steps then show, with what to copy and
    where to paste. The last step, **Has it connected?**, changes by itself
@@ -39,12 +39,16 @@ in **Up next**, the pace is holding them: see
 **Today** and **Agents** show the same lower number and say why.
 
 On **Agents**, each role's line counts runs, not accounts: one agent running three
-tasks is "3 working", and it says whether "1 more would help" or it is
-"enough for now".
+tasks is "3 working". To see whether another agent would help, open **Today**:
+if tasks stay in **Up next** while every agent is working, it may.
 
 Under **Connected**, in **Connections**, each one is named by its kind
 and where it runs (for example "Webhook at ci.example.com"), with its role
-and size under it. A connection that runs as a GitHub account says "Runs as <login>". One with
+and size under it. An agent in your CI is named by the workflow file it
+runs, such as "Start event (CI workflow): mergepace-launcher-2.yml": to add
+a second one, open **Add an agent › In my CI** again, and Mergepace makes
+it a file of its own, leaving the first as it is
+([GitHub Actions](../../launchers/github-actions.md)). A connection that runs as a GitHub account says "Runs as <login>". One with
 the same kind, role, size and account as another says "Same as …": one is
 enough, so remove or change one. Two on different accounts are not
 duplicates: each account has its own usage limit, and one account can review

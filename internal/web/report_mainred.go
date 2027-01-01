@@ -108,7 +108,7 @@ func reportMainRedFor(eps []stats.RedEpisode, from, to, now time.Time) *reportMa
 		return nil
 	}
 	v := &reportMainRed{Count: plural2(sum.Episodes, "time", "times"), episodes: slices.Clone(inPeriod)}
-	v.Summary = "Main's tests failed " + plural2(sum.Episodes, "time", "times") + " in this period."
+	v.Summary = "Tests on the default branch failed " + plural2(sum.Episodes, "time", "times") + " in this period."
 	if sum.Episodes > 0 {
 		v.Summary += " " + strconv.Itoa(int(sum.FlakyShare*100+0.5)) + "% passed on a re-run (flaky)."
 	}
@@ -155,7 +155,7 @@ func plural2(n int, one, many string) string {
 
 // DaysTable is the red time of each day that had some.
 func (v *reportMainRed) DaysTable() *uiTable {
-	t := &uiTable{Label: "Main red time per day", RowHead: true, Head: []string{"Day", "Tests failing"}}
+	t := &uiTable{Label: "Time the default branch was broken, by day", RowHead: true, Head: []string{"Day", "Tests failing"}}
 	for _, d := range v.Days {
 		t.Rows = append(t.Rows, []template.HTML{cellText(d.Day.Format("Mon 2 Jan")), cellText(stats.Duration(d.Time))})
 	}

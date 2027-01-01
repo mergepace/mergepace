@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -86,7 +89,9 @@ func (f *failFast) left() time.Duration {
 }
 
 // pause waits out the backoff; false when ctx ended first. It says once
-// that it waits (when it starts to).
+// that it waits (when it starts to). A worker with a preflight waits with
+// its state instead, so the Agents page says why, and tries the agent before
+// it takes work again.
 func (f *failFast) pause(ctx context.Context, out io.Writer) bool {
 	d := f.left()
 	if d <= 0 {
@@ -130,7 +135,7 @@ func agentWhy(tail string) (last string, denied []string) {
 			continue
 		}
 		var m struct {
-			Result  string `json:"result"`
+			Result  json.RawMessage `json:"result"`
 			Denials []struct {
 				Tool string `json:"tool_name"`
 			} `json:"permission_denials"`
@@ -141,8 +146,16 @@ func agentWhy(tail string) (last string, denied []string) {
 		if json.Unmarshal([]byte(line), &m) != nil {
 			continue
 		}
-		if m.Result != "" {
-			last = m.Result
+		// The last message itself, or an object that holds it.
+		var said string
+		var in struct {
+			Response string `json:"response"`
+		}
+		if json.Unmarshal(m.Result, &said) != nil && json.Unmarshal(m.Result, &in) == nil {
+			said = in.Response
+		}
+		if said != "" {
+			last = said
 		}
 		for _, d := range m.Denials {
 			if n := plainToolName(d.Tool); n != "" && !seen[n] && len(denied) < failToolsMax {
@@ -174,14 +187,13 @@ func plainToolName(name string) string {
 // fastEndLine is what the worker prints on the machine for a fast end: how
 // the agent ended, its last message and the tools it was refused. exit is
 // the agent's exit error (nil: a normal end).
-func fastEndLine(ran time.Duration, exit error, tail string, backoff time.Duration) string {
+func fastEndLine(ran time.Duration, exit error, last string, denied []string, backoff time.Duration) string {
 	var b bytes.Buffer
 	how := "ended normally"
 	if exit != nil {
 		how = "ended with an error (" + serverText(exit.Error()) + ")"
 	}
 	fmt.Fprintf(&b, "The agent %s after %s with its task still claimed and nothing done.", how, ran.Round(time.Second))
-	last, denied := agentWhy(tail)
 	if last = strings.TrimSpace(serverText(last)); last != "" {
 		if len(last) > failTextMax {
 			last = last[:failTextMax] + "…"
@@ -230,11 +242,45 @@ func claimOf(ctx context.Context) string {
 	return ""
 }
 
+// errorsKey carries where a run's error output is kept too (runAgent).
+type errorsKey struct{}
+
+// withErrors keeps what the agent writes to its error output in to, beside
+// the terminal.
+func withErrors(ctx context.Context, to io.Writer) context.Context {
+	return context.WithValue(ctx, errorsKey{}, to)
+}
+
+// errorOutput is where the agent's error output goes.
+func errorOutput(ctx context.Context) io.Writer {
+	if to, ok := ctx.Value(errorsKey{}).(io.Writer); ok {
+		return io.MultiWriter(os.Stderr, to)
+	}
+	return os.Stderr
+}
+
+// terminalCodes are the colour and cursor codes of a terminal.
+var terminalCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+// said is the agent's last words in a run's output: its last message, or,
+// when the run failed without one, the last line of its error output.
+func (w *workCmd) said(tail, errs string, exit error) string {
+	last, _ := agentWhy(tail)
+	if last == "" {
+		last = agentpkg.LastSaid(w.adapter(), tail)
+	}
+	if last != "" || exit == nil {
+		return last
+	}
+	lines := strings.Split(strings.TrimSpace(terminalCodes.ReplaceAllString(errs, "")), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
 // fastEnded decides at the agent's end whether it ended at once with its
 // claim held: it says so on the machine, starts the backoff and sets
 // w.fastEnd, so the run gives its claim back as such. ran is how long the
-// agent ran; tail is the end of its output.
-func (w *workCmd) fastEnded(ctx context.Context, token string, ran time.Duration, exit error, tail string) bool {
+// agent ran, tail the end of its output and said its last words.
+func (w *workCmd) fastEnded(ctx context.Context, token string, ran time.Duration, exit error, tail, said string) bool {
 	lease := claimOf(ctx)
 	if w.ff == nil || lease == "" || ran >= agentFailFast || ctx.Err() != nil {
 		w.ff.worked()
@@ -246,7 +292,9 @@ func (w *workCmd) fastEnded(ctx context.Context, token string, ran time.Duration
 	}
 	d := w.ff.note()
 	w.fastEnd, w.fastLease = true, lease
-	fmt.Fprint(w.out, fastEndLine(ran, exit, tail, d))
+	_, denied := agentWhy(tail)
+	fmt.Fprint(w.out, fastEndLine(ran, exit, said, denied, d))
+	w.pre.stopped(said, d)
 	return true
 }
 

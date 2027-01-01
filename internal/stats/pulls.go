@@ -80,7 +80,8 @@ func Pulls(evs []Event, parts []PullParts, now time.Time) []Pull {
 
 // sortedUpTo is evs up to now, ordered by (At, ID): events saved at the
 // same time (At ties at the database's microseconds) keep the order they
-// were saved in. Timeline and Pulls both read events in this order.
+// were saved in. Timeline and Pulls both read events in this order, with the
+// openings another host's webhook missed (heardLate).
 func sortedUpTo(evs []Event, now time.Time) []Event {
 	list := make([]Event, 0, len(evs))
 	for _, e := range evs {
@@ -94,7 +95,7 @@ func sortedUpTo(evs []Event, now time.Time) []Event {
 		}
 		return list[i].ID < list[j].ID
 	})
-	return list
+	return heardLate(list)
 }
 
 // pullRow builds pp's row from its own events.

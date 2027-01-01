@@ -75,7 +75,7 @@ func TestSetupCountIsTheSameEverywhere(t *testing.T) {
 				}
 			}
 			c := app.setupStateFor(context.Background(), "acme/app").Count
-			_, page := get(t, browser, site+"/settings?repo=acme/app&open=setup")
+			_, page := get(t, browser, site+"/r/acme/app/setup?open=setup")
 			_, today := get(t, browser, site+"/r/acme/app/live")
 
 			say := yoursettings.Setup(true, c)
@@ -122,10 +122,10 @@ func TestSetupPlanBlockedStepIsNotToDo(t *testing.T) {
 	if !st.Done || st.Todo != 0 || st.Count.Blocked != 1 {
 		t.Fatalf("%+v, want done with one step blocked", st)
 	}
-	_, page := get(t, browser, site+"/settings?repo=acme/app&open=setup")
+	_, page := get(t, browser, site+"/r/acme/app/setup?open=setup")
 	has(t, between(page, `id="feature-setup"`, `</a>`), ">Done<", "Every needed step is done. 1 step is blocked by your plan.")
-	has(t, between(page, `id="setup-step-3"`, `</li>`), "Who may merge", "Blocked by your plan")
-	lacks(t, between(page, `id="setup-step-3"`, `</li>`), "To do")
+	has(t, between(page, `id="setup-step-7"`, `</li>`), "Who may merge", "Blocked by your plan")
+	lacks(t, between(page, `id="setup-step-7"`, `</li>`), "To do")
 }
 
 // Today names the optional steps, and the label as Setup does.

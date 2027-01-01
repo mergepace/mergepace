@@ -252,14 +252,14 @@ func TestFindWords(t *testing.T) {
 	}
 	want := []Item{
 		{MainRed, "main", at(40 * time.Minute), "Tests have been failing on main for 40 min.", "Fix main first: until its tests pass, merges wait for the fix. Agents keep working.", false, "", nil, "", "", "", false},
-		{NoMerges, "", at(7 * time.Hour), "2 tasks are ready, and nothing has merged for 7 h.", "Look at the items above; work isn't landing.", false, "", nil, "", "", "", false},
+		{NoMerges, "", at(7 * time.Hour), "2 tasks are ready, and nothing has merged for 7 h.", "Look at the other items under Needs you: nothing merges until they are done.", false, "", nil, "", "", "", false},
 		{ReviewWaiting, "PR #13", at(5 * time.Hour), "Tests passed on PR #13 5 h ago, and it still needs 2 people's approvals (1 so far).", "Start the reviewer, or check it's running.", false, "", nil, "", "", "", false},
 		{NoAgent, "", at(3 * time.Hour), "2 tasks are ready, and no agent has asked for work for 3 h.", "Check that your builders are scheduled or that Mergepace can start them.", false, "", nil, "", "", "", false},
 		{ChangesNotFixed, "PR #7", at(2*time.Hour + 10*time.Minute), "Changes were asked on PR #7 2 h 10 min ago, and nothing has been pushed since.", "Start a builder; it fixes requested changes first.", false, "", nil, "", "", "", false},
 		{ReviewWaiting, "PR #12", at(time.Hour + 20*time.Minute), "Tests passed on PR #12 1 h 20 min ago, and it still needs a reviewer agent's approval (0 so far).", "Start the reviewer, or check it's running.", false, "", nil, "", "", "", false},
 		{WaitingDone, "#44", at(50 * time.Minute), "#44 waits for #43 and #41, which are done, but it isn't ready to hand out.", "Add the task label: it was left off when the issue was written.", false, "", nil, "", "", "", false},
-		{ApprovedNotMerged, "PR #9", at(45 * time.Minute), "PR #9 could be merged 45 min ago and still isn't.", "Merge it, or tell the reviewer to merge after approving. If the agent's own tool refused the merge command, check that \"Mergepace merges\" is on (Settings) and the Forge App has Contents and Pull requests: Read and write, or merge it yourself.", false, "", nil, "", "", "", false},
-		{ClaimQuiet, "#40", at(35 * time.Minute), "#40 is held by o/builder-a, which is quiet for 35 min.", "The agent may have stopped; the task frees itself when its claim runs out, and then another agent can take it.", false, "", nil, "", "", "", false},
+		{ApprovedNotMerged, "PR #9", at(45 * time.Minute), "PR #9 could be merged 45 min ago and still isn't.", "Merge it, or tell the reviewer to merge after approving. If the agent's own tool refused the merge command, check on Merging, under “Who merges”, that Mergepace merges, and that the Forge App has Contents and Pull requests: Read and write, or merge it yourself.", false, "", nil, "", "", "", false},
+		{ClaimQuiet, "#40", at(35 * time.Minute), "#40 is held by o/builder-a, which is quiet for 35 min.", "The agent may have stopped; the task goes back on the list by itself when its time runs out, and another agent can take it.", false, "", nil, "", "", "", false},
 	}
 	got := Find(f)
 	if !reflect.DeepEqual(got, want) {
@@ -418,7 +418,7 @@ func TestFindTaskDoneElsewhere(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("items %+v, want one task_done_elsewhere", got)
 	}
-	if i := got[0]; i.Ref != "PR #2688" || i.Fix != "#2688's task #155 was done by #2682. Close it, or push again if it adds something." {
+	if i := got[0]; i.Ref != "PR #2688" || !strings.HasPrefix(i.Why, "Not needed: #2682 already did its task #155.") || !strings.HasPrefix(i.Fix, "Close #2688. If it adds something, ") {
 		t.Errorf("item %+v, want PR #2688 with the fix line", i)
 	}
 }

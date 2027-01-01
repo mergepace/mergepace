@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/match"
 )
 
 // Kinds as a setting at levels (docs/design/kinds/README.md, "What a kind
@@ -82,6 +85,7 @@ func strongerBuilders(a, b *Builders) *Builders {
 	}
 	c := *a
 	c.On = a.On || b.On
+	c.OnSince = onSince(a, b)
 	if strings.TrimSpace(a.Text) == "" {
 		c.Text = b.Text
 	}
@@ -92,6 +96,25 @@ func strongerBuilders(a, b *Builders) *Builders {
 		c.Connection = b.Connection
 	}
 	return &c
+}
+
+// onSince is when a kind set at two levels was on for builders in the
+// repository: since the first level that turned it on. Unknown (zero) when
+// a level that has it on doesn't know when, since the time can't be told.
+func onSince(a, b *Builders) time.Time {
+	var out time.Time
+	for _, x := range []*Builders{a, b} {
+		if !x.On {
+			continue
+		}
+		if x.OnSince.IsZero() {
+			return time.Time{}
+		}
+		if out.IsZero() || x.OnSince.Before(out) {
+			out = x.OnSince
+		}
+	}
+	return out
 }
 
 // clone is k with its own lists, so changing the copy never changes a
@@ -197,7 +220,8 @@ func Looser(was, now []Kind) []string {
 		if n.Every() {
 			continue // it reads every pull request: no file or label is taken away
 		}
-		if gone := missing(w.Files, n.Files, false); w.Every() {
+		gone := slices.DeleteFunc(missing(w.Files, n.Files, false), func(f string) bool { return match.AnyHolds(n.Files, f) })
+		if w.Every() {
 			out = append(out, fmt.Sprintf("Looser: the %s reviewer no longer reads every pull request, only those that change its files.", w.Name))
 		} else if len(gone) > 0 {
 			out = append(out, fmt.Sprintf("Looser: the %s reviewer no longer reads %s.", w.Name, quoted(gone)))

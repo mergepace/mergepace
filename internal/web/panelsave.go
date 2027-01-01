@@ -1088,13 +1088,23 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 	var kept []panels.Change
 	jobs := false
 	for _, key := range sortedNames(back) {
+		if strings.HasPrefix(key, "r.") {
+			continue // the rule a "s." key of the same setting puts back
+		}
 		if set, ok := strings.CutPrefix(key, "s."); ok {
 			version, err := strconv.ParseInt(back.Get(key), 10, 64)
 			d, known := levels.Lookup(levels.Setting(set))
 			if err != nil || !known || p.c == nil || !p.saves(d.Setting) {
 				return refusedPanel(http.StatusConflict, panelStale)
 			}
-			change, prob := p.s.planRestore(p.ctx, p.c, d, version)
+			var change store.Change
+			var prob *levelProblem
+			if rule := back.Get("r." + set); rule != "" {
+				// One rule of the house rules, or of the documents and skills.
+				change, prob = planRuleUndo(p.ctx, p.s, p.c, d, version, rule)
+			} else {
+				change, prob = p.s.planRestore(p.ctx, p.c, d, version)
+			}
 			if prob == nil && d.Setting == levels.Mode {
 				to, _ := p.s.valueWith(p.c, d, change.Value)
 				if why := p.modeRefused(to); why != "" {

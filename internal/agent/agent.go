@@ -25,7 +25,9 @@ type Adapter interface {
 	// Command is the command for one run: the agent's headless command,
 	// then extra (the person's own arguments, passed on as they are), then
 	// "--" and task as the last argument, so an option that takes a list
-	// can't swallow the task. It never changes extra.
+	// can't swallow the task (an agent that takes the task as an option's
+	// value has that option there instead: TaskOptioner). It never changes
+	// extra.
 	Command(extra []string, task string) []string
 	// Defaults are the headless defaults that come first in extra: the
 	// narrowest tool and sandbox options the agent offers that still let it
@@ -79,6 +81,13 @@ type Enver interface {
 	Env() map[string]string
 }
 
+// TaskOptioner is an adapter whose agent takes the task as the value of an
+// option rather than after "--".
+type TaskOptioner interface {
+	// TaskOption is that option, e.g. "-p": Command's last argument but one.
+	TaskOption() string
+}
+
 // RunEnv is a's Env when it is an Enver; nil when it isn't, or a is nil.
 func RunEnv(a Adapter) map[string]string {
 	if e, ok := a.(Enver); ok {
@@ -126,6 +135,53 @@ type Setup struct {
 	// e.g. ANTHROPIC_API_KEY. "" when the adapter doesn't say: then a
 	// person names it. Only the name, never a value.
 	KeyEnv string
+}
+
+// AnyModel is an adapter whose agent runs any provider's models and has no
+// model of its own to fall back on where nobody signed in (in CI): there
+// the person names the model, and the variable that holds the key follows
+// from the model's provider (the CI launcher docs).
+type AnyModel interface {
+	// ModelOption is the option that picks the model, e.g. "--model". It
+	// takes the model as its value, written option=model.
+	ModelOption() string
+	// ModelKeyEnv is the variable that holds the API key of model's
+	// provider, e.g. for "acme/big" ACME_API_KEY. "" when model names no
+	// provider, or one whose sign-in isn't one key: then a person names it.
+	ModelKeyEnv(model string) string
+	// ModelExample is a model as the agent names them, shown as an
+	// example of what to type.
+	ModelExample() string
+}
+
+// AnyModelOf is a as an AnyModel; false when it isn't one, or a is nil.
+func AnyModelOf(a Adapter) (AnyModel, bool) {
+	m, ok := a.(AnyModel)
+	return m, ok
+}
+
+// providerKeyEnv is the usual name of a provider's key variable: the
+// provider's name in capitals, anything but letters and digits as _, then
+// _API_KEY ("open-router" is OPEN_ROUTER_API_KEY). "" for a name that
+// isn't letters, digits, -, _ and . starting with a letter or digit.
+func providerKeyEnv(provider string) string {
+	if provider == "" || len(provider) > 60 {
+		return ""
+	}
+	var b strings.Builder
+	for i, r := range strings.ToLower(provider) {
+		switch {
+		case r >= 'a' && r <= 'z':
+			b.WriteRune(r - 'a' + 'A')
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case i > 0 && (r == '-' || r == '_' || r == '.'):
+			b.WriteByte('_')
+		default:
+			return ""
+		}
+	}
+	return b.String() + "_API_KEY"
 }
 
 // ModelTierer is an adapter that can tell a tier from the name of the
@@ -207,8 +263,24 @@ func For(name string) (Adapter, bool) { return registry.Lookup(name) }
 // Names returns the registered names, sorted.
 func Names() []string { return registry.Names() }
 
-// All returns the registered adapters in name order.
-func All() []Adapter { return registry.All() }
+// first are the adapters All starts with. A worker nobody told which agent to
+// run takes the first one it finds, so a machine keeps the agent it ran when
+// another adapter is added: a new one goes after these, whatever its name.
+var first = []string{"claude", "codex", "opencode"}
+
+// All returns the registered adapters: those of first, then the others in
+// name order.
+func All() []Adapter {
+	all := registry.All()
+	rank := func(a Adapter) int {
+		if i := slices.Index(first, a.Name()); i >= 0 {
+			return i
+		}
+		return len(first)
+	}
+	slices.SortStableFunc(all, func(a, b Adapter) int { return rank(a) - rank(b) })
+	return all
+}
 
 // withTask is argv, extra, "--", task: the shape every adapter's headless
 // command has.
@@ -268,6 +340,18 @@ type looserOpt struct {
 // always is a looserOpt.looser that always says line.
 func always(line string) func([]string) string {
 	return func([]string) string { return line }
+}
+
+// looserWithout is looserArgs, and a line for each option in needed (its name,
+// then the line) that args leave out.
+func looserWithout(args []string, known map[string]looserOpt, needed ...[2]string) []string {
+	out := looserArgs(args, known)
+	for _, n := range needed {
+		if len(optionsNamed(args, n[0])) == 0 {
+			out = append(out, n[1])
+		}
+	}
+	return out
 }
 
 // optionsNamed returns the arguments in args that are one of names, given

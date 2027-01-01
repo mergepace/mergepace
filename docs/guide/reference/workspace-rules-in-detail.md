@@ -100,7 +100,7 @@ This server's file can hold them for everyone too: `lock:` in its `.mergepace.ym
 
 ### Trusted CI statuses
 
-Trusted CI statuses (`ci.trusted_statuses`: pairs of a status name and the account that posts it, which count as passed even when that account made commits in the pull request) can be set for the whole workspace too ([settings file](settings-file.md)). The workspace's page doesn't show them yet: set them with `PUT /api/v1/workspaces/{slug}/settings/ci.trusted_statuses`, with a value such as `[{"name": "ci", "by": "octo-ci"}]` ([API](agent-tools-and-api.md)).
+Trusted CI statuses (`ci.trusted_statuses`: pairs of a status name and the account that posts it, which count as passed even when that account made commits in the pull request) can be set for the whole workspace too ([settings file](settings-file.md)). Set them on **Defaults › For engineers**, under **Test statuses you trust**, one a line, like `ci/build: build-bot`. Or use `PUT /api/v1/workspaces/{slug}/settings/ci.trusted_statuses`, with a value such as `[{"name": "ci", "by": "octo-ci"}]` ([API](agent-tools-and-api.md)).
 
 - The nearest one that sets a list wins: the repository, then the workspace, then this server. An empty list trusts no status.
 - **Fewer statuses** is the stricter way. When repositories may only be stricter, they can keep fewer of its pairs, never add one; with an empty list they can trust no status. A list set by the workspace stays as it is.
@@ -111,11 +111,11 @@ Trusted CI statuses (`ci.trusted_statuses`: pairs of a status name and the accou
 
 Under **Knowledge**, open **House rules for everyone**: the rules every agent
 working in a repository here is told, for any agent tool. It works like
-**House rules** on a repository's **Knowledge** page ([Rules for agents](../../agent-rules.md#writing-them-on-the-rules-page)):
+**House rules** on a repository's **Knowledge** page ([Rules for agents](../../agent-rules.md#write-them-on-knowledge)):
 
 - **From above** lists the rules agents get first, read only, each marked with where it comes from, such as "from this server". When no workspace or repository rules are set, it says "Only the starter rules apply here", with **Add rules here**.
 - Under **Rules set for workspace acme** the workspace's admins add a rule (a title and its text), edit one, or tick **Remove this rule**, then press **Save**. **Discard** puts the section back as saved. Taking a rule off or changing one lists what gets looser first, and saves only when you confirm.
-- Once rules are set here, the section asks **Can repositories in acme add their own rules for agents?** Pick one, then press the button under it. It lists what changes first, as for any other rule, and saves when you press **Lock it** or **Unlock it**. It needs rules set here first: with none, there is no question.
+- Once rules are set here, the section asks **Can repositories in acme add their own house rules?** Pick one, then press the button under it. It lists what changes first, as for any other rule, and saves when you press **Lock it** or **Unlock it**. It needs rules set here first: with none, there is no question.
 - The workspace holds at most 10 rules, as each repository does, 2,000 characters each and 4,000 in all; a save over a limit is refused with what to shorten.
 - When this server locked rules, the section says so ("nothing new can be added here …"), and the rules set here before the lock show as text, with only **Remove this rule**. Changing one is refused: "acme locked rules: you can remove this block, not change it."
 - Under **Documents the rules point to** the workspace's admins **Add a document** (a reference) with the same form as on a repository's page: pick where it is, paste its address and give it a title, then press **Save**. Every repository here gets it, after the server's documents and before the repository's own. A document in a repository must be in an account connected to this workspace and one you can read yourself; one in another account is refused ("other belongs to another account. Copy the document into acme."). Each document shows the version pinned and when it was last read, and a newer version waits for **Accept**, as on a repository's page ([references](../../agent-rules.md#references-documents-your-rules-point-to)). Taking one off lists what gets looser first. When this server locked references, no new document can be added here.
@@ -141,7 +141,7 @@ Everyone else sees the same values and can't save them.
 
 - If the change is the same or stricter, it saves at once and says what changed, for example "Saved: Agents take tasks: Agents take tasks and merge → Watch only", with **Undo**.
 - If anything gets looser, nothing is saved yet. The page lists every line that gets looser, starting "Looser:". The button that names the change saves it; the other one leaves it as it is.
-- **Use Mergepace's own value** removes the value set here, so the server's applies again.
+- **Use this server's value** removes the value set here, so the server's applies again.
 
 ## With several connected accounts
 
@@ -149,7 +149,7 @@ A workspace can hold code from more than one place: a GitHub organization and a 
 
 Because a change here reaches every one of those repositories:
 
-- Anything that can make rules looser (a looser value, letting repositories set more, **Use Mergepace's own value**, rules for agents, trusted reviewer accounts and the like) needs admin on every repository it applies to, on its own code host. Owning an account counts as admin on all of its repositories. Otherwise nothing is saved, and the answer names where you aren't admin: "This change can make rules looser, so it needs admin on every repository it applies to, and you aren't admin of …"
+- Anything that can make rules looser (a looser value, letting repositories set more, **Use this server's value**, rules for agents, trusted reviewer accounts and the like) needs admin on every repository it applies to, on its own code host. Owning an account counts as admin on all of its repositories. Otherwise nothing is saved, and the answer names where you aren't admin: "This change can make rules looser, so it needs admin on every repository it applies to, and you aren't admin of …"
 - Stricter changes need a role in the workspace: its maker and the owners of any connected account are its Owners, and they can make a value stricter as an Admin by role can (see below).
 
 With one connected account, its owners change anything.
@@ -175,15 +175,15 @@ repository aren't here.
 - **Size**: the fewest and the most agents working at the same time. **Agents at once** offers the sizes **Low**, **Normal** and **High** (2, 8 or 20 at most) and a stepper for **Fewest agents at once** and **Most agents at once**. Lowering Most brings Fewest down with it; Fewest can't go above Most.
 - **Agent starts a day**: how many agents Mergepace may start each day. Each repository gets this many; they don't share one pool. It has a stepper.
 - **Reviewers at once**: how many reviewers may work on a repository's pull requests at the same time, with a stepper.
-- **Budget**: an amount of tokens each day or each week, and what happens when it's reached: **Hold new starts** or **Only tell me**. Press **Save the budget**, or **Remove the budget**. Budgets add up: a repository's own budget applies as well as the workspace's. A new budget counts what agents already used this day or week, so it doesn't start from zero; changing a budget's window or what it counts does the same, and changing only its amount doesn't. If Mergepace can't read that usage just now, the budget isn't saved: try again in a minute. A budget with a rolling window or a tier shows here but is changed with the settings API ([Agent tools and API](../reference/agent-tools-and-api.md#settings)).
-- **Merges an hour** (under **How careful**), and **Longest run**, **Review rounds**, **Hours** and **Take a task back after** (under **How much**). Quiet hours are shown only for now; you can still choose what repositories below may do with them.
-- Also under **How much**: **Biggest task** (an amount of tokens, and **Also hold big tasks**), **Your AI plan limit** (a percent, and **holds all of** this workspace) and **Use what is left before the reset**. Each has a small form, **Use this server's value**, and the same **Can repositories change this?**. Anything that lets agents do more asks **Looser:** first, and every save has **Undo**.
+- **Budget**: an amount of tokens each day or each week, and what happens when it's reached: **Hold new work** or **Only tell me**. Press **Save the budget**, or **Remove the budget**. Budgets add up: a repository's own budget applies as well as the workspace's. A new budget counts what agents already used this day or week, so it doesn't start from zero; changing a budget's window or what it counts does the same, and changing only its amount doesn't. If Mergepace can't read that usage just now, the budget isn't saved: try again in a minute. A budget with a rolling window or a tier shows here but is changed with the settings API ([Agent tools and API](../reference/agent-tools-and-api.md#settings)).
+- **Merges an hour** (under **How careful**), and **Longest run**, **Review rounds**, **Hours** and **Take a task back after no news for** (under **How much**). **Hours** says when agents may start new tasks. Set it here for every repository.
+- Also under **How much**: **Biggest task** (an amount of tokens, and **Also hold big tasks**), **Your AI plan limit** (a percent, and **holds all of** this workspace) and **Use what is left before the reset**. Each has a small form, **Use this server's value**, and the same **Can repositories change it?**. Anything that lets agents do more asks **Looser:** first, and every save has **Undo**.
 
 Each limit has the same labels as a rule and changes the same way:
 
 - A lower limit, or a new budget, saves at once and says what changed, for example "Saved: Agents at once: Most 8 · fewest 1 → Most 6 · fewest 1", with **Undo**.
 - A higher limit, a bigger size, **Only tell me** and removing a budget ask "Looser:" first and save only when you confirm. So does an **Undo** that raises a limit.
-- **Can repositories change it?** and **Use Mergepace's own value** work as for
+- **Can repositories change it?** and **Use this server's value** work as for
   the rules. Every change shows in **Recent changes** (**Workspace › Download
   everything**).
 

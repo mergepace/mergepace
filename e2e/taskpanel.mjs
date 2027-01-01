@@ -92,6 +92,25 @@ for (const colorScheme of ["light", "dark"]) for (const width of [390, 1280]) {
     check(await panel.count() === 1, `${id}: its panel went away by itself: ${page.url()} ${await page.evaluate(() => (document.getElementById("panel") || { outerHTML: "no panel" }).outerHTML.slice(0, 300))}`);
     check(await inPanel(), `${id}: the keyboard left the panel`);
     await shot(name);
+    if (id !== "trackers") continue;
+    // A tracker's form: what went wrong is said over the button and the key
+    // stays typed; a key that works lists its teams and what is in one.
+    const row = page.locator("#source-acmetrack"), key = row.locator('input[name="secret:api_key"]');
+    await row.locator("summary").click();
+    await key.fill("bad-key");
+    await row.locator('input[name="option:team"]').fill("WEB");
+    await row.locator('button[value="sources_connect"]').click();
+    await row.locator("#said-acmetrack", { hasText: "refused the key" }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.closest("#said-acmetrack"));
+    check(await key.inputValue() === "bad-key", "the key typed is gone after a press that failed");
+    await shot("tracker-refused");
+    await key.fill("good-key");
+    await key.press("Tab");
+    const team = row.locator('select[name="option:team"]');
+    await team.waitFor();
+    check(await team.inputValue() === "WEB", "the team typed isn't the one picked");
+    await row.getByText("2 open tasks in Website (WEB) have the label agent-ready.").waitFor();
+    await shot("tracker-found");
   }
   // Add a task starts in its title.
   await go(repo + "/tasks");

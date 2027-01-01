@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -88,14 +90,9 @@ var openCodeOptions = map[string]looserOpt{
 // profile or --pure leaves the permissions and plugins to OpenCode's own
 // settings, which Mergepace can't read, so that counts as looser.
 func (OpenCode) Looser(args []string) []string {
-	out := looserArgs(args, openCodeOptions)
-	if len(optionsNamed(args, "--agent")) == 0 {
-		out = append(out, "no agent profile: the permissions in OpenCode's own settings apply, which Mergepace can't compare")
-	}
-	if len(optionsNamed(args, "--pure")) == 0 {
-		out = append(out, "no --pure: plugins of the account are loaded, which Mergepace can't compare")
-	}
-	return out
+	return looserWithout(args, openCodeOptions,
+		[2]string{"--agent", "no agent profile: the permissions in OpenCode's own settings apply, which Mergepace can't compare"},
+		[2]string{"--pure", "no --pure: plugins of the account are loaded, which Mergepace can't compare"})
 }
 
 // SetByTier is nil: there are no tier presets to clash with.
@@ -105,9 +102,38 @@ func (OpenCode) SetByTier([]string) []string { return nil }
 // light or a strong one, so every tier keeps the person's default model.
 func (OpenCode) Tier(string) []string { return nil }
 
+// ModelOption is --model: OpenCode names models provider/model.
+func (OpenCode) ModelOption() string { return "--model" }
+
+// ModelExample is a model of OpenRouter's, whose key the docs use.
+func (OpenCode) ModelExample() string { return "openrouter/anthropic/claude-sonnet-4.5" }
+
+// openCodeKeys are the providers whose key variable isn't the usual
+// name, and ("") those whose sign-in isn't one key.
+var openCodeKeys = map[string]string{
+	"google":         "GOOGLE_GENERATIVE_AI_API_KEY",
+	"google-vertex":  "",
+	"amazon-bedrock": "",
+}
+
+// ModelKeyEnv is the key variable of the provider model starts with
+// (provider/model): the usual name, or OpenCode's own for the few that
+// differ. "" without a provider.
+func (OpenCode) ModelKeyEnv(model string) string {
+	provider, rest, ok := strings.Cut(strings.TrimSpace(model), "/")
+	if !ok || rest == "" {
+		return ""
+	}
+	provider = strings.ToLower(provider)
+	if k, known := openCodeKeys[provider]; known {
+		return k
+	}
+	return providerKeyEnv(provider)
+}
+
 // Setup: OpenCode's own package and sign-in. KeyEnv is the key of
-// OpenCode's own model service; another provider's key is named by the
-// person in CI.
+// OpenCode's own model service; in CI the key follows from the model's
+// provider (ModelKeyEnv).
 func (OpenCode) Setup() Setup {
 	return Setup{Check: []string{"opencode", "--version"}, Install: "npm install -g opencode-ai", SignIn: "opencode auth login",
 		SignedIn: []string{"opencode", "auth", "list"}, SignedInSays: openCodeSignedIn, KeyEnv: "OPENCODE_API_KEY"}
@@ -132,3 +158,29 @@ func openCodeSignedIn(out string) bool {
 
 // Collector reads the events `opencode run --format json` prints.
 func (OpenCode) Collector() usage.Collector { return usage.NewOpenCodeCollector() }
+
+// Said reads the text of OpenCode's messages and why a run failed.
+func (OpenCode) Said(line []byte) string {
+	var e struct {
+		Type string `json:"type"`
+		Part struct {
+			Text string `json:"text"`
+		} `json:"part"`
+		Error struct {
+			Name string `json:"name"`
+			Data struct {
+				Message string `json:"message"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(line, &e) != nil {
+		return ""
+	}
+	switch e.Type {
+	case "text":
+		return e.Part.Text
+	case "error":
+		return cmp.Or(e.Error.Data.Message, e.Error.Name)
+	}
+	return ""
+}

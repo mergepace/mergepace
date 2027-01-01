@@ -34,7 +34,7 @@ always on (1 CPU, 512 MiB, about $43) and the smallest Cloud SQL database
 Check Google's price list; it changes.
 
 **What you need:**
-- a GitHub account that owns the `mergepace` GitHub organization;
+- a GitHub organization you own (called `<your org>` below);
 - a Google Cloud project with billing turned on;
 - a domain whose DNS you can change;
 - a terminal with `git` and the GitHub CLI (`gh`), and
@@ -61,7 +61,7 @@ which is harmless.
 
 ## 3. Create the GitHub App
 
-Open **github.com/organizations/mergepace/settings/apps/new** and fill in:
+Open **github.com/organizations/`<your org>`/settings/apps/new** and fill in:
 
 | Field | Value |
 | --- | --- |
@@ -77,12 +77,13 @@ Open **github.com/organizations/mergepace/settings/apps/new** and fill in:
 **Repository permissions** (use exactly these, the same as
 [github-app.md](github-app.md) section 1; everything else stays "No
 access"):
-- Actions, Contents, Issues, Metadata and Pull requests: **Read-only**.
+- Contents and Pull requests: **Read and write**. Mergepace needs both to
+  merge. With read-only, nothing merges.
+- Actions, Issues and Metadata: **Read-only**.
 - Dependabot alerts and Code scanning alerts: **Read-only**. Without them
   the merge rules can't read alerts, treat them as open, and ask a person
   to approve every pull request.
-- Checks: **Read and write**. This posts the "Mergepace merge rules" check,
-  the only thing Mergepace writes on its own.
+- Checks: **Read and write**. This posts the "Mergepace merge rules" check.
 - Commit statuses: **Read-only** (optional: lets Mergepace see the results
   of CI that reports commit statuses, such as Jenkins or Buildkite, and
   re-checks as soon as one changes; without it, only checks and GitHub
@@ -416,7 +417,7 @@ until a later commit passes.
 ## 6. Install the app and sign in
 
 1. In the app's settings on GitHub, click **Install App**, choose the
-   `mergepace` GitHub organization, and pick the repositories. Only repositories
+   `<your org>` GitHub organization, and pick the repositories. Only repositories
    in that GitHub organization can be added.
 2. Open `https://<your domain>`. It sends you to GitHub to sign in;
    approve, and you're back on Mergepace.
@@ -597,8 +598,8 @@ live_page:
   repositories: [acme/app]
 ```
 
-- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
-- **What it never shows:** account and agent names, settings, usage, costs and keys. A task that isn't an issue in that repository shows as "A task".
+- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The JSON also has `week`: the last 7 days' first and last day, changes merged, the share of time tests passed on main and how often they broke, the share merged the first time, runs wasted out of all runs, and whether some events were lost. They are the same numbers as Today and the Report show, bad ones too, and `week` is left out until enough pull requests have finished. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
+- **What it never shows:** account and agent names, settings, usage, costs and keys (runs wasted is the one count of usage shown). A task that isn't an issue in that repository shows as "A task".
 - **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private or removed answers "not found" at once, the same as one that isn't listed. When the code host can't be asked, the page stays for up to an hour after the repository was last confirmed public. With no newer read at all, it goes after a day.
 - **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
 - Search engines are asked not to list it.
@@ -1559,6 +1560,28 @@ never treats an unknown as "nothing waits" or "all clear".
   change that one in your own **Settings** (**How you sign in**, **Delete your
 account**). Only a person signed in on the
   page can press either: never an access key, the API or an agent.
+- **Turn an agent off or on (`/admin/server`).** **This server**, under
+  **Look up**, lists the agents **Add an agent** names, each **On** or
+  **Off** for every workspace. Use it when a service closes or breaks: no
+  code change and no restart. Press **Turn off** beside the agent, pick why,
+  and press it again. Within two minutes:
+  - the agent isn't offered under **Add an agent** any more, and adding it
+    through the API or for your CI is refused with the reason;
+  - Mergepace starts nothing on its connections, and a worker that runs it
+    gets no work. Each one's line on the **Agents** page says so. Work that
+    already started finishes, and other agents take the free tasks.
+
+  Nothing is removed. Press **Turn on** and the connections and workers
+  start again by themselves. Where Mergepace can't tell which agent runs,
+  it goes on while the agent is off: one that signs in to Mergepace by
+  itself (Codex, Cursor or Antigravity where a person works with it, or
+  Copilot once a task is assigned to it), a CI workflow or webhook set up
+  before, and a worker run with `--once`, with `--poll` or with a
+  `mergepace` program from before December 31, 2026. "Another agent" has no
+  switch. Each press writes a line in the log. Only a person signed in on
+  the page can press. The switches are in the database, so every server copy
+  follows them. If they can't be read when a server starts, it starts no
+  agent that has a switch until they can.
 - **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
   workspace's page, and on its case, shows its safe fix, or "None, a person
   there decides". Where the repository chose "Fix what's safe" the button

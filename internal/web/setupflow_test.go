@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,8 +19,8 @@ import (
 )
 
 // flowStepTitles are Setup's 9 steps, in order (#3356).
-var flowStepTitles = []string{"Connect a repository", "Turn tasks on", "Who may merge", "Who works here", "Connect your agents",
-	"Write a first task", "Usage reports", "A second reviewer account", "What Mergepace does"}
+var flowStepTitles = []string{"Connect a repository", "Turn tasks on", "Who works here", "Connect your agents",
+	"Write a first task", "What Mergepace does", "Who may merge", "Usage reports", "A second reviewer account"}
 
 func flowOf(rows []setupcheck.Row, fill bool) setupData {
 	d := setupRows("https://github.com", "acme/app", "", rows, setupCan{Edit: true}, nil)
@@ -62,20 +63,20 @@ func TestSetupFlowStates(t *testing.T) {
 		{"installed not read yet", nil, 0, false},
 		{"label unknown", &setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Unknown}, 1, false},
 		{"label done", &setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Done}, 1, true},
-		{"required unknown", &setupcheck.Row{Key: setupcheck.KeyRequired, State: setupcheck.Unknown}, 2, false},
-		{"required done", &setupcheck.Row{Key: setupcheck.KeyRequired, State: setupcheck.Done}, 2, true},
-		{"agent connected", &setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Done}, 4, true},
-		{"agent problem", &setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Problem}, 4, false},
-		{"usage optional", &setupcheck.Row{Key: setupcheck.KeyUsageReport, State: setupcheck.Optional}, 6, false},
-		{"usage done", &setupcheck.Row{Key: setupcheck.KeyUsageReport, State: setupcheck.Done}, 6, true},
-		{"reviewers problem", &setupcheck.Row{Key: setupcheck.KeyReviewers, State: setupcheck.Problem}, 7, false},
-		{"reviewers unknown", &setupcheck.Row{Key: setupcheck.KeyReviewers, State: setupcheck.Unknown}, 7, false},
-		{"reviewers not needed", nil, 7, true},
-		{"takes tasks done", &setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done}, 8, true},
-		{"takes tasks problem", &setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Problem}, 8, false},
-		{"takes tasks not read", nil, 8, false},
-		{"no check for who works here", nil, 3, false},
-		{"no check for a first task", nil, 5, false},
+		{"required unknown", &setupcheck.Row{Key: setupcheck.KeyRequired, State: setupcheck.Unknown}, 6, false},
+		{"required done", &setupcheck.Row{Key: setupcheck.KeyRequired, State: setupcheck.Done}, 6, true},
+		{"agent connected", &setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Done}, 3, true},
+		{"agent problem", &setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Problem}, 3, false},
+		{"usage optional", &setupcheck.Row{Key: setupcheck.KeyUsageReport, State: setupcheck.Optional}, 7, false},
+		{"usage done", &setupcheck.Row{Key: setupcheck.KeyUsageReport, State: setupcheck.Done}, 7, true},
+		{"reviewers problem", &setupcheck.Row{Key: setupcheck.KeyReviewers, State: setupcheck.Problem}, 8, false},
+		{"reviewers unknown", &setupcheck.Row{Key: setupcheck.KeyReviewers, State: setupcheck.Unknown}, 8, false},
+		{"reviewers not needed", nil, 8, true},
+		{"takes tasks done", &setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done}, 5, true},
+		{"takes tasks problem", &setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Problem}, 5, false},
+		{"takes tasks not read", nil, 5, false},
+		{"no check for who works here", nil, 2, false},
+		{"no check for a first task", nil, 4, false},
 	}
 	for _, c := range cases {
 		var rows []setupcheck.Row
@@ -114,12 +115,12 @@ func TestSetupFlowFilledButton(t *testing.T) {
 		if primaries(st) > 0 {
 			at = i
 		}
-		if st.Optional != (i == 6 || i == 7) {
+		if st.Optional != (i == 7 || i == 8) {
 			t.Errorf("step %d optional = %v", i+1, st.Optional)
 		}
 	}
 	if total != 1 || at != 2 {
-		t.Fatalf("%d filled buttons, on step %d; want one, on step 3 (who may merge)", total, at+1)
+		t.Fatalf("%d filled buttons, on step %d; want one, on step 3 (who works here)", total, at+1)
 	}
 	// Everything required done: optional steps still hold none.
 	rows = append(rows,
@@ -128,11 +129,11 @@ func TestSetupFlowFilledButton(t *testing.T) {
 		setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done})
 	d = flowOf(rows, true)
 	for i, st := range d.Flow {
-		if i != 3 && i != 5 {
+		if i != 2 && i != 4 {
 			continue
 		}
 		if primaries(st) != 1 {
-			// 4 and 6 have no check here: the first run isn't known, so they are to do.
+			// 3 and 5 have no check here: the first run isn't known, so they are to do.
 			t.Errorf("step %d: %d filled buttons", i+1, primaries(st))
 		}
 		break
@@ -161,11 +162,11 @@ func TestSetupFlowPage(t *testing.T) {
 	}}
 	body := setupBody(t, f, "admin")
 	parts := []string{`id="setup-flow"`}
-	for i, title := range flowStepTitles {
-		if i == 0 || i >= 7 {
-			continue // done, or not needed here: it left the list
-		}
-		parts = append(parts, `id="setup-step-`+string(rune('1'+i))+`"`, title)
+	// Step 1 is done, and step 6 ("What Mergepace does") isn't shown; the
+	// rest are in order, who may merge after the steps about agents.
+	for _, at := range []struct{ n, title string }{{"2", "Turn tasks on"}, {"3", "Who works here"}, {"4", "Connect your agents"},
+		{"5", "Write a first task"}, {"7", "Who may merge"}, {"8", "Usage reports"}} {
+		parts = append(parts, `id="setup-step-`+at.n+`"`, at.title)
 	}
 	// The tests; that only the starter rules apply is an optional line.
 	parts = append(parts, "Other checks · 1 to look at", "Run your tests on pull requests", starterRow)
@@ -179,7 +180,7 @@ func TestSetupFlowPage(t *testing.T) {
 		t.Error("the done step didn't leave the list for what is done")
 	}
 	two := between(body, `id="setup-step-2"`, `id="setup-step-3"`)
-	if !strings.Contains(two, ">Still reading<") || strings.Contains(two, "✓ Done") {
+	if !strings.Contains(two, ">Checking…<") || strings.Contains(two, "✓ Done") {
 		t.Errorf("an unread check is shown as done:\n%s", two)
 	}
 	// No step is waiting on a button here (the label's card has none for
@@ -229,7 +230,7 @@ func TestSetupFlowAddsNoCodeHostReads(t *testing.T) {
 		app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 		app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: rows}
 		browser, _ := signIn(t, site, "good")
-		if code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
+		if code, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
 			t.Fatalf("%d\n%s", code, body)
 		}
 		mu.Lock()
@@ -317,8 +318,8 @@ func TestSetupFlowNoTestsIsAStep(t *testing.T) {
 		return d
 	}
 	d := mk(tests(setupcheck.Problem, "no_tests"), files(setupcheck.FileMissing))
-	st := d.Flow[3]
-	if len(d.Flow) != 10 || st.N != 4 || st.Title != "Run your tests on pull requests" || st.Done || st.Optional || st.Row == nil || st.Row.Title != "" {
+	st := d.Flow[0]
+	if len(d.Flow) != 10 || st.N != 1 || st.Title != "Run your tests on pull requests" || st.Done || st.Optional || st.Row == nil || st.Row.Title != "" {
 		t.Fatalf("%d steps, the 4th is %+v; want the tests, to do", len(d.Flow), st)
 	}
 	if len(st.Row.Links) == 0 || st.Row.Links[0].Text != starterButton || primaries(st) != 1 {
@@ -361,5 +362,108 @@ func TestSetupActivity(t *testing.T) {
 	s.RepoClaimed = func(context.Context, string) (bool, error) { return false, errors.New("down") }
 	if w, tm := s.setupActivity(context.Background(), "acme/app"); w || tm {
 		t.Errorf("unreadable: worked %v, team %v; want neither", w, tm)
+	}
+}
+
+// #1794: "Who may merge" is the last needed step, and is offered as the
+// next thing only after a first merge; before, with no tests, it says what
+// would happen.
+func TestSetupFlowRequireIsLastAndOfferedAfterAMerge(t *testing.T) {
+	t.Parallel()
+	rows := append(requiredDone()[:0:0], setupcheck.Row{Key: setupcheck.KeyInstalled, State: setupcheck.Done},
+		setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Done}, setupcheck.Row{Key: setupcheck.KeyAgent, State: setupcheck.Done},
+		setupcheck.Row{Key: keyAgentsTakeTasks, State: setupcheck.Done},
+		setupcheck.Row{Key: setupcheck.KeyRequired, State: setupcheck.Problem, Title: "Require"})
+	mk := func(merged bool) setupData {
+		d := setupRows("https://github.com", "acme/app", "", rows, setupCan{Edit: true}, nil)
+		d.Repo, d.Worked, d.Team, d.Merged = "acme/app", true, true, merged
+		d.setFlow(nil, true)
+		return d
+	}
+	d := mk(false)
+	var last setupStep
+	for _, st := range d.Flow {
+		if !st.Optional {
+			last = st
+		}
+	}
+	if last.ID != setupcheck.StepMerge {
+		t.Fatalf("the last needed step is %q, want who may merge", last.Title)
+	}
+	for _, st := range d.Flow {
+		if primaries(st) != 0 {
+			t.Errorf("step %q holds the filled button before a first merge", st.Title)
+		}
+	}
+	if primaries(mk(true).Flow[len(d.Flow)-3]) != 1 {
+		t.Error("after a merge, the require step is not the next thing offered")
+	}
+	// With no tests run, the step says what would happen.
+	tests := setupcheck.Row{Key: setupcheck.KeyTests, State: setupcheck.Problem, Problem: "no_tests", Title: "Run your tests"}
+	files := setupcheck.Row{Key: setupcheck.KeyRepoFiles, State: setupcheck.Optional, Files: &setupcheck.RepoFilesFound{Kinds: []setupcheck.RepoFile{{Kind: "ci_tests", Status: setupcheck.FileMissing}}}}
+	nd := setupRows("https://github.com", "acme/app", "", append(slices.Clone(rows), tests, files), setupCan{Edit: true}, nil)
+	nd.Repo = "acme/app"
+	nd.setFlow(nil, true)
+	if nd.Flow[0].ID != setupcheck.StepTests || nd.Flow[0].Optional || nd.Flow[0].Done {
+		t.Errorf("first step is %+v, want the tests, needed", nd.Flow[0])
+	}
+	for _, st := range nd.Flow {
+		if st.ID == setupcheck.StepMerge && st.Warn != "No tests run here yet, so GitHub would refuse every merge, yours too." {
+			t.Errorf("the require step says %q", st.Warn)
+		}
+	}
+}
+
+// #1794: on the path without tasks the steps about tasks and agents are
+// optional, not counted and under the needed ones; tasks on brings them back.
+func TestSetupFlowPathWithoutTasks(t *testing.T) {
+	t.Parallel()
+	rows := []setupcheck.Row{{Key: setupcheck.KeyInstalled, State: setupcheck.Done}}
+	mk := func(landing bool, rows ...setupcheck.Row) setupData {
+		d := setupRows("https://github.com", "acme/app", "", rows, setupCan{Edit: true}, nil)
+		d.Repo, d.Landing = "acme/app", landing
+		d.setFlow(nil, false)
+		return d
+	}
+	with, without := mk(false, rows...), mk(true, rows...)
+	if without.Count.Need >= with.Count.Need {
+		t.Fatalf("needed steps: %d without tasks, %d with", without.Count.Need, with.Count.Need)
+	}
+	seenOptional := false
+	for _, st := range without.Flow {
+		switch st.ID {
+		case setupcheck.StepTasks, setupcheck.StepWho, setupcheck.StepAgent, setupcheck.StepFirstTask:
+			if !st.Optional {
+				t.Errorf("step %q is needed on the path without tasks", st.Title)
+			}
+		}
+		if st.Optional {
+			seenOptional = true
+		} else if seenOptional {
+			t.Errorf("needed step %q stands under an optional one", st.Title)
+		}
+	}
+	on := mk(true, append(slices.Clone(rows), setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Done})...)
+	if on.Count.Need != with.Count.Need {
+		t.Errorf("tasks on: %d needed, want %d", on.Count.Need, with.Count.Need)
+	}
+}
+
+// #1794: a step still being checked keeps the filled button for itself, so no
+// later button is filled and then jumps.
+func TestSetupFlowNothingFilledWhileAStepIsChecked(t *testing.T) {
+	t.Parallel()
+	rows := []setupcheck.Row{
+		{Key: setupcheck.KeyInstalled, State: setupcheck.Done},
+		{Key: setupcheck.KeyTaskLabel, State: setupcheck.Unknown},
+		{Key: setupcheck.KeyAgent, State: setupcheck.Problem, Title: "Connect"},
+	}
+	for _, st := range flowOf(rows, true).Flow {
+		if primaries(st) != 0 {
+			t.Errorf("step %q is filled while an earlier step is being checked", st.Title)
+		}
+	}
+	if got := (setupStep{Unread: true}).StatePill().Text; got != "Checking…" {
+		t.Errorf("pill says %q", got)
 	}
 }

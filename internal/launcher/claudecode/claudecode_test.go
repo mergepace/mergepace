@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 const (
@@ -90,6 +91,16 @@ func TestKindBasics(t *testing.T) {
 	}
 	var r launcher.Registry
 	r.Register(k) // the name is a valid kind name
+}
+
+// #1736: the kind's agent runs one provider's models, so its connections of
+// one login share that provider's account for credits; the name has the
+// fixed form a usage report's provider has.
+func TestKindRunsOneProvider(t *testing.T) {
+	t.Parallel()
+	if p := launcher.ProviderOf(&Kind{}); !usage.ValidProvider(p) {
+		t.Fatalf("provider %q", p)
+	}
 }
 
 // #1537: the Agents page leads a run's line with "Claude Code, cloud", as
@@ -441,8 +452,11 @@ func TestTagline(t *testing.T) {
 func TestSteps(t *testing.T) {
 	t.Parallel()
 	st := (&Kind{}).Spec().Steps
-	if len(st) != 4 {
-		t.Fatalf("%d steps, want 4: %+v", len(st), st)
+	if len(st) != 5 {
+		t.Fatalf("%d steps, want 5: %+v", len(st), st)
+	}
+	if st[2].Title != "Pick its repository" || !strings.Contains(st[2].Text, "Without it, its runs can't open the code") {
+		t.Errorf("step 3 is the repository alone, and says why: %+v", st[2])
 	}
 	if st[0].Status != integration.StatusConnector || st[0].Copy != integration.CopyConnectorAddress {
 		t.Errorf("step 1 shows the connector and copies its address: %+v", st[0])
@@ -450,8 +464,8 @@ func TestSteps(t *testing.T) {
 	if st[1].Copy != integration.CopyPrompt || st[1].CopyLabel != "Copy the prompt" || st[1].Open == nil || !strings.HasPrefix(st[1].Open.URL, "https://claude.ai/") {
 		t.Errorf("step 2 copies the prompt and opens claude.ai: %+v", st[1])
 	}
-	if strings.Join(st[2].Fills, ",") != "url,token" || st[2].Title != "Paste its Fire URL and token" {
-		t.Errorf("step 3 fills the Fire URL and the token: %+v", st[2])
+	if strings.Join(st[3].Fills, ",") != "url,token" || st[3].Title != "Paste its Fire URL and token" {
+		t.Errorf("step 4 fills the Fire URL and the token: %+v", st[3])
 	}
 	want := integration.TestTexts{
 		Testing:    "Testing…",
@@ -459,7 +473,20 @@ func TestSteps(t *testing.T) {
 		Failed:     "Test failed: Claude Code refused the Fire URL or token",
 		NoCallBack: "No call-back after 5 min: check the prompt and the connector",
 	}
-	if st[3].Title != "Save and test" || st[3].Test == nil || *st[3].Test != want {
-		t.Errorf("step 4: %+v, test %+v, want Save and test with %+v", st[3], st[3].Test, want)
+	if st[4].Title != "Save and test" || st[4].Test == nil || *st[4].Test != want {
+		t.Errorf("step 5: %+v, test %+v, want Save and test with %+v", st[4], st[4].Test, want)
+	}
+}
+
+// A run that couldn't open the code is told apart in this kind's own words:
+// where on claude.ai the routine gets its repository.
+func TestNoCodeFix(t *testing.T) {
+	t.Parallel()
+	got := launcher.ReasonFor(&Kind{}, launcher.NoCodeReason)
+	if !strings.HasPrefix(got, "Its runs call Mergepace but can't open the repository's code. Fix: on claude.ai") || !strings.Contains(got, "Save changes") {
+		t.Errorf("reason %q", got)
+	}
+	if got := launcher.ReasonFor(&Kind{}, launcher.BrokenReason); got != launcher.BrokenReason {
+		t.Errorf("another reason became %q", got)
 	}
 }

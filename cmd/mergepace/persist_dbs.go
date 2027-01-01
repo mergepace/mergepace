@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/savework"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 	operatorpage "github.com/mergepace/mergepace/internal/web/operator"
@@ -1054,6 +1055,19 @@ var (
 // assertion fails and Change is never offered.
 var _ web.LauncherChanger = launcherDB{}
 
+// launcherDB counts what each kind of reviewer found for Agents › Reviewers
+// (#1237): without it the web.KindsFoundReader type assertion fails and the
+// rows never say it. Without a database it answers nothing, not an error.
+var _ web.KindsFoundReader = launcherDB{}
+
+func (l launcherDB) KindsFound(ctx context.Context, repo string, since time.Time) (map[string]stats.KindFound, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, nil
+	}
+	return db.KindsFound(ctx, repo, since)
+}
+
 func (l launcherDB) db() (*store.DB, error) {
 	if db := l.conn.Load(); db != nil {
 		return db, nil
@@ -1351,16 +1365,16 @@ func (d appEventsDB) DropAppEvents(ctx context.Context, appID int64) error {
 // launcherDB counts the runs that received each reference (#1230): without
 // it the Knowledge panel never shows "how often" a must-read was sent.
 var _ interface {
-	ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error)
+	ReferenceUses(ctx context.Context, repos []string, since time.Time) (map[string]store.ReferenceUse, error)
 } = launcherDB{}
 
-// ReferenceReceiptCounts is how many runs of repo received each reference
+// ReferenceUses is how many runs of each of repos received each reference
 // since the time, from the saved receipts. nil when the database isn't
-// connected, so the panel leaves the count out.
-func (l launcherDB) ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error) {
+// connected, so the page leaves the counts out.
+func (l launcherDB) ReferenceUses(ctx context.Context, repos []string, since time.Time) (map[string]store.ReferenceUse, error) {
 	db, err := l.db()
 	if err != nil {
 		return nil, nil
 	}
-	return db.ReferenceReceiptCounts(ctx, repo, since)
+	return db.ReferenceUses(ctx, repos, since)
 }

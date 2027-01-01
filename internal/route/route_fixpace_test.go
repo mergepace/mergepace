@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 	ctx := WithHolder(context.Background(), "token:A")
 
 	r.NoteFixersReady("acme/app", []string{"feat/fix-branch"})
-	res, err := r.Next(ctx, "acme/app", "builder-1")
+	res, err := r.Next(ctx, "acme/app", "builder-1-s-11112222")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +32,7 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 
 	// No fix waits any more: the same call gets the task.
 	r.NoteFixersReady("acme/app", nil)
-	res, err = r.Next(ctx, "acme/app", "builder-1")
+	res, err = r.Next(ctx, "acme/app", "builder-1-s-11112222")
 	if err != nil || res.Status != Assigned {
 		t.Fatalf("new work with no fix waiting: %+v %v, want assigned", res, err)
 	}
@@ -70,7 +71,7 @@ func TestFixClaimTakesTheKeptPlace(t *testing.T) {
 	}
 
 	// The target is full now: neither new work nor another claim gets in.
-	res, err = r.Next(ctx, "acme/app", "builder-2")
+	res, err = r.Next(ctx, "acme/app", "builder-2-s-33334444")
 	if err != nil || res.Status != Wait || res.Why != PaceReached || res.EmptyWhy() != CauseMostAgents {
 		t.Fatalf("new work after the fix took the place: %+v %v, want a wait (pace_reached)", res, err)
 	}
@@ -95,5 +96,50 @@ func TestKeptPlaceEndsWithTheFixsClaim(t *testing.T) {
 	r.NoteFixersReady("acme/app", []string{"#70", "#71"})
 	if got := r.fixSlots("acme/app", []lease.Lease{{Task: "#70"}}); got != 1 {
 		t.Errorf("a second fix still waits: %d places kept, want 1", got)
+	}
+}
+
+// A person's own agent isn't held for a fix: the place is kept from what
+// Mergepace starts itself. The fix still gets in when its run asks, and no
+// second one does.
+func TestOwnAgentTakesThePlaceKeptForAFix(t *testing.T) {
+	t.Parallel()
+	f := baseFake()
+	f.open = nil
+	f.issues = []github.Issue{{Number: 1, Title: "a", Body: "Paths: a/**"}}
+	r := newRouter(t, f)
+	r.Config.Pace.MinAgents = 1
+	r.Config.Pace.MaxAgents = 1
+	ctx := WithHolder(context.Background(), "token:A")
+
+	r.NoteFixersReady("acme/app", []string{"feat/fix-branch", "feat/fix-two"})
+	res, err := r.Next(ctx, "acme/app", "octo/person")
+	if err != nil || res.Status != Assigned {
+		t.Fatalf("a person's own agent: %+v %v, want the free task", res, err)
+	}
+	res, err = r.Claim(ctx, "acme/app", "octo/other-1", "feat/other-branch", []string{"c/y.go"})
+	if err != nil || res.Status == Assigned {
+		t.Fatalf("other work beyond the target: %+v %v, want refused", res, err)
+	}
+	res, err = r.Claim(ctx, "acme/app", "octo/fixer-1-s-55556666", "feat/fix-branch", []string{"b/x.go"})
+	if err != nil || res.Status != Assigned {
+		t.Fatalf("the fix whose place was taken: %+v %v, want assigned", res, err)
+	}
+	res, err = r.Claim(ctx, "acme/app", "octo/fixer-2-s-77778888", "feat/fix-two", []string{"d/z.go"})
+	if err != nil || res.Status == Assigned {
+		t.Fatalf("a second fix: %+v %v, want refused", res, err)
+	}
+}
+
+// The refusal names the pull request whose fix the place is kept for.
+func TestKeptPlaceNamesItsPullRequest(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t, baseFake())
+	snap := &snapshot{inFlight: []InFlight{{PR: 7, Branch: "feat/seven", closes: []int{70}}, {PR: 8, Branch: "feat/eight", fork: true}}}
+	for task, want := range map[string]string{"#70": "pull request #7:", "feat/seven": "pull request #7:", "feat/eight": "an open pull request:", "#9": "an open pull request:"} {
+		r.NoteFixersReady("acme/app", []string{task})
+		if got := r.keptReason("acme/app", snap, nil); !strings.Contains(got, want) {
+			t.Errorf("kept for %s: %q, want it to name %q", task, got, want)
+		}
 	}
 }

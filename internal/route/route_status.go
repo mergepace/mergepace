@@ -55,6 +55,11 @@ type Status struct {
 	// more builders than that. 0 without FixPaceReached: not known.
 	ClaimRoom int  `json:"-"`
 	MainRed   bool `json:"main_red"`
+	// MainUnread: main's test runs couldn't be read, so MainRed false says
+	// nothing. MainUntested: they were read and there is none yet. Pages
+	// then don't say that main's tests pass.
+	MainUnread   bool `json:"-"`
+	MainUntested bool `json:"-"`
 	// MainRunnerLost is the newest failing run on main when main is red
 	// only because CI runners were lost (no fix-main task then); nil
 	// otherwise.
@@ -169,7 +174,7 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	waiting := asideAgentPulls(snap, r.openWaiting(repo, snap, aside))
 	return Status{Repo: repo, At: snap.at, Agents: agents, Claims: agents, Running: RunningAgents(leases, nil, now),
 		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace, ClaimRoom: room,
-		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
+		MainRed: snap.signals.MainRed, MainUnread: !snap.mainKnown, MainUntested: snap.mainUntested, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
 		CIQueue: snap.signals.CIQueue, RunnerWaitMinutes: snap.runnerWaitMinutes(), InFlight: markAside(stillHolding(snap.inFlight), aside), DoneElsewhere: doneElsewhere(snap.inFlight), Leases: leases,
 		Taken: r.takenTasks(repo)}, nil
 }
@@ -250,19 +255,6 @@ type RunningAgent struct {
 	// HandGuided marks a person's own session working by hand
 	// (HandGuided), not a run Mergepace or a launcher started.
 	HandGuided bool `json:"hand_guided,omitempty"`
-}
-
-// PersonAgent is the agent name a person's own chat uses to work by hand
-// on a connector whose launcher has several roles (#5719): that connector's
-// runs carry their start's ID, and a call without one is the person's.
-const PersonAgent = "person"
-
-// HandGuided says whether agent (login/name, as the connector names it) is
-// a person's own hand-guided session: its name after the login is
-// PersonAgent.
-func HandGuided(agent string) bool {
-	_, name, ok := strings.Cut(strings.TrimSpace(agent), "/")
-	return ok && strings.EqualFold(strings.TrimSpace(name), PersonAgent)
 }
 
 // RunningAgents lists the agents working now: one per agent holding a
@@ -476,6 +468,25 @@ func (r *Router) TaskPaths(repo, ref string) (paths []string, ok bool) {
 		}
 	}
 	return nil, false
+}
+
+// NoPathsKnown reports whether repo's ready task ref is known to name no
+// files: it has no Paths line (NoPathsLine) and nobody kept paths for it.
+// False while that can't be told: the task isn't on the list, its Paths line
+// or its kept paths can't be read, or the list can't. It reads the task list
+// again only when the cached one is too old (readTaskLists): every webhook
+// drops it, so a merge decision right after one finds none.
+func (r *Router) NoPathsKnown(ctx context.Context, repo, ref string) (bool, error) {
+	tasks, held, _, err := r.readTaskLists(ctx, repo, false)
+	if err != nil {
+		return false, hostErr(err)
+	}
+	for _, t := range append(slices.Clip(tasks), held...) {
+		if t.Ref == ref {
+			return t.NoPathsLine() && !t.keptUnread, nil
+		}
+	}
+	return false, nil
 }
 
 // OutsidePaths counts the files pull request p changes that none of paths

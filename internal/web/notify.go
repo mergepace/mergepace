@@ -137,7 +137,7 @@ func (s *Server) notifyAway(repo string) notify.Away {
 		return notify.Away{}
 	}
 	p := st.PausedAt(now)
-	return notify.Away{On: true, Paused: a.Paused && p != nil && p.Until.IsZero()}
+	return notify.Away{On: true, Paused: a.PauseIsMine(p, now)}
 }
 
 // notifyBack gives repo's admins the "You're back" notice once its away
@@ -1547,5 +1547,5 @@ func (s *Server) mcpFollow(ctx context.Context, args json.RawMessage) (any, erro
 		return nil, err
 	}
 	return map[string]any{"repo": f.Repo, "pr": f.PR, "ends": f.Ends,
-		"text": fmt.Sprintf("Following #%d in %s: you get one notification on each change (merged, closed, changes asked, tests failing, stuck) until it merges or closes, or for 7 days. See them in Mergepace under the bell.", f.PR, f.Repo)}, nil
+		"text": fmt.Sprintf("Following #%d in %s: you get one notification on each change (merged, closed, changes asked, tests failing, stuck) until it merges or closes, or for 7 days. See them in Mergepace, in the bar at the top.", f.PR, f.Repo)}, nil
 }

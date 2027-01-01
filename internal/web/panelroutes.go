@@ -22,8 +22,10 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/roleruns"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -59,6 +61,7 @@ type panelSpot struct {
 var todaysPages = map[featurelist.Page]string{
 	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/merging", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/defaults", featurelist.People: "/people", featurelist.Workspace: "/settings",
+	featurelist.WorkspaceKnowledge: "/knowledge", featurelist.Repository: "/setup",
 }
 
 // todaysPlaces are where a feature is done while its panel only says what it
@@ -78,15 +81,11 @@ func (v *panelValues) Names() featurelist.Names {
 	if len(tools) == 0 {
 		tools = []string{"another tool"}
 	}
-	few := wording.AndList(tools)
-	if len(tools) > 3 {
-		few = strings.Join(tools[:2], ", ") + " and more"
-	}
 	host := hostName
 	if own := hostInfo(v.s.Router, v.sp.repo); own != nil {
 		host = own.Title
 	}
-	return featurelist.Names{Host: host, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
+	return featurelist.Names{Host: host, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools)}
 }
 
 // panelRoutes adds the panels of repositories and the person;
@@ -100,6 +99,8 @@ func panelRoutes(s *Server, mux *http.ServeMux) {
 func workspacePanelRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/panel/{id}", s.orgUI(panelShow(s)))
 	mux.Handle("POST /w/{owner}/panel/{id}", s.settingsUI(panelPost(s, mux)))
+	mux.Handle("GET /w/{owner}/several", s.orgUI(severalList(s)))
+	mux.Handle("POST /w/{owner}/several", s.settingsUI(severalPress(s)))
 }
 
 // panelSpotOf is the spot of a panel's own address, having checked that the
@@ -142,12 +143,12 @@ func (sp panelSpot) feature(ctx context.Context, s *Server, id string) (featurel
 		f.Asks, f.Switch, f.Line = nil, "", "This server doesn't make tasks from errors. A tool is still connected."
 	}
 	switch f.Page {
-	case featurelist.Home, featurelist.Defaults, featurelist.People, featurelist.Workspace:
+	case featurelist.Home, featurelist.Defaults, featurelist.WorkspaceKnowledge, featurelist.People, featurelist.Workspace:
 		return f, sp.owner != ""
+	case featurelist.Repository:
+		return f, sp.repo != ""
 	case featurelist.Settings:
 		switch {
-		case f.Section == featurelist.ThisRepository:
-			return f, sp.repo != ""
 		case sp.company && f.ID == "told":
 			return f, false
 		}
@@ -192,6 +193,9 @@ func (sp panelSpot) page(f featurelist.Feature) string {
 	case f.Page == featurelist.Settings:
 		return "/settings"
 	case sp.owner != "" && savesSetting(f):
+		if wspages.OnKnowledge(f.ID) {
+			return sp.base + todaysPages[featurelist.WorkspaceKnowledge]
+		}
 		return sp.base + todaysPages[featurelist.Defaults]
 	}
 	return sp.base + todaysPages[f.Page]
@@ -289,9 +293,6 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 		r = withLevelPage(r, d.Level)
 	case r.URL.Path == "/settings":
 		sp = panelSpot{from: d.Repo, company: s.companyOnly(r)} // the page asked who may see it
-		if f.Section == featurelist.ThisRepository && validRepo(d.Repo) {
-			sp = panelSpot{repo: d.Repo, base: repoPath(d.Repo)}
-		}
 	}
 	if f, ok = sp.feature(r.Context(), s, id); !ok || !posted && !strings.EqualFold(sp.page(f), here) {
 		return nil
@@ -367,7 +368,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		addCost(p, errorsEstimate(s, ctx, sp.repo))
 		// The tool that sends them, read behind the panel (errorToolPart).
 		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
-	case f.Page == featurelist.Settings:
+	case f.Page == featurelist.Settings || f.Page == featurelist.Repository:
 		settingsPanel(ctx, s, r, sp, f, at, p)
 	case sp.repo != "" && f.Page == featurelist.Work:
 		workSays(ctx, s, v, f.ID, p)
@@ -510,6 +511,10 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 			res.Saved, res.Did = f.Name, pauseDid[strings.TrimPrefix(r.URL.Path, base)]
 		default:
 			res.Problem = rec.refusal("Reload the page to see how it is now.")
+			if q, err := url.ParseQuery(rec.header.Get(pauseAskFields)); err == nil && len(q) > 0 {
+				ask := &pauseAsk{Button: rec.header.Get(pauseAskButton), Fields: q}
+				r = r.WithContext(context.WithValue(r.Context(), pauseAskKey{}, ask))
+			}
 		}
 		show(res)
 	})
@@ -653,6 +658,8 @@ type panelValues struct {
 	base    config.Config
 	// problem says why the values can't be read, or be changed here.
 	problem string
+	// unread: the values couldn't be read, so none may be shown as picked.
+	unread bool
 	// runs are what each role did, read with the first row that says it.
 	runs     roleruns.Counts
 	runsRead bool
@@ -697,9 +704,9 @@ func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSp
 		if s.Settings == nil {
 			v.problem = "This server keeps no repository settings, so nothing can be changed here. Whoever runs it sets up the database."
 		} else if !s.settingsReady() {
-			v.problem = "Saved settings are still loading. Try again in a minute."
+			v.problem, v.unread = "Saved settings are still loading. Try again in a minute.", true
 		} else if st, _, err := s.editChecked(ctx, sp.repo); editStop(err) {
-			v.problem = upperFirst(err.Error())
+			v.problem, v.unread = upperFirst(err.Error()), true
 		} else if err == nil {
 			v.st = st
 		}
@@ -722,13 +729,13 @@ func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSp
 	}
 	const unread = "Mergepace can't read the settings here just now. Try again in a minute."
 	if v.c == nil {
-		v.problem = unread
+		v.problem, v.unread = unread, true
 		return v
 	}
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(v.c), server)
 	if err != nil {
-		v.problem = unread
+		v.problem, v.unread = unread, true
 		v.c = nil
 		return v
 	}
@@ -766,7 +773,13 @@ func (v *panelValues) Codec() panels.Codec {
 	if zone, ok := v.r.Context().Value(hoursZoneKey{}).(*time.Location); ok {
 		clock.Zone = zone
 	}
-	return panels.Codec{Clock: clock,
+	var files panels.Files
+	if v.sp.repo != "" {
+		if t, ok := v.s.trees().Cached(v.sp.repo); ok { // kept: a page never waits for it
+			files = panels.Files{Paths: t.Files, Whole: t.Whole()}
+		}
+	}
+	return panels.Codec{Clock: clock, Files: files,
 		Answer: func(p mergerule.Policy) string { name, _ := answerOf(p); return name },
 		Careful: func(name string, p mergerule.Policy) mergerule.Policy {
 			if !slices.Contains(answerNames, name) {
@@ -798,8 +811,12 @@ func (v *panelValues) rulesBase() config.Config {
 	return v.base
 }
 
-// Value is the value of a feature's key.
+// Value is the value of a feature's key. One that can't be read shows no
+// choice as picked: the default would read as somebody's own.
 func (v *panelValues) Value(key string) panels.Value {
+	if v.unread {
+		return panels.Value{Locked: "Can't be read just now", Hidden: true}
+	}
 	set, isSetting := panels.SettingOf(key)
 	if !isSetting {
 		return v.kept(key)
@@ -846,10 +863,10 @@ func (v *panelValues) Value(key string) panels.Value {
 	}
 	switch key {
 	case "merge.queue":
-		out.Locked = "It shows here. It can be changed through the API today."
+		out.Locked = "You can see this here, but for now it can only be changed through the API."
 	case "kinds":
 		if v.sp.repo == "" { // a repository's has panels of its own (kindspanel.go)
-			out.Locked = "It shows here. It can be changed through the API today."
+			out.Locked = "You can see this here, but for now it can only be changed through the API."
 		}
 	case "ci.rerun_failed_on_main":
 		if a, kept := v.s.statusIssue.getAlerts(v.sp.repo); kept && a.RerunFailedOnMain {
@@ -979,6 +996,11 @@ func (v *panelValues) Choices(key string) ([]featurelist.Choice, string, bool) {
 		owner, _, _ = strings.Cut(v.sp.repo, "/")
 	}
 	switch levels.Setting(key) {
+	case levels.Merge:
+		p, _ := v.Value(key).V.(mergerule.Policy)
+		for i := range list {
+			list[i].Line = merging.LevelLine(list[i].Line, p)
+		}
 	case levels.SuggestionsApply:
 		if !v.s.Config.TryOffered(owner) {
 			drop(config.SuggestionsTry)

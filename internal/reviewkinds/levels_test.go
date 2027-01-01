@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func dbKind() Kind {
@@ -129,5 +130,33 @@ func TestLooserEveryPullRequest(t *testing.T) {
 	}
 	if got := Called(k(EveryPull), Changes{Files: []string{".hidden/x", "README"}, Whole: true}); len(got) != 1 {
 		t.Error("every pull request doesn't call it")
+	}
+}
+
+// A kind on for builders at two levels is on in the repository since the
+// first that turned it on; unknown when an on level doesn't know when.
+func TestAddKeepsOnSince(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	at := func(on bool, since time.Time) Kind {
+		k := dbKind()
+		k.Builders = &Builders{On: on, Text: "x", OnSince: since}
+		return k
+	}
+	for _, c := range []struct {
+		name         string
+		above, below Kind
+		want         time.Time
+	}{
+		{"earlier below", at(true, t0.Add(time.Hour)), at(true, t0), t0},
+		{"earlier above", at(true, t0), at(true, t0.Add(time.Hour)), t0},
+		{"off above", at(false, time.Time{}), at(true, t0), t0},
+		{"off below", at(true, t0), at(false, time.Time{}), t0},
+		{"unknown below", at(true, t0), at(true, time.Time{}), time.Time{}},
+	} {
+		got := Add([]Kind{c.above}, []Kind{c.below})
+		if len(got) != 1 || !got[0].Builders.OnSince.Equal(c.want) {
+			t.Errorf("%s: %+v, want since %v", c.name, got[0].Builders, c.want)
+		}
 	}
 }

@@ -23,6 +23,7 @@ import (
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -91,8 +92,9 @@ type addAgentsData struct {
 	SetupNames *setupNames
 	// Where is whereComputer or whereCI; the links keep the choices.
 	Where string
-	// Agents is "Which agent?".
-	Agents []agentChoice
+	// Agents is "Which agent?", and CIAgents those of them that can sign in
+	// in CI, with a key.
+	Agents, CIAgents []agentChoice
 	// The choices, filled in from the plan (or the Add link).
 	Builder, Reviewer bool
 	Tiers             []string
@@ -123,6 +125,10 @@ type addAgentsData struct {
 	// ModelKeyHref is where a key for the AI helper is added (the
 	// workspace's model-key page), "" when the repository isn't known.
 	ModelKeyHref string
+	// FromStart is set when the panel was opened from the first setup
+	// (?from=start): the steps to go back to, and on to once an agent is
+	// connected (firstRunBack).
+	FromStart *firstRunBack
 	// OtherOpen is true when the page was opened for one of the other ways
 	// (a link with where, role or the CI choices), so its steps show.
 	OtherOpen bool
@@ -140,6 +146,9 @@ type addAgentsData struct {
 	Seen  addSeen
 	// Focus: the agent was just picked, so its steps come into view.
 	Focus bool
+	// FocusWays: the question "Where does it run?" is asked next, so it, not
+	// the steps below it, takes the focus (Focus is then off).
+	FocusWays bool
 	// For is the job the agent is added for (?role=), "" for none. Alone: it
 	// is one that may have no other (the issue sorter).
 	For   string
@@ -174,6 +183,31 @@ type eventsView struct {
 	Builder, Reviewer string // the role texts to paste, as start_info gives them
 }
 
+// agentChoices is "Which agent?" for a computer, and for CI: there only an
+// agent that signs in with a key can run. Those in off aren't offered.
+func agentChoices(off map[string]agentswitch.Off) (all, inCI []agentChoice) {
+	for _, ad := range agentpkg.All() {
+		if _, is := off[ad.Name()]; is {
+			continue
+		}
+		c := agentChoice{ad.Name(), ad.Spec().Title}
+		all = append(all, c)
+		if ad.Setup().KeyEnv != "" {
+			inCI = append(inCI, c)
+		}
+	}
+	command := agentChoice{agentAnyCommand, "Any command"}
+	return append(all, command), append(inCI, command)
+}
+
+// agentsOff is the agents turned off on this server, by name. While they
+// can't be read it is none: the page then offers every agent, and adding one
+// says why it can't be now (agentStopped).
+func agentsOff(ctx context.Context, s *Server) map[string]agentswitch.Off {
+	off, _ := s.Launch.Agents.All(ctx)
+	return off
+}
+
 // agentsAdd fills d's top and "Add agents" parts.
 func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	a := &d.Add
@@ -191,10 +225,7 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	}
 	a.MaxSlots = setupSlotsMax
 	a.Back = repoPath(d.Repo) + "/agents"
-	for _, ad := range agentpkg.All() {
-		a.Agents = append(a.Agents, agentChoice{ad.Name(), ad.Spec().Title})
-	}
-	a.Agents = append(a.Agents, agentChoice{agentAnyCommand, "Any command"})
+	a.Agents, a.CIAgents = agentChoices(agentsOff(r.Context(), s))
 
 	var plan agentplan.Plan
 	if s.Router != nil {
@@ -356,49 +387,74 @@ func (n namedAgent) has(how string) bool {
 }
 
 // namedAgents are the agents "Which agent?" names, in its order, each with
-// the ways to run it that this server has: one with none isn't named.
-func (s *Server) namedAgents(d *pageData, a *addAgentsData) []namedAgent {
+// the ways to run it that this server has: one with none isn't named, nor is
+// one that is turned off here (off).
+func (s *Server) namedAgents(d *pageData, a *addAgentsData, off map[string]agentswitch.Off) []namedAgent {
+	return slices.DeleteFunc(s.allNamedAgents(d, a), func(n namedAgent) bool {
+		_, is := off[n.Value]
+		return is || len(n.Ways) == 0
+	})
+}
+
+// switchedAgents are the agents whoever runs the server can turn off: those
+// "Which agent?" names, without "Another agent", which names none.
+func switchedAgents(s *Server) []agentswitch.Agent {
+	var out []agentswitch.Agent
+	for _, n := range s.allNamedAgents(&pageData{}, &addAgentsData{Routine: &routineForm{}}) {
+		if n.Value != agentOther {
+			out = append(out, agentswitch.Agent{Name: n.Value, Title: n.Title})
+		}
+	}
+	return out
+}
+
+// allNamedAgents is every agent namedAgents may name.
+func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 	routine := uiChoice{Value: a.Routine.ID, Title: "A scheduled routine", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
 	var machine, signIn []uiChoice
+	// An agent a person signs in acts as their account, which their builders
+	// use too: its review of their work doesn't count, so it isn't offered.
+	reviews, does := a.For == string(launcher.RoleReviewer), "takes tasks"
+	if reviews {
+		does = "reviews changes"
+	}
 	if d.TokensOn && !a.Alone {
 		machine = []uiChoice{
-			{Value: howComputer, Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
+			{Value: howComputer, Title: "A computer or server", Line: "A worker that keeps running and " + does + ".", Icon: "server"},
 			{Value: howCI, Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
 		}
 	}
 	other := namedAgent{Value: agentOther, Title: "Another agent", Docs: "docs/agents/your-own-agent.md"}
-	if d.ConnectorURL != "" && !a.Alone {
+	if d.ConnectorURL != "" && !a.Alone && !reviews {
 		signIn = []uiChoice{{Value: howSignIn, Title: "Where you work with it", Line: "It signs in to Mergepace, and you tell it to take a task.", Icon: "chat"}}
 		other.Ways = []uiChoice{{Value: howConnector, Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"}}
 	}
 	other.Ways = append(other.Ways, machine...)
-	jules := namedAgent{Value: "jules", Title: "Jules", Docs: "docs/launchers/jules.md"}
 	for _, f := range a.Forms {
 		way := uiChoice{Value: f.ID, Title: f.Tile(), Line: "Another service starts the agent when Mergepace calls it.", Icon: "link"}
 		if f.Kind == launcher.KindIssueLabel {
-			jules.Ways = append(jules.Ways, way)
-		} else {
-			other.Ways = append(other.Ways, way)
+			way.Line = "Your agent starts when Mergepace adds its label to a task."
 		}
+		other.Ways = append(other.Ways, way)
 	}
 	// It works on the main code host only: a task there is assigned to it.
 	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
-	if !a.Alone && hostInfo(s.Router, d.Repo) == nil {
+	if !a.Alone && !reviews && hostInfo(s.Router, d.Repo) == nil {
 		copilot.Ways = []uiChoice{{Value: howAssign, Title: "On " + hostName, Line: "You assign it a task there.", Icon: "chat"}}
 		if d.TokensOn {
 			copilot.Ways = append(copilot.Ways, machine[0])
 		}
 	}
-	all := []namedAgent{
+	return []namedAgent{
 		{Value: "claude", Title: "Claude Code", Preset: "claude", Docs: "docs/launchers/claude-code.md", Ways: append([]uiChoice{routine}, machine...)},
 		{Value: "codex", Title: "Codex", Preset: "codex", Docs: "docs/launchers/codex.md", Ways: slices.Concat(signIn, machine)},
 		{Value: "cursor", Title: "Cursor", Docs: "docs/launchers/cursor.md", Ways: signIn},
 		copilot,
 		{Value: "opencode", Title: "OpenCode", Preset: "opencode", Docs: "docs/agents/opencode.md", Ways: machine},
-		jules,
+		// No CI: its docs give no way to sign in to its plan there.
+		{Value: "antigravity", Title: "Google Antigravity", Preset: "antigravity", Docs: "docs/launchers/antigravity.md", Ways: slices.Concat(signIn, machine[:min(1, len(machine))])},
 		other,
 	}
-	return slices.DeleteFunc(all, func(n namedAgent) bool { return len(n.Ways) == 0 })
 }
 
 // pickNamed is the agent picked and the way it runs: ?agent= and ?how=, or
@@ -422,7 +478,7 @@ func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent
 			how, preset = howCI, q.Get("ci_agent")
 		case how == howComputer:
 			preset = made
-		case how == "" && q.Has("add"): // the old links to the routine
+		case how == "" && q.Has("add") && len(names) > 0: // the old links to the routine
 			how = names[0].Ways[0].Value
 		}
 		if preset != "" {
@@ -447,10 +503,11 @@ func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent
 // addNames fills a's "Which agent?", the one picked, where it runs and the
 // steps that aren't a form's.
 func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.Values) {
+	a.FromStart = firstRunBackFor(s, r, d.Repo, q)
 	if a.Routine == nil {
 		return
 	}
-	names, form, made := s.namedAgents(d, a), "", ""
+	names, form, made := s.namedAgents(d, a, agentsOff(r.Context(), s)), "", ""
 	// A refused Save, or Set up again, shows its own form.
 	for _, f := range append([]*routineForm{a.Routine}, a.Forms...) {
 		if form == "" && (f.Err != "" || f.Replaces != "") {
@@ -476,6 +533,9 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 		a.Ways = &uiChoices{Name: "how", Label: "Where does it run?", Items: slices.Clone(a.Named.Ways)}
 		for i := range a.Ways.Items {
 			a.Ways.Items[i].On = a.Ways.Items[i].Value == a.How
+		}
+		if a.Focus && !q.Has("how") {
+			a.Focus, a.FocusWays = false, true
 		}
 	}
 	a.Short = s.shortStepsOf(d, *a.Named, a.How)
@@ -513,6 +573,9 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 		add("Add Mergepace to Cursor", "In Cursor's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Cursor asks.", "Text for Cursor's settings",
 			"{\n  \"mcpServers\": {\n    \"mergepace\": { \"url\": "+string(address)+" }\n  }\n}")
 		give(" For Cursor's cloud agents, a team admin adds the server in Cursor's dashboard instead.")
+	case how == howSignIn && n.Value == "antigravity":
+		add("Add Mergepace to Antigravity", "In Antigravity, open Plugins, then Installed. Next to MCP Servers, press +, then Custom, and paste this address. Then press Authenticate and sign in with "+hostName+".", "Address to paste", d.ConnectorURL)
+		give(" When it asks, allow Mergepace's tools.")
 	case how == howAssign:
 		add("Check that Copilot can work here", "It is on by default with Copilot Pro and Pro+. On Copilot Business or Enterprise, an organization admin turns it on.", "", "")
 		add("Hand it a task", "Open a ready issue on "+hostName+" and assign it to Copilot. Mergepace counts the task as taken once it's assigned.", "", "")
@@ -583,10 +646,25 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 	}
 	if how == howComputer && n.Preset+n.Value != "copilot" {
 		for _, row := range d.Add.Rows {
-			if row.State == setupDone && slices.Contains(row.Choice.Repos, d.Repo) && (n.Preset == "" || n.Preset == row.Choice.Agent) &&
-				slices.ContainsFunc(s.waitingWorkers(d.Repo), func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) }) {
-				return addSeen{Who: "The worker on " + cmp.Or(row.Machine, "your computer")}
+			if row.State != setupDone || !slices.Contains(row.Choice.Repos, d.Repo) || n.Preset != "" && n.Preset != row.Choice.Agent {
+				continue
 			}
+			workers := s.waitingWorkers(d.Repo)
+			i := slices.IndexFunc(workers, func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) })
+			if i < 0 {
+				continue
+			}
+			who := cmp.Or(workers[i].Name, "The worker on "+cmp.Or(row.Machine, "your computer"))
+			if why := workers[i].Agent; why != "" {
+				// The computer is there, its agent can't work: what to do,
+				// and the step goes on asking.
+				out.Text = who + ": " + why
+				if run := workers[i].Run; run != "" {
+					out.Text += " On that computer, run " + run + "."
+				}
+				return out
+			}
+			return addSeen{Who: who}
 		}
 	}
 	if s.SeenAgents == nil || s.SeenAgents.Store == nil {
@@ -639,7 +717,7 @@ func (s *Server) agentsSeenPart(w http.ResponseWriter, r *http.Request) {
 		a.Rows, _ = s.setupRows(r, s.setupOwner(nil, r, false))
 	}
 	if a.Routine != nil {
-		if n, how := pickNamed(s.namedAgents(&d, a), q, "", ""); n != nil {
+		if n, how := pickNamed(s.namedAgents(&d, a, agentsOff(r.Context(), s)), q, "", ""); n != nil {
 			a.Seen = s.addSeenOf(r, &d, *n, how, since)
 		}
 	}
@@ -1074,8 +1152,8 @@ const (
 	launcherNoKind = "This kind of agent can't be added on this page. Reload Agents and pick one from Add an agent."
 	// savedTested and savedUntested are the "Saved." notices after a
 	// Save that added a launcher.
-	savedTested   = "Saved. Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix."
-	savedUntested = "Saved. Press Test on its row under Your agents to try it."
+	savedTested   = "Saved. Mergepace sent it a test run: its row under Connections shows Testing…, then Connected or what to fix."
+	savedUntested = "Saved. Press Test on its row under Connections to try it."
 	// savedAtLevel is the notice after Set up again saved a launcher at
 	// the organization or project: its row has no Test.
 	savedAtLevel = "Saved. Mergepace starts agents with it on its next run."
@@ -1101,9 +1179,9 @@ func routineSignIn(noun string) string { return "Sign in with GitHub to connect 
 func routineAlready(k formKind) string {
 	n := noun(k)
 	if k.PastedSecret() {
-		return "This " + n + " is already connected: it's under Your agents. To use a new token, remove that connection first, then connect the " + n + " again."
+		return "This " + n + " is already connected: it's under Connections. To use a new token, remove that connection first, then connect the " + n + " again."
 	}
-	return "This " + n + " is already connected: it's under Your agents. To get a new secret, remove that connection first, then connect the " + n + " again."
+	return "This " + n + " is already connected: it's under Connections. To get a new secret, remove that connection first, then connect the " + n + " again."
 }
 
 // routineAdminsOnly is the refusal for someone who isn't an admin of repo.

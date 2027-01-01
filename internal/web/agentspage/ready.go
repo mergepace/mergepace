@@ -90,21 +90,24 @@ func (r Ready) Title() string { title, _ := r.words(); return title }
 // Line is the sentence after Title.
 func (r Ready) Line() string { _, line := r.words(); return line }
 
+// ConnectLine is what connecting an agent gives. Not every agent can be
+// started: one in a chat app is told to take a task.
+const ConnectLine = "Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task."
+
 func (r Ready) words() (title, line string) {
-	const connect = "Connect one, and Mergepace starts it when there is work."
 	switch {
 	case !r.Nobody():
 		return "", ""
 	case len(r.Paused) == 1:
 		return "The connection that starts agents is paused", "No agent starts until it is resumed."
 	case r.Held():
-		return "Every connection that starts agents is paused", "No agent starts until one is resumed."
+		return "All connections are paused", "Every connection that starts agents is paused, so no agent starts until one is resumed."
 	case r.Since != "":
-		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + connect
+		return "No agent has asked for work since " + r.Since, "Tasks wait, and nothing here starts an agent by itself. " + ConnectLine
 	case r.ByHand:
-		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + connect
+		return "Nothing here starts an agent by itself", "An agent you start still gets its next task. " + ConnectLine
 	}
-	return "No agent is connected", connect
+	return "No agent is connected", ConnectLine
 }
 
 // Action is the one press that helps on the page of the repository at base
@@ -128,7 +131,7 @@ func (r Ready) Action(base string, admin bool) *ui.Action {
 	return open("Resume", Connections)
 }
 
-// Reviews is why no code change can merge, "" when a reviewer can start or
+// Reviews is who approves code changes while no reviewer agent can, "" when a reviewer can start or
 // none is asked for (asked: the merge rules want an agent's review): the
 // same words on Agents and Merging. ls are the connections, and here whether
 // a reviewer comes by itself.
@@ -137,7 +140,7 @@ func (r Ready) Reviews(asked bool, ls []launcher.Launcher, here bool) string {
 		return ""
 	}
 	if slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleReviewer) }) {
-		return "The reviewer's connection is paused: no code change can merge until it is resumed."
+		return "The reviewer agent is paused. Until you resume it, a person approves each change your rules want reviewed."
 	}
-	return "No code change can merge until there is a reviewer."
+	return "No reviewer agent is connected. Until there is one, a person approves each change your rules want reviewed."
 }

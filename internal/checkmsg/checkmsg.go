@@ -91,6 +91,12 @@ type Input struct {
 	// Held: changes are asked on the head, so nothing merges it though the
 	// rules allow it (#881).
 	Held bool
+	// ChangesAsked: a review that counts asks for changes on the head,
+	// whether or not the rules allow it.
+	ChangesAsked bool
+	// ReviewerReading: a reviewer agent's run was handed the head and
+	// reads it now.
+	ReviewerReading bool
 	// MergesItself: Mergepace merges it itself once it is ready (the same
 	// predicate as its own merge). Anything not read is false.
 	MergesItself bool
@@ -120,6 +126,8 @@ type Input struct {
 	Hold  Hold
 	// ChecksOnly: only the agent's own checks are missing.
 	ChecksOnly bool
+	// AlertsHold: nothing holds it but security alerts Mergepace can't read.
+	AlertsHold bool
 	Outcome    mergerule.Outcome
 	// Reviewers and Approvals: the reviewer agents and people who approved.
 	Reviewers, Approvals int
@@ -158,14 +166,16 @@ func build(in Input) Check {
 		if in.MergesItself {
 			m.Next = "Nothing to do. Mergepace merges it."
 		}
+		// The title says what is true now; the conclusion stays what the
+		// rules decided, so what may merge doesn't change (#1806).
 		if in.ConflictsWith != "" {
 			// The rules allow it, but the code host can't merge it.
-			m.Next = conflict(in).Next
+			m = conflict(in)
 		}
 		if in.Held {
-			// The rules allow it, and the check says so, but neither
-			// Mergepace nor can_merge merges it while changes are asked.
-			m.Next = "The agent that built it pushes a fix for the changes asked. Until then Mergepace doesn't merge it."
+			// The rules allow it, but neither Mergepace nor can_merge
+			// merges it while changes are asked.
+			m = changesAsked
 		}
 		return Check{Status: "completed", Conclusion: "success", Message: m}
 	case in.Draft:
@@ -190,6 +200,12 @@ func build(in Input) Check {
 	}
 	return waiting(Wait(in))
 }
+
+// changesAsked is the check's words for a head a reviewer asked changes
+// on.
+var changesAsked = message.Message{State: message.Waiting, What: "a reviewer asked for changes",
+	Why:  "A reviewer asked for changes on this commit. Mergepace doesn't merge it yet.",
+	Next: "The agent that built it pushes a fix."}
 
 // conflictHolds says a merge conflict is what holds the head: it waits for
 // tests, which may never start on it, or for a reviewer agent, who would
@@ -287,16 +303,16 @@ func ReadyWhy(o mergerule.Outcome, passed bool) string {
 	switch o.Kind {
 	case mergerule.ReviewerAgent:
 		if n := o.ReviewersNeeded(); n > 1 {
-			return fmt.Sprintf("%d reviewer agents approved it and %s.", n, tests)
+			return fmt.Sprintf("It has the %d approvals it needs and %s.", n, tests)
 		}
-		return "A reviewer agent approved it and " + tests + "."
+		return "It has the approval it needs and " + tests + "."
 	case mergerule.People:
 		if n := o.PeopleNeeded(); n > 1 {
 			return fmt.Sprintf("%d people approved it and %s.", n, tests)
 		}
 		return "A person approved it and " + tests + "."
 	}
-	return strings.ToUpper(tests[:1]) + tests[1:] + ", and the rules let an agent merge it."
+	return strings.ToUpper(tests[:1]) + tests[1:] + ", and your rules ask for no review here."
 }
 
 // Wait is the check's words for a head that waits on what its rule asks:
@@ -311,6 +327,14 @@ func Wait(in Input) message.Message {
 			Why:  "These rules need the agent's own checks to pass on the latest commit.",
 			Next: "The agent that built it reports the checks it ran."}
 	}
+	if in.ChangesAsked {
+		return changesAsked
+	}
+	if in.AlertsHold && !(in.Outcome.Kind == mergerule.ReviewerAgent && in.ReviewerStarts) { // one that starts reads it anyway
+		return message.Message{State: message.NeedsPerson, What: "turn on security alerts",
+			Why:  "Mergepace can't read this repository's security alerts, so it goes on as if one were open. Nothing else holds this change.",
+			Next: "An admin turns security alerts on for the repository, or a reviewer or a person approves it."}
+	}
 	switch in.Outcome.Kind {
 	case mergerule.ReviewerAgent:
 		need := in.Outcome.ReviewersNeeded()
@@ -321,6 +345,16 @@ func Wait(in Input) message.Message {
 			m.What = fmt.Sprintf("reviewer agents, %d of %d approved", in.Reviewers, need)
 			m.Why = fmt.Sprintf("The rule %s needs %d reviewer agents to approve.", name, need)
 			m.Next = "Nothing to do. Mergepace starts reviewer agents."
+		}
+		if in.ReviewerReading {
+			m.What = "a reviewer agent is reviewing it"
+			m.Why = "A reviewer agent is reading it."
+			m.Next = "Nothing to do. Mergepace checks again when it gives its verdict."
+			if need > 1 {
+				m.What = fmt.Sprintf("reviewer agents, %d of %d approved", in.Reviewers, need)
+				m.Why = fmt.Sprintf("A reviewer agent is reading it. The rule %s needs %d reviewer agents to approve.", name, need)
+			}
+			return m
 		}
 		if !in.ReviewerStarts {
 			m.State, m.What = message.NeedsPerson, "start a reviewer"
@@ -381,7 +415,7 @@ func Facts(in Input) []message.Fact {
 			out = append(out, message.Fact{Mark: mark, Text: fmt.Sprintf("Approvals: %d of %d", min(got, need), need)})
 		}
 	}
-	if in.Held {
+	if in.Held || in.ChangesAsked {
 		out = append(out, message.Fact{Mark: '!', Text: "Changes asked on the latest commit"})
 	}
 	if in.ConflictsWith != "" {
@@ -485,7 +519,7 @@ var MainUnread = Hold{State: message.CantTell, What: "main's tests couldn't be r
 func MainRed(what, since string, unrecognised bool) Hold {
 	h := Hold{State: message.Waiting, What: "main is broken since " + since,
 		Why:  what + " on `main`, so only the fix for `main` merges.",
-		Next: "Nothing to do. Mergepace merges this once tests pass on `main` again."}
+		Next: "Nothing to do until tests pass on `main`. Mergepace then checks this pull request again."}
 	if unrecognised {
 		h.Why += " This one says it fixes `main`, but it isn't on the branch of the task that fixes it."
 		h.Next = "Move its change to that task's branch, or close it."
@@ -540,7 +574,7 @@ func FreshBase(unknown bool, branch, folders string, anyFolder bool) Hold {
 	}
 	return Hold{State: message.Waiting, What: FitTitle(message.Waiting, "tests must run with the latest %s", name),
 		Why:  strings.ToUpper(code[:1]) + code[1:] + " has changed " + where + " since the tests ran.",
-		Next: "Update the branch, so tests run on both together."}
+		Next: "An agent updates the branch, or anyone with write access presses Update branch. Then tests run on both together."}
 }
 
 // Train: in the running merge train with others more pull requests, on
@@ -564,11 +598,11 @@ func Train(others int, branch string, now bool) Hold {
 // while held, another hold, also holds the pull request.
 func Paused(until, now time.Time, held Hold) Hold {
 	h := Hold{State: message.NeedsPerson, What: "merging is paused",
-		Why: "An admin paused merging in this repository.", Next: "An admin resumes merging."}
+		Why: "Someone with write access paused this repository, so nothing merges.", Next: "An admin resumes merging."}
 	if !until.IsZero() {
 		at := wording.Time(now, until)
 		h = Hold{State: message.Waiting, What: "merging is paused until " + at,
-			Why: "An admin paused merging in this repository.", Next: "Nothing to do. Merging starts again at " + at + "."}
+			Why: "Someone with write access paused this repository, so nothing merges.", Next: "Nothing to do. Merging starts again at " + at + "."}
 	}
 	if held.Set() {
 		h.Why += " " + held.Why
@@ -610,24 +644,24 @@ func ApplyPrinciples(c *Check, p Principles) {
 	case !p.Holds || c.Conclusion == "failure":
 	case len(p.Failing) > 0:
 		c.Status, c.Conclusion = "completed", "failure"
-		m.State, m.What = message.Blocked, fmt.Sprintf("fails %d principles", len(p.Failing))
-		m.Why = fmt.Sprintf("The latest commit fails %d of the rules for agents.", len(p.Failing))
+		m.State, m.What = message.Blocked, fmt.Sprintf("fails %d house rules", len(p.Failing))
+		m.Why = fmt.Sprintf("The latest commit breaks %d of this repository's house rules.", len(p.Failing))
 		if t := p.Failing[0]; len(p.Failing) == 1 {
-			m.What, m.Why = "fails a principle", "The latest commit fails one of the rules for agents."
+			m.What, m.Why = "fails a house rule", "The latest commit breaks one of this repository's house rules."
 			if t != "" {
 				m.What = FitTitle(message.Blocked, "fails “%s”", t)
-				m.Why = "The latest commit fails “" + t + "”, a rule for agents."
+				m.Why = "The latest commit breaks the house rule “" + t + "”."
 			}
 		}
 		m.Next = "Whoever built it fixes what fails and pushes."
 	case p.Unread || c.Status != "in_progress":
 		c.Status, c.Conclusion = "in_progress", ""
 		m.Action = nil
-		n := wording.Count(len(p.Waiting), "principle", "principles")
+		n := wording.Count(len(p.Waiting), "house rule", "house rules")
 		switch {
 		case p.Unread:
-			m.State, m.What = message.CantTell, "the rules for agents couldn't be read"
-			m.Why = "Mergepace couldn't read the rules for agents, so it doesn't merge this yet."
+			m.State, m.What = message.CantTell, "the house rules couldn't be read"
+			m.Why = "Mergepace couldn't read this repository's house rules, so it doesn't merge this yet."
 			m.Next = "Nothing to do. Mergepace reads them again soon."
 		case len(p.Waiting) == 1 && p.Waiting[0] != "":
 			m.State, m.What = message.Waiting, FitTitle(message.Waiting, "a review of “%s”", p.Waiting[0])
@@ -639,6 +673,11 @@ func ApplyPrinciples(c *Check, p Principles) {
 			m.Next = reviewerNext(p.ReviewerStarts, "them")
 		}
 	}
+	if m.State == message.Waiting && !p.ReviewerStarts {
+		// Nothing moves until a person acts, so the title says so.
+		m.State, m.What = message.NeedsPerson, "start a reviewer"
+		m.Why = "No reviewer agent starts by itself here."
+	}
 	m.Detail = append(m.Detail, p.Text)
 }
 
@@ -648,7 +687,7 @@ func reviewerNext(starts bool, them string) string {
 	if starts {
 		return "Nothing to do. Mergepace starts a reviewer once tests pass, and it answers " + them + " in its review."
 	}
-	return "A reviewer answers " + them + " in their review. Add an agent that reviews on the Agents page, so one starts by itself."
+	return "A person reviews it, or an admin adds an agent that reviews on the Agents page."
 }
 
 // Watch makes c neutral, for Watch only: the check never holds a merge

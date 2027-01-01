@@ -883,8 +883,8 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
 	}
-	for _, rv := range d.Skills {
-		add(d.skillNeedRow(rv))
+	for _, row := range d.skillNeedRows() {
+		add(row)
 	}
 	for _, n := range d.Refused {
 		add(n.row())
@@ -939,6 +939,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	out = needslist.OnePerChange(out)
 	needslist.Order(out)
+	for i := range out {
+		tidyLine(&out[i]) // after the join, which reads the plain line
+	}
 	for i := range out {
 		if len(out[i].Answers) > 0 {
 			break // its recommended answer is filled, or none is
@@ -1303,5 +1306,18 @@ func doneClosePress(s *Server) http.HandlerFunc {
 			return
 		}
 		http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	}
+}
+
+// tidyLine makes the line under a title start with a capital and show code
+// as code, not with its marks (#1619). A line that holds times is left to
+// the page, which marks them.
+func tidyLine(r *uiRow) {
+	if r.LineHTML != "" || r.Line == "" {
+		return
+	}
+	r.Line = needslist.Capital(r.Line)
+	if needslist.HasCode(r.Line) && !strings.Contains(r.Line, "\uE000") {
+		r.LineHTML, r.Line = needslist.CodeHTML(r.Line), ""
 	}
 }

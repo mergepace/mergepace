@@ -3,7 +3,6 @@
 package match
 
 import (
-	"path"
 	"strings"
 	"sync"
 )
@@ -57,7 +56,8 @@ func Any(patterns []string, p string) bool {
 }
 
 // Glob reports whether p matches pattern. Segments are matched with
-// path.Match; a "**" segment matches zero or more segments. Runs in
+// path.Match, and a name in square brackets matches itself too (matchSeg);
+// a "**" segment matches zero or more segments. Runs in
 // time proportional to (pattern segments × path segments), whatever the
 // pattern, so patterns from untrusted text can't stall it.
 // For many paths, Compile the pattern once.
@@ -130,8 +130,7 @@ func glob(pattern, p string, prefix bool) bool {
 		case j == len(segs):
 			ok = false
 		default:
-			matched, err := path.Match(pat[i], segs[j])
-			ok = err == nil && matched && m(i+1, j+1)
+			ok = matchSeg(pat[i], segs[j]) && m(i+1, j+1)
 		}
 		if ok {
 			memo[i][j] = 1

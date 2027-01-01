@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -97,6 +98,12 @@ func TestKindsBelowALock(t *testing.T) {
 	}
 	if err := BelowLock(chain, server(), repoRef, Kinds, own, own); err != nil {
 		t.Errorf("keeping them below a lock: %v", err)
+	}
+	// Mergepace's time turned on (#1737) isn't a change: kept as it was,
+	// with a time now or none, it stays allowed.
+	stamped := reviewkinds.StampOn(nil, own, time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
+	if err := BelowLock(chain, server(), repoRef, Kinds, own, stamped); err != nil {
+		t.Errorf("keeping them, stamped, below a lock: %v", err)
 	}
 	added := append([]reviewkinds.Kind{}, own...)
 	added = append(added, kind("Tests", "**/*_test.go"))

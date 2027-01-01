@@ -79,7 +79,7 @@ mergepace work --agent claude --tiers light,standard,strong
 
 | Flag | What it does |
 |---|---|
-| `--agent` | `claude`, `codex`, `opencode`, or any command. The command gets the task on its standard input. Default: the agent set in `work.json`, or else the one installed on this computer. |
+| `--agent` | `claude`, `codex`, `opencode`, `antigravity`, or any command. The command gets the task on its standard input. Default: the agent set in `work.json`, or else the one installed on this computer. |
 | `--role` | `builder`, `reviewer` or `planner`: serve only that signed-in role. Without it, the worker serves every role signed in on this computer. |
 | `--tiers` | The tiers to serve with the agent's presets, for example `light,standard,strong`. Default: `standard`. |
 | `--light`, `--standard`, `--strong` | Agent arguments for that tier, in place of the agent's preset. Setting `--light` or `--strong` also serves that tier. |
@@ -165,6 +165,10 @@ mergepace start-info s-7f3c01a9b2
 
 The start ID comes from the end of the message that started the run.
 Default: `MERGEPACE_START_ID` (the worker sets it).
+
+`--end done` is the run's last call: its work is finished, and its place is
+free at once. `--end no_code` says that it can't open the repository's code:
+Mergepace stops its connection and says what to fix.
 
 | Flag | What it does |
 |---|---|
@@ -440,8 +444,13 @@ The first step in a CI job. It skips runs that a newer push replaces, so
 CI doesn't test old commits.
 
 ```yaml
-- run: mergepace ci --strict
+- id: gate
+  run: mergepace ci
 ```
+
+On GitHub Actions, run the next steps only when `steps.gate.outputs.run`
+isn't `false`. Use `--strict` on other CI systems, and treat exit code `3` as
+"skip". [The full example](../../ci.md) shows the whole file.
 
 | Flag | What it does |
 |---|---|

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -24,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // What the Overview and All repositories show about a repository's open
@@ -124,6 +127,10 @@ type overviewPull struct {
 	// words with the next step (#6112), each line once; the agent that
 	// opened it is the one to act. Empty once it is fixed or says why.
 	Checklist []string
+	// Cause is the one thing that holds it, when a person does that once for
+	// every pull request it holds and an approval isn't it (causeAlerts,
+	// causeReviewer); "" for none.
+	Cause string
 	// Summary is the helper's short lines for the person who must approve
 	// (approver_summary.go); nil for none.
 	Summary *ApproverSummary
@@ -150,6 +157,8 @@ type overview struct {
 	ForYou []overviewPull
 	// SetupTodo is the number on the Setup tab (0 before the first check).
 	SetupTodo int
+	// SetupUnread: there was no first check yet (setupState.Unread).
+	SetupUnread bool
 	// SetupReq is SetupTodo without the optional steps: only it counts
 	// towards "N things need you".
 	SetupReq int
@@ -216,6 +225,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	now := s.Now()
 	seen := s.testsSeen(repo, now)
 	mode, modeKnown := s.modeShown(ctx, repo)
+	itself := s.checksOn() && s.mergingOn(ctx, repo)
 	noReviewer := reviewerMissing(&s.plans, repo, now)
 	var holds []dispatch.HeldReason // the dispatcher's last holds (memory only)
 	if s.Launch.Held != nil {
@@ -263,7 +273,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
 			item.State = w
 		}
-		item.Next = overviewNext(ph.Phase, ans, held)
+		item.Next = overviewNext(ph.Phase, ans, held, itself)
 		if w := noBuilderNext(ph.Phase, holds, p.Number, now); w != "" {
 			item.Next = w
 		}
@@ -274,17 +284,20 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = soloRiskyNext
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
-			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, addFor(repo, launcher.RoleReviewer), "Connect a reviewer"
 			if reviewerPaused(&s.plans, repo, now) {
 				item.Next, item.NextHref, item.NextLinkText = reviewerPausedNext, agentsAt(repo, agentspage.Connections), "Open Connections"
 			}
+		}
+		if cause := s.waitCause(ctx, repo, policy, ans, ph.Phase, noReviewer && !reviewerPaused(&s.plans, repo, now), p.AuthorLogin); cause != "" {
+			item.heldBy(cause, causeLink(s, repo, cause))
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)
 		}
 		if ph.Phase == stats.PhaseReviewPeople {
 			item.People = ans.Outcome.PeopleNeeded()
-			item.Needs = "needs " + people(item.People)
+			item.Needs = cmp.Or(item.Needs, "needs "+people(item.People)+" to approve it")
 			item.Facts = overviewFacts(ph, ans)
 			item.Summary = s.approverSummaryFor(repo, approverFactsOf(p.Number, ph, ans), ans.facts.Task)
 			if ans.facts.NeedsPerson && ans.Rule == 0 && ans.Name == mergerule.NeedsPersonLine {
@@ -315,12 +328,19 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		return a.Number < b.Number
 	})
 	for _, p := range o.Pulls {
-		if p.Phase == stats.PhaseReviewPeople || p.YouMerge {
+		// One a Cause holds waits for that, not for an approval.
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
 	st := s.setupStateFor(ctx, repo)
-	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional = st.Todo, st.Req, st.Need, st.Optional
+	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional, o.SetupUnread = st.Todo, st.Req, st.Need, st.Optional, st.Unread
+	if n := o.needOfCause(); n != nil {
+		o.SetupNeed = n
+		if o.SetupReq == 0 {
+			o.SetupReq, o.SetupTodo = 1, o.SetupTodo+1
+		}
+	}
 	o.Label = s.howLabel(repo)
 	if red {
 		m := &overviewMainRed{}
@@ -367,6 +387,114 @@ func reviewerMissing(plans *agentplan.Tracker, repo string, now time.Time) bool 
 func reviewerPaused(plans *agentplan.Tracker, repo string, now time.Time) bool {
 	p, _, ok := plans.Lasting(repo, now)
 	return ok && p.OnlyPaused(agentplan.RoleReviewer)
+}
+
+// What holds a pull request until a person does one thing, once for every pull
+// request it holds (overviewPull.Cause), the more pressing first.
+const (
+	// causeAlerts: security alerts are off on the code host, or not shown to
+	// Mergepace, so a rule goes on as if one were open. Nothing else holds it.
+	causeAlerts = "alerts"
+	// causeReviewer: it waits for a reviewer agent, none is connected, and
+	// nobody besides whoever opened it can approve it.
+	causeReviewer = "reviewer"
+)
+
+// waitCause is the cause that holds a pull request in phase, opened by opener
+// and decided as ans; "" when none does, or that can't be told. noReviewer
+// says no reviewer is connected.
+func (s *Server) waitCause(ctx context.Context, repo string, policy mergerule.Policy, ans mergeAnswer, phase string, noReviewer bool, opener string) string {
+	agent := phase == stats.PhaseReviewAgent
+	if !agent && phase != stats.PhaseReviewPeople || hostInfo(s.Router, repo) != nil {
+		return ""
+	}
+	if ans.alertsHold && (!agent || noReviewer) { // a connected reviewer reads it anyway
+		return causeAlerts
+	}
+	if agent && noReviewer {
+		if n, known := s.approversBesides(ctx, repo, opener, policy.Reviewers); known && n == 0 {
+			return causeReviewer
+		}
+	}
+	return ""
+}
+
+// causeLink is the button that ends cause in repo.
+func causeLink(s *Server, repo, cause string) *uiAction {
+	if cause == causeReviewer {
+		return &uiAction{Label: "Connect a reviewer", Href: addFor(repo, launcher.RoleReviewer)}
+	}
+	if l, ok := hostWeb(s.webBase()).PageLink(codehost.PageAlertsOn, repo); ok {
+		return &uiAction{Label: l.Text, Href: l.URL}
+	}
+	return &uiAction{Label: "Open Setup", Href: setupAt(repo)}
+}
+
+// heldBy says cause holds p, and fix is the press that ends it.
+func (p *overviewPull) heldBy(cause string, fix *uiAction) {
+	p.Cause, p.NextHref, p.NextLinkText = cause, fix.Href, fix.Label
+	switch cause {
+	case causeAlerts:
+		p.State, p.Next = "Waits for security alerts", alertsOffText
+		p.Needs = "waits until security alerts are on"
+	case causeReviewer:
+		p.Next, p.Needs = noReviewerNext, "waits for a reviewer, and none is connected"
+	}
+}
+
+// alertsOffText is why security alerts that are off hold a change.
+const alertsOffText = "Security alerts are off on GitHub, so Mergepace can't tell if this change is safe."
+
+// causeAction is the card on p's own page for its Cause: why it waits, what
+// ends that, and the buttons that do it.
+func (p overviewPull) causeAction(repo string) *taskAction {
+	a := &taskAction{Ask: true, Title: sentenceOf("it " + p.Needs), Buttons: []*uiAction{{Label: p.NextLinkText, Href: p.NextHref, Primary: true}}}
+	if p.Cause == causeAlerts {
+		a.Line = alertsOffText + " Turn them on there, it's free, and it's ready to merge at the next check. If they are on already, Mergepace's app isn't allowed to read them."
+		return a
+	}
+	a.Line = "It was opened under your account, so you can't approve it, and nobody else here can. Connect a reviewer agent, or let small changes merge once tests pass."
+	a.Buttons = append(a.Buttons, &uiAction{Label: "Change how careful", Href: mergingAt(repo, "level")})
+	return a
+}
+
+// needOfCause is the one Needs-you item for the pull requests a Cause holds,
+// the most pressing one; nil for none. It stands in for the Setup item: it is
+// something to set up once, and no change merges before it.
+func (o overview) needOfCause() *setupNeed {
+	for _, cause := range []string{causeAlerts, causeReviewer} {
+		var refs []string
+		n := setupNeed{}
+		for _, p := range o.Pulls {
+			if p.Cause == cause {
+				refs = append(refs, "#"+strconv.Itoa(p.Number))
+				n.Href = p.NextHref
+			}
+		}
+		if len(refs) == 0 {
+			continue
+		}
+		who := wording.AndMore(refs[:min(len(refs), 3)], max(len(refs)-3, 0)) + " " + wording.Plural(len(refs), "waits", "wait")
+		n.Action, n.Text = "Turn on security alerts", who+", because they are off on GitHub"
+		if cause == causeReviewer {
+			n.Action, n.Text = "Connect a reviewer", who+" for one, and nobody else here can approve "+wording.Plural(len(refs), "it", "them")
+		}
+		return &n
+	}
+	return nil
+}
+
+// withoutCauses is lines without those the one item for a Cause says already:
+// pull requests wait and no reviewer is connected, and a Cause in o holds each
+// of them. lines may be shared, so it is a copy.
+func (o overview) withoutCauses(lines []stuckLine) []stuckLine {
+	held := map[string]bool{}
+	for _, p := range o.Pulls {
+		held["PR #"+strconv.Itoa(p.Number)] = p.Cause != ""
+	}
+	return slices.DeleteFunc(slices.Clone(lines), func(l stuckLine) bool {
+		return l.Fix == stuck.NoReviewerFix && len(l.Refs) > 0 && !slices.ContainsFunc(l.Refs, func(ref string) bool { return !held[ref] })
+	})
 }
 
 // mergedIn says who merges p in mode. Where people do (Hand out work), a
@@ -487,16 +615,20 @@ func (s *Server) heldReason(repo string, pr int, head string) string {
 }
 
 // overviewNext is the sentence under a pull request: what happens next.
-// held is why a ready pull request waits (heldReason).
-func overviewNext(phase string, ans mergeAnswer, held string) string {
+// held is why a ready pull request waits (heldReason); itself is whether
+// Mergepace merges here by itself.
+func overviewNext(phase string, ans mergeAnswer, held string, itself bool) string {
 	switch phase {
 	case stats.PhaseReady:
 		if w := heldWords(held); w != "" {
 			return w
 		}
-		return "The builder merges it on its next run, or merge it on GitHub now."
+		if itself {
+			return "It is ready. Mergepace merges it next."
+		}
+		return "The agent merges it on its next run, or you can merge it on GitHub now."
 	case stats.PhaseReviewAgent:
-		return "A reviewer starts when tests pass."
+		return "Tests passed. A reviewer agent reads it next."
 	case stats.PhaseReviewPeople:
 		return "It needs " + people(ans.Outcome.PeopleNeeded()) + " to approve it on GitHub."
 	case stats.PhaseChangesAsked:
@@ -595,6 +727,10 @@ func overviewFacts(ph stats.PhaseResult, ans mergeAnswer) string {
 	case stats.LineRisky:
 		parts = append(parts, "It changes files the rules watch closely.")
 	case stats.LineAlert:
+		if ans.facts.Alerts < 0 {
+			parts = append(parts, "Mergepace can't read the repository's security alerts, so it goes on as if one were open.")
+			break
+		}
 		parts = append(parts, "The repository has open security alerts.")
 	}
 	var done []string

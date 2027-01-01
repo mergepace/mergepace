@@ -12,7 +12,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -279,8 +278,9 @@ const dropPage = 1000
 // newReposMax bounds the repositories one delivery starts on Small.
 const newReposMax = 1000
 
-// startNewRepos starts the repositories the app was just installed on on
-// the Small usage preset (settings.NewRepoUsage, #1448), apart from the
+// startNewRepos starts the repositories the app was just installed on in
+// Watch only (#1771) and on the Small usage preset (settings.NewRepoUsage,
+// #1448), every one of them and in one save each (startNewRepo), apart from the
 // delivery: saving reads each repository's ID from the code host. Only a
 // repository with no saved settings of its own changes (a redelivery, or
 // one installed again, keeps what it has), and only when Small is no
@@ -316,22 +316,32 @@ func (s *Server) startNewRepos(list []repoRef) {
 				s.Log.Info("new repository: not started on Small, its organization is at its cap of repositories or can't be counted just now", "repo", repo)
 				continue
 			}
-			done, err := s.Settings.StartNew(repo, newRepoBy, at, newRepoStart(ctx, s, repo)...)
-			switch {
-			case err != nil:
-				s.Log.Warn("new repository: couldn't start it on Small; it keeps the defaults", "repo", repo, "err", err)
-			case done:
-				s.Log.Info("settings saved", "repo", repo, "by", newRepoBy, "setting", "usage_"+settings.NewRepoUsage)
-				// Its level too, so it never runs with the server's
-				// larger count once levels are read.
-				lctx, lcancel := context.WithTimeout(context.Background(), takeOnWait)
-				s.heldToLevel(lctx, repo, levels.Agents, levels.ApprovalCarriesOver)
-				lcancel()
-				s.afterSettings(repo)
-			}
+			ctx, cancel = context.WithTimeout(context.Background(), newRepoWait)
+			startInstalled(ctx, s, repo, at)
+			cancel()
 		}
 	}
 	s.goBackground("new repositories", start)
+}
+
+// newRepoWait bounds starting one repository of an installation event: what
+// its code host and the levels above it say is read, then it is saved.
+const newRepoWait = 30 * time.Second
+
+// startInstalled starts repo, which the app was just installed on
+// (startNewRepos). One that was worked in before (it has events or claims)
+// keeps its mode (newRepoMode): Watch only is never saved on a guess.
+func startInstalled(ctx context.Context, s *Server, repo string, at time.Time) {
+	if _, saved := s.Settings.Get(repo); saved {
+		return
+	}
+	mode := newRepoMode(ctx, s, repo)
+	if mode != settings.ModeWatch {
+		s.Log.Info("new repository: it doesn't start in Watch only, as it was used before, a mode is set above it, its check is required or one of these can't be read", "repo", repo, "mode", mode)
+	}
+	if !startNewRepo(ctx, s, repo, at, mode) && mode == settings.ModeWatch {
+		s.startWatching(ctx, repo)
+	}
 }
 
 // keyedLocks is a lock per key, held only while someone holds or waits for
@@ -413,7 +423,10 @@ func (s *Server) forgetInstallation(p *webhookPayload) {
 // may be wrong now, on this server copy and, through RepoIDs.Drop, on the
 // others: a repository deleted, renamed or transferred (its old name, its
 // new name and every name kept with its ID), or the app removed from it
-// (the installation deleted, or repositories taken out of it). Like
+// (the installation deleted, or repositories taken out of it). One the app
+// was added to is dropped too, unless its ID is kept here: "no such repository" is kept for a minute
+// (github.NoRepoTTL), and its settings couldn't be read that long after it was
+// installed again (#1771). Like
 // forgetInstallation it acts on any signed delivery, even a repeated or
 // too-old one: dropping a kept ID only makes the next use read it from
 // GitHub again (fail closed). A confirmed rename keeps the new name again
@@ -436,6 +449,10 @@ func (s *Server) forgetRepoIDs(ctx context.Context, event string, p *webhookPayl
 		gone = p.Repositories
 	case event == "installation_repositories" && p.Action == "removed":
 		gone = p.RepositoriesRemoved
+	case event == "installation" && (p.Action == "created" || p.Action == "unsuspend"):
+		gone = withoutID(s.RepoIDs, p.Repositories)
+	case event == "installation_repositories" && p.Action == "added":
+		gone = withoutID(s.RepoIDs, p.RepositoriesAdded)
 	}
 	if len(gone) == 0 {
 		return nil
@@ -452,6 +469,16 @@ func (s *Server) forgetRepoIDs(ctx context.Context, event string, p *webhookPayl
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return s.RepoIDs.Drop(ctx, names, ids)
+}
+
+// withoutID is those of list whose ID this copy doesn't keep, by name only.
+func withoutID(ids *github.RepoIDs, list []repoRef) (out []repoRef) {
+	for _, rr := range list {
+		if _, err := ids.Cached(rr.FullName); err != nil {
+			out = append(out, repoRef{FullName: rr.FullName})
+		}
+	}
+	return out
 }
 
 // hookConfirmWait caps the reads that confirm one delivery's change (patient

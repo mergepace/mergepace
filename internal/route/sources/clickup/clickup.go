@@ -94,7 +94,7 @@ func Spec() integration.Spec {
 				Validate: func(v string) error { _, err := cleanTag(v); return err },
 				Help:     "Open tasks of the list with this tag are the tasks agents can take."},
 		},
-		Secrets: []integration.SecretSpec{{Key: SecToken, Label: "API token",
+		Secrets: []integration.SecretSpec{{Key: SecToken, Label: "API token", Page: "https://app.clickup.com/settings/apps",
 			Help: "Your personal API token from ClickUp (Settings, then Apps). It starts with pk_. Its account needs to see the list's tasks and change their status."}},
 	}
 }
@@ -104,7 +104,7 @@ func Spec() integration.Spec {
 // tracker; the ref is then the one's that has the task.
 func Source() sources.Source {
 	s := sources.Tracker(Spec(), refOwn, []string{"CU-86abc12", "CU-9hz"}, New)
-	s.Keyed = true
+	s.Keyed, s.Place, s.Label = true, OptList, OptTag
 	return s
 }
 
@@ -295,7 +295,7 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 	path := "/task/" + strings.TrimPrefix(ref, refPrefix)
 	var it item
 	switch err := t.call(ctx, http.MethodGet, path, nil, &it); {
-	case gone(err):
+	case taskhelp.NotFound(err):
 		return nil
 	case err != nil:
 		return err
@@ -316,15 +316,20 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 	return t.call(ctx, http.MethodPut, path, map[string]string{"status": to}, nil)
 }
 
-// RefState says whether the task ref names is finished. A task of another
-// list than the one set is not this source's.
+// RefState says whether the task ref names is open, finished, or finished in
+// a status whose name says the work was dropped. ClickUp answers 404 for a
+// deleted task; it counts as missing only while the token sees the list. A
+// task of another list than the one set is not this source's.
 func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
 	if !t.Owns(ref) {
 		return "", route.ErrRefNotHere
 	}
 	var it item
 	switch err := t.call(ctx, http.MethodGet, "/task/"+strings.TrimPrefix(ref, refPrefix), nil, &it); {
-	case gone(err):
+	case taskhelp.NotFound(err):
+		if _, err := t.Place(ctx); err != nil {
+			return "", err
+		}
 		return "", route.ErrRefMissing
 	case err != nil:
 		return "", err
@@ -332,16 +337,27 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	switch {
 	case refPrefix+it.ID != ref || it.List.ID != t.list:
 		return "", route.ErrRefNotHere
+	case it.Status.finished() && taskhelp.Dropped(it.Status.Name):
+		return route.RefCanceled, nil
 	case it.Status.finished():
-		return "closed", nil
+		return route.RefClosed, nil
 	}
-	return "open", nil
+	return route.RefOpen, nil
 }
 
-// gone says whether err is ClickUp's answer for a task that isn't there.
-func gone(err error) bool {
-	var e *integration.Error
-	return errors.As(err, &e) && e.Status == http.StatusNotFound
+// Place is the list's name, when the token can see the list set.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
+	var l struct {
+		Name string `json:"name"`
+	}
+	err := t.call(ctx, http.MethodGet, "/list/"+t.list, nil, &l)
+	if taskhelp.NotFound(err) {
+		err = errors.New("this token can't see the ClickUp list. Give its account access to the list in ClickUp, or paste another list's link")
+	}
+	if l.Name == "" || !taskhelp.PlainText(l.Name) {
+		l.Name = "the list"
+	}
+	return l.Name, err
 }
 
 // pick is the status that says the work is done: the list's closed one, else

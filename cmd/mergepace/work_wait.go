@@ -18,6 +18,7 @@ import (
 	"time"
 
 	mpusage "github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 func (w *workCmd) renew(ctx context.Context, token, lease string, every time.Duration) (released bool) {
@@ -134,8 +135,9 @@ func (w *workCmd) collector() mpusage.Collector {
 // Mergepace call, "final" once the agent ended with end). Nothing known,
 // nothing sent. Reports go out one at a time, and nothing follows the final
 // one: the claim's renewal keeps running until the work returns, after the
-// final report. A report that can't be sent never stops the work.
-func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
+// final report. A report that can't be sent never stops the work. It
+// returns the report it made (ok false: none).
+func (w *workCmd) sendUsage(ctx context.Context, kind, end string) (_ mpusage.Report, ok bool) {
 	w.sendMu.Lock()
 	defer w.sendMu.Unlock()
 	w.mu.Lock()
@@ -159,11 +161,11 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 	}
 	w.mu.Unlock()
 	if ru == nil {
-		return
+		return mpusage.Report{}, false
 	}
 	got, ok := ru.col.Report(kind == "final")
 	if !ok {
-		return
+		return mpusage.Report{}, false
 	}
 	r := ru.base
 	r.Tokens, r.Models, r.Cost, r.Steps, r.Run, r.Source = got.Tokens, got.Models, got.Cost, got.Steps, got.Run, got.Source
@@ -173,6 +175,13 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 		r.End = end
 		if got.End != "" {
 			r.End = got.End
+		}
+		if got.End == mpusage.EndPlanLimit {
+			// Its provider refused for credits (#1624): Mergepace holds the
+			// account's starts until the reset, and hands the task to
+			// another connection meanwhile. Only the provider's fixed name
+			// and the reset time go, never its words.
+			r.ResetsAt, r.Provider = got.ResetsAt, got.Provider
 		}
 		r.EndedAt = time.Now().UTC().Format(time.RFC3339)
 	} else {
@@ -206,6 +215,23 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mergepace: sending a usage report:", err)
 	}
+	return r, true
+}
+
+// creditLine says on the machine that the agent's provider refused for
+// credits (#1624), what Mergepace does about it, and what the person can
+// do; "" for any other end.
+func creditLine(r mpusage.Report) string {
+	if r.End != mpusage.EndPlanLimit {
+		return ""
+	}
+	when := "tries again in 30 minutes, then every hour"
+	if t, err := time.Parse(time.RFC3339, r.ResetsAt); err == nil {
+		when = "tries again at " + t.Local().Format("Jan 2 15:04")
+	}
+	return "The agent's AI provider refused to run it: this account is out of credits or of its allowance for now. " +
+		"Mergepace starts no more runs of this account and " + when + "; another connected agent can take the task meanwhile. " +
+		"To go on sooner, add credits with the provider.\n"
 }
 
 // errNoWaits: the server has no /api/v1/work/wait (an older server);
@@ -314,12 +340,9 @@ var notReadyPause = 30 * time.Second
 // with no free slot is left unacknowledged, so Mergepace gives it to the
 // next waiting worker.
 func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
-	// An agent that can't call Mergepace's tools takes no work (#6579).
-	if !w.pre.wait(ctx) {
-		return nil, ctx.Err()
-	}
-	// After an agent that ended at once, no new work for a while (#6509).
-	if !w.ff.pause(ctx, w.out) {
+	// After an agent that ended at once, no new work for a while (#6509);
+	// with a preflight the waits go on and say so (below).
+	if w.pre == nil && !w.ff.pause(ctx, w.out) {
 		return nil, ctx.Err()
 	}
 	q := url.Values{"tiers": {strings.Join(w.served(), ",")}}
@@ -339,16 +362,35 @@ func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
 	}
 	// An agent that isn't installed or signed in: Mergepace offers this
 	// wait nothing and the Agents screen says what to run (#1071).
+	// The agent's name goes along always: whoever runs the server may have
+	// turned it off (#1721).
 	notReady := w.ready.current(ctx)
+	var hold agentHold
+	if notReady == "" {
+		// Not tried yet, or it couldn't work (#6579): no work until it can.
+		hold = w.pre.hold(ctx)
+		notReady = hold.state
+	}
+	if w.machine != "" {
+		q.Set(workerstate.MachineParam, w.machine)
+	}
+	if hold.next > 0 {
+		q.Set(workerstate.NextParam, strconv.Itoa(int(hold.next/time.Second)+1))
+	}
+	if a := w.adapter(); a != nil {
+		q.Set("agent_name", a.Name())
+	}
 	if notReady != "" {
 		q.Set("agent_state", notReady)
-		q.Set("agent_name", w.adapter().Name())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(w.key.Server, "/")+"/api/v1/work/wait?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+w.key.Token)
+	if hold.why != "" {
+		req.Header.Set(workerstate.WhyHeader, workerstate.Why(hold.why))
+	}
 	client := *w.client
 	client.Timeout = 2 * time.Minute // the server answers within its wait length
 	resp, err := client.Do(req)

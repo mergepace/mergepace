@@ -14,71 +14,104 @@ coding agent you can start (the per-agent pages under
 3. A reviewer agent, or you, checks it.
 4. Mergepace merges it once tests pass and your rules allow it.
 
-Mergepace shows four first steps on **All repositories** and on the
-**Today** and **Agents** pages while they are empty:
-where's the code, where's the work, add an agent, check it works. Each links
-to where it is set up. They go away by themselves once an agent's pull
-request has merged.
+**Get started** has four steps: pick a repository, connect an agent, choose how
+careful to be, and a short tour. If your agents already open pull requests, press
+**My agents already open pull requests** and skip connecting one. The same steps
+show on the **Today** and **Agents** pages while they are empty, and go away by
+themselves once an agent's pull request has merged.
 
-The repository's **Setup** in Settings is one flow of 9 steps: connect a
-repository, turn tasks on, who may merge, who works here, connect your
-agents, write a first task, usage reports, a second reviewer account, and
-what Mergepace does. Each shows ✓ Done or ! To do and one action, or that
-Mergepace is still reading it; the next
-step you have to do holds the one filled button. Usage reports and the
-second reviewer account say **Optional** and never hold it. The steps are
-counted once, in one line such as "7 of 7 needed steps done · 1 optional
-left", and Settings, Today and Agents show the same numbers. A step your
-GitHub plan doesn't allow says **Blocked by your plan**: it isn't one for you
-to do, and no other number has it. "Every needed step is done" shows only when
-it is true on every page. On a server that can save agents' work, an optional
-step **Saved work** comes after usage reports: **Save work as it goes** turns
-saving on and opens one pull request with the script, and the step says first
-who can read what is saved, and afterwards which part is still missing (see
-[Saved work](../../saved-work.md)). A repository that runs no tests has one more needed
-step, **Run your tests on pull requests**, because nothing merges until tests
-run. It shows when Mergepace saw no test results on recent pull requests and
-no test run on the default branch in the last 30 days. Press **Open a pull
-request with a test run**, then merge that pull request on GitHub yourself:
-Mergepace never does. The step goes away once tests run. Once Mergepace has
-looked at the repository, an optional step **Repository files** joins them,
-before the last one. It says which of the files agents and people rely on
-(AGENTS.md, README, CONTRIBUTING and so on) are missing, which of them a
-workspace requires, and when only some agents' own instruction
-files are there, so you should add AGENTS.md. Files you turned off aren't
-listed, and what Mergepace can't read says "Can't check", never "missing".
+The repository's **Setup** (on the repository's Setup page) is one flow of up to 10 steps:
+
+1. Run your tests on pull requests (only while no test has run; it is first, and leaves by itself once one did)
+2. Connect a repository
+3. Turn tasks on
+4. Who works here
+5. Connect your agents
+6. Write a first task
+7. What Mergepace does
+8. Who may merge (last: it makes GitHub require Mergepace's check)
+9. Usage reports (optional)
+10. A second reviewer account (optional)
+
+If your agents already open pull requests and you haven't turned tasks on, the
+steps about tasks and agents are **Optional**: they aren't counted and stand
+under the needed ones. Turning tasks on brings them back.
+
+Each shows ✓ Done or ! To do and one action, or that Mergepace is checking
+it. The next step you have to do holds the one filled button. The steps are
+counted once, in one line such as "7 of 7 needed steps done · 1 optional left",
+and Settings, Today and Agents show the same numbers. "Every needed step is done"
+shows only when it is true on every page. Steps that Mergepace can't read yet say
+**Checking…**, never done, and aren't counted as left. A step your GitHub
+plan doesn't allow says **Blocked by your plan**: it isn't one for you to do, and
+no other number has it.
+
+**Who may merge** is done when GitHub requires Mergepace's check, or when you have
+saved who may merge on **Merging**. Its card still shows the advice to make the
+check required. Open it any time from Setup. It is offered as the next thing to do only after the
+first merge through Mergepace. Where no tests run yet, it says "No tests run here
+yet, so GitHub would refuse every merge, yours too." A step that is being checked
+keeps its place, and no other button is filled meanwhile.
+
+The other checks (tests, alerts and the rest) are below, folded under **Other
+checks**.
+
+### Optional steps
+
+Usage reports and the second reviewer account say **Optional** and never hold
+Setup open. On a server that can save agents' work, an optional step **Saved
+work** comes after usage reports. **Save work as it goes** turns saving on and
+opens one pull request with the script. The step says first who can read what is
+saved, and afterwards which part is still missing (see
+[Saved work](../../saved-work.md)).
+
+### No tests yet
+
+A repository that runs no tests has one more needed step, **Run your tests on
+pull requests**, because nothing merges until tests run. It shows when Mergepace
+saw no test results on recent pull requests and no test run on the default branch
+in the last 30 days. Press **Open a pull request with a test run**, then merge
+that pull request on GitHub yourself: Mergepace never does. The step goes away
+once tests run.
+
+### Missing files
+
+Once Mergepace has looked at the repository, an optional step **Repository
+files** joins the others, before the last one. It says which of the files agents
+and people rely on (AGENTS.md, README, CONTRIBUTING and so on) are missing, which
+of them a workspace requires, and when only some agents' own instruction files
+are there, so you should add AGENTS.md. Files you turned off aren't listed, and
+what Mergepace can't read says "Can't check", never "missing".
+
 Admins get **Add them**: one press makes one task on Mergepace's list, and an
-agent writes the missing files in one pull request, from the repository
-itself. Before you press it, the step asks only what Mergepace can't find out:
-which license (or "Not open source"), an email address for security reports,
-and who owns the code for CODEOWNERS (you tick people who have write access;
-the file will be public on a public repository). A question you leave empty leaves that file out; Mergepace never
-guesses it. The step then says "An agent is adding them" with links to the task
-and its pull request. If that pull request is closed without merging, nothing is
-made again until an admin presses **Make again**. A file that the workspace
-or this repository's settings **requires** needs no press: Mergepace
-makes the task on its own after the next check finds it missing, once, in any
-mode that hands out tasks (in Watch only the step shows what would be added,
-and the task is made after the mode changes). A required license, security
-or CODEOWNERS file is never made without an answer: Today shows one Needs you
-item with the same questions and picks as the step, and the task is made once
-an admin answers there, without opening Set up. Mergepace writes nothing to
-your repository itself. The step never holds Setup open and never blocks a task
-or a merge. Steps that
-Mergepace can't read yet say **Still reading**, never done, and aren't counted
-as left. The other checks
-(tests, alerts and the rest) are below, folded under **Other checks**.
-**Who may merge** is done when GitHub requires Mergepace's check, or when
-you have saved who may merge on **Merging**. Its card still shows the
-advice to make the check required. Open it any time from Setup.
+agent writes the missing files in one pull request, from the repository itself.
+Before you press it, the step asks only what Mergepace can't find out: which
+license (or "Not open source"), an email address for security reports, and who
+owns the code for CODEOWNERS (you tick people who have write access; the file will
+be public on a public repository). A question you leave empty leaves that file
+out; Mergepace never guesses it. The step then says "An agent is adding them" with
+links to the task and its pull request. If that pull request is closed without
+merging, nothing is made again until an admin presses **Make again**.
 
-Once every step that isn't optional is done, Setup shows **✓ Setup is done**
-with **Open Today**. An optional step left shows on Today as a quiet suggestion that
-names it. Done steps leave the list and fold together, and
-**Setup** in Settings says **Done**: open it again there any time. If a check
-breaks after that, it shows in Today's **Needs you**, saying what broke, with
-**Fix it** to open it on Setup (**Open Setup** when several broke), and the
-bell counts it.
+A file that the workspace or this repository's settings **requires** needs no
+press. Mergepace makes the task on its own after the next check finds it missing,
+once, in any mode that hands out tasks. In Watch only the step shows what would be
+added, and the task is made after the mode changes. A required license, security or
+CODEOWNERS file is never made without an answer: Today shows one Needs you item
+with the same questions and picks as the step, and the task is made once an admin
+answers there, without opening Setup.
+
+Mergepace writes nothing to your repository itself. The step never holds Setup
+open and never blocks a task or a merge.
+
+### When Setup is done
+
+Once every step that isn't optional is done, Setup shows **✓ Setup is done** with
+**Open Today**. An optional step left shows on Today as a quiet suggestion that
+names it. Done steps leave the list and fold together, and **Setup** (on the repository's Setup page)
+says **Done**: open it again there any time. If a check breaks after that, it shows
+in Today's **Needs you**, saying what broke, with **Fix it** to open it on Setup
+(**Open Setup** when several broke), and the bell counts it.
 
 ## 1. Sign in
 
@@ -95,7 +128,7 @@ needs you" when none does. While some repositories haven't answered, it says
 exact count. Its one filled button is **Open <repository>**, for the
 repository that needs you most: it opens that repository's Setup while setup
 steps are left, and it shows only while something needs you. The **Needs you**
-lines sit under the **More: this week across all repositories** fold. With one
+lines sit under the **This week across all repositories** fold. With one
 repository, `/` still shows the list, with **New group** above it; it opens
 its Setup instead until setup is done. Every page's header shows where you are
 (owner › group › repository, each a link, the group left out when it holds
@@ -122,7 +155,7 @@ Where's the code? Mergepace reads your repository and posts its results
 through an app you install on your code host (today, a GitHub App).
 
 1. Click the install button on **Get started**, or the one on the
-   repository's **Setup** in Settings.
+   repository's **Setup** (on the repository's Setup page).
 2. Choose the organization or account, then pick the repositories.
 3. GitHub brings you back to Mergepace. The repository you just installed
    is picked for you, and the next step opens.
@@ -203,7 +236,7 @@ Next: add an agent.
 
 The short way, for an admin of the repository:
 
-1. In Settings, on **Setup**, press **Pick who works here** (step 4; it opens **Who works here**, on **Agents › Connections › A ready-made team**).
+1. On the repository's Setup page, in **Setup**, press **Pick who works here** (step 4; it opens **Who works here**, on **Agents › Connections › A ready-made team**).
 2. Press **Pick** on the answer that fits your team. Mergepace suggests one.
 3. Press **Save**.
 4. Press **Add an agent**.
@@ -215,7 +248,7 @@ The short way, for an admin of the repository:
 
 
 If you're an admin of the repository, open **Agents › Connections › A ready-made team**
-(**Setup** in Settings links to it). Mergepace suggests the answer that fits
+(**Setup** (on the repository's Setup page) links to it). Mergepace suggests the answer that fits
 what is connected and shows one short list before it saves: what turns on, what it costs (agent starts a day for each role;
 usage is measured after the first week), and anything that gets looser,
 listed first as "Looser:" lines. Press **Save**, or **Change** to pick

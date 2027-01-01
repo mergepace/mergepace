@@ -41,6 +41,8 @@ type fakeIssue struct {
 	labels    []string
 	priority  string
 	done      bool
+	status    string // its name
+	resolved  string // its resolution, "" for none
 	created   time.Time
 	blockedBy []string
 }
@@ -53,6 +55,7 @@ type fakeJira struct {
 	calls       []string
 	badAuth     int
 	queries     []string
+	hidden      bool // the account may not see the project
 }
 
 func defaultTransitions() []map[string]any {
@@ -107,6 +110,10 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp["nextPageToken"] = strconv.Itoa(hi)
 		}
 		json.NewEncoder(w).Encode(resp)
+	case p == "/rest/api/2/project/"+project && !f.hidden:
+		json.NewEncoder(w).Encode(map[string]any{"key": project, "name": "Mobile"})
+	case p == "/rest/api/2/project/search":
+		json.NewEncoder(w).Encode(map[string]any{"values": []map[string]any{{"key": "OPS", "name": "Operations"}, {"key": "not a key"}}})
 	case strings.HasPrefix(p, "/rest/api/2/issue/"):
 		rest := strings.TrimPrefix(p, "/rest/api/2/issue/")
 		ref, sub, _ := strings.Cut(rest, "/")
@@ -116,7 +123,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				is = c
 			}
 		}
-		if is == nil {
+		if is == nil || f.hidden {
 			http.Error(w, "{}", http.StatusNotFound)
 			return
 		}
@@ -127,8 +134,12 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if is.done {
 				cat = "done"
 			}
-			json.NewEncoder(w).Encode(map[string]any{"fields": map[string]any{"project": map[string]any{"key": is.project},
-				"status": map[string]any{"statusCategory": map[string]any{"key": cat}}}})
+			fields := map[string]any{"project": map[string]any{"key": is.project},
+				"status": map[string]any{"name": is.status, "statusCategory": map[string]any{"key": cat}}, "resolution": nil}
+			if is.resolved != "" {
+				fields["resolution"] = map[string]any{"name": is.resolved}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"fields": fields})
 		case sub == "transitions" && r.Method == http.MethodGet:
 			f.calls = append(f.calls, "transitions "+ref)
 			json.NewEncoder(w).Encode(map[string]any{"transitions": f.transitions})
@@ -233,7 +244,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
 			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
-			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "mob-12", "MOB-0", "MOB-", "MOB 12", "M-1"},
+			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "mob-12", "MOB-0", "MOB-", "MOB 12", "M-1"}, Gone: "MOB-99999",
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(opts(), map[string]string{SecKey: k.Secret}, k.Client)
 				if err != nil {
@@ -560,4 +571,24 @@ func toWiki(s string) string {
 		lines[i] = l
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Won't do, done, deleted and a project the account can't see are told
+// apart: only a deleted issue is missing.
+func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	f.issues = []*fakeIssue{{n: 1, project: project, status: "In Progress"}, {n: 2, project: project, status: "Done", done: true, resolved: "Done"},
+		{n: 3, project: project, status: "Cancelled", done: true}, {n: 4, project: project, status: "Done", done: true, resolved: "Won't Do"}}
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "MOB-1", Want: route.RefOpen}, sourcetest.RefStateCase{Ref: "MOB-2", Want: route.RefClosed},
+		sourcetest.RefStateCase{Ref: "MOB-3", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "MOB-4", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "MOB-999", Missing: true})
+	f.hidden = true
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "MOB-1", Unread: true})
+}
+
+// A project the account can't see is said so, with the ones it can.
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	sourcetest.Places(t, tr, "Mobile (MOB)", func() { f.hidden = true }, "this token can't see a Jira project with the key MOB. Projects it can see: OPS. Give its account access to MOB in Jira, or choose another project.")
 }

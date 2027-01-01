@@ -50,6 +50,7 @@ var unsavedMoves = map[string]string{
 	testFilesName:        "/merging?open=notests",
 	decisionRecordedName: "/knowledge?open=dec",
 	decisionStruckName:   "/knowledge?open=dec",
+	decisionMovedName:    "/knowledge?open=dec",
 	// A waiver covers one head and isn't undone: the principle is
 	// one of Knowledge's house rules (#3741).
 	letMergeName: "/knowledge#section-house-rules",
@@ -201,7 +202,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.Merge, st.AgentBranchPrefixes, st.AgentAuthors = nil, nil, nil
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents, st.LandLabel = nil, false, nil
-	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls = false, false, false, false
+	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls, st.OpenPullsOff = false, false, false, false, false
 	st.AgentRules, st.PrincipleOverrides, st.AgentReferences = nil, nil, nil
 	sources := st.SourcesOn()
 	sources.Builtin = false

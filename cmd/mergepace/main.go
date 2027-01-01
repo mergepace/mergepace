@@ -48,7 +48,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "unknown"
 
-const usage = `Mergepace: run more coding agents on the same git host and CI.
+const usage = `Mergepace merges your coding agents' pull requests, by your rules.
+
+Start here: mergepace login, then mergepace work --agent claude
 
 Usage:
   mergepace replay --repo owner/name [--host gitlab|bitbucket|azuredevops [--host-url URL]] [--days 7] [--json] [--config file]  Report on the past days
@@ -66,8 +68,8 @@ Usage:
   mergepace task add|edit|remove [--repo owner/name] [--ref REF] [--title …] [--url …] [--paths a,b] [--done-when …] [--priority 0-3]  Add, change or remove a task of Mergepace's list
   mergepace start-info [s-…] [--repo owner/name] [--json]       Print the instructions of a run Mergepace started
   mergepace ci [--settle 120] [--strict]                          First CI step: skip runs a newer push replaces
-  mergepace login [--server URL] [--role builder|reviewer|both|planner] [--code]  Sign in a worker in the browser (chosen repositories); --code for servers without one
-  mergepace work --agent claude|codex|opencode|"<command>" [--tiers light,standard,strong] [--light|--standard|--strong args] [--agent-args args] [--args args] [--once] [--print]  Run the agent only when there is work (--print shows what runs)
+  mergepace login [--server URL] [--role builder|reviewer|both|planner] [--code]  Connect this computer in the browser (chosen repositories); --code for servers without one
+  mergepace work --agent claude|codex|opencode|antigravity|"<command>" [--tiers light,standard,strong] [--light|--standard|--strong args] [--agent-args args] [--args args] [--once] [--print]  Run the agent only when there is work (--print shows what runs)
   sudo "$(command -v mergepace)" setup --agent-user <name>        Once, as root (Linux): run the agents as <name>-builder, <name>-reviewer and <name>-planner, who can't read the worker's keys
   mergepace usage codex --repo owner/name [--start s-…] < events.jsonl  Send what a codex exec --json run used
   mergepace logout [--role builder|reviewer|planner]              Cancel this computer's access key and delete it
@@ -383,7 +385,7 @@ func runServe(args []string) error {
 		return err
 	}
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
-	// The issue label launcher (Jules) claims through this server's router
+	// The issue label launcher claims through this server's router
 	// and adds its label through the same client (#1014).
 	connectLabelKind(parts.Router, parts.Leases, gh, ghApp)
 	registerMergeQueues(gh)
@@ -833,6 +835,9 @@ func (j dueJobs) list() []duework.Job {
 	}
 	if j.App != nil {
 		out = append(out, j.App.CheckJobs(repos)...)
+		// Agents' leftover branches (#1647): looked at on each repository's
+		// pace, a few deleted each round where the setting is on.
+		out = append(out, j.App.LeftoverJob(repos))
 	}
 	if j.Leases != nil {
 		out = append(out, duework.Job{Name: jobClaimExpiry, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {

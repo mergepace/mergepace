@@ -75,7 +75,7 @@ func TestWorkGitTokenForBuildersOnly(t *testing.T) {
 		// handoff.open_pull_request is off here: the answer says a person
 		// opens the pull requests, since the token can't.
 		if code, out := post(t, srv.URL+"/api/v1/work/git", key, `{"repo":"acme/app"}`); code != http.StatusOK || out["token"] != "ghs_run" || out["expires_at"] == nil ||
-			out["opens_pull_requests"] != nil || !strings.Contains(fmt.Sprint(out["note"]), "handoff.open_pull_request is off") {
+			out["opens_pull_requests"] != nil || !strings.Contains(fmt.Sprint(out["note"]), "nothing opens them for it") {
 			t.Fatalf("%d %v", code, out)
 		}
 	}

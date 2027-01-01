@@ -6,6 +6,7 @@
 package setupcheck
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -230,6 +231,13 @@ type Facts struct {
 	// when it wasn't read, the row is unknown.
 	LastEvent   time.Time
 	FailedToday Num
+	// Reached is when the code host last delivered an update to this server
+	// about anything (zero: not known). StartedAt is when Mergepace started
+	// with the repository, while the events kept still say it. Both tell a
+	// quiet or new repository from a host that can't reach the server.
+	Reached, StartedAt time.Time
+	// Hosted: whoever reads the rows doesn't run this server.
+	Hosted bool
 
 	// LastAgent is the agent that last asked for work and LastAgentAt
 	// when (zero: none yet), read when AgentsRead.
@@ -503,17 +511,46 @@ func withQuestion(r Row, f Facts) Row {
 	return r
 }
 
+// firstUpdateWait is how long after Mergepace started with a repository "no
+// update has arrived yet" is no problem.
+const firstUpdateWait = time.Hour
+
+// waitsFirstUpdate is the events row's Problem while no update from the code
+// host ever arrived.
+const waitsFirstUpdate = "no_update_yet"
+
+// Ticks says whether an update from the code host that just arrived may change
+// rows: they still wait for the first one, or, with tested (a test's result on a
+// pull request), for the first tests. Once they are there it says no, so a busy
+// repository isn't checked again for each update.
+func Ticks(rows []Row, tested bool) bool {
+	return slices.ContainsFunc(rows, func(r Row) bool {
+		return r.Key == KeyEvents && r.Problem == waitsFirstUpdate || tested && r.Key == KeyTests && r.Problem == "no_tests"
+	})
+}
+
 func events(f Facts, v []string) Row {
 	if !f.FailedToday.Read {
 		return unknown(KeyEvents, v)
 	}
+	next := "github_cant_reach.next"
+	if f.Hosted {
+		next = "github_cant_reach.next.hosted"
+	}
+	v = with(v, "{next}", say(next))
 	switch n := f.FailedToday.N; {
 	case n == 1:
 		return problem(KeyEvents, "github_cant_reach", v, "github_cant_reach.detail.one")
 	case n > 1:
 		return problem(KeyEvents, "github_cant_reach", with(v, "{n}", strconv.Itoa(n)), "github_cant_reach.detail")
+	case f.LastEvent.IsZero() && !f.Reached.IsZero():
+		return done(KeyEvents, v, say("events.detail.quiet", v...))
+	case f.LastEvent.IsZero() && f.Now.Sub(f.StartedAt) < firstUpdateWait:
+		return Row{Key: KeyEvents, State: Unknown, Problem: waitsFirstUpdate, Title: say(KeyEvents+".title", v...), Detail: say("events.detail.first", v...)}
 	case f.LastEvent.IsZero():
-		return problem(KeyEvents, "github_cant_reach", v, "github_cant_reach.detail.0")
+		r := problem(KeyEvents, "github_cant_reach", v, "github_cant_reach.detail.0")
+		r.Problem = waitsFirstUpdate
+		return r
 	}
 	return done(KeyEvents, v, say("events.detail", with(v, "{ago}", Ago(f.Now.Sub(f.LastEvent)))...))
 }

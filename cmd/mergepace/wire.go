@@ -199,7 +199,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// The merge ceiling of the pace measures the last 7 days' merges from the
 	// stats rows (none without a database: today's pace).
 	app.Router.MergedPulls = web.MergedPulls(func() web.UsageStore { return app.Usage })
-	// A label launcher's label (Jules's) counts as taken while the
+	// A label launcher's label counts as taken while the
 	// launcher exists (#1014).
 	app.Router.LauncherLabels = launcherLabels(storeLaunchers(app), in.Now, log)
 	// Claims taken and ended go to the event log, and kick the dispatcher
@@ -236,6 +236,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if signIn != nil && ghApp != nil && app.Tokens != nil {
 		app.OAuth = oauth.NewWithOld(signIn.PublicURL(), keys.root, keys.old)
 		signIn.ForConnector(app.OAuth)
+		// The consent page says what the connector's tools let an app do,
+		// in the person's saved repositories (#1799).
+		app.OAuth.Words = web.ConsentWords(app)
 		log.Info("MCP connector is on", "url", app.OAuth.Resource())
 	}
 	switch {
@@ -625,10 +628,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			Log: log,
 			Now: in.Now,
 			// Each repository on its own pace, as the merge-check sweep's.
-			Pace: app.SetupPace,
+			Pace:   app.SetupPace,
+			Hosted: hosted,
 		}
 		if app.Events != nil {
-			runner.Events = setupcheck.LogEvents{Log: app.Events}
+			runner.Events = setupcheck.LogEvents{Log: app.Events, StartedBy: settings.StartedBy}
 		}
 		// "Repository files": from the tree already kept, with the
 		// instruction files the launcher kinds declare.

@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -422,7 +423,7 @@ func (s *Server) renderCheck(d checkDraft, repo string, pr int) github.CheckRun 
 // decision (mergesItself), never a second guess.
 func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 	in := checkmsg.Input{Head: ans.Head, Allowed: ans.Allowed, Held: held, Draft: ans.Draft,
-		WaitsForCI: ans.WaitsForCI, Tests: checkTests(ans.CI), SuiteWait: github.SuiteWait,
+		WaitsForCI: ans.WaitsForCI, AlertsHold: ans.alertsHold, Tests: checkTests(ans.CI), SuiteWait: github.SuiteWait,
 		Brake: ans.brake, Hold: ans.hold, ChecksOnly: ans.ChecksOnly, Outcome: ans.Outcome,
 		Reviewers: ans.facts.ReviewerCount(), Approvals: ans.facts.Approvals,
 		RuleName: ans.Name, RuleLevel: ruleLevelName(ans), Why: ans.Why, Approved: ans.Approved, Needs: ans.Needs}
@@ -447,8 +448,12 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 			in.SetupStep = cleanupApp(s.queue(), ans.Repo, ans.PR, ans.Head, setupFailed)
 		}
 	}
-	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
+	if !ans.Allowed {
+		in.ChangesAsked = s.changesHeld(ans)
+	}
+	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent && !in.ChangesAsked {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
+		in.ReviewerReading = reviewerReading(s.Events, s.Now(), ans.Repo, ans.PR, ans.Head)
 	}
 	c := checkmsg.Build(in)
 	kindsCheck(&c, ans)
@@ -463,6 +468,7 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 	for _, l := range ans.kindLines {
 		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: l.Mark(), Text: l.Text()})
 	}
+	kindAsksCheck(c, ans.kindAsks)
 	if !ans.kindsHeld {
 		return
 	}
@@ -474,10 +480,29 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 		c.Message.Next = "Nothing to do. Mergepace checks again soon."
 		return
 	}
+	if asked := approvals.Asked(ans.kindLines); len(asked) > 0 {
+		c.Message.What = "the " + wording.AndList(asked) + " " + wording.Plural(len(asked), "reviewer", "reviewers") + " asked for changes"
+		c.Message.Why = "This repository needs " + wording.Plural(len(asked), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(asked), "its", "their") + " files, on top of the rules."
+		c.Message.Next = "Nothing to do. Mergepace starts a builder to fix them; a person with write access may approve it instead."
+		return
+	}
 	waiting := approvals.Waiting(ans.kindLines)
 	c.Message.What = "waiting for the " + wording.AndList(waiting) + " " + wording.Plural(len(waiting), "review", "reviews")
 	c.Message.Why = "This repository needs " + wording.Plural(len(waiting), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(waiting), "its", "their") + " files, on top of the rules."
 	c.Message.Next = "Nothing to do. Mergepace starts " + wording.Plural(len(waiting), "that reviewer", "those reviewers") + "; a person with write access may approve it instead."
+}
+
+// kindAsksCheck adds to c the kinds' requests for changes it shows
+// (#1514): an advice only kind's as a line of its own, which holds
+// nothing, and each one's findings under "For engineers", quoted as the
+// outside text they are.
+func kindAsksCheck(c *checkmsg.Check, asks []approvals.ChangeRequest) {
+	for _, r := range asks {
+		if r.Advice {
+			c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: strings.TrimSpace(r.Kind) + ": asked for changes on " + short(r.SHA) + " (advice only: nothing waits for it)"})
+		}
+		c.Message.Detail = append(c.Message.Detail, "What the "+strings.TrimSpace(r.Kind)+" reviewer asked on "+short(r.SHA)+": "+message.Quote(r.Findings, 600))
+	}
 }
 
 // checkTests is ci, a code host's sum of the checks on a head, as the
@@ -510,6 +535,18 @@ func (s *Server) reviewerStarts(repo string) bool {
 	defer cancel()
 	all, err := s.Launch.Store.RepoLaunchers(ctx, repo)
 	return err == nil && slices.ContainsFunc(all, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleReviewer) })
+}
+
+// reviewerReading says whether a reviewer agent's run holds pull request
+// pr of repo at head: a start made for it, or a run handed it
+// (handout.go), that no verdict, push or end closed yet. It reads the
+// saved events only.
+func reviewerReading(log *events.Log, now time.Time, repo string, pr int, head string) bool {
+	if log == nil || head == "" {
+		return false
+	}
+	_, ok := dispatch.HandoutFor(dispatch.LiveHandouts(log.KeptLonger(repo), now), pr, head)
+	return ok
 }
 
 // emptySuites names the apps whose check suites on head have no checks

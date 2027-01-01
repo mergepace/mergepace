@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // WaitLength is the wait's length for this server: the smaller of 50 s and
@@ -52,24 +53,16 @@ func waitAgents(v string) string {
 	return agentsSame
 }
 
-// What a wait says of its agent (?agent_state=, #1071): not installed or
-// not signed in; no value means ready.
-const (
-	agentNotInstalled = "not_installed"
-	agentNotSignedIn  = "not_signed_in"
-)
+// tryingWait is how long a wait stays open while the worker tries its
+// agent: the next one says how that went.
+const tryingWait = 5 * time.Second
 
-// waitAgentState is a wait's ?agent_state= value: "" (ready) only when
-// none is given; any value Mergepace doesn't know counts as not signed in
-// (fail closed: the wait gets nothing).
-func waitAgentState(v string) string {
-	switch strings.TrimSpace(v) {
-	case "":
-		return ""
-	case agentNotInstalled:
-		return agentNotInstalled
+// waitLengthOf is how long w stays open.
+func (s *Server) waitLengthOf(w *waiter) time.Duration {
+	if w.agentState == workerstate.Trying {
+		return min(tryingWait, s.waitLength())
 	}
-	return agentNotSignedIn
+	return s.waitLength()
 }
 
 // waitAgentName is a wait's ?agent_name= when it names an agent adapter
@@ -346,9 +339,16 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	me := &waiter{key: c, tiers: tiers, repos: repos, slots: slots, got: make(chan *offer, slots), bump: make(chan struct{}),
-		agentState: waitAgentState(r.URL.Query().Get("agent_state"))}
-	if !me.ready() {
-		me.agentName = waitAgentName(r.URL.Query().Get("agent_name"))
+		agentState: workerstate.Read(r.URL.Query().Get("agent_state")), agentName: waitAgentName(r.URL.Query().Get("agent_name")),
+		machine: workerstate.Machine(r.URL.Query().Get(workerstate.MachineParam))}
+	if me.agentState == workerstate.Failed {
+		me.agentWhy = workerstate.ReadWhy(r.Header.Get(workerstate.WhyHeader))
+		me.agentNext = workerstate.ReadNext(r.URL.Query().Get(workerstate.NextParam), s.Now())
+	}
+	// A worker whose agent is turned off on this server waits on, and gets
+	// nothing (#1721). One from before it said its agent's name isn't known.
+	if me.agentOff = agentStopped(r.Context(), s, me.agentName); me.agentOff != "" {
+		me.agentState = workerstate.TurnedOff
 	}
 	h := &s.hub
 	now := s.Now()
@@ -507,7 +507,7 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	// Started before ensureWorkerRows: its time counts in the wait's length,
 	// so the wait's row in the database (its length plus waitRowSlack) never
 	// runs out while the wait is open.
-	t := time.NewTimer(spreadWait(s.now(), s.waitLength()))
+	t := time.NewTimer(spreadWait(s.now(), s.waitLengthOf(me)))
 	defer t.Stop()
 	s.ensureWorkerRows(r.Context(), me)
 	var got []*offer

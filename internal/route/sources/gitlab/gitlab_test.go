@@ -37,6 +37,7 @@ type fakeGitLab struct {
 	closed map[int]bool
 	calls  []string // "METHOD escaped-path?query"
 	badTok int
+	hidden bool // the token may not open the project
 }
 
 func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +51,10 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	prefix := "/api/v4/projects/" + url.PathEscape(project) + "/issues"
 	switch {
+	case f.hidden:
+		http.NotFound(w, r)
+	case r.Method == http.MethodGet && r.URL.EscapedPath()+"/issues" == prefix:
+		w.Write([]byte(`{}`))
 	case r.Method == http.MethodGet && r.URL.EscapedPath() == prefix:
 		q := r.URL.Query()
 		var open []map[string]any
@@ -154,7 +159,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
 			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
-			Foreign: []string{"#12", "mp-1a2b3c", "ENG-12", "acme/app#"},
+			Foreign: []string{"#12", "mp-1a2b3c", "ENG-12", "acme/app#"}, Gone: project + "#99999",
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptBaseURL: k.URL, OptProject: project}, map[string]string{SecToken: k.Secret}, k.Client)
 				if err != nil {
@@ -446,4 +451,23 @@ func TestCleanBaseSaysWhatToDoNext(t *testing.T) {
 			t.Errorf("cleanBase(%q) = %v, want %q", raw, err, want)
 		}
 	}
+}
+
+// GitLab doesn't say why an issue was closed; one that isn't there is told
+// apart from a project the token can't open.
+func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	refs := f.seed([]sourcetest.Item{{Title: "Open"}, {Title: "Closed"}})
+	f.closed[2] = true
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: refs[0], Want: route.RefOpen}, sourcetest.RefStateCase{Ref: refs[1], Want: route.RefClosedUnsaid},
+		sourcetest.RefStateCase{Ref: project + "#99", Missing: true})
+	f.hidden = true
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: refs[0], Unread: true})
+}
+
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	sourcetest.Places(t, tr, project, func() { f.hidden = true }, "GitLab can't find "+project+" with this token. Check the path, and that the token's account can open the project")
 }

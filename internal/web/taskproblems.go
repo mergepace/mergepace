@@ -52,6 +52,9 @@ func (s *Server) taskProblems(repo string, queue []route.Queued, suggested [][]s
 				needs = append(needs, problemText(p))
 			}
 		}
+		for _, ref := range route.NotInTool(t.WaitsFor) {
+			needs = append(needs, "After: "+ref)
+		}
 		n := problemNotices(needs, worth)
 		if n == nil {
 			continue

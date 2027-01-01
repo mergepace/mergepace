@@ -106,8 +106,8 @@ A pull request's tests failed while main was failing, so the failure may not
 be the pull request's own. When main passes again, Mergepace merges the
 default branch into that agent's pull request itself, once per commit, so
 its tests run again on a working main. No agent is started. It needs
-**Update branches** (`branch_updates`) on and agents allowed to start; with
-it off, nothing is updated and the pull request waits as before. At most
+**Mergepace updates it first, when it can?** set to **Yes** (**Merging › A
+change falls behind or conflicts**) and agents allowed to start; with it off, nothing is updated and the pull request waits as before. At most
 three pull requests are updated each time main turns green.
 
 <a id="no-fixer-update"></a>
@@ -117,8 +117,9 @@ often because the failure isn't its own (a flaky test, a slow runner's time
 limit) or the files it needed were held by another pull request. Mergepace
 then merges the default branch into that pull request itself, once per
 commit, so its tests run again on the latest main and a new builder can be
-started if they still fail. It needs **Update branches** (`branch_updates`)
-on and agents allowed to start, and updates at most three pull requests at a
+started if they still fail. It needs **Mergepace updates it first, when it
+can?** set to **Yes** (**Merging › A change falls behind or conflicts**) and
+agents allowed to start, and updates at most three pull requests at a
 time. If the branch is already up to date, nothing changes: read the
 builders' comments on the pull request, then push a fix or close it.
 
@@ -129,7 +130,7 @@ started for it and it doesn't show "No fixer is coming". Those failures don't
 count toward its tries. When main passes again its branch is updated (see
 above) and its tests run again; if they fail then, a builder is started as
 usual. A builder started for it that finds the same test failing on main
-gives the start back as "main's failure, not mine" and pushes nothing.
+gives the start back and pushes nothing.
 
 <a id="changes-in-files-agents-never-edit"></a>
 **"Changes were asked on #N, which changes … (agents never edit these files), so no builder is started for it. A person pushes the change."**
@@ -140,11 +141,11 @@ no builder is started or counted for it. Push the fix to the pull request's
 branch, or ask for the changes again if they are no longer needed.
 
 <a id="agent-not-known"></a>
-**"This agent isn't known here yet. Ask an admin to accept it on the repository page."**
-The repository has **Only known agents** on and this agent name is new
+**"This agent isn't known here yet. Ask an admin to accept it on Agents."**
+The repository has **Only agents you know** on and this agent name is new
 there. An admin presses **Accept** next to it under **Needs you** on
 Today; then ask again. If you don't know the agent, leave it: it gets
-no work. See [Concepts](concepts.md#agents-seen-and-only-known-agents).
+no work. See [Concepts](concepts.md#only-agents-you-know).
 
 <a id="say-which-repository"></a>
 **"Mergepace is installed on many repositories; say which one (repo: owner/name)."**
@@ -169,21 +170,21 @@ top of every page, and **Needs you** in the account menu) when one of
 these limits holds work back, and shows the same message at the top of the
 repository's **Today**. It never raises a limit by itself.
 
-Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
-**Most agents at once**), admins see **Change it** next to the message.
-It opens the **Agents** page, where the same numbers are under **Agents at once** (**Reviewers at once** is under **Reviewers**): pick a higher
+Where the limit is a number (**Agent starts a day**, **How many at once?** for
+reviewers,
+**Agents at once**), admins see **Change it** next to the message.
+It opens the **Agents** page, where the same numbers are under **Agents at once** and **Reviewers**: pick a higher
 value from the list (the current one is picked already; the higher ones are
 under **Looser:**) and press **Allow more**. Mergepace shows what changes
 before it saves.
 
 <a id="starts-almost-used"></a>
-**"20 of the 24 agent starts a day in acme/app are used. Once all are used,
-no agent starts until the oldest start is a day old."** Most of the
+**"20 of the 24 agent starts a day in acme/app are used."** Most of the
 repository's **Agent starts a day** are used (80% or more). Agents keep
 starting until all are used. You get this once a day at most.
 
 <a id="starts-used-up"></a>
-**"All 24 agent starts a day in acme/app are used, so no agent starts until about 8 Nov 14:20 UTC."**
+**"All 24 agent starts a day in acme/app are used up until 8 Nov 14:20 UTC."**
 Without a limit set, it reads "The agent starts a day in acme/app are used
 up, …". The day is the last 24 hours, so a start is allowed again once the oldest
 one is a day old. Agents already working finish their task. To allow more,
@@ -196,17 +197,18 @@ once a day at most.
 work (a review, a fix, a ready task) waiting for more than 30 minutes. The
 rest of the message says which one:
 
-- **"… at most 2 at once, the “Reviewers at once” setting"**: wait for a
+- **"… at most 2 at once, “How many at once?” under Reviewers on Agents"**: wait for a
   reviewer to finish, or press **Change it** next to the message on
   **Today** for more reviewers at once.
 - **"Waiting for a free agent: 2 of 2 are working."** (the long words,
-  "… has as many agents working or starting as “Most agents at once” allows",
+  "… has as many agents working or starting as “Agents at once” allows",
   are under **For engineers**; for reviewers it says "a free reviewer"): wait for an
   agent to finish, or press **Change it** next to the message on
   **Today** for more agents at once.
 - **"… near their hourly limit"**: starts go on as the hour passes. To
   start more at once, add another launcher on the **Agents** page.
-- **"… the code host's API limit"** or **"… API budget is low"**: the
+- **"… the code host's API limit"** or **"The code host is limiting
+  Mergepace's requests until 15:04 UTC"**: the
   message says when the limit resets ("Wait for the reset at 15:04 UTC").
   Nothing to do: agents start again by themselves then.
 
@@ -234,7 +236,7 @@ under **Needs you** on **Today** (after 10 minutes) and in `repo_status`'s
 `held`:
 
 <a id="watchdog-idle"></a>
-**"1 task ready and no agent working: Mergepace started a builder at 14:05 UTC and none is working. Check How agents start."**
+**"1 task ready and no agent working: Mergepace started a builder at 14:05 UTC and none is working. Open Agents › Connections and press Test."**
 The builder Mergepace started didn't get to work. Open **Agents › Builders** (or **Reviewers**) and check the launcher: is it paused, broken, or out of runs? Press
 **Test** on it.
 
@@ -266,7 +268,11 @@ what the builders said when they gave it back (their own words, or "no
 reason given"). Read that and the task's last comments: if it is already done, close the issue; if not,
 make the task clearer if it needs it, then press **Hand it out again** on
 **Today** (changing the task's `Paths:` line hands it out again too; a
-comment or other edit doesn't). See [tasks](../tasks.md#when-builders-give-a-task-back-with-no-pull-request).
+comment or other edit doesn't). A task whose runs stopped three times in a
+row with nothing pushed is set aside the same way, and the line says "its runs
+stopped", not that builders gave it back. A stop (a crash, a time limit, no
+credits) is not counted as a give-back or as a failed review: the next agent
+continues, and a reviewer run that stopped is started again at once. See [tasks](../tasks.md#when-builders-give-a-task-back-with-no-pull-request).
 
 <a id="facts-unread"></a>
 **"Mergepace couldn't read acme/app's pull requests and tasks just now, so no agent started. It tries again on its next run."**
@@ -343,6 +349,21 @@ from the branch the line names; the item goes away once it is open. The
 builder's own one-line reason is shown in quotes, as plain text. A saved
 branch nobody finishes ends by itself after a week.
 
+An agent on your own computer can push but never open a pull request, so this
+comes back for each of its tasks until Mergepace may open them: an admin sets
+**Merging › An agent can't open its pull request** to **Yes**. Approving a new
+computer that builds does that for its repositories, and says so first.
+
+<a id="agent-cant-work-yet"></a>
+**"Codex on build-1: … It can't work yet: Codex stopped without doing anything. It said: …"**
+(**Agents › Connections**, and the last step of **Add an agent**)
+Mergepace runs an agent on a computer once, with one short question, before it
+gives it work. It failed, or a later run ended as soon as it started. The quote
+is the agent's own last message. Fix that on the computer, for example by
+running the agent there by hand. The line says when it is tried again; to try
+it at once, press Ctrl-C in the window where `mergepace work` runs and start
+it again.
+
 **"Out of credits. The work on 4 tasks is saved. Agents start again about 15:45."**
 (the "Waiting:" line on Today, in your time zone)
 Agents stopped partway and their tasks wait for the next run, which continues
@@ -393,7 +414,8 @@ to see which test it was.
 The pull request is approved, but its base branch moved, and nothing is
 coming to bring it up to date: no merge train, no branch update by
 Mergepace and no builder. Stuck shows it after 30 minutes with the fix that
-fits: turn on branch updates in the repository's Settings, make CI run on
+fits: let Mergepace update it (**Merging › A change falls behind or
+conflicts**), make CI run on
 pushes to the merge train's branches (Setup shows the line to add), or press
 **Update branch** on the pull request.
 
@@ -409,7 +431,7 @@ the agent's pull request. Choose **A reviewer agent**, or add a reviewer
 account under **Agents**.
 
 <a id="too-few-approvers"></a>
-**"Only 1 person can approve pull requests here besides whoever opened them, so 2 people can never approve."**
+**"Only 1 other person can approve here"**, while the rule asks for 2.
 The rule asks for more approvers than exist. Choose a smaller number, or
 choose **A reviewer agent**.
 
@@ -440,8 +462,7 @@ Another pull request or another agent's claim holds the files this fix
 changes. Nothing to do: a builder starts by itself. For a pull request,
 that is once it is merged or closed (merging it frees the files sooner);
 for an agent's claim, once that agent gives the claim back or opens its
-pull request. Every other hold under Needs you says what to do or that
-nothing is needed too, never "See the dispatcher's log."
+pull request.
 
 <a id="ci-not-its-own"></a>
 **"CI failed on PR #N, but not because of its change (…). No builder is started for it."** (under **Needs you** on Today, and in `repo_status`)
@@ -460,6 +481,13 @@ builder is started as usual.
 **"Risky files"** or **"Security alert open"**.
 The pull request changes a risky file, or the repository has an open
 security alert. The rule asks for an approval, as set under **Merging › Risky files**.
+When Mergepace can't read the alerts, usually because they are off, it goes on
+as if one were open, as it can't tell that the change is safe. If nothing else
+holds the change, the check says **Needs a person: turn on security alerts**,
+and **Needs you** on Today has one line for all the changes it holds. Press
+**Turn them on in GitHub** and turn on **Dependabot alerts** there (free, for a
+repository admin). If they are on already, accept the Mergepace app's request
+to read them on GitHub. Each change is ready at its next check.
 The default risky files include files that steer agents, CI, dependencies
 and where packages come from, submodules (`.gitmodules`), and files that run
 code (such as a `Makefile`, Git hooks or a dev container); see the
@@ -467,13 +495,15 @@ code (such as a `Makefile`, Git hooks or a dev container); see the
 A file can be risky because of a line Mergepace found in the repository's own
 files, not one you typed: dependency files, database migrations, and paths
 with an owner in `CODEOWNERS`. **Merging › Risky files** counts the risky files Mergepace found in the repository and lists what else it found, with where
-each came from. To stop a found entry counting, a repository admin presses
-**Don't treat as risky** next to it there (it asks first, because it is
-looser), or you can change or remove the file the entry came from.
-When the workspace holds this, the button isn't there and the list shows
+each came from. To stop a found entry counting, a repository admin opens
+**Merging › Risky files**, then **Found files that are not risky** under
+**Changed less often**, and adds the entry there, one a line. It asks first,
+because it is less strict. To count it as risky again, take it off that list.
+You can also change or remove the file the entry came from.
+When the workspace holds this, nobody can change it here and the page shows
 **Set by the workspace**: only workspace admins can change it. When it allows
-only stricter, only the entries it doesn't treat as risky itself can be turned
-off; **Treat as risky again** always works. If the page says Mergepace
+only stricter, only the entries it doesn't treat as risky itself can be added
+to the list. If the page says Mergepace
 can't read the settings above the repository, nothing can be turned off or
 on: try again in a minute.
 
@@ -536,14 +566,14 @@ to merge `main` into the branch and fix the conflicts. It shows after 30
 minutes, counted from when Mergepace first saw the conflict on that commit.
 That start is saved, so an update or restart doesn't begin the 30 minutes
 again. When that builder came and left without a push (it couldn't take the
-task, or its run ended), the fix says "No builder will come for this head":
-merge `main` into the branch yourself, or close the pull request so its task
+task, or its run ended), the fix says "No agent will be started for this
+commit": merge `main` into the branch yourself, or close the pull request so its task
 is handed out again.
 
 **"#15 …: Conflicts with main."** (with the pill **Conflict**, under **Needs you** on Today)
 The same for any pull request, also one a person opened. It says "Mergepace
-starts an agent to fix it" only when an agent opened it, **Fix merge
-conflicts** is on and a builder can start here now (nothing is paused).
+starts an agent to fix it" only when an agent opened it, **A builder fixes
+conflicts?** is set to **Yes** and a builder can start here now (nothing is paused).
 Otherwise merge `main` into its branch and fix the conflict yourself.
 
 <a id="everything-paused"></a>
@@ -611,8 +641,7 @@ not counted as fine until it can check.
 ## GitHub refuses Mergepace's check
 
 <a id="checks-refused"></a>
-**"GitHub refuses Mergepace's check"** (on Setup; under **Merging** it reads
-"Off: GitHub refused Mergepace's check here.").
+**"GitHub refuses Mergepace's check"** (on Setup, and under **Merging**, where the row says "Needs fixing").
 Mergepace isn't allowed to post its check on the repository's pull requests
 yet, so a merge rule that needs it can't be met. Fix it in two steps:
 
@@ -679,8 +708,8 @@ for your workspace ([`org_limits:`](../hosting.md)).
 **"acme already has 500 repositories on this server, the most it allows."**
 The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
-To make room, open a repository you no longer use with Mergepace and
-open **Settings › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
+To make room, open a repository you no longer use with Mergepace, open its
+**Setup** page, then **Stop using Mergepace here**, and press **Stop**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 
@@ -774,7 +803,7 @@ from before 13 November 2026. Update the CLI to see the real reason.
 ## The host isn't answering
 
 <a id="host-not-answering"></a>
-**"GitHub isn't answering. Numbers are from … ago. Mergepace tries again every minute; agents keep the tasks they hold."**
+**"GitHub isn't answering. Numbers are from 12:41 UTC (11 minutes ago)."** or **"GitHub isn't answering. Mergepace tries again every minute."**
 Nothing is wrong on your side. Wait; the numbers update when the host
 answers again. Agents keep their tasks meanwhile.
 
@@ -790,8 +819,8 @@ minute. A repository you can no longer open on GitHub is still refused
 when you open it.
 
 **Still stuck?** If your server shows **Report a problem** in the account menu (in the top
-bar when sign-in is off), use it: it tells whoever runs Mergepace which page you were on and which
-version runs, and nothing else. If it opens a short form, say what happened and what you
+bar when sign-in is off), use it: it sends what you write, your login, the kind of page you were on,
+the time and the version of Mergepace. If it opens a short form, say what happened and what you
 expected, and press **Send**. The names on the page (the repository, the pull request) go
 only if you tick the box that lists them. The answer comes back on the same page, under
 **Your reports**, and Mergepace tells you in your notifications. Don't put passwords, keys

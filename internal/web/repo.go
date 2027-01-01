@@ -918,6 +918,9 @@ type liveData struct {
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
 	Proposals *proposalsNeed
+	// MakeRule is "Make this a rule?" (suggestion_rows.go, #1550), for a
+	// viewer who may add a rule; never saved: itemsForViewer adds it.
+	MakeRule *makeRuleOffer
 	// Merged was the newest merge before Merges. Nothing sets or shows it;
 	// it stays so cards saved before an update still show after it
 	// (decodeOlderLive refuses cards that had a field this one lacks).
@@ -1493,6 +1496,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 			d.Proposals = n
 			d.Waiting += len(n.Rows)
 		}
+		d.MakeRule = makeRuleFor(ctx, s, r, d.Repo) // a suggestion: waits for no one
 	}
 	if n := s.testFilesNeedFor(ctx, r, d.Repo); n != nil {
 		d.TestFiles = n
@@ -1502,7 +1506,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.RiskyNew = n
 		d.Waiting++
 	}
-	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
+	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil && n.settle(d) {
 		d.Recovery = n
 		d.Waiting += n.Items()
 		if n.onIt(d.Stuck) {
@@ -1990,7 +1994,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		}
 	}
 	if st.MainRed {
-		return &nextLine{Lead: "Next:", Text: "the next agent fixes main first; new tasks wait until main's tests pass."}
+		return &nextLine{Lead: "Next:", Text: "the next agent fixes main first; merges wait for the fix."}
 	}
 	if q.Ready == 0 {
 		if cfg, err := s.Router.ConfigOf(repo); err == nil && s.Router.NoSourceOn(ctx, repo, cfg) {
@@ -2918,6 +2922,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	d.Stuck = append(d.Stuck, setAsideLines(d.Held, q.Tasks, d.Stuck)...)
 	d.Stuck = markOnIt(d.Stuck, s.Now())
 	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
+	d.Stuck = d.Over.withoutCauses(d.Stuck)
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)
 	d.Reached = s.budgetReachedRows(ctx, repo)
 	if chain, err := s.DispatchUsageChain(ctx, repo); err == nil {
@@ -2981,7 +2986,8 @@ func agentsBeforeLimit(agents string) string {
 // AnswerText is the sentence under Today's answer when it says what runs.
 // After "N things need you" it is "Everything else carries on without you."
 // only while an agent works or a change is worked on now; else, and after "Nothing needs
-// you", it says how main and the agents are (AgentsLine).
+// you", it says how main and the agents are (AgentsLine). It never says that
+// tests pass where none ran, or where their runs can't be read.
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
 	if d.Paused {
@@ -2991,9 +2997,11 @@ func (d liveData) AnswerText() string {
 		if d.Status.Agents > 0 || d.changes(time.Time{}).Active > 0 {
 			return "Everything else carries on without you."
 		}
-		return "Tests pass on main. " + upperFirst(agents) + "."
+	} else {
+		agents = agentsBeforeLimit(agents)
 	}
-	return "Tests pass on main. " + upperFirst(agentsBeforeLimit(agents)) + "."
+	tests := cmp.Or(todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested), "Tests pass on main")
+	return tests + ". " + upperFirst(agents) + "."
 }
 
 // stuckNeedsYou counts the "Stuck now" rows that are things for a person
@@ -3271,19 +3279,19 @@ func todayState(in todayIn) *overviewCard {
 			Text:   "Add it to one that is ready, or tell your agents to. Mergepace merges it once your rules allow it.",
 			Action: "Get the line for your agents", ActionHref: repoPath(in.Repo) + "/merging?open=z_land"}
 	case in.NoAgent:
-		title, text := "No agent is connected", "Connect one, and Mergepace starts it when there is work."
+		title, text := "No agent is connected", agentspage.ConnectLine
 		if in.Ready.Since != "" {
 			title, text, wait = in.Ready.Title(), in.Ready.Line(), "" // it says that tasks wait
 		}
 		return &overviewCard{Tone: "warn", Title: title, Text: text + wait,
 			Action: "Connect an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
-		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
-			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,
+		return &overviewCard{Tone: "warn", Title: "No new agents start: a usage budget is used up",
+			Text:   "Agents at work finish. New ones start when the budget has room again." + wait,
 			Action: "Change the budget", ActionHref: agentsAt(in.Repo, "budget")}
 	case in.Quiet != "":
 		return &overviewCard{Tone: "warn", Title: "Quiet hours until " + in.Quiet,
-			Text:   "No new starts at night, as set on Agents › How much." + wait,
+			Text:   "No agent starts at these hours, as set on Agents." + wait,
 			Action: "Change quiet hours", ActionHref: agentsAt(in.Repo, "hours")}
 	case in.ReadOnly && in.Waiting > 0:
 		return &overviewCard{Tone: "warn", Instead: true, Title: plural(in.Waiting, "thing needs", "things need") + " an admin",

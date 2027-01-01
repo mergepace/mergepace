@@ -69,7 +69,8 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
     as soon as one changes; without it, only checks and GitHub Actions
     count)
   - Deployments: read (optional: lets Mergepace tell you when main isn't
-    deployed; without it, or `deploy.workflow`, that alert never comes)
+    deployed, and lets **Try the app** open a pull request's preview;
+    without it, or `deploy.workflow`, that alert never comes)
   - Administration: read and write (optional: lets the "Require Mergepace's check"
     button add the ruleset; Mergepace changes nothing else with it. It also lets Mergepace read the "up to date before merging" rule when it's set through classic branch protection; rulesets are read without it. Without it, that rule counts as unknown and the pace works as before)
   - Actions: **read and write** instead of read (optional: only for the
@@ -108,6 +109,11 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
   one changed, so it asks GitHub again only then; see "What the webhooks
   do" below. Without them everything works as before: Mergepace asks
   GitHub again every 5 minutes (every 15 for who can approve).
+  Also tick **Deployment status** (shown once Deployments is given;
+  optional): it tells **Try the app** when a preview of a pull request's
+  commit is being made or is ready, so it opens that preview instead of
+  starting the app (see [Previews](qa.md#previews)). Without it, it starts
+  the app itself.
   Also tick **Workflow job** (recommended; for an app you already have:
   the app's **Permissions & events** page, then **Save changes**). From
   Workflow run deliveries Mergepace keeps each repository's recent CI runs,
@@ -289,7 +295,8 @@ that need a reviewer, so a started workflow can't deploy on its own.
 **Workflows: read and write** is used for one thing: the **Open the pull
 request** button on Agents › Add an agent › In my CI, which commits the launcher's workflow
 file (`.github/workflows/mergepace-launcher.yml`) to a `mergepace/ci-workflow`
-branch and opens a pull request for a person to merge. GitHub lets an app
+branch (a later agent's file, `mergepace-launcher-2.yml` and so on, to its own
+`mergepace/ci-workflow-2` branch) and opens a pull request for a person to merge. GitHub lets an app
 write under `.github/workflows/` only with this permission. Mergepace never
 merges that pull request and never writes to the default branch. Without
 the permission, everything else works: the button opens the file in GitHub's
@@ -485,8 +492,8 @@ in the account menu. The tabs, in this order: **Today** (`/r/owner/name`, above)
 access keys), **Knowledge** (`/r/owner/name/knowledge`: house rules, documents,
 decisions and your code) and **Merging** (`/r/owner/name/merging`: how careful
 to be before a change joins main, and what happens when something goes wrong).
-**Report** opens from Today, and **Settings** in the app bar holds what reaches
-you, how you sign in, **Setup** and **What changed here**. The full report is at `/r/owner/name/report`. `/` always lists
+**Report** is the last tab, and **Settings** in the app bar holds what reaches
+you, how you sign in, **Setup** and **What changed here**. The Report is at `/r/owner/name/report`. `/` always lists
 your repositories. Old addresses lead to the new ones: `/r/owner/name/history`
 to the report, `/r/owner/name/settings` and `/settings/merge` to Merging,
 `/r/owner/name/rules` to Merging, `/r/owner/name/team` to Agents,

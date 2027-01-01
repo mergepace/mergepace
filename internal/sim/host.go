@@ -483,6 +483,10 @@ type watched struct {
 	// hourly budget within the last hour, so Mergepace can't read what it
 	// would decide from. That is a named cause outside Mergepace.
 	hostLimited bool
+	// heldPR: the pull requests a held line of the dispatcher names (set by
+	// the checker, not the host). Only a line that names a pull request
+	// excuses that pull request.
+	heldPR []int
 }
 
 func (h *Host) watch(name string) watched {
@@ -1319,23 +1323,19 @@ func (h *Host) route(rp *repo, r *http.Request, sub string, body []byte) (int, a
 			if strconv.FormatInt(run.id, 10) != seg[2] {
 				continue
 			}
-			status, concl, started := "queued", any(nil), any(nil)
-			switch {
-			case !run.done.IsZero():
-				status, concl, started = "completed", run.conclude, run.started
-			case !run.started.IsZero():
-				status, started = "in_progress", run.started
-			}
-			// A started job ran its steps: a failure isn't one that
-			// couldn't start (github.Client.EarlyFailures).
-			steps := []any{}
-			if !run.started.IsZero() {
-				steps = append(steps, jsonObj{"name": "test", "started_at": run.started})
-			}
-			return 200, jsonObj{"total_count": 1, "jobs": []any{jsonObj{"status": status, "conclusion": concl,
-				"created_at": run.queued, "started_at": started, "steps": steps}}}
+			return 200, jsonObj{"total_count": 1, "jobs": []any{runJobJSON(run)}}
 		}
 		return 200, jsonObj{"total_count": 0, "jobs": []any{}}
+
+	case len(seg) == 3 && seg[0] == "actions" && seg[1] == "jobs" && get:
+		// A job by its check run's id (github.Client reads it to tell a
+		// failure that couldn't start from one that ran): the run's one job.
+		for _, run := range rp.runs {
+			if strconv.FormatInt(run.id, 10) == seg[2] {
+				return 200, runJobJSON(run)
+			}
+		}
+		return 404, nil
 
 	case len(seg) == 3 && seg[0] == "collaborators" && seg[2] == "permission" && get:
 		return 200, jsonObj{"permission": "write", "role_name": "write", "user": jsonObj{"login": seg[1], "id": accountID(seg[1])}}
@@ -1727,4 +1727,24 @@ func (h *Host) branchHeads(name, br string) (heads []string, ok bool) {
 		return nil, false
 	}
 	return slices.Clone(rp.branches[br].merged), true
+}
+
+// runJobJSON is the one job of a CI run, queued when the run was and started
+// when a runner took it: the times the runner wait is read from.
+func runJobJSON(run *ciRun) jsonObj {
+	status, concl, started := "queued", any(nil), any(nil)
+	switch {
+	case !run.done.IsZero():
+		status, concl, started = "completed", run.conclude, run.started
+	case !run.started.IsZero():
+		status, started = "in_progress", run.started
+	}
+	// A started job ran its steps: a failure isn't one that couldn't start
+	// (github.Client.EarlyFailures).
+	steps := []any{}
+	if !run.started.IsZero() {
+		steps = append(steps, jsonObj{"name": "test", "started_at": run.started})
+	}
+	return jsonObj{"status": status, "conclusion": concl,
+		"created_at": run.queued, "started_at": started, "steps": steps}
 }

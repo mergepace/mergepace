@@ -262,14 +262,16 @@ func (s *Server) agentIdentity(ctx context.Context, repo, agent string) (key, la
 const (
 	statusKeyCancelled = "Key cancelled"
 	statusKeyEnded     = "Key ended"
-	statusQuiet        = "Quiet"
+	statusQuiet        = "Idle"    // nothing asked for or started lately
+	statusNoNews       = "No news" // has a task, but hasn't called for a while
 	statusWorking      = "Working"
 	statusWaiting      = "Waiting for work"
 	statusPaused       = "Paused"
 )
 
-// statusOrder sorts the statuses, most urgent first.
-var statusOrder = map[string]int{statusStopped: 0, statusTestFailed: 0, statusFailing: 0, statusLimited: 1, statusNoCallBack: 0, statusKeyCancelled: 0, statusKeyEnded: 0, statusKeyEnds: 1, statusQuiet: 2, statusWorking: 3, statusWaiting: 4, statusStartedAgain: 4, statusConnected: 4, statusTesting: 4, statusNotTested: 4, statusPaused: 5}
+// statusOrder sorts the statuses, most urgent first; one that isn't here (it
+// stopped, failed or lost its key) comes before them all.
+var statusOrder = map[string]int{statusLimited: 1, statusKeyEnds: 1, statusNoNews: 2, statusQuiet: 2, statusWorking: 3, statusWaiting: 4, statusStartedAgain: 4, statusConnected: 4, statusTesting: 4, statusNotTested: 4, statusPaused: 5}
 
 // statusKeyEnds is the order key of "Key ends in N days" (its text carries
 // the number), keyEndsWarn how long before its end the key's agent shows it.
@@ -624,13 +626,13 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 			as.Detail = "Paused with " + byKey.Name + ": they use the same access key · gets no new tasks · Resume resumes both"
 		case onKey && !k.Cancelled.IsZero() && !a.LastSeen.After(k.Cancelled.Add(agents.NoteEvery)):
 			as.Status = statusKeyCancelled
-			as.Detail = "Its access key was cancelled at " + pastClock(k.Cancelled, now) + " · make a new one under Access keys, in More"
+			as.Detail = "Its access key was cancelled at " + pastClock(k.Cancelled, now) + " · make a new one on Agents, under Access keys"
 		case onKey && k.Cancelled.IsZero() && !k.Expires.After(now) && !a.LastSeen.After(k.Expires.Add(agents.NoteEvery)):
 			as.Status = statusKeyEnded
-			as.Detail = "Its access key ended at " + pastClock(k.Expires, now) + " · make a new one under Access keys, in More"
+			as.Detail = "Its access key ended at " + pastClock(k.Expires, now) + " · make a new one on Agents, under Access keys"
 		case onKey && k.Cancelled.IsZero() && k.Expires.After(now) && k.Expires.Sub(now) <= keyEndsWarn:
 			as.Status = keyEndsText(k.Expires.Sub(now))
-			as.Detail = "Make a new key under Access keys, in More, before it ends, then give it to the agent"
+			as.Detail = "Make a new key on Agents, under Access keys, before it ends, then give it to the agent"
 		case len(held[a.Name]) > 0:
 			l := held[a.Name][0]
 			as.Status = statusWorking
@@ -641,7 +643,7 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 			as.Detail = joinDetail(via, "working on "+as.Now)
 			if stuck.Quiet(l.LastNews(), now) {
 				// The same words and limit as Working now and Stuck now.
-				as.Status = statusQuiet
+				as.Status = statusNoNews
 				as.Detail = joinDetail(via, "holds "+l.Task+", "+stuck.QuietFor(now.Sub(l.LastNews())))
 			}
 			as.Runs = max(1, len(held[a.Name]))

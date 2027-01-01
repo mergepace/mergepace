@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -149,6 +150,10 @@ type launchDeps struct {
 	// package's registry (launcher.Register).
 	Kinds *launcher.Registry
 
+	// Agents is which agents whoever runs the server turned off for everyone
+	// (#1721); nil (no database): none.
+	Agents *agentswitch.Switches
+
 	// Kick, when set, asks the dispatcher to run repo soon: called when a
 	// launcher is added, resumed or tested, so new launchers are used at
 	// once (repo has launchers now). nil while the dispatcher is off.
@@ -175,6 +180,12 @@ type launchDeps struct {
 	// last run (dispatch.Runner.Held), for repo_status. nil while the
 	// dispatcher is off.
 	Held func(repo string) []dispatch.HeldReason
+	// StartKindFiles, when set, starts one improver run (rule kind_files)
+	// for repo that proposes which files the kind of work called kind reads,
+	// when an admin picks "Ask one of your agents which files" on adding it
+	// (dispatch.Runner.StartKindFiles). nil while the dispatcher is off: the
+	// choice isn't offered then.
+	StartKindFiles func(ctx context.Context, repo, kind string) (dispatch.SetupResult, error)
 
 	// callIns matches agent calls to the starts that made them (callin.go).
 	callIns callIns

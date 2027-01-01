@@ -22,7 +22,7 @@ func (d *decider) newWork() {
 		return
 	}
 	if f.Now.Before(f.CodeHostLow) {
-		d.holdCode(HoldCodeHostLimit, Hold{Why: fmt.Sprintf("The code host's API budget is low until %s.", resetAt(f.CodeHostLow, f.Now)), Role: RoleBuilder, Resets: f.CodeHostLow})
+		d.holdCode(HoldCodeHostLimit, Hold{Why: fmt.Sprintf("The code host is limiting Mergepace's requests until %s.", resetAt(f.CodeHostLow, f.Now)), Role: RoleBuilder, Resets: f.CodeHostLow})
 		return
 	}
 	if d.orgCapHeld() {
@@ -64,7 +64,7 @@ func (d *decider) newWork() {
 		if f.MaxAgents > 0 && f.PaceTarget >= f.MaxAgents {
 			// No working count in the sentence: it keys the hold's
 			// "since", which must not restart as agents come and go.
-			d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%s has as many agents working or starting as “Most agents at once” allows (%d): the free task waits for one of them to finish.", f.Repo, f.MaxAgents),
+			d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%s has as many agents working or starting as “Agents at once” allows (%d): the free task waits for one of them to finish.", f.Repo, f.MaxAgents),
 				Reason: HeldMostAgents, Role: RoleBuilder})
 			return
 		}
@@ -72,7 +72,7 @@ func (d *decider) newWork() {
 			// The rate, not the working count, is in the sentence: it
 			// keys the hold's "since", which must not restart as agents
 			// come and go.
-			d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("Merging is the limit: about %d an hour. More agents would wait.", f.MergesPerHour),
+			d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("About %d changes merge an hour here, so more agents would only wait to merge.", f.MergesPerHour),
 				Reason: HeldMergeLimit, Role: RoleBuilder})
 			return
 		}
@@ -282,7 +282,8 @@ func (d *decider) start(s StartRequest) {
 }
 
 // startAfterTier is start once s's launcher tier is known: within the
-// day's start budget and the usage budgets.
+// day's start budget, the Low pace's when over the monthly cap, and the
+// usage budgets.
 func (d *decider) startAfterTier(s StartRequest) {
 	if d.atMostAgents(s) || d.fixPaceReached(s) {
 		if s.Role == RoleBuilder && fixRule(s.Rule) {
@@ -294,11 +295,11 @@ func (d *decider) startAfterTier(s StartRequest) {
 		if !d.budgetOut {
 			d.budgetOut = true
 			used := d.f.StartsToday + len(d.out.Starts)
-			d.holdCode(HoldBudget, d.budget(d.about(s, Hold{Why: fmt.Sprintf("Today's %d starts are used up.", d.f.Budget)}), used, d.out.Starts))
+			d.holdCode(HoldBudget, d.budget(d.about(s, Hold{Why: fmt.Sprintf("All %d agent starts of the last 24 hours are used.", d.f.Budget)}), used, d.out.Starts))
 		}
 		return
 	}
-	if !d.usageFits(s) {
+	if d.newWorkUsedUp(s) || !d.usageFits(s) {
 		return
 	}
 	if s.Tier != TierStandard {
@@ -336,7 +337,7 @@ func (d *decider) atMostAgents(s StartRequest) bool {
 	if !d.mostAgentsOut {
 		d.mostAgentsOut = true
 		// No working count in the sentence: it keys the hold's "since".
-		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%s has as many agents working or starting as “Most agents at once” allows (%d): the work waits for one of them to finish.", f.Repo, f.MaxAgents),
+		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%s has as many agents working or starting as “Agents at once” allows (%d): the work waits for one of them to finish.", f.Repo, f.MaxAgents),
 			Reason: HeldMostAgents, Role: s.Role})
 	}
 	return true

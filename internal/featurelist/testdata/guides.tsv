@@ -34,6 +34,9 @@ how-to/undo-a-merge.md	undo
 how-to/uninstall.md	leave
 how-to/upgrade.md	connections,builders
 how-to/webhook.md	connections,webhook
+how-to/linear.md	trackers
+how-to/jira.md	trackers
+how-to/clickup.md	trackers
 how-to/when-mergepace-is-down.md	down
 how-to/when-work-gets-stuck.md	stuck
 how-to/write-a-good-task.md	task

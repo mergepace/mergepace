@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -98,6 +99,11 @@ type editLine struct {
 	// agents or people) wasn't a number in range: shown back with an
 	// error, and Save refuses it (the line has no outcome).
 	BadThen *outcomePick
+	// Typed and TypedWhy hold, by condition kind, a pattern typed in a
+	// files picker's box that covers no file in the repository, and why:
+	// shown back in the box with why, left out of the rule, and Save
+	// refuses it (#1790).
+	Typed, TypedWhy map[string]string
 }
 
 // maxSizeLimit is the most a lines or files limit can be (what the rules
@@ -243,6 +249,7 @@ func (s *Server) customizeFor(ctx context.Context, repo string, lines []editLine
 			if typed, bad := l.BadNumber[k]; bad {
 				cc.Bad, cc.Typed = true, typed
 			}
+			cc.Pattern, cc.PatternWhy = l.Typed[k], l.TypedWhy[k]
 			if k == condLines || k == condFiles {
 				cc.Stepper = sizeStepper(fmt.Sprintf("r%d_%s", i+1, k), i+1, cc)
 			}
@@ -396,7 +403,7 @@ func (s *Server) customizeShow(r *http.Request, repo string, f *mergeForm, lines
 	} else {
 		v.Reading = true
 	}
-	v.TryPR, v.Try, v.TryErr = tryPull(s, r, repo)
+	v.TryPR, v.Try, v.TryMerged, v.TryErr = tryPull(s, r, repo)
 	if r.Method == http.MethodPost {
 		// A refused count for "Everything else" is shown back as typed.
 		if _, p, ok := readOutcome(r, "default_then"); !ok && p.Bad {
@@ -448,14 +455,26 @@ func customizePulls(s *Server, r *http.Request, repo string, cur, now mergerule.
 
 // tryPull is "Try it on a pull request" (?pr=): what the saved rules, and the
 // holds can_merge counts, say about it now. n is 0 when none is asked about.
-func tryPull(s *Server, r *http.Request, repo string) (n int, ans *mergeAnswer, problem string) {
+// One merged in the last 30 days is tried too (merged true): what the rules
+// say about it as it was, a try that notes nothing (tryMergedCtx, #1790).
+func tryPull(s *Server, r *http.Request, repo string) (n int, ans *mergeAnswer, merged bool, problem string) {
 	n, err := strconv.Atoi(r.URL.Query().Get("pr"))
 	if err != nil || n <= 0 {
-		return 0, nil, ""
+		return 0, nil, false, ""
 	}
 	got, err := s.decideMerge(r.Context(), repo, n)
+	var closed *closedError
+	if errors.As(err, &closed) && closed.merged {
+		if got, err = s.decideMerge(tryMergedCtx(r.Context()), repo, n); err == nil {
+			// Merged: a pause or the brake has nothing left to hold.
+			return n, &got, true, ""
+		}
+		if errors.Is(err, errClosed) {
+			return n, nil, true, "It was merged more than 30 days ago. Try one that is open, or merged since."
+		}
+	}
 	if err != nil {
-		return n, nil, mergeFail(err)
+		return n, nil, false, mergeFail(err)
 	}
 	// A pause, the brake and changes asked hold it as in apiCanMerge: the page
 	// never says "can be merged now" while Mergepace wouldn't merge it.
@@ -465,7 +484,7 @@ func tryPull(s *Server, r *http.Request, repo string) (n int, ans *mergeAnswer, 
 	if rulesAllow && !paused {
 		s.modeRulesWords(&got)
 	}
-	return n, &got, ""
+	return n, &got, false, ""
 }
 
 // renderCustomize draws the page.
@@ -705,13 +724,22 @@ func (v *customizeView) PullRows() (rows []uiRow) {
 }
 
 // TryNote is the answer of "Try it on a pull request"; nil when none was asked.
+// For a merged pull request it says what the saved rules say about it as it
+// was, and that the try changed nothing.
 func (v *customizeView) TryNote() *uiNotice {
 	pr := fmt.Sprintf("Pull request #%d", v.TryPR)
+	if v.TryMerged {
+		pr += " (merged)"
+	}
 	switch {
 	case v.TryErr != "":
 		return &uiNotice{Tone: toneBad, Text: pr + ": " + v.TryErr}
 	case v.Try == nil:
 		return nil
+	case v.TryMerged && v.Try.Allowed:
+		return &uiNotice{Tone: toneOK, Text: strings.TrimSpace(pr + ": the saved rules would let it merge. " + v.Try.Why + " This was a try: nothing changed.")}
+	case v.TryMerged:
+		return &uiNotice{Tone: toneWarn, Text: strings.TrimSpace(pr + ": the saved rules would hold it. " + v.Try.Why + " " + v.Try.Needs + " This was a try: nothing changed.")}
 	case v.Try.Allowed:
 		return &uiNotice{Tone: toneOK, Text: strings.TrimSpace(pr + ": can be merged now. " + v.Try.Why + " " + v.Try.Needs)}
 	}

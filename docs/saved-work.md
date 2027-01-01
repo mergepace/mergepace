@@ -6,7 +6,9 @@ Saving writes to your repository, so it is off until an admin turns it on. With 
 
 ## Turn it on
 
-On **Settings › Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
+On **Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
+
+For several repositories at once, press **Set up several** on the workspace's **Home**, keep **Saved work** picked and tick the repositories. One press does the same in each: the setting, and one pull request to merge. A public repository isn't ticked in advance, and says why. Only repositories where you may change the setup are listed.
 
 To do it by hand instead, two things are needed: the setting, and the script where your agents run.
 
@@ -79,7 +81,7 @@ The hook returns at once: the save runs as a process of its own, in a session of
 
 ## With mergepace work
 
-[`mergepace work`](worker.md) runs the same script for agents that have no hooks: every 5 minutes while the agent works and once more when it stops, with `time_limit` when the run reached its time limit and `error` when the agent ended with an error. It writes the claim where the script reads it (`.git/mergepace-save` in the start's folder, never committed). Runs a worker starts as a separate agent user aren't saved yet.
+[`mergepace work`](worker.md) runs the same script for agents that have no hooks: every 5 minutes while the agent works and once more when it stops, with `time_limit` when the run reached its time limit and `error` when the agent ended with an error. It writes the claim where the script reads it (`.git/mergepace-save` in the start's folder, never committed). Runs a worker starts as a separate agent user are saved too, by that user's own copy of `mergepace`, because the folder is that user's; one the worker stops (at the time limit too) is then saved with `error`. When that copy isn't the worker's version, `mergepace work` says so when it starts and those runs aren't saved until you run the setup command it names.
 
 ## Where the script finds the claim
 

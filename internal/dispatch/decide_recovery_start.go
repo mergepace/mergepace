@@ -94,7 +94,7 @@ func (d *decider) recoveryStart() {
 		held("the daily start budget is 0.", time.Time{})
 	case f.StartsToday+len(d.out.Starts) >= f.Budget:
 		b := d.budget(Hold{}, f.StartsToday+len(d.out.Starts), d.out.Starts)
-		held(fmt.Sprintf("today's %d starts are used up.", f.Budget), b.Resets)
+		held(fmt.Sprintf("all %d agent starts of the last 24 hours are used.", f.Budget), b.Resets)
 	case f.Now.Before(f.Usage.QuietUntil):
 		held(fmt.Sprintf("it's quiet hours until %s.", resetAt(f.Usage.QuietUntil, f.Now)), f.Usage.QuietUntil)
 	case f.Now.Before(f.Usage.PlanHeldUntil):

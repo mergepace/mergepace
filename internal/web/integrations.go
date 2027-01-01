@@ -12,6 +12,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,9 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	tasksources "github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/trackers"
 )
 
 // The integrations API (#346; docs/integrations.md, "Options and
@@ -365,7 +368,7 @@ func readyIntegrationCall(s *Server, w http.ResponseWriter, r *http.Request, c *
 		}
 		conn, ok := s.connectables().Lookup(name)
 		if ok && workspaceOnly(*c, conn) {
-			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under Defaults › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under the workspace's Knowledge › Documents.")
 			return false
 		}
 		if !ok || !c.offers(conn) {
@@ -553,6 +556,9 @@ type secretView struct {
 	SetAt  *time.Time `json:"set_at,omitempty"`
 	SetBy  string     `json:"set_by,omitempty"`
 	Status string     `json:"status"`
+	// Page is where a person makes it, and PageHost the name of that site.
+	Page     string `json:"-"`
+	PageHost string `json:"-"`
 }
 
 func viewConnection(spec integration.Spec, c *store.Connection) connectionView {
@@ -578,11 +584,14 @@ func secretViews(spec integration.Spec, c *store.Connection) []secretView {
 	out := make([]secretView, 0, len(spec.Secrets))
 	for _, sec := range spec.Secrets {
 		sv := secretView{Key: sec.Key, Label: sec.Label, Help: sec.Help, Made: sec.Made, Status: "Not set"}
+		if u, err := url.Parse(sec.Page); err == nil && u.Scheme == "https" {
+			sv.Page, sv.PageHost = sec.Page, u.Host
+		}
 		if c != nil {
 			if set, ok := c.SecretsSet[sec.Key]; ok && c.SealedSecret != nil {
 				at := set.At
 				sv.Set, sv.SetAt, sv.SetBy = true, &at, set.By
-				sv.Status = "Set at " + at.UTC().Format("15:04 UTC on Jan 2") + " by " + set.By
+				sv.Status = "Saved by " + set.By + ", " + whenText(at)
 			}
 		}
 		out = append(out, sv)
@@ -1084,7 +1093,7 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 			writeErr(w, http.StatusUnprocessableEntity, "Mergepace makes "+sec.Label+" itself: send \"make\": [\""+k+"\"] for a new one.")
 			return
 		case sec.SignedIn:
-			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Defaults › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on the workspace's Knowledge › Documents.")
 			return
 		}
 		v := strings.TrimSpace(body.Secrets[k])
@@ -1374,6 +1383,10 @@ type integrationAnswer struct {
 	OK      *bool             `json:"ok"`
 	Message string            `json:"message"`
 	Made    map[string]string `json:"made"`
+	Tasks   int               `json:"tasks"`
+	Places  []taskhelp.Place  `json:"places"`
+	// Seen are the places a documents' key can see (docconnect.Tried).
+	Seen []sources.PlaceSeen `json:"seen"`
 }
 
 // callIntegration makes a page's press through the integrations API's own
@@ -1514,9 +1527,24 @@ type integrationFieldsView struct {
 	ID      string // prefix of the fields' IDs
 	Title   string
 	DocsURL string // "" when the docs aren't published (no link)
-	Options []fieldView
-	Scope   []fieldView
-	Secrets []secretView
+	// GuideURL is the page of the user guide on this server; "" for none.
+	GuideURL string
+	Options  []fieldView
+	Scope    []fieldView
+	Secrets  []secretView
+	// Late are options asked for after the secrets (askAfterKey).
+	Late []fieldView
+}
+
+// askAfterKey moves the options from key on to after the secrets: what they
+// ask for depends on what the secret can see.
+func (v *integrationFieldsView) askAfterKey(key string) {
+	i := slices.IndexFunc(v.Options, func(f fieldView) bool { return f.Name == "option:"+key })
+	if key == "" || i < 0 {
+		return
+	}
+	v.Options, v.Late = v.Options[:i:i], v.Options[i:]
+	v.Late[0].Box = v.ID + "-place"
 }
 
 // fieldView is one option or scope option.
@@ -1526,6 +1554,14 @@ type fieldView struct {
 	Multi                 bool   // a list: one entry per line
 	Choices               []string
 	Value                 string
+	// Picks are the values to pick from when each has a text of its own.
+	Picks []trackers.Choice
+	// Ticks are the entries of a list to tick, in place of typing them.
+	Ticks []docconnect.Tick
+	// Box is the field's own ID on the page, for an answer that draws it
+	// again (Swap).
+	Box  string
+	Swap bool
 }
 
 // integrationFields is the fields part's view of spec, filled with c's

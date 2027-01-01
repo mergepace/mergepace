@@ -89,7 +89,7 @@ func (f settingsForm) Stepper(name string) (stepper, error) {
 	case "claim_minutes":
 		s = intStepper(name, "Take a task back after (minutes without news)", f.ClaimMinutes, f.Limits.MinClaim, f.Limits.MaxClaim)
 	case "train_size":
-		s = intStepper(name, "Most pull requests in a train", f.TrainSize, config.MinTrainSize, config.MaxTrainSize)
+		s = intStepper(name, "Most pull requests tested together", f.TrainSize, config.MinTrainSize, config.MaxTrainSize)
 	default:
 		return stepper{}, fmt.Errorf("no stepper named %q", name)
 	}

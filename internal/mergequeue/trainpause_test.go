@@ -34,8 +34,8 @@ func TestPauseLifted(t *testing.T) {
 func TestPauseWhy(t *testing.T) {
 	t.Parallel()
 	for want, checks := range map[string][]string{
-		"The required check “cla” never ran on merge train #7, so it ended and pull requests merge one by one. To use trains again, run it on pushes to mergepace/train/** too, or stop requiring it.":                          {"cla"},
-		"The required checks “cla”, “lint” and “title” never ran on merge train #7, so it ended and pull requests merge one by one. To use trains again, run them on pushes to mergepace/train/** too, or stop requiring them.": {"cla", "lint", "title"},
+		"The required check “cla” never ran when changes were tested together (group #7), so that test ended and pull requests merge one by one. To test changes together again, run it on pushes to mergepace/train/** too, or stop requiring it.":                          {"cla"},
+		"The required checks “cla”, “lint” and “title” never ran when changes were tested together (group #7), so that test ended and pull requests merge one by one. To test changes together again, run them on pushes to mergepace/train/** too, or stop requiring them.": {"cla", "lint", "title"},
 	} {
 		if got := (Pause{Train: 7, Checks: checks}).Why(); got != want {
 			t.Errorf("got  %s\nwant %s", got, want)

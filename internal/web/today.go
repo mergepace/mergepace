@@ -56,10 +56,10 @@ func (n todayNeeds) Items() []needItem {
 	return out
 }
 
-// firstLater is where the rows that hold nothing up begin (needslist.Order
-// has them last).
+// firstLater is where the rows that can wait begin (needslist.Order has them
+// last).
 func firstLater(rows []uiRow) int {
-	if i := slices.IndexFunc(rows, func(r uiRow) bool { return r.Holds == 0 }); i >= 0 {
+	if i := slices.IndexFunc(rows, needslist.CanWait); i >= 0 {
 		return i
 	}
 	return len(rows)
@@ -99,6 +99,9 @@ func (d liveData) Needs() todayNeeds {
 			continue
 		}
 		n.All = append(n.All, r)
+	}
+	if r, ok := d.makeRuleRow(); ok {
+		n.Suggestions = append(n.Suggestions, d.lookOnly([]uiRow{r})...)
 	}
 	for _, r := range n.All {
 		if r.Action != nil {

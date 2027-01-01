@@ -1,6 +1,6 @@
 // Phone and browser pass (docs/design/app/README.md, "Accessibility" and
 // "Keeping later work on this design" point 3): open each app page in light
-// and dark at 390 and 1280 px and check it. internal/web's
+// and dark at 390 and 1280 px, and in light at 1360 px, and check it. internal/web's
 // TestPhonePassBrowser starts a test site and runs this file; see README.md.
 //
 // Input (environment): E2E_BASE, the test site's address (no sign-in); E2E_PAGES, a JSON list of {name, path, tabs},
@@ -30,8 +30,13 @@ const cookies = (process.env.E2E_COOKIE || "").split("; ").filter(Boolean).map((
   const i = c.indexOf("=");
   return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
 });
-const widths = [390, 1280];
-const schemes = ["light", "dark"];
+// A small laptop (1360) sits under the app bar's own breakpoint, 1399 px. One
+// theme is enough there: only the layout differs from 1280.
+const passes = [
+  { width: 390, scheme: "light" }, { width: 390, scheme: "dark" },
+  { width: 1280, scheme: "light" }, { width: 1280, scheme: "dark" },
+  { width: 1360, scheme: "light" },
+];
 const phone = 390;
 const target = 44; // px, docs/design/app "Accessibility"
 const focusStops = 12; // Tab presses checked on each page
@@ -82,31 +87,29 @@ const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 try {
-  for (const width of widths) {
-    for (const scheme of schemes) {
-      const context = await browser.newContext({
-        viewport: { width, height: width === phone ? 844 : 900 },
-        colorScheme: scheme,
-        reducedMotion: "reduce",
-        bypassCSP: true, // to add the accessibility scanner to the page
-        hasTouch: width === phone,
-        isMobile: width === phone,
-      });
-      if (cookies.length) await context.addCookies(cookies);
-      await context.addInitScript(pageHelpers);
-      const page = await context.newPage();
-      for (const p of pages) {
-        await checkPage(page, p, width, scheme);
-      }
-      await context.close();
+  for (const { width, scheme } of passes) {
+    const context = await browser.newContext({
+      viewport: { width, height: width === phone ? 844 : 900 },
+      colorScheme: scheme,
+      reducedMotion: "reduce",
+      bypassCSP: true, // to add the accessibility scanner to the page
+      hasTouch: width === phone,
+      isMobile: width === phone,
+    });
+    if (cookies.length) await context.addCookies(cookies);
+    await context.addInitScript(pageHelpers);
+    const page = await context.newPage();
+    for (const p of pages) {
+      await checkPage(page, p, width, scheme);
     }
+    await context.close();
   }
 } finally {
   await browser.close();
 }
 
 for (const f of failures) console.log(f);
-console.log(`${failures.length} problem(s) on ${pages.length} pages × ${widths.length} widths × ${schemes.length} themes`);
+console.log(`${failures.length} problem(s) on ${pages.length} pages in ${passes.length} passes (width and theme)`);
 process.exit(failures.length ? 1 : 0);
 
 async function checkPage(page, p, width, scheme) {
@@ -172,6 +175,31 @@ async function look(page, where, width) {
     return { scroll: doc.scrollWidth, width: doc.clientWidth, culprits: out };
   });
   if (wide) fail(where, `scrolls sideways: ${wide.scroll}px wide in ${wide.width}px; ${wide.culprits.join("; ")}`);
+
+  // The header (#1621): the workspace's name stays on one line, the
+  // repository's name shows in full up to 20 characters, and Find shows its
+  // word or only its icon, never a cut letter. A merge's age on Today stays on one line.
+  const header = await page.evaluate(() => {
+    const out = [];
+    // Lines of text, counted from the text's own boxes: a box's height also holds its padding and minimum height.
+    const lines = (el) => {
+      const tops = new Set(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        if (!n.textContent.trim() || n.parentElement.closest(".sr-only")) continue;
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top / 4));
+      }
+      return tops.size;
+    };
+    for (const a of document.querySelectorAll(".top .crumbs a")) if (visible(a) && lines(a) > 1) out.push(`the workspace's name ${JSON.stringify(a.textContent)} breaks over ${lines(a)} lines`);
+    const name = document.querySelector(".top .repo-name");
+    if (name && visible(name) && name.textContent.trim().length <= 20 && name.scrollWidth > name.clientWidth + 1) out.push(`the repository's name ${JSON.stringify(name.textContent.trim())} is cut`);
+    const words = document.querySelector(".top .find-words");
+    if (words && visible(words) && words.scrollWidth > words.clientWidth + 1) out.push("Find is cut: it should show its word or only its icon");
+    for (const age of document.querySelectorAll(".mp-main li > span")) if (visible(age) && lines(age) > 1) out.push(`a merge's age ${JSON.stringify(age.textContent.trim())} breaks over ${lines(age)} lines`);
+    return out;
+  });
+  for (const h of header) fail(where, h);
 
   // No text runs out of its box: a line that can't wrap ends up under the
   // button or card beside it.

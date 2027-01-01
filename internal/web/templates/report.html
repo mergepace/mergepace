@@ -97,7 +97,7 @@
 {{/* report-line is the answer card: what merged (against last week, for a week) and the one thing to fix, from the same numbers as Numbers and the charts (reportcharts.go). The part that polls carries it out of band. */}}
 {{define "report-line"}}
 <div class="report-answer" id="report-line"{{if .Part}} hx-swap-oob="true"{{end}}>
-  {{with .Answer}}{{template "statuscard" .}}{{else}}<p class="hint" data-line="waiting">The summary shows when the report is read.</p>{{end}}
+  {{with .Answer}}{{template "statuscard" .}}{{else}}<p class="hint" data-line="waiting">The summary shows in a moment, once the numbers are in.</p>{{end}}
   <p class="hint" data-line="period">{{.Period}}{{with .FirstMerge}} · <span data-line="first-merge">{{.}}</span>{{end}}{{with .Older}} · <span data-line="older">{{.}}</span>{{end}}</p>
 </div>
 {{end}}
@@ -195,11 +195,11 @@
 
 {{define "report-hot"}}{{with .Rep}}
 <details class="card fold" id="hot" data-fold="files-changed-together">
-  <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{.SameFileTimes}}{{end}}</span></summary>
+  <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{plural .SameFileTimes "pair of pull requests" "pairs of pull requests"}}{{end}}</span></summary>
   {{if .FilesPending}}{{template "notice" ($.Notice "Reading the changed files of each pull request…")}}
   {{else if .FilesFailed}}{{template "empty" ($.Empty "Couldn't read the changed files this time. The next update tries again.")}}
   {{else if $.Hot}}<ul class="rows">{{range $.Hot}}<li><span class="what path">{{.Path}}</span><span class="when">{{.AtOnce}} at once</span></li>{{end}}</ul>
-  {{else if .SameFileTimes}}{{template "empty" ($.Empty "No single file stood out: the times were spread over different files.")}}
+  {{else if .SameFileTimes}}{{template "empty" ($.Empty "No file came up more than once.")}}
   {{else}}{{template "empty" ($.Empty "No file was changed by several pull requests at the same time.")}}{{end}}
 </details>
 {{end}}{{end}}
@@ -214,7 +214,7 @@
   {{if .MoreLines}}<ul class="more" aria-label="More numbers">
   {{range .MoreLines}}<li data-more="{{.Key}}"><strong>{{.Label}}:</strong> {{.Value}}{{with .Of}} <span class="hint">{{.}}</span>{{end}}{{if .SetupButton}}{{if $.Stats.MoreSetupAt}} <a class="btn" href="{{$.Stats.MoreSetupAt}}">Set up usage reports</a>{{end}}{{end}}<details><summary class="hint">Why</summary><p class="hint">{{.Why}}</p></details></li>{{end}}
   </ul>{{end}}{{end}}
-  <p class="hint">Each number comes from one place. Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}} Merged counts every change an agent worked on, whoever opened it.{{with .Rep}}{{if .PullsOpened}} Opened from an agent's branch or account: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
+  <p class="hint">Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}} Merged counts every change an agent worked on, whoever opened it.{{with .Rep}}{{if .PullsOpened}} Opened from an agent's branch or account: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
 </section>
 {{end}}
 
@@ -293,11 +293,11 @@ ones this server can't open a page for fold apart (#2929). */}}
 <details class="card fold" id="time-fold" data-fold="where-the-time-went">
   <summary><span id="time">Where the time went</span>{{if .BigName}} <span class="hint">{{.BigName}} {{.BigShare}}</span>{{end}}</summary>
   {{if .NoData}}
-  <p role="status">Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent; until then, the numbers above come from {{.HostTitle}}'s history.</p>
+  <p role="status">Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent.</p>
   {{else}}
   {{if .NoCheck}}{{template "notice" .NoCheckNotice}}{{end}}
-  {{if or .ReadyToMerged .MergeUsual}}<p>{{if .ReadyToMerged}}<strong>Ready to merged:</strong> {{.ReadyToMerged}}.{{end}}{{if .MergeUsual}} <strong>Open to merged:</strong> {{.MergeUsual}} usual, slowest 10%: {{.MergeSlow}}.{{end}}</p>
-  <p class="hint">Ready to merged starts when the task was ready; Open to merged starts when the pull request opened.</p>{{end}}
+  {{if or .ReadyToMerged .MergeUsual}}<p>{{if .ReadyToMerged}}<strong>From start to merged:</strong> {{.ReadyToMerged}}.{{end}}{{if .MergeUsual}} <strong>Open to merged:</strong> {{.MergeUsual}} usual, 1 in 10 took over {{.MergeSlow}}.{{end}}</p>
+  <p class="hint">From start to merged counts from the start of the task. Open to merged counts from when the pull request opened.</p>{{end}}
   {{if .SinkTitle}}<p><strong>{{.SinkTitle}}</strong> {{.SinkText}}</p>{{end}}
   {{if .Parts}}{{template "table" .TimeTable}}{{end}}
   {{with .NotKnown}}<p>{{.}}</p>{{end}}
@@ -306,7 +306,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   <ul class="rows">
     {{range .Slow}}<li><p><a href="{{.URL}}">{{.PR}}</a>{{with .Agent}} <span>{{.}}</span>{{end}} <span class="hint">{{.Total}}</span></p><p class="hint">{{.Parts}}</p></li>{{end}}
   </ul>
-  <p class="hint">Every pull request's parts are in the download.</p>{{end}}
+  {{end}}
   {{end}}
 </details>
 {{end}}{{end}}
@@ -325,7 +325,7 @@ ones this server can't open a page for fold apart (#2929). */}}
 {{/* report-mainred is "Main red time": only when main's tests failed in the period; from saved events. */}}
 {{define "report-mainred"}}{{with .RedTime}}
 <details class="card fold" id="mainred-fold" data-fold="main-red-time">
-  <summary><span id="mainred">Main red time</span> <span class="hint">{{.Count}}</span></summary>
+  <summary><span id="mainred">Time the default branch was broken</span> <span class="hint">{{.Count}}</span></summary>
   <p>{{.Summary}}</p>
   {{template "table" .Table}}
   {{with .More}}<p class="hint">{{.}}</p>{{end}}
@@ -355,7 +355,7 @@ ones this server can't open a page for fold apart (#2929). */}}
 {{/* report-waste is "Wasted work". */}}
 {{define "report-waste"}}{{if not (or .NoDatabase .Failed)}}
 <details class="card fold" id="waste-fold" data-fold="wasted-work">
-  <summary><span id="waste">Wasted work</span>{{if .Counted}} <span class="hint">{{if .Stopped}}{{plural .Stopped "run" "runs"}}, up to {{.StoppedMinutes}} min{{else}}none stopped{{end}}</span>{{end}}</summary>
+  <summary><span id="waste">Wasted work</span>{{if .Counted}} <span class="hint">{{if .Stopped}}{{plural .Stopped "test run" "test runs"}} stopped, up to {{.StoppedMinutes}} min{{else}}none stopped{{end}}</span>{{end}}</summary>
   {{if .NoData}}<p>Counting starts now: runs that did nothing, tasks given back, pull requests redone and merges that broke main show here from tomorrow.</p>
   {{else}}<ul>{{range .Wasted}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </details>
@@ -382,8 +382,8 @@ ones this server can't open a page for fold apart (#2929). */}}
 {{/* report-trains is "CI runs saved by trains" (#5872): the pull requests trains merged, the runs the trains took, and the difference. */}}
 {{define "report-trains"}}{{if not (or .NoDatabase .Failed)}}{{with .Trains}}
 <details class="card fold" id="trains-fold" data-fold="trains-saved">
-  <summary><span id="trains">CI runs saved by trains</span> <span class="hint">{{.Hint}}</span></summary>
-  <p>{{plural .Merged "pull request" "pull requests"}} merged by trains, in {{plural .Runs "train run" "train runs"}}. Merged on their own, each would have needed a run of its own.{{if .Saved}} That saved {{plural .Saved "CI run" "CI runs"}}.{{end}}</p>
+  <summary><span id="trains">Test runs saved by testing together</span> <span class="hint">{{.Hint}}</span></summary>
+  <p>{{if .Saved}}About {{plural .Saved "test run" "test runs"}} saved: {{end}}{{plural .Merged "pull request" "pull requests"}} merged with {{plural .Runs "test run" "test runs"}}, instead of about one run each.</p>
 </details>
 {{end}}{{end}}{{end}}
 
@@ -394,7 +394,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{if .Hidden}}{{template "notice" ($.Notice "Usage is shown to people with write access.")}}
   {{else if .Failed}}<p role="status">Usage couldn't be read just now. Reload in a minute.</p>
   {{else}}
-  <p class="hint">Usage is counted in tokens, the units AI agents are measured in (about 4 characters of text each). Numbers come from your agents' own reports.</p>
+  <p class="hint">Usage is a weighted count of tokens, so it won't match your agent's own number. A token your agent writes counts as 5, and one it re-reads counts as 0.1. Numbers come from your agents' own reports.</p>
   {{if .NoReports}}{{template "notice" .NoReportsNotice}}
   {{else}}
   <section class="tiles" aria-label="Usage numbers">
@@ -406,7 +406,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{if .Tiers}}{{template "table" .TiersTable}}{{end}}
   <p class="hint">{{.TierNote}}</p>{{end}}
   {{end}}
-  {{with .Prevented}}<h4>What Mergepace prevented</h4>
+  {{with .Prevented}}<h4>Agent starts Mergepace held back</h4>
   {{if .Nothing}}<p>{{.Nothing}}</p>
   {{else}}<ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{end}}
@@ -422,7 +422,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{if .NoAgents}}{{template "empty" ($.Empty "No agent has asked for work since counting started. Agents show here after their first request.")}}
   {{else}}
   {{if .Agents}}{{template "table" .AgentsTable}}
-  <p class="hint">"—" means it doesn't apply: reviewers don't take tasks, builders don't review. Reviews counts approvals made through Mergepace under the agent's name.{{if $.AgentsUsage}} Usage is the total (the rows add up to the usage in all above), then per merged pull request or per review; "not known" when the agent doesn't report it.{{end}}</p>{{end}}
+  <p class="hint">"—" means it doesn't apply: reviewers don't take tasks, builders don't review. Reviews counts approvals made through Mergepace under the agent's name.{{if $.AgentsUsage}} Usage is the total (the rows add up to Usage in all, in Tokens), then per merged pull request or per review; "not known" when the agent doesn't report it.{{end}}</p>{{end}}
   {{if .Accounts}}<h4>Not through Mergepace</h4>
   {{template "table" .AccountsTable}}{{end}}
   {{with .HostReviews}}<p>{{.}}</p>{{end}}
@@ -468,7 +468,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{if .CanTurnOn}}
   <p>{{if .Ready}}It has watched for a day. When you're happy with what it would do, turn it on.{{else}}You can turn it on now, or wait a day to see more of what it would do.{{end}} Mergepace shows what gets looser before anything changes.</p>
   <p><a class="button {{if .Ready}}primary{{else}}secondary{{end}}" href="/r/{{.Repo}}/merging?open=who">Turn on</a></p>
-  {{else if .Watching}}<p class="hint">Only the repository's admins can turn Mergepace on.</p>{{end}}
+  {{else if and .Watching (not .RoleUnread)}}<p class="hint">Only the repository's admins can turn Mergepace on.</p>{{end}}
 </section>
 {{end}}
 

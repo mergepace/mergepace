@@ -7,26 +7,34 @@ at once. A repository that sets nothing itself follows them. Every detail is in
 ## Open the page
 
 Open `/w/<workspace>` on your Mergepace server, for example `/w/acme`. It has
-four tabs: **Home**, **Defaults**, **People** and **Workspace**. A workspace with
-fewer than two repositories shows no **Defaults** tab; its address is
-`/w/<workspace>/defaults`. Its name, connected accounts, plan and deleting it
+five tabs: **Home**, **Defaults**, **Knowledge**, **People** and **Workspace**. A
+workspace with fewer than two repositories shows no **Defaults** or **Knowledge**
+tab; their addresses are `/w/<workspace>/defaults` and `/w/<workspace>/knowledge`.
+Its name, connected accounts, plan and deleting it
 are on **Workspace**.
 
-**Defaults** has three sections: **Agents** (**Who does what**, **How much**),
-**Knowledge** (**House rules for everyone**, **Documents**) and **Merging**
-(**How careful**, **When something goes wrong**, **For engineers**). Each is a
-row that opens a panel, with the same settings as a repository's own **Agents**,
-**Knowledge** and **Merging** pages.
+**Defaults** has two sections: **Agents** (**Who does what**, **How much**) and
+**Merging** (**How careful**, **When something goes wrong**, **For engineers**).
+**Knowledge** has the rest, under **For everyone** (**House rules for everyone**,
+**Documents**), and **Further down**: the 5 repositories that added the most
+rules and documents of their own, with **See all** and a search over the ones
+you can open. A box at the top, **What should agents know?**, starts a new rule. You can also add
+a rule, document, skill or decision for everyone from any repository's own
+**Knowledge** page: its add panels ask **Who gets it?**, and one of the
+repository's own moves to everyone with **Give it to everyone in**.
+Each row opens a panel, with the same settings as a repository's own **Agents**,
+**Knowledge** and **Merging** pages. Old links to **Defaults** that name a
+moved panel, such as `?open=d5`, `?open=d6` or `?connect=`, lead to **Knowledge**.
 
 ## Before any code is connected
 
-A workspace made with **Skip for now** has no connected account yet. Its page
+A workspace made with **I'll add it later** has no connected account yet. Its page
 opens on its settings, for you who made it and nobody else. Press **Connect to**
 next to a GitHub organization or account you own.
 
 To rename a workspace, connect, move or disconnect an account, or delete the
 workspace, see
-[Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
+[Workspaces and groups](../workspaces-and-projects.md#settings--workspace).
 
 ## Read the rules
 
@@ -62,13 +70,28 @@ and press **Use the workspace value** to go back to the workspace's.
 
 ## Set rules for agents here
 
-Under **House rules for everyone**, admins add rules every agent here is told.
+On **Knowledge**, under **House rules for everyone**, admins add rules every agent here is told.
 Never put secrets in them: every agent reads them.
 
 While the workspace has no rules of its own, admins can press **Copy these rules
 here** under the starter rules. It copies them into the workspace's own rules,
 where you can edit or remove each one. Nothing gets looser: the starter rules
 stay in force from the server either way.
+
+## Add a document for everyone
+
+On **Knowledge**, under **Documents**, admins add documents every agent here
+can read. For Confluence, Notion and SharePoint there is no link to copy:
+
+1. In **Add from your apps**, choose the app in **Where is it?**. It lists the
+   pages the workspace's own connection may read; type in **Find a page** to
+   search their titles.
+2. Tick the ones agents should read and press **Add what is ticked**.
+
+A picked page is saved as a pasted link to it is. An app that isn't connected
+offers **Connect** in a new tab, and the list reads again when you come back.
+**Paste an address** is still there for anything else. More:
+[Pick pages instead of pasting links](../../doc-sources/pick-pages.md).
 
 ## Move a rule set in many repositories
 

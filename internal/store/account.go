@@ -230,7 +230,8 @@ var accountDeletes = []string{
 	`DELETE FROM grants WHERE grantee_kind = 'account' AND grantee IN
 		(SELECT account_id::text FROM identities WHERE provider_config = 'github' AND subject = $1::bigint::text)`,
 	// The account and its sign-in methods (#978): signing in again later
-	// makes a new one.
+	// makes a new one. The company groups kept with it (account_groups,
+	// #1639) go with it.
 	`DELETE FROM accounts WHERE id IN (SELECT account_id FROM identities WHERE provider_config = 'github' AND subject = $1::bigint::text)`,
 }
 

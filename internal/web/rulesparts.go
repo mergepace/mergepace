@@ -1,6 +1,8 @@
 package web
 
 import (
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -23,9 +25,9 @@ const moreJump = "more"
 // (mergerule's presets). "Only people approve", stricter than Careful,
 // stays one pick away on Change who may merge.
 var rulesLevels = []struct{ name, title, line string }{
-	{"only_docs", "Careful", "A reviewer reads every change, except docs."},
-	{"small_changes", "Balanced", "Big or risky changes get a reviewer."},
-	{"tests_pass", "Fast", "Green tests are enough, except for risky files."},
+	{"only_docs", "Careful", "A reviewer agent reads every change, except small document changes. Risky files need a person."},
+	{"small_changes", "Balanced", "Small changes merge once tests pass. A reviewer agent reads bigger ones. Risky files need a person."},
+	{"tests_pass", "Fast", "Changes merge once tests pass. Risky files need a person."},
 }
 
 // levelChoices is the one "How careful" choice, the same on Rules and the
@@ -39,6 +41,7 @@ func levelChoices(on string, riskyReviewer, canPick bool) (levels *uiChoices, ch
 		if c.On {
 			chosen = l.title
 			if riskyReviewer {
+				c.Line = merging.LevelLineFor(c.Line, mergerule.Outcome{Kind: mergerule.ReviewerAgent})
 				c.Value += ":" + riskyReviewerChoice
 			}
 		}

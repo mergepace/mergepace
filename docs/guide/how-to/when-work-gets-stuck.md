@@ -157,7 +157,7 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
   into it (10 minutes to 24 hours; the default is 30 minutes). It looks at
   that time even if nothing else happens in the repository.
 - **Most safe steps a day** (same place): for each repository (1 to 50; the default is 10).
-- **Times it may be asked** (under **Changed less often** in **AI helper**):
+- **Times the AI helper may be asked** (under **Changed less often** in **AI helper**):
   checks a month, for each model key (the default is 300). When it is
   reached, Mergepace uses rules only until the month ends and tells the admins
   once, in their notifications.

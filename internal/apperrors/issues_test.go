@@ -231,7 +231,7 @@ func TestClosedIssueOpensAgainForAPerson(t *testing.T) {
 	if !got.closed.IsZero() || len(got.labels) != 0 || len(got.comments) != 1 || len(h.issues) != 1 {
 		t.Fatalf("issue %+v: want it open again, no label, one comment", got)
 	}
-	if !strings.Contains(got.comments[0], "waits for a person") {
+	if !strings.Contains(got.comments[0], "A person decides what to do next") {
 		t.Errorf("comment %q", got.comments[0])
 	}
 	if ev := strings.Join(h.events, ","); ev != "open,unlabel,reopen,comment" {

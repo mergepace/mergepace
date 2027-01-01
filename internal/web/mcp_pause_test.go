@@ -175,6 +175,7 @@ func TestConnectorWriteToolsNeedAFreshAnswer(t *testing.T) {
 		"release_claim":     `{"lease_id":"` + l.ID + `"}`,
 		"add_files":         `{"lease_id":"` + l.ID + `","paths":["web/x.go"]}`,
 		"approve_pr":        `{"repo":"acme/app","agent":"r1","pr":42,"head":"abc123"}`,
+		"request_changes":   `{"repo":"acme/app","agent":"r1","pr":42,"head":"abc123","findings":"x"}`,
 		"start_info":        `{"start_id":"s-00000000b1"}`,
 		"report_usage":      `{"repo":"acme/app","report_id":"r-1","kind":"snapshot","tokens":{"read":10}}`,
 		"pause_everything":  `{"repo":"acme/app"}`,

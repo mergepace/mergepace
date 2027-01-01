@@ -37,7 +37,7 @@ var settingsChanges = map[string]settingsChange{
 		Why:   "Mergepace then creates the label agents take tasks by, once. It writes nothing to your repository before this is merged."},
 	"status-issue": {Name: "status-issue", Setting: config.StatusIssueSetting,
 		Title: "Turn on Mergepace's status issue",
-		Why:   "Mergepace then keeps one issue up to date with what needs a person, instead of sending alerts."},
+		Why:   "Mergepace then keeps one issue here up to date with what needs a person. Notifications and emails don't change."},
 	"start-event": {Name: "start-event", Setting: config.StartEventSetting,
 		Title: "Let Mergepace start agents from CI",
 		Why:   "Mergepace then asks your CI to start agents when there is work for them."},
@@ -93,7 +93,7 @@ func (c settingsChange) change(who string) repoChange {
 		why += " " + who + " asked for it on Mergepace."
 	}
 	body := openedPullBody(why, "", "", "", "Merge it to turn it on.",
-		"Turns on `"+c.Setting.Dotted()+"` in `"+config.FileName+"`. Only that line is added: everything else in the file stays as it is.")
+		"Turns on `"+c.Setting.Dotted()+"` in `"+config.FileName+"`. Nothing else in the file changes.")
 	return repoChange{
 		Name:  c.Name,
 		Title: c.Title,

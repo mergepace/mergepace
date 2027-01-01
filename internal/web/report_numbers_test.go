@@ -34,7 +34,7 @@ func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 		"Runs that did nothing: 0 of 0.",
 		"Tasks taken that ended without a pull request: 2 (1 given back, 1 ran out of time).",
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
-		"Pull requests redone: 1.", "Pull requests closed without merging: 1. Time on them: 8 min.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
+		"Pull requests closed and started again: 1.", "Pull requests closed without merging: 1. They were open or in work for 8 min in all, waiting included.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
 		"Some events from Thu 12 Nov were lost, so that day's numbers may be low.",
 	} {
 		if !strings.Contains(body, want) {
@@ -68,8 +68,8 @@ func TestReportSlowestPullRequests(t *testing.T) {
 	body := statsReport(t, f, true, 7)
 	_, body, _ = strings.Cut(body, "Slowest pull requests")
 	inBodyOrder(t, "Slowest pull requests"+body, "Slowest pull requests", ">#12</a>", "2 h", "Waiting for the reviewer agent 2 h",
-		">#10</a>", "builder-a", "Agent working 30 min · Waiting for the reviewer agent 30 min",
-		">#14</a>", "Approved, waiting to be merged 30 min", ">#30</a>", "Every pull request's parts are in the download.")
+		">#10</a>", "builder-a", "Writing 30 min · Waiting for the reviewer agent 30 min",
+		">#14</a>", "Waiting to merge 30 min", ">#30</a>")
 	if strings.Contains(body, ">#16</a>") || strings.Contains(body, ">#31</a>") {
 		t.Errorf("a pull request without time or an open one is listed:\n%s", body)
 	}
@@ -120,7 +120,7 @@ func TestReportStatsStates(t *testing.T) {
 		t.Parallel()
 		body := statsReport(t, newFakeStats(), true, 7)
 		for _, want := range []string{"Not enough yet: suggestions need at least 5 pull requests from agents in a repository. So far: 0.",
-			"Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent; until then, the numbers above come from GitHub's history.",
+			"Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent.",
 			"Counting starts now: runs that did nothing, tasks given back, pull requests redone and merges that broke main show here from tomorrow."} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
@@ -138,7 +138,7 @@ func TestReportStatsStates(t *testing.T) {
 		body := statsReport(t, f, true, 7)
 		for _, want := range []string{"Counting since Thu 12 Nov, so the 7 days show only 2. Only 3 pull requests from agents so far; the numbers get more useful with more.",
 			"Not enough yet: suggestions need at least 5 pull requests from agents in a repository. So far: 3.",
-			"Waiting in all: 10 min.", "Approved, waiting to be merged"} {
+			"Waiting in all: 10 min.", "Waiting to merge"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
 			}
@@ -276,18 +276,18 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	body := html.UnescapeString(raw)
 	for _, want := range []string{
 		// Merged a day: the agents' pull requests of 7-13 Nov.
-		`data-number="merged"><span class="lbl">Merged a day</span>`,
+		`data-number="merged"><span class="lbl">Agents' pull requests merged a day</span>`,
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
 		// Runs that did nothing: Wasted work, the week's row and the Agents table.
 		"Runs that did nothing: 3 of 4.",
 		"<td><strong>3 of 4</strong></td>",
 		// Open to merged: the same 4 pull requests as Merged, in the details
-		// beside Ready to merged, not GitHub's all pull requests.
-		`<strong>Open to merged:</strong> 1 h usual, slowest 10%: 1 h.`,
+		// beside From start to merged, not GitHub's all pull requests.
+		`<strong>Open to merged:</strong> 1 h usual, 1 in 10 took over 1 h.`,
 		// The same file: the fold's one count, and no "never" sentence
 		// beside it.
-		`data-fold="files-changed-together"`, `<span class="hint">12</span>`,
-		"No single file stood out",
+		`data-fold="files-changed-together"`, `<span class="hint">12 pairs of pull requests</span>`,
+		"No file came up more than once.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)
@@ -305,7 +305,7 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	app0.Now = func() time.Time { return statsNow }
 	app0.Usage = twoReposTwoDays()
 	_, raw0 := getReport(t, noFollow(), base0+"/r/acme/app/report?days=7")
-	if !strings.Contains(raw0, "No file was changed by several pull requests at the same time.") || strings.Contains(raw0, "No single file stood out") {
+	if !strings.Contains(raw0, "No file was changed by several pull requests at the same time.") || strings.Contains(raw0, "No file came up more than once.") {
 		t.Errorf("count 0: want only the empty sentence:\n%s", raw0)
 	}
 }
@@ -340,7 +340,7 @@ func TestWastedMeansOneThing(t *testing.T) {
 
 	share := map[string]string{"Today": week.Tiles[3].Num + " " + week.Tiles[3].Hint, "the digest": digestWeek.Numbers[3].This}
 	for page, got := range share {
-		if !strings.Contains(got, "33%") || !strings.Contains(got, "6 of 18 runs did nothing") {
+		if !strings.Contains(got, "33%") || !strings.Contains(got, "6 of 18 runs") {
 			t.Errorf("%s says %q", page, got)
 		}
 	}
@@ -350,19 +350,19 @@ func TestWastedMeansOneThing(t *testing.T) {
 			t.Errorf("%s says %q", page, got)
 		}
 	}
-	for _, want := range []string{"33% wasted", "6 of 18 runs did nothing.", "Runs that did nothing: 6 of 18.",
-		">1.3 a day<", "9 merged, 3 closed without merging", "Pull requests closed without merging: 3. Time on them: 8 min.",
+	for _, want := range []string{"33% of runs did nothing", "6 of 18 runs did nothing.", "Runs that did nothing: 6 of 18.",
+		">1.3 a day<", "9 merged, 3 closed without merging", "Pull requests closed without merging: 3. They were open or in work for 8 min in all, waiting included.",
 		"Merged counts every change an agent worked on, whoever opened it. Opened from an agent's branch or account: 1 of 14."} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the Report has no %q in:\n%s", want, report)
 		}
 	}
-	if strings.Contains(report, "50% wasted") || strings.Contains(report, ">1 a day<") {
+	if strings.Contains(report, "50% of runs did nothing") || strings.Contains(report, ">1 a day<") {
 		t.Error("the Report has a second number for the same week")
 	}
 
 	org := orgStatsSite(t, f).orgPage(keptIDsOnly(ctx), []string{"acme/app"})
-	for _, want := range []string{"Runs that did nothing: 6 of 18.", "Pull requests closed without merging: 3. Time on them: 8 min."} {
+	for _, want := range []string{"Runs that did nothing: 6 of 18.", "Pull requests closed without merging: 3. They were open or in work for 8 min in all, waiting included."} {
 		if !slices.Contains(org.Stats.Wasted, want) {
 			t.Errorf("the workspace says %v, want %q", org.Stats.Wasted, want)
 		}
@@ -375,14 +375,14 @@ func TestWastedMeansOneThing(t *testing.T) {
 	}
 }
 
-// Today and the Report say "too few yet" for the same weeks, and the same
+// Today and the Report say that it's too early for the same weeks, and the same
 // usual time when where it went isn't known (#1576).
 func TestTooFewAndUsualTimeAreOne(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		merged int
-		want   string
-	}{{4, "Too few yet (4)"}, {5, "13 min usual"}} {
+		merged        int
+		today, report string
+	}{{4, "–", "Not yet"}, {5, "13 min usual", "13 min usual"}} {
 		f := newFakeStats()
 		f.days = []store.StatsDay{{Repo: "acme/app", Day: day(12), TasksTaken: 1}}
 		for i := range c.merged {
@@ -391,12 +391,12 @@ func TestTooFewAndUsualTimeAreOne(t *testing.T) {
 		}
 		_, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main"}))
 		app.Now, app.Usage = func() time.Time { return statsNow }, f
-		if got := app.weekFor(context.Background(), "acme/app").Tiles[1].Num; got != c.want {
-			t.Errorf("%d merged: Today says %q, want %q", c.merged, got, c.want)
+		if got := app.weekFor(context.Background(), "acme/app").Tiles[1].Num; got != c.today {
+			t.Errorf("%d merged: Today says %q, want %q", c.merged, got, c.today)
 		}
 		b := reportBodyOf(app, httptest.NewRequest("GET", "/", nil), "acme/app", 7, false, reportKeptNow)
-		if _, got, _ := weekrows.Say(weekrows.Time, weekFactsOf(b, statsNow)); got != c.want {
-			t.Errorf("%d merged: the Report says %q, want %q", c.merged, got, c.want)
+		if _, got, _ := weekrows.Say(weekrows.Time, weekFactsOf(b, statsNow)); got != c.report {
+			t.Errorf("%d merged: the Report says %q, want %q", c.merged, got, c.report)
 		}
 	}
 }
@@ -426,7 +426,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	merged := func(app *Server) string {
 		t.Helper()
 		for _, tl := range app.weekFor(context.Background(), "acme/app").Tiles {
-			if tl.Label == "Merged a day" { // N merged, under the rate
+			if tl.Label == "Agents' pull requests merged a day" { // N merged, under the rate
 				n, _, _ := strings.Cut(tl.Hint, " ")
 				return n
 			}
@@ -437,7 +437,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	tile := func(base string) string {
 		t.Helper()
 		_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
-		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Merged a day</span>`)
+		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Agents' pull requests merged a day</span>`)
 		if !ok {
 			t.Fatalf("no Merged tile in:\n%s", raw)
 		}
@@ -592,9 +592,56 @@ func TestReportNumbersAreTheSixHeadline(t *testing.T) {
 			t.Errorf("%q is still a headline tile", key)
 		}
 	}
-	for _, want := range []string{"<strong>Ready to merged:</strong>", "<strong>Open to merged:</strong>", "Test runs stopped by a newer push: 1;", "Reviews"} {
+	for _, want := range []string{"<strong>From start to merged:</strong>", "<strong>Open to merged:</strong>", "Test runs stopped by a newer push: 1;", "Reviews"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("details lack %q in:\n%s", want, body)
+		}
+	}
+}
+
+// A default branch no test ever ran on isn't one that "didn't break": the
+// Report says it isn't known, as Today does.
+func TestReportMainWithNoTests(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		untested bool
+		runs     int
+		want     string
+	}{{true, 0, "Not known"}, {false, 0, "100%"}, {true, 3, "100%"}} {
+		f := newFakeStats()
+		f.days = []store.StatsDay{{Repo: "acme/app", Day: day(12), TasksTaken: 1}}
+		_, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", MainRuns: c.runs}))
+		app.Now, app.Usage = func() time.Time { return statsNow }, f
+		facts := &reportFacts{MainUntested: c.untested}
+		b := app.reportBodyFor(context.Background(), "acme/app", 7, "", 10, "", false, false, false, nil, facts, reportKeptNow)
+		if _, got, _ := weekrows.Say(weekrows.Main, weekFactsOf(b, statsNow)); got != c.want {
+			t.Errorf("untested %v, %d runs: %q, want %q", c.untested, c.runs, got, c.want)
+		}
+	}
+}
+
+// Past the last step of the counts nobody knows how long a merge took: it
+// says "over 2 days", never a made-up number.
+func TestUsualTimePastTheLastStep(t *testing.T) {
+	t.Parallel()
+	var long, short stats.Histogram
+	long.Add(70 * time.Hour)
+	short.Add(61 * time.Minute)
+	v := &reportStatsView{}
+	err := v.agents(context.Background(), newFakeStats(), []string{"acme/app"}, day(12), day(13), []store.StatsDay{
+		{Repo: "acme/app", Agent: "octo/long", Day: day(12), Merged: 1, TimeToMerge: long},
+		{Repo: "acme/app", Agent: "octo/short", Day: day(12), Merged: 1, TimeToMerge: short},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, a := range v.Agents {
+		got[a.Name] = a.Usual
+	}
+	for name, want := range map[string]string{"octo/long": "over 2 days", "octo/short": "1 h 30 min"} {
+		if got[name] != want {
+			t.Errorf("%s: %q, want %q (%v)", name, got[name], want, got)
 		}
 	}
 }

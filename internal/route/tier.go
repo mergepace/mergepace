@@ -59,8 +59,8 @@ type tiers struct {
 
 // riskyPattern is one entry of the risky-files list, ready to compare.
 type riskyPattern struct {
-	text string // lower case, without a leading "/"
-	glob match.Matcher
+	text string        // lower case, without a leading "/"
+	glob match.Matcher // a folder's name is everything in it (match.Covers)
 	// anchored: its first folder has no wildcard (internal/web/**), so a
 	// glob is compared with it as leases compare them.
 	anchored bool
@@ -75,12 +75,11 @@ func newTiers(risky []string, strong, light string) tiers {
 		t.light = LightLabel
 	}
 	for _, pat := range risky {
-		pat = strings.TrimLeft(strings.ToLower(strings.TrimSpace(pat)), "/")
-		if pat == "" {
+		if pat = match.Clean(strings.ToLower(pat)); pat == "" {
 			continue
 		}
 		first, _, _ := strings.Cut(pat, "/")
-		t.risky = append(t.risky, riskyPattern{text: pat, glob: match.Compile(pat), anchored: !strings.ContainsAny(first, "*?[")})
+		t.risky = append(t.risky, riskyPattern{text: pat, glob: match.CompileFolder(pat), anchored: !strings.ContainsAny(first, "*?[")})
 	}
 	return t
 }

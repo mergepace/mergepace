@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -435,7 +436,7 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		in.Task, in.TaskPathsUnread = outsideTask(ctx, s, ans.Repo, pr, ans.byAgent || claimedPull(ctx, s, ans.Repo, pr))
 		if in.Task != "" && !in.TaskPathsUnread {
 			in.TaskPaths, keep = s.taskPathsNow(ctx, ans.Repo, in.Task)
-			in.TaskPathsUnread = !keep
+			in.TaskPathsUnread, in.NoTaskPaths = !keep, keep && len(in.TaskPaths) == 0
 		}
 		keep = !in.TaskPathsUnread
 	}
@@ -1516,31 +1517,67 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 	}
 	if task == "" {
 		// No version kept: a person's pull request, or work that started
-		// before anything was marked. Only claimed work says so.
-		if claimed, err := s.taskClaimed(ctx, ans.Repo, ans.tasks); err != nil || !claimed {
+		// before anything was marked. Only claimed work says so, and the
+		// first task an agent claimed stands for it: its claim's files and
+		// its receipts are the ones that count.
+		for _, t := range ans.tasks {
+			claimed, err := s.taskClaimed(ctx, ans.Repo, []string{t})
+			if err != nil {
+				return nil, unread, nil
+			}
+			if claimed {
+				task = t
+				break
+			}
+		}
+		if task == "" {
 			return nil, unread, nil
 		}
 	}
 	m := mustReader{served: func(context.Context, string) ([]servedRef, error) { return refs, nil }, db: kept, log: s.Log, now: s.Now}
-	usedBy := ""
-	if task != "" {
-		usedBy = mustReadUsedBy(task)
-	}
+	usedBy := mustReadUsedBy(task)
 	cands, ok := m.cands(ctx, ans.Repo, usedBy, refs)
 	if !ok {
 		return nil, nil, fmt.Errorf("the must-read versions of %s couldn't be read", task)
 	}
 	var have []mustread.Read
-	if usedBy != "" {
-		rs, err := got.ReferenceReceipts(ctx, ans.Repo, usedBy)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, r := range rs {
-			have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
+	rs, err := got.ReferenceReceipts(ctx, ans.Repo, usedBy)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range rs {
+		have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
+	}
+	claimed := claimPathsOf(ctx, s.Events, s.TaskClaims, ans.Repo, []string{task})
+	return mustReadDecideIn(cands, refs, ans.files, claimed, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
+}
+
+// claimPathsOf are the files the claims of tasks covered (the claim's own
+// paths and those added with add_files), from the recent events and the
+// saved claims. Empty when they can't be read or none was kept: then
+// nothing is known about what the claim covered (mustReadDecideIn).
+func claimPathsOf(ctx context.Context, log *events.Log, saved func(context.Context, string, []string) ([]events.Event, error), repo string, tasks []string) []string {
+	is := map[string]bool{}
+	for _, t := range tasks {
+		is[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+	var out []string
+	add := func(es []events.Event) {
+		for _, e := range es {
+			if (e.Kind == events.ClaimGranted || e.Kind == events.ClaimPathsAdded) && is[strings.ToLower(strings.TrimSpace(e.Task))] {
+				out = append(out, e.Paths.List()...)
+			}
 		}
 	}
-	return mustReadDecide(cands, refs, ans.files, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
+	if log != nil {
+		add(log.Recent(repo, maxMergeClaimEvents))
+	}
+	if saved != nil {
+		if es, err := saved(ctx, repo, tasks); err == nil {
+			add(es)
+		}
+	}
+	return out
 }
 
 // mustReadDecide is the lines for cands (the must-read references in
@@ -1548,6 +1585,17 @@ func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principle
 // changes files, with the receipts have and the level's choice: one line
 // each, higher levels first, as mustread.Select lists them.
 func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have []mustread.Read, choice string) []principleResult {
+	return mustReadDecideIn(cands, refs, files, nil, have, choice)
+}
+
+// mustReadDecideIn is mustReadDecide knowing the files the task's claim
+// covered (claimed; empty when unknown). A must-read the task keeps no
+// version of, that the claim's files never matched, wasn't marked after
+// the work started: only the pull request's other files bring it in. It
+// waits to be read, at the version pinned now (#1662). One the claim's
+// files do match, and one with no claim files known, still says it was
+// marked after.
+func mustReadDecideIn(cands []mustReadCand, refs []servedRef, files, claimed []string, have []mustread.Read, choice string) []principleResult {
 	in := make([]mustread.Ref, len(cands))
 	byID := map[string]mustReadCand{}
 	for i, c := range cands {
@@ -1561,13 +1609,19 @@ func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have
 	kept := map[string]bool{}
 	for _, c := range cands {
 		kept[c.ref.ID] = c.kept
+		// The claim's paths are globs matched as file names: a must-read for one
+		// file marked after a claim on web/** counts as brought in from outside
+		// (the stricter side, as claims pick must-reads).
+		if !c.kept && len(claimed) > 0 && len(mustread.Select([]mustread.Ref{c.ref}, agentrules.RoleBuilder, claimed).List) == 0 {
+			kept[c.ref.ID] = true
+		}
 	}
 	lines := mustread.Lines(mustread.Select(in, agentrules.RoleBuilder, files).List, kept, have)
 	out := make([]principleResult, 0, len(lines))
 	for _, l := range lines {
 		r, c := l.Ref, byID[l.Ref.ID]
 		sr := from[c.id]
-		line := &mustReadLine{Version: r.Version, After: l.After, Part: cutWhenRead(sr.ref.IsSkill(), c.text)}
+		line := &mustReadLine{Version: r.Version, After: l.After, Part: cutWhenRead(sr.ref, c.text)}
 		rule := agentrules.Rule{Title: c.title, From: sr.out.From}
 		rule.ID, rule.WhenFails = mustReadIDPrefix+r.ID, choice
 		res := principles.Result{Outcome: principles.Pass}
@@ -1579,11 +1633,11 @@ func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have
 	return out
 }
 
-// cutWhenRead is whether the part of text that counts as received (a
+// cutWhenRead is whether the part of ref's text that counts as received (a
 // document, a folder's first document, a skill's SKILL.md: receivedWhole)
 // is cut to sources.MaxDocBytes when it is served.
-func cutWhenRead(skill bool, text string) bool {
-	if skill {
+func cutWhenRead(ref agentrules.Reference, text string) bool {
+	if ref.IsSkill() {
 		files, err := sources.DecodeSkill(text)
 		if err != nil {
 			return false
@@ -1595,7 +1649,7 @@ func cutWhenRead(skill bool, text string) bool {
 		}
 		return false
 	}
-	if _, bodies, folder := referenceDocs(text); folder {
+	if _, bodies, folder := sources.FolderDocs(ref.Source, ref.Address, text); folder {
 		return len(bodies) > 0 && sources.CutText(bodies[0]) != bodies[0]
 	}
 	return sources.CutText(text) != text

@@ -11,19 +11,18 @@
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}</div>{{end}}{{end}}
 {{/* docpick is the picker in "Documents and skills" (knowledge.Pick): whose files, a search, and what it finds to tick. The search is a form of its own, so Enter searches and never adds; it takes along what is ticked. */}}
-{{define "docpick"}}<h3>Add from your files</h3>{{with .Fit}}<p class="hint">{{.}}</p>{{end}}
+{{define "docpick"}}<h3>{{or .Heading "Add from your files"}}</h3>{{with .Fit}}<p class="hint">{{.}}</p>{{end}}
 <form class="mp-panel-form" id="docpick-find" method="get" action="{{.Page}}" role="search" hx-get="{{.Part}}" hx-trigger="submit, change, input changed delay:200ms from:#docpick-search" hx-include="#docpick-add" hx-params="not action,v,open" hx-target="#docpick-list" hx-swap="outerHTML" hx-sync="this:replace"><input type="hidden" name="open" value="docs2">
-{{if .Repos}}<label class="mp-panel-field"><span>In which repository?</span><select name="in">{{range .Repos}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
-<label class="mp-panel-field"><span>Find a document, a folder or a skill</span><input type="search" id="docpick-search" name="find" value="{{.Find}}" maxlength="200" autocomplete="off" placeholder="rules"></label></form>
-<form class="mp-panel-form" id="docpick-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-include="#docpick-find" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{if or .Repos .Apps}}<label class="mp-panel-field"><span>{{if .Apps}}Where is it?{{else}}In which repository?{{end}}</span><select name="in">{{if and .Apps .Repos}}<optgroup label="Repositories">{{end}}{{range .Repos}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Text}}</option>{{end}}{{if and .Apps .Repos}}</optgroup><optgroup label="Apps">{{end}}{{range .Apps}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Text}}</option>{{end}}{{if and .Apps .Repos}}</optgroup>{{end}}</select></label>{{end}}
+<label class="mp-panel-field"><span>{{with .FindLabel}}{{.}}{{else}}Find a document, a folder{{if .Apps}}, a page{{end}} or a skill{{end}}</span><input type="search" id="docpick-search" name="find" value="{{.Find}}" maxlength="200" autocomplete="off" placeholder="rules"></label></form>
+<form class="mp-panel-form" id="docpick-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-include="#docpick-find" hx-target="{{or .Target "#panel"}}"{{with .Select}} hx-select="{{.}}"{{end}} hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
 {{template "docpick-list" .List}}
+{{with .Who}}<div class="mp-panel-ask"><p class="mp-panel-q">{{.Label}}</p>{{template "choices" .}}</div>{{end}}{{with .Only}}<p class="hint">{{.}}</p>{{end}}
 <div class="mp-panel-actions"><button type="submit" class="primary">{{.Save.Label}}</button>{{template "ui-action" .Paste}}</div></form>{{end}}
 {{/* docpick-list is what it lists; it asks for itself once while the files are read. */}}
-{{define "docpick-list"}}<div id="docpick-list"{{with .Wait}} hx-get="{{.}}" hx-trigger="load" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{end}}>
-{{template "docpick-rows" .Rows}}
-<p class="hint" role="status">{{.Say}}{{with .Plain}}<noscript> <a href="{{.}}">Show them</a></noscript>{{end}}</p>{{with .Cut}}<p class="hint">{{.}}</p>{{end}}</div>{{end}}
-{{define "docpick-rows"}}{{with .}}<ul class="ui-rows docpick">{{range .}}<li class="ui-row">{{if .Have}}<span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span><span class="ui-row-side"><strong>{{.Have}}</strong></span>
-{{else}}<label class="docpick-one"><input type="checkbox" name="pick" value="{{.Value}}"{{if .On}} checked{{end}}><span class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Line}}</span></span></label>{{if .WhenName}}<label class="mp-panel-field docpick-when"><span>When do agents use it?</span><input name="{{.WhenName}}" value="{{.When}}" maxlength="200" placeholder="Before fixing any failing test"></label>{{end}}{{end}}</li>{{end}}</ul>{{end}}{{end}}
+{{define "docpick-list"}}<div id="docpick-list"{{with .Wait}} hx-get="{{.}}" hx-trigger="load" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{else}}{{with .Again}} hx-get="{{.}}" hx-trigger="focus from:window" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{end}}{{end}}>
+{{template "pick-rows" .Rows}}
+<p class="hint" role="status">{{.Say}}{{with .Plain}}<noscript> <a href="{{.}}">Show them</a></noscript>{{end}}</p>{{with .Cut}}<p class="hint">{{.}}</p>{{end}}{{with .Connect}}<p><a class="button ui-act" href="{{.Href}}" target="_blank" rel="noopener">{{.Label}}</a></p>{{end}}</div>{{end}}
 {{/* knowledge-box is the one way to add something: what is typed goes on in a panel (knowledge.Guess). knowledge-which asks there whether a sentence is a rule or a decision. */}}
 {{define "knowledge-box"}}{{with .}}<section class="mp-section" aria-label="Add something"><form class="mp-panel-form knowledge-box" method="get" action="{{.To}}" hx-get="{{.To}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
 <label class="mp-panel-field"><span>What should agents know?</span><input name="text" required maxlength="2000" autocomplete="off" placeholder="Never log an email address. Or paste a link."></label>
@@ -35,8 +34,11 @@
 {{/* knowledge-found offers what the repository's files have already (knowledge.Found). */}}
 {{define "knowledge-found"}}<div id="knowledge-found"{{if .Swap}} hx-swap-oob="true"{{end}}>{{if .Rows}}<section class="mp-section" aria-labelledby="knowledge-found-title"><h2 id="knowledge-found-title">Already in {{.Repo}}</h2><p class="hint">Agents get these once you add them. Skills aren't ticked for you, because agents act on them.</p>
 <form class="mp-panel-form" id="found-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-{{template "docpick-rows" .Rows}}</form>
+{{template "pick-rows" .Rows}}</form>
 <div class="mp-panel-actions"><button type="submit" form="found-add">{{.Save.Label}}</button>{{template "ui-action" .Hide}}</div></section>{{end}}</div>{{end}}
 {{/* knowledge-first are the ready-made sets while there is no rule yet (knowledge.First). */}}
 {{define "knowledge-first"}}<div id="knowledge-first"{{if .Swap}} hx-swap-oob="true"{{end}}>{{with .Rows}}<section class="mp-section" aria-labelledby="knowledge-first-title"><h2 id="knowledge-first-title">Start with ready-made rules</h2><p class="hint">Add any of them. You can change each rule after.</p>{{template "rows" .}}</section>{{end}}</div>{{end}}
 {{define "knowledge-behind"}}<template>{{template "knowledge-first" .First}}</template><template>{{template "knowledge-found" .Found}}</template>{{end}}
+{{/* connect-app is an app's key, asked in "Paste an address" for a page of an app that isn't connected (docwiden.go connectPanel); connect-said is why it couldn't be, over the button, so the key typed stays. */}}
+{{define "connect-app"}}<div class="connect-app">{{template "integration-fields" .}}<div id="connect-said" data-asks></div></div>{{end}}
+{{define "connect-said"}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "bad" . nil)}}</div>{{end}}

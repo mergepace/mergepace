@@ -156,6 +156,8 @@ func (w Web) PageLink(p codehost.Page, repo string) (codehost.Link, bool) {
 		return codehost.Link{Text: "Open issues on GitHub", URL: gh + "/issues"}, true
 	case codehost.PageAlerts:
 		return codehost.Link{Text: "Open on GitHub", URL: gh + "/security"}, true
+	case codehost.PageAlertsOn:
+		return codehost.Link{Text: "Turn them on in GitHub", URL: gh + "/settings/security_analysis"}, true
 	case codehost.PageEvents:
 		return codehost.Link{Text: "See what GitHub sent", URL: web + "/settings/apps"}, true
 	case codehost.PageCISecrets:
@@ -361,7 +363,8 @@ const LightFirstStepPath = ".github/workflows/mergepace-first-step.yml"
 // own. It uses no secrets: only the run's own read-only token.
 const lightFirstStep = `# Mergepace's light first step (docs/ci.md). Mergepace added it.
 # It says run=false when a newer commit's run replaces this one. To use it,
-# add "needs: pace" to your slow jobs and "if: ${{ !cancelled() && needs.pace.outputs.run != 'false' }}".
+# copy the pace job into the workflow file that runs your tests ("needs" only
+# finds jobs of its own file). There, add "needs: pace" to your slow jobs and "if: ${{ !cancelled() && needs.pace.outputs.run != 'false' }}".
 name: mergepace-first-step
 on:
   pull_request:

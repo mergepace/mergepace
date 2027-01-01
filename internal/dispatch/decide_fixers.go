@@ -263,7 +263,7 @@ func (d *decider) changes(which prs) {
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, UnclaimedChangesWhy(d.unclaimedChanges(c.PR, c.ReviewID), c.PR))
 			continue
 		case d.refusedTries(c.PR, c.ReviewID) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d builders were started for #%d's requested changes and none got a claim (its files were held, or the pace target said to wait), so none more is started for that review.", d.refusedTries(c.PR, c.ReviewID), c.PR))
+			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d agents tried to fix the changes asked on #%d, but other work was using its files or enough agents were working. Mergepace won't start another by itself.", d.refusedTries(c.PR, c.ReviewID), c.PR))
 			continue
 		case silent:
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, fmt.Sprintf("The builder started for #%d's requested changes never called Mergepace, so none is started again for that review.", c.PR))
@@ -328,7 +328,7 @@ func (d *decider) sendBack(which prs) {
 			continue
 		}
 		if b.TaskHeld {
-			d.holdReason(HeldAgentWorking, b.PR, "", fmt.Sprintf("An agent already holds the task for #%d, which fails a principle.", b.PR))
+			d.holdReason(HeldAgentWorking, b.PR, "", fmt.Sprintf("An agent already has the task for #%d, which breaks a house rule.", b.PR))
 			continue
 		}
 		if d.waitsForAnswer(b.PR, b.Task) || d.emptyPR(b.PR, b.Task) {
@@ -339,7 +339,7 @@ func (d *decider) sendBack(which prs) {
 			continue
 		}
 		if b.EarlierUnread {
-			d.holdReason(HeldFactsUnread, b.PR, "", fmt.Sprintf("Couldn't read how many times #%d was sent back for its principles, so no builder is started for it this run; Mergepace reads it again next run.", b.PR))
+			d.holdReason(HeldFactsUnread, b.PR, "", fmt.Sprintf("Mergepace couldn't read how many times #%d was sent back for a house rule, so it starts no agent for it yet. It reads it again soon.", b.PR))
 			continue
 		}
 		id := SendBackID(b.Head, b.Failing)
@@ -359,10 +359,10 @@ func (d *decider) sendBack(which prs) {
 		tries, silent := d.changesTries(b.PR, id)
 		switch {
 		case d.refusedTries(b.PR, id) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none got a claim (its files were held, or the pace target said to wait), so none more is started for that commit.", d.refusedTries(b.PR, id), b.PR))
+			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d agents tried to fix the house rules #%d breaks, but other work was using its files or enough agents were working. Mergepace won't start another for that commit by itself.", d.refusedTries(b.PR, id), b.PR))
 			continue
 		case silent:
-			d.holdReason(HeldSilentFixer, b.PR, b.Task, fmt.Sprintf("The builder started to fix #%d's failing principles never called Mergepace, so none is started again for that commit.", b.PR))
+			d.holdReason(HeldSilentFixer, b.PR, b.Task, fmt.Sprintf("The agent started to fix the house rules #%d breaks never called Mergepace, so none is started again for that commit.", b.PR))
 			continue
 		case tries >= ChangesTries:
 			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none pushed a fix, so none more is started for that commit.", tries, b.PR))
@@ -656,7 +656,7 @@ func ClaimHoldsWhy(task, file string, pr int) string {
 // it on Today doesn't release a task whose Paths line can't be read, so the
 // sentence doesn't promise that it does.
 func PersonHoldsWhy(task string, pr int) string {
-	return fmt.Sprintf("#%d's fixer waits: %s is held for a person on Today. A builder is started once a person allows it there, or corrects its Paths line when Today says it can't be read.", pr, cmp.Or(task, "its task"))
+	return fmt.Sprintf("The fix for #%d waits: a person has to allow %s on Today first. An agent starts once they do, or once its Paths line is corrected when Today says it can't be read.", pr, cmp.Or(task, "its task"))
 }
 
 // refusedFor is the newest builder start for review reviewID on pull
@@ -927,7 +927,7 @@ func (d *decider) ciFailingStart(c CIFailure) StartRequest {
 // request a merge train left out, the check that failed in the train.
 func ciFailingReason(c CIFailure, repo string, flaky []FlakyKnown) string {
 	if c.TrainCheck != "" {
-		return fmt.Sprintf("Mergepace started you: pull request #%d in %s failed in the merge train: %s failed when it was tested alone on the latest base branch. Merge the base branch into its branch (no rebase, no force-push), fix what makes %s fail and push.",
+		return fmt.Sprintf("Mergepace started you: pull request #%d in %s failed when tested together with others: %s failed when it was tested alone on the latest base branch. Merge the base branch into its branch (no rebase, no force-push), fix what makes %s fail and push.",
 			c.PR, repo, c.TrainCheck, c.TrainCheck)
 	}
 	return fmt.Sprintf("Mergepace started you: CI is failing on pull request #%d in %s. Fix it.%s%s", c.PR, repo, failingNote(c.Failed), ciFailingFlakyNote(flaky, c.Failed))
@@ -995,7 +995,7 @@ func conflictStart(c Conflict, repo string) StartRequest {
 		// Only on the code host's own conflict with base (#5983's review):
 		// the pull requests it clashed with in the train are on base by
 		// now, so merging base shows the clash.
-		reason = fmt.Sprintf("Mergepace started you: pull request #%d in %s has a merge conflict with `%s`. The merge train left it out because it %s. Merge `%s` into its branch (no rebase, no force-push), fix the conflicts and push.",
+		reason = fmt.Sprintf("Mergepace started you: pull request #%d in %s has a merge conflict with `%s`. It was left out when pull requests were tested together, because it %s. Merge `%s` into its branch (no rebase, no force-push), fix the conflicts and push.",
 			c.PR, repo, base, c.Train, base)
 	}
 	if c.Abandoned {

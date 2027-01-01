@@ -9,12 +9,19 @@ import (
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // workerLine is one waiting worker on the repository's Agents tab.
 type workerLine struct {
-	By    string
-	Role  string
+	By   string
+	Role string
+	// Name is its agent and its computer ("Codex on build-1"), "" when
+	// it says neither.
+	Name string
+	// Next is when an agent that couldn't work is tried again (zero: not
+	// said, or it isn't one).
+	Next  time.Time
 	Users string // who its agents run as, in plain words; "" when it didn't say
 	// Agent: its agent isn't ready, in plain words ("" when it is); Run,
 	// the one command to run on its machine, and InContainer, the same in
@@ -27,23 +34,36 @@ type workerLine struct {
 	UpdateLine string
 }
 
-// agentLine fills l's Agent, Run and InContainer for a wait whose agent
-// isn't ready.
+// workerAgent is w's agent as the pages name it.
+func workerAgent(w *waiter) workerstate.Agent {
+	out := workerstate.Agent{Machine: w.machine, State: w.agentState, Why: w.agentWhy, Next: w.agentNext}
+	if a, ok := agentpkg.For(w.agentName); ok {
+		out.Title = a.Spec().Title
+	}
+	return out
+}
+
+// agentLine fills l's Name, and its Agent, Next, Run and InContainer for a
+// wait whose agent isn't ready.
 func agentLine(l *workerLine, w *waiter) {
-	if w.ready() {
+	named := workerAgent(w)
+	l.Name = named.Name()
+	if w.agentState == workerstate.TurnedOff {
+		l.Agent = "Stopped: " + w.agentOff + "."
 		return
 	}
-	l.Agent = "Agent not signed in: it gets no work until it is."
-	if w.agentState == agentNotInstalled {
-		l.Agent = "Agent not installed: it gets no work until it is."
-	}
+	l.Agent, l.Next = named.Line(), w.agentNext
 	a, ok := agentpkg.For(w.agentName)
 	if !ok {
 		return
 	}
-	l.Run = a.Setup().SignIn
-	if w.agentState == agentNotInstalled {
+	switch w.agentState {
+	case workerstate.NotSignedIn:
+		l.Run = a.Setup().SignIn
+	case workerstate.NotInstalled:
 		l.Run = a.Setup().Install
+	default:
+		return
 	}
 	l.InContainer = "docker exec -it mergepace-worker " + l.Run
 }

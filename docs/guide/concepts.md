@@ -15,8 +15,8 @@ task waits or who works on it.
 one sentence about the rest, with **Pause** and **Go away**
 under it. When the page shows what Mergepace saved, it says how old it is
 ("Updated 3 minutes ago"). Beside it are the first three things that need
-you: what holds up the most tasks and pull requests first, then the oldest,
-with what holds nothing up last under **When you have time**. A pull request
+you: security first, then what holds up the most tasks and pull requests, then
+the oldest, with what can wait last under **When you have time**. A pull request
 has one line. The first is open, with its button and a **Why** where there is
 one; press **Show** to open another. The rest are folded under "N more need you",
 what Mergepace is already dealing with folds under "Mergepace is on it" and
@@ -41,10 +41,10 @@ work for a day, Today, **Work** and **Setup** say since which day, with
 
 Pull requests with merge conflicts are among the things that need you, and
 so are open security alerts, for people with write access. The **need you**
-button in the top bar and **All repositories** count the same things. **This
-week** has three numbers (changes merged, the typical wait to merge, how
-long main was broken) and the merges of each day, with a link to the **Full
-report**.
+button in the top bar and **All repositories** count the same things. **Last
+7 days** has six numbers, such as how many of the agents' pull requests
+merged a day and how often main was working, and the merges of each day, with
+a link to the **Full report**.
 Rows have a
 title and one short line; files and agent names are folded under
 **Details**. A card or a **Why** link opens the task's own page: where it is
@@ -54,8 +54,8 @@ open.
 
 ### Focus order
 
-Agents take, in order: the fix for a red main, urgent tasks, tasks with
-your focus labels, then everything else, oldest first. Pick focus labels on
+Agents take, in order: the fix for main when its tests fail, urgent tasks,
+tasks with your focus labels, then everything else, oldest first. Pick focus labels on
 **Work › Order**.
 
 ### Waiting for another task
@@ -109,12 +109,12 @@ first. Both are said under the row you changed.
 The rest is in the other rows under **How much** on the **Agents** page, with
 rare values under **Changed less often**.
 
-### Projects
+### Groups
 
 A group puts some of a workspace's repositories together, so you see them
 together. It holds no settings: those are on the workspace and on each
 repository. Make one on the workspace's **Home**, in **Group repositories**. See
-[Workspaces and projects](workspaces-and-projects.md).
+[Workspaces and groups](workspaces-and-projects.md).
 
 ### Who works here
 
@@ -180,7 +180,14 @@ A kind of work names some files, such as database changes, and says something to
 
 The ready-made ones are security, database, design, tests, API compatibility, dependencies and speed. Two more are for builders only, called by a task's label: bug fix and clean-up. All are off until an admin turns one on.
 
-Open **Agents › Builders** or **Agents › Reviewers**: both list the same **Kinds of work**. Press **Add one**. The ones that fit your repository come first, each with why and how many of your last merged pull requests its reviewer would have read. Pick one and press **Turn on**: that turns both sides on. A row then says what it does, like "Database: 12 files · builders told · review needed".
+Open **Agents › Builders** or **Agents › Reviewers**: both list the same **Kinds of work**. Press **Add one** and pick one. Then say which pull requests call it:
+
+- **Ask one of your agents which files.** This uses one run of your agents. It reads your repository, whatever its language, and proposes the files. Its list shows up under **Needs you**, each pattern with how many files it matches; patterns that match nothing are left out. Nothing reads them until you press **Accept**, which turns the kind on with them.
+- **Every pull request**, or **Pull requests with a label** your team gives.
+
+Mergepace finds security's files itself: the ones your rules already treat as risky. Press **Turn on**: that turns both sides on. A row then says what it does, like "Database: 12 files · builders told · review needed".
+
+Kinds that are on keep their files. An agent may later propose new files for one; you accept or skip that too, and anything that takes files away is listed first.
 
 Press a kind that is on to change it:
 
@@ -203,11 +210,12 @@ agent in **A chat app**, or one that signs in to Mergepace itself (Codex,
 Cursor), asks for work when you tell it to. On a computer or server, a small
 program waits for a task, runs the agent and hands the task back.
 
-## Agents seen and only known agents
+## Only agents you know
 
-**Agents seen here**, in **Agents › Builders** under **Changed less often** (**Only
-agents you know**), lists every agent that asked for work. Turn that on so a new agent gets nothing until an admin accepts it
-under **Needs you**.
+Want to approve each new agent yourself? Open **Agents › Builders**, then
+**Changed less often**, and turn on **Only agents you know**. A new agent then
+gets no task until an admin accepts it under **Needs you**. The same place lists
+every agent seen here.
 
 Turning it on is one press. Turning it off asks first: it lists what gets
 looser (a new agent gets work without being accepted, and how many agents
@@ -219,13 +227,14 @@ with the list as it is now.
 ## Agent statuses
 
 On **Agents › Builders**, each agent shows one status: **Paused**, **Key cancelled**,
-**Quiet** (no call lately), **Working** or **Waiting for work**.
+**No news** (it has a task but hasn't called for a while), **Idle** (it hasn't
+asked for work lately), **Working** or **Waiting for work**.
 
-## Main red and fix-main
+## When tests fail on main
 
-When tests fail on your default branch, Mergepace stops handing out tasks
-and gives one **fix-main** task first. Today shows **Tests on main:
-failing** until it's fixed.
+When tests fail on main, merges wait until it is fixed. The next free agent
+gets the task to fix it, and the other agents keep working. Today names the
+run that failed.
 
 Next: [How to write a good task](how-to/write-a-good-task.md), or
 [Troubleshooting](troubleshooting.md).

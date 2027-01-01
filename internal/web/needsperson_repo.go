@@ -92,12 +92,12 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 		if f.Found > 1 {
 			title = "Read the " + strconv.Itoa(f.Found) + " things a security reviewer found"
 		}
-		out = append(out, uiRow{Title: title, Line: "Only this repository's admins see it. Read it, then fix it or dismiss it.", Href: securityPath(f.Repo),
+		out = append(out, uiRow{Title: title, Line: "Only this repository's admins see it. Read it, then fix it or dismiss it.", Href: securityPath(f.Repo), First: true,
 			Pill: &uiPill{Text: "Security", Tone: toneBad}, Action: needLink("Read it", securityPath(f.Repo))})
 	}
 	if f.Alerts != "" {
 		out = append(out, uiRow{Title: "Fix or dismiss " + words(f.Alerts, "open security alert", "open security alerts"),
-			Line: "Fix or dismiss on " + f.Host + ".",
+			Line: "Fix or dismiss on " + f.Host + ".", First: true,
 			Pill: &uiPill{Text: "Security", Tone: toneWarn}, Action: needLink("Open on "+f.Host+" ↗", f.Web+"/security")})
 	}
 	if f.Conflicts != "" {

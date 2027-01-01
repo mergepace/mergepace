@@ -86,7 +86,7 @@ func TestStartInfoKind(t *testing.T) {
 	}
 
 	general := startInfoAs(t, app, "s-00000000a1")
-	if !slices.Equal(general.KindsAlsoLook, []string{"Database"}) || !strings.Contains(general.RoleText, "Reviewers of these kinds also look at #42, each with its own comment: Database.") {
+	if !slices.Equal(general.KindsAlsoLook, []string{"Database"}) || !strings.Contains(general.RoleText, "Reviewers of these kinds also look at #42, each with its own verdict: Database.") {
 		t.Fatalf("general reviewer not told which kinds look: %v\n%s", general.KindsAlsoLook, general.RoleText)
 	}
 	if general.Kind != "" || strings.Contains(general.RoleText, "Only databases") || !strings.Contains(general.RoleText, "Every reviewer") {
@@ -127,7 +127,7 @@ func TestKindCantApprove(t *testing.T) {
 	if err != nil || why != KindCantApprove("Database", "s-00000000e1") {
 		t.Fatalf("advice kind's approval: %q %v", why, err)
 	}
-	if !strings.Contains(why, "Post your findings as one comment on the pull request") {
+	if !strings.Contains(why, "Send your findings with request_changes") {
 		t.Fatalf("the refusal doesn't say what to do: %q", why)
 	}
 	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a", "s-00000000e1", "", useApprove); err != nil || why == "" {
@@ -179,5 +179,36 @@ func TestKindFacts(t *testing.T) {
 	}
 	if got := kindsInForce(nil, errors.New("down"), db, sec); got != nil {
 		t.Fatalf("unread settings gave kinds: %+v", got)
+	}
+}
+
+// A Try the app start (docs/design/kinds/tryit.md) gets its own text: start
+// the pull request's exact commit with the Start it steps of docs/qa.md from
+// the default branch. It is advice only for now, so it gets no approval key,
+// even where the kind was saved as needed: its approval then never comes
+// and a person approves (stricter, never looser).
+func TestStartInfoTryIt(t *testing.T) {
+	t.Parallel()
+	for _, needed := range []bool{false, true} {
+		app, kdb := kindStartApp(t)
+		st := databaseStart()
+		st.ID, st.Kind = "s-00000000e2", reviewkinds.TryItName
+		kdb.mu.Lock()
+		kdb.starts = append(kdb.starts, st)
+		kdb.mu.Unlock()
+		if _, _, err := app.Settings.Update("acme/app", func(s *settings.Settings) {
+			s.Kinds = append(s.Kinds, reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "Use the flows.", Size: reviewkinds.SizeStandard, Advice: !needed})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ans := startInfoAs(t, app, "s-00000000e2")
+		for _, want := range []string{"You are the Try the app reviewer agent for acme/app", "Use the flows.", "`docs/qa.md` on acme/app's default branch, never from the pull request", "Check out exactly why.head"} {
+			if !strings.Contains(ans.RoleText, want) {
+				t.Errorf("needed %v: Try the app text doesn't say %q:\n%s", needed, want, ans.RoleText)
+			}
+		}
+		if ans.Kind != reviewkinds.TryItName || ans.ApprovalKey != "" || strings.Contains(ans.RoleText, "approve it with approve_pr") {
+			t.Errorf("needed %v: Try the app is advice only: kind %q, key given %v", needed, ans.Kind, ans.ApprovalKey != "")
+		}
 	}
 }

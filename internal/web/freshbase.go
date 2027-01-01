@@ -1137,7 +1137,7 @@ func (s *Server) mayCatchUp(repo string, pr int, wants []catchUpPull) (ok bool, 
 	// don't take the slot: the train tests them on the base branch
 	// (#5870). Outside a train, nothing changes.
 	if n, in := s.trainHeldPull(repo, pr); in {
-		return false, fmt.Sprintf("In merge train #%d", n)
+		return false, fmt.Sprintf("Being tested together with others (group #%d)", n)
 	}
 	forming := s.trainForming(repo)
 	if forming[pr] {

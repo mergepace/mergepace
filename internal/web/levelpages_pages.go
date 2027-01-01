@@ -33,7 +33,10 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("POST "+joinPath, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { installedJoinPost(s, w, r) })) // after installing (#756)
 	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
-	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(s.ownerPage(orgTabDefaults)))
+	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(defaultsPage(s)))
+	mux.Handle("GET /w/{owner}/"+orgTabKnowledge, s.orgUI(s.ownerPage(orgTabKnowledge)))
+	mux.Handle("GET /w/{owner}/"+orgTabKnowledge+"/add", s.orgUI(workspaceKnowledgeAdd(s)))
+	mux.Handle("GET /w/{owner}"+levelPagesPath, s.orgUI(workspacePages(s)))
 	mux.Handle("GET /w/{owner}/rules", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/team", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/projects", s.orgUI(oldProjectsPage(s)))
@@ -397,6 +400,10 @@ const (
 	soonHeader = "Mp-Page-Soon"
 )
 
+// soonSetupPage is the repository's own page (settingspage.go), which answers
+// with a frame as the pages of soonPages do.
+const soonSetupPage = "GET /r/{owner}/{name}/setup"
+
 // soonPages are the pages that read the code host before they can answer.
 var soonPages = map[string]bool{
 	"GET /{$}":                            true,
@@ -413,6 +420,7 @@ var soonPages = map[string]bool{
 	"GET /settings":                       true,
 	"GET /w/{owner}":                      true,
 	"GET /w/{owner}/defaults":             true,
+	"GET /w/{owner}/knowledge":            true,
 	"GET /w/{owner}/people":               true,
 	"GET /w/{owner}/settings":             true,
 	"GET /w/{owner}/model-key":            true,
@@ -495,7 +503,7 @@ type soonKey struct{}
 // a press left (panelResultKey) is that press's own: it joins no build.
 func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !soonPages[r.Pattern] || isHX(r) || r.Context().Value(soonKey{}) != nil || r.Context().Value(panelResultKey{}) != nil {
+		if r.Method != http.MethodGet || !(soonPages[r.Pattern] || r.Pattern == soonSetupPage) || isHX(r) || r.Context().Value(soonKey{}) != nil || r.Context().Value(panelResultKey{}) != nil {
 			h(w, r)
 			return
 		}
@@ -575,8 +583,8 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
 	}
-	if settings { // the bar and the tabs as on Settings itself
-		d.SettingsView = &settingsView{}
+	if settings || r.Pattern == soonSetupPage { // the bar and the tabs as on the page itself
+		d.SettingsView = &settingsView{OfRepo: !settings}
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

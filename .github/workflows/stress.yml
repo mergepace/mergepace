@@ -29,6 +29,12 @@ name: stress
 #    again, the test isn't flaky but broken: the run stays red and nothing is
 #    filed.
 #
+# The part "clock" runs every night beside that part (#1557): all the tests
+# once, without -race, with the runner's clock 30 days ahead. A test that
+# pins a date and reads the real clock then fails here, weeks before it would
+# fail on every pull request. It goes the same way as above: it passes at
+# today's date on attempt 2, so Mergepace files a task for it.
+#
 # It never blocks merges and never turns main red: it never runs on pull
 # requests, it is not a required check, and Mergepace follows main's state
 # only from runs that a push to main started.
@@ -42,7 +48,7 @@ on:
         description: Runs of each test (go test -count)
         default: '10'
       part:
-        description: Part to stress (web-1, web-2, web-3, web-4, sim-1, sim-2, rest, or all). Empty = tonight's part.
+        description: Part to stress (web-1, web-2, web-3, web-4, sim-1, sim-2, rest, clock, or all). Empty = tonight's part and clock.
         default: ''
       rerun_of:
         description: Leave empty. Set only by this workflow, to re-run a finished stress run's failed jobs.
@@ -70,15 +76,15 @@ jobs:
         env:
           PART: ${{ inputs.part }}
         run: |
-          all='["web-1","web-2","web-3","web-4","sim-1","sim-2","rest"]'
+          turns='["web-1","web-2","web-3","web-4","sim-1","sim-2","rest"]'
           case "$PART" in
             '')
-              # Tonight's part: days since 1970 (UTC), mod 7.
+              # Tonight's part: days since 1970 (UTC), mod 7. And clock, every night.
               day=$(( $(date -u +%s) / 86400 ))
-              parts=$(python3 -c 'import json,sys; p=json.loads(sys.argv[1]); print(json.dumps([p[int(sys.argv[2]) % len(p)]]))' "$all" "$day") ;;
-            all) parts=$all ;;
-            web-1|web-2|web-3|web-4|sim-1|sim-2|rest) parts="[\"$PART\"]" ;;
-            *) echo "part must be web-1…web-4, sim-1, sim-2, rest, all or empty, got '$PART'."; exit 1 ;;
+              parts=$(python3 -c 'import json,sys; p=json.loads(sys.argv[1]); print(json.dumps([p[int(sys.argv[2]) % len(p)], "clock"]))' "$turns" "$day") ;;
+            all) parts="${turns%]},\"clock\"]" ;;
+            web-1|web-2|web-3|web-4|sim-1|sim-2|rest|clock) parts="[\"$PART\"]" ;;
+            *) echo "part must be web-1…web-4, sim-1, sim-2, rest, clock, all or empty, got '$PART'."; exit 1 ;;
           esac
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
           echo "Parts: $parts"
@@ -90,7 +96,7 @@ jobs:
     needs: when
     if: needs.when.outputs.run == 'true'
     # internal/web in four, internal/sim in two, the rest: one a night unless
-    # the part input says otherwise.
+    # the part input says otherwise; clock every night.
     strategy:
       fail-fast: false
       matrix:
@@ -105,6 +111,7 @@ jobs:
       WEB_PARTS: '4'
       SIM_PARTS: '2'
       GOMAXPROCS: '2'
+      DAYS_AHEAD: ${{ matrix.part == 'clock' && '30' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,6 +148,7 @@ jobs:
               [ -n "$names" ] || { echo "No tests listed in $pkgs."; exit 1; }
               part=$(echo "$names" | awk -v h="${PART##*-}" -v n="$n" 'NR % n == h % n' | paste -sd'|')
               run="^($part)\$" ;;
+            clock) pkgs=./... ;;
             *) pkgs=$(go list ./... | grep -v -x -e "$(go list -m)/internal/web" -e "$(go list -m)/internal/sim" | paste -sd' ') ;;
           esac
           { echo "PKGS=$pkgs"; echo "RUN=$run"; } >> "$GITHUB_ENV"
@@ -155,9 +163,22 @@ jobs:
           set -o pipefail
           mkdir -p stress-out
           [[ "$SEED" =~ ^[0-9]{1,18}$ ]] || { echo "seed must be a run ID, got '$SEED'."; exit 1; }
-          echo "$PART: each test runs $COUNT times under -race, shuffled with seed $SEED, GOMAXPROCS=$GOMAXPROCS."
+          how="-race -shuffle=$SEED -count=$COUNT"; under="under stress"
+          if [ "$DAYS_AHEAD" != 0 ]; then
+            COUNT=1; how="-shuffle=$SEED -count=1"; under="with the clock $DAYS_AHEAD days ahead"
+            # Downloads and builds come first, at today's date: a service's
+            # certificate may have run out by then. Time sync would set the
+            # clock back during the tests. The clock goes back whatever
+            # happens, before the steps that talk to GitHub.
+            go test -run '^$' $PKGS >/dev/null
+            sudo timedatectl set-ntp false || true
+            trap 'sudo date -s "$DAYS_AHEAD days ago" >/dev/null' EXIT
+            sudo date -s "$DAYS_AHEAD days" >/dev/null
+            echo "The clock says $(date -u +%F)."
+          fi
+          echo "$PART: each test runs $COUNT times $under ($how), GOMAXPROCS=$GOMAXPROCS."
           status=0
-          go test -race -shuffle="$SEED" -count="$COUNT" -timeout 55m -run "$RUN" $PKGS 2>&1 | tee stress-out/stress.log || status=$?
+          go test $how -timeout 55m -run "$RUN" $PKGS 2>&1 | tee stress-out/stress.log || status=$?
           [ "$status" = 0 ] && { echo "$PART: no test failed."; exit 0; }
           # A time-out is "too slow", never "flaky": the timed-out package gets
           # no no-test row below (other packages' crashes still do), and if
@@ -193,7 +214,7 @@ jobs:
 
           mod=$(go list -m)
           {
-            echo "### Failed under stress ($PART)"
+            echo "### Failed $under ($PART)"
             echo
             echo "Shuffle seed: $SEED"
             echo
@@ -207,9 +228,9 @@ jobs:
             # the seed, the count and which tests the binary runs, so the
             # repeat keeps this part's -run (one package's tests only run in
             # its own binary, so naming the package is enough).
-            again="go test -race -shuffle=$SEED -count=$COUNT -run '$RUN' $dir"
+            again="go test $how -run '$RUN' $dir"
+            printf '%s\t%s\n' "$dir" "$again" >> stress-out/repeat.tsv
             [ "${#again}" -le 300 ] || again="the command in this job's summary"
-            printf '%s\t%s\n' "$dir" "go test -race -shuffle=$SEED -count=$COUNT -run '$RUN' $dir" >> stress-out/repeat.tsv
             if [ "$test" = - ]; then
               # No test named (a build failure, a time-out or a crash outside
               # a test). The title is one fixed word per part, so a flaky task
@@ -217,13 +238,13 @@ jobs:
               # otherwise title it by the job's name, which has the seed in it.
               # It is no real test's name, so it never matches main's failures.
               props="title=stress-${PART}-no-test-named"
-              msg="$pkg failed under stress with no failing test named (shuffle seed $SEED). See the log. Repeat it: $again"
+              msg="$pkg failed $under with no failing test named (shuffle seed $SEED). See the log. Repeat it: $again"
               echo "| (no test named) | \`$pkg\` | - |" >> "$GITHUB_STEP_SUMMARY"
             else
               file=$(grep -l -E "^func ${test}\(" "$dir"/*_test.go 2>/dev/null | head -1 || true)
               props="title=${test}"
               [ -z "$file" ] || props="file=${file#./},$props"
-              msg="--- FAIL: ${test} in ${pkg}: ${runs} of ${COUNT} runs failed, shuffle seed ${SEED}. Repeat it: ${again}"
+              msg="--- FAIL: ${test} in ${pkg}: ${runs} of ${COUNT} runs failed $under, shuffle seed ${SEED}. Repeat it: ${again}"
               echo "| \`$test\` | \`$pkg\` | $runs of $COUNT |" >> "$GITHUB_STEP_SUMMARY"
             fi
             # Mergepace reads at most 10 annotations a job; GitHub keeps 10 errors a step.

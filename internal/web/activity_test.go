@@ -60,7 +60,7 @@ func TestActivityIsRecorded(t *testing.T) {
 	}
 	// The repository page lists it in words.
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	for _, s := range []string{"What happened", "b1 took #", "CI failed on #9 (ci)", "#9 merged (who merged it", "#7 was given back at", "(no news from b2)"} {
+	for _, s := range []string{"What happened", "b1 took #", "Tests failed on #9 (ci)", "#9 merged (who merged it", "#7 was given back at", "(no news from b2)"} {
 		if !strings.Contains(body, s) {
 			t.Errorf("activity lacks %q", s)
 		}

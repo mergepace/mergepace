@@ -226,10 +226,12 @@ func withRules(fix, repo string) string {
 }
 
 // teamLink comes before the Agents page's address at the end of a fix
-// that names it, as rulesLink does for the Rules page. oldAgentsLink is
+// that names it, as rulesLink does for the Rules page. oldTeamLink and
+// oldAgentsLink are
 // the marker saved items from before the Agents tab carry: still read.
 const (
-	teamLink      = " Team: "
+	teamLink      = " Open: "
+	oldTeamLink   = " Team: "
 	teamSuffix    = "/agents?open=connections"
 	oldAgentsLink = " Agents: "
 )
@@ -288,7 +290,7 @@ func heldFixPaused(h HeldReason, now time.Time, paused string) string {
 // words, which the dispatcher may change), naming its pull request and
 // task, and when it ends by itself, when known (now: to leave out today's
 // date). Every dispatch hold code has its own fix; only reasons without a
-// code reach "See the dispatcher's log.".
+// code reach the last line.
 func heldFix(h HeldReason, now time.Time) string {
 	pr, task := cmp.Or(h.PR, "that pull request"), "that task"
 	if issueRef(h.Task) {
@@ -301,11 +303,11 @@ func heldFix(h HeldReason, now time.Time) string {
 		}
 		return "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."
 	case heldHourlyLimit:
-		return "Fix or resume the connection on the Agents page."
+		return "Nothing to do: Mergepace starts agents again within the hour."
 	case heldReviewParallel:
-		return "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once."
+		return "Wait for a reviewer to finish, or raise “How many at once?” under Reviewers on the Agents page."
 	case heldMostAgents:
-		return "To allow more, an admin raises “Most agents at once” on Agents › How much."
+		return "To allow more, an admin raises “Agents at once” on the Agents page."
 	case heldFixMainStalled:
 		return "Fix " + pr + " yourself, or close it: while it is open Mergepace starts no other fixer for main. Once it is closed, a new fixer is started."
 	case heldFixMainRefused:
@@ -344,7 +346,7 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldChangesAnswered:
 		return "It waits for a second review of the same commit: review " + cmp.Or(h.PR, "the pull request") + " yourself, or wait for a reviewer."
 	case heldWatchOnly:
-		return "An admin turns Mergepace on on the repository's Merging page."
+		return "Mergepace only watches here. An admin changes that on Merging, under “Who merges”."
 	case heldPaused:
 		// Which pause it is isn't in the hold: HeldFixPaused knows it.
 		return ResumeFix
@@ -396,7 +398,7 @@ func heldFix(h HeldReason, now time.Time) string {
 		return "Nothing to do: Mergepace spreads new work over the period so a budget lasts; it starts this work by itself soon."
 	case heldOrgMergeCap:
 		if h.Until.After(now) {
-			return "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at " + wording.ResetAt(h.Until, now) + ". For the full pace sooner, change the organization's plan or ask whoever runs this server."
+			return "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at " + wording.ResetAt(h.Until, now) + ". To go faster sooner, change the workspace's plan."
 		}
 		return "Nothing to do: merges, reviews and fixes go on, and new work starts again by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server."
 	case heldCodeHostLimit:
@@ -405,7 +407,7 @@ func heldFix(h HeldReason, now time.Time) string {
 		}
 		return "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."
 	}
-	return "See the dispatcher's log."
+	return "Open Agents, then Connections, to see why it didn't start."
 }
 
 // issueRef reports whether task is an issue's ref ("#12"): a held task
@@ -563,14 +565,14 @@ func conflictFix(base, paused string, starting bool) string {
 // conflictLeftFix is what to do about a conflict whose one builder for the
 // head, started ago before, left without a push: no other comes.
 func conflictLeftFix(base, ago string) string {
-	return fmt.Sprintf("The builder Mergepace started %s ago to fix it left without a push, and Mergepace starts one for each commit. No builder will come for this head: merge %s into the branch, or close the pull request so its task is handed out again.", ago, base)
+	return fmt.Sprintf("The builder Mergepace started %s ago to fix it left without a push, and Mergepace starts one for each commit. No agent will be started for this commit: merge %s into the branch, or close the pull request so its task is handed out again.", ago, base)
 }
 
 // reviewNotStartedFix is what to do about a head no reviewer was started
 // for or handed.
 func reviewNotStartedFix(starting bool) string {
 	if starting {
-		return "Mergepace starts reviewers up to “Reviewers at once” (2 unless changed). If none starts, check the reviewer connections on the Agents page and why starts are held (repo_status shows it), or start a reviewer yourself."
+		return "Mergepace starts reviewers up to “How many at once?” under Reviewers on the Agents page (2 unless changed). If none starts, Today says why no agent starts. Check the reviewer connections on the Agents page, or start a reviewer yourself."
 	}
 	return "Mergepace starts no agents for this repository: add a reviewer connection on the Agents page, or start a reviewer yourself."
 }
@@ -604,7 +606,7 @@ func failingFix(tried bool, paused string, starting bool) string {
 	case tried:
 		return "Read the builder's comment on the pull request, then push a fix or close the pull request. If the failure isn't from this change, re-run the failed checks. Each new push gets a new builder."
 	case starting:
-		return "Mergepace starts a builder to fix it, one for each new commit. If none comes, check the builder connections on the Agents page and why starts are held (repo_status shows it), or fix it yourself."
+		return "Mergepace starts a builder to fix it, one for each new commit. If none comes, Today says why no agent starts. Check the builder connections on the Agents page, or fix it yourself."
 	}
 	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or fix it yourself."
 }
@@ -616,11 +618,11 @@ func failingFix(tried bool, paused string, starting bool) string {
 func checksFix(paused string, starting bool) string {
 	switch {
 	case paused != PauseNone:
-		return fmt.Sprintf("No builder is started while %s: %s Or run the checks and report them (report_checks) yourself.", strings.TrimSuffix(pausedWords(paused), "."), resumeFix(paused))
+		return fmt.Sprintf("No builder is started while %s: %s Or run the tests yourself, then push a new commit.", strings.TrimSuffix(pausedWords(paused), "."), resumeFix(paused))
 	case starting:
-		return "Mergepace starts one builder for each commit to run the checks and report them (report_checks). If none comes, or it left without a report, check the builder connections on the Agents page and why starts are held (repo_status shows it), or push a new commit from a builder run: each new commit gets a new builder."
+		return "Mergepace starts one builder for each commit to run the checks and report them. If none comes, Today says why no agent starts: check the builder connections on the Agents page. If it left without a report, push a new commit: each one gets a new builder."
 	}
-	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or run the checks on its latest commit and report them (report_checks)."
+	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or run the tests yourself, then push a new commit."
 }
 
 // RunnerLostFix is the main_red item's fix when main failed only because
@@ -712,7 +714,7 @@ func (i Item) splitLinks() (fix, agents, rules string) {
 			break
 		}
 	}
-	for _, m := range [...][2]string{{teamLink, teamSuffix}, {teamLink, "/team#how-agents-start"}, {oldAgentsLink, "/agents"}} {
+	for _, m := range [...][2]string{{teamLink, teamSuffix}, {oldTeamLink, teamSuffix}, {oldTeamLink, "/team#how-agents-start"}, {oldAgentsLink, "/agents"}} {
 		if f, page, ok := cutLink(fix, m[0], m[1]); ok {
 			fix, agents = f, page
 			break
@@ -817,21 +819,21 @@ var fixes = map[string]string{
 	ReviewWaiting:    "Start the reviewer, or check it's running.",
 	ChangesNotFixed:  "Start a builder; it fixes requested changes first.",
 	ChangesUnchecked: "Nothing to do: Mergepace checks again at its next run. Or look at the request yourself.",
-	ClaimQuiet:       "The agent may have stopped; the task frees itself when its claim runs out, and then another agent can take it.",
+	ClaimQuiet:       "The agent may have stopped; the task goes back on the list by itself when its time runs out, and another agent can take it.",
 	NoAgent:          "Check that your builders are scheduled or that Mergepace can start them.",
 	WaitingDone:      "Add the task label: it was left off when the issue was written.",
 	MainRed:          "Fix main first: until its tests pass, merges wait for the fix. Agents keep working.",
-	NoMerges:         "Look at the items above; work isn't landing.",
+	NoMerges:         "Look at the other items under Needs you: nothing merges until they are done.",
 	CINotStarted:     "Check why the jobs don't start: no runner has their labels, the branch is on an older workflow, or Actions minutes ran out. Steps: /docs/ci-not-starting on your Mergepace server. Or run CI elsewhere.",
-	ChecksMissing:    "Run the checks on its latest commit and report them (report_checks) from the agent that pushed it, or push a new commit from a builder run.",
+	ChecksMissing:    "Ask the agent that pushed it to run the checks and report them, or push a new commit.",
 	MergeFailed:      "Fix what the code host's answer says (branch protection, conflicts, the app's permissions), or merge it yourself. Mergepace tries again every 10 minutes.",
 }
 
-// trainFix is what to do about a merge train that runs too long: never to
+// trainFix is what to do about a group being tested together that runs too long: never to
 // merge one of its pull requests by hand, which moves the base branch under
 // the train, so its tests count for nothing.
 func trainFix(branch string) string {
-	return "Look at the tests on " + branch + " and run them again if they stopped. Don't merge the pull request by hand: the train's tests would start over."
+	return "Look at the tests on " + branch + " and run them again if they stopped. Don't merge the pull request by hand: the group's tests would start over."
 }
 
 // fixFor is kind's usual fix, with the code host's name (Facts.Host) in the
@@ -843,7 +845,7 @@ func fixFor(kind, host string) string {
 		if host != "" {
 			app = "the " + host + " App"
 		}
-		return "Merge it, or tell the reviewer to merge after approving. If the agent's own tool refused the merge command, check that \"Mergepace merges\" is on (Settings) and " + app + " has Contents and Pull requests: Read and write, or merge it yourself."
+		return "Merge it, or tell the reviewer to merge after approving. If the agent's own tool refused the merge command, check on Merging, under “Who merges”, that Mergepace merges, and that " + app + " has Contents and Pull requests: Read and write, or merge it yourself."
 	case CIStopped:
 		return stoppedFix(host, false, false)
 	}
@@ -874,7 +876,7 @@ func stoppedFix(host string, promised bool, rerunOn bool) string {
 	}
 	fix := "Run it again: open the pull request's Checks tab and re-run the stopped checks, or approve the run if " + hostWords(host) + " is waiting for you."
 	if !rerunOn {
-		fix += " To have Mergepace do it once, add `rerun_stopped_on_pulls: true` under `ci:` in .mergepace.yml."
+		fix += " To have Mergepace run them again once by itself, an admin adds this to .mergepace.yml: `rerun_stopped_on_pulls: true` under `ci:`."
 	}
 	return fix
 }

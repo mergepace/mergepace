@@ -599,7 +599,7 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	// start key above (#6587): the agent's own settings may bring a
 	// Mergepace connector that acts as the person, which the adapter's
 	// variables turn off where the agent allows it.
-	prompt += commandsLine
+	prompt += commandsLine + w.folderLine(repo)
 	for k, v := range agentpkg.RunEnv(w.adapter()) {
 		vars[k] = v
 	}
@@ -633,7 +633,7 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		// the start's variables.
 		// The runner writes the task file and, with --open-pr, opens
 		// the pull request as that user, with its own git sign-in.
-		argv = w.agentRunArgv(role, repo, startID, argv, pr)
+		argv = w.agentRunArgv(ctx, role, repo, startID, argv, pr)
 		rctx = withSudo(ctx)
 		if w.keyEnv != "" {
 			// The key, read now so a changed one is used, goes first on
@@ -673,6 +673,8 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	defer cancel()
 	var out io.Writer = os.Stdout
 	tail := &tailBuf{max: failTailMax}
+	errs := &tailBuf{max: failTailMax}
+	rctx = withErrors(rctx, errs)
 	out = io.MultiWriter(os.Stdout, tail) // to say why an agent that ends at once did, and what it was refused
 	if col := w.collector(); col != nil {
 		w.mu.Lock()
@@ -700,17 +702,19 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 	if err != nil {
 		end = "error"
 	}
+	said := w.said(tail.String(), errs.String(), err)
 	if ew, _ := ctx.Value(endWordsKey{}).(*endWords); ew != nil {
 		// Kept for every run: the end sends it for a fix run (check), and a
 		// give-back without a pull request says it as its why (#82).
-		last, _ := agentWhy(tail.String())
-		ew.last = launcher.LastWords(last, token, w.key.Token)
+		ew.last = launcher.LastWords(said, token, w.key.Token)
 	}
-	if w.refusedTools(ctx, token, tail.String()) || w.fastEnded(ctx, token, time.Since(began), err, tail.String()) {
+	if w.refusedTools(ctx, token, tail.String()) || w.fastEnded(ctx, token, time.Since(began), err, tail.String(), launcher.LastWords(said, token, w.key.Token)) {
 		end = endFast // refused Mergepace's tools: no try for the task
 	}
 	// The final report goes out even when --max-minutes stopped the agent.
-	w.sendUsage(context.WithoutCancel(ctx), "final", end)
+	if r, ok := w.sendUsage(context.WithoutCancel(ctx), "final", end); ok {
+		fmt.Fprint(w.out, creditLine(r))
+	}
 	if err != nil {
 		return fmt.Errorf("the agent ended with an error: %w", err)
 	}
@@ -761,7 +765,7 @@ func runAgent(ctx context.Context, argv []string, env []string, stdin string, ou
 		cmd.Dir = d
 	}
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	cmd.Stdout, cmd.Stderr = out, errorOutput(ctx)
 	// The agent runs in its own process group (tree on Windows), and the
 	// whole of it is stopped when ctx ends (work_unix.go, work_windows.go).
 	stopTree(cmd)
@@ -769,7 +773,15 @@ func runAgent(ctx context.Context, argv []string, env []string, stdin string, ou
 		// The agent runs as another user, whom the worker may not signal:
 		// sudo passes SIGTERM on to the runner, which stops the agent's
 		// tree (runAgentRun).
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.Cancel = func() error {
+			if saving(ctx) {
+				// The runner saves the run's last edits before it ends.
+				// Set here, so a run that ends by itself isn't waited
+				// for longer (WaitDelay is read after Cancel).
+				cmd.WaitDelay = lastSaveWait
+			}
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
 	}
 	// Without a bound, a subprocess that inherited the output pipe keeps Wait blocked after the agent is killed.
 	cmd.WaitDelay = 10 * time.Second

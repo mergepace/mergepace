@@ -209,7 +209,7 @@ const mergedTitleMax = 48
 
 // mainBlock is main at the end of the line.
 func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.MainBlock {
-	m := ui.MainBlock{Red: d.Status.MainRed, State: "Tests pass", Known: d.MergesKnown}
+	m := ui.MainBlock{Red: d.Status.MainRed, State: cmp.Or(todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested), "Tests pass"), Known: d.MergesKnown}
 	day := todayline.Midnight(now, zone)
 	switch {
 	case m.Red:
@@ -336,6 +336,27 @@ func liveNextRead(cfg config.Config, repo string, next, now time.Time) time.Time
 	return next
 }
 
+// liveWeek is repo's last 7 days for the live page: the headline numbers Today
+// and the Report show for the same days, from saved rows only, never the code
+// host. nil with no error when there is nothing to say yet.
+func liveWeek(ctx context.Context, s *Server, repo string, now time.Time) (*livepage.WeekFacts, error) {
+	x := s.statsStore()
+	if x == nil {
+		return nil, nil
+	}
+	rd := &reportRead{x: x, repo: repo, now: now}
+	h, ok := s.headlineOver(ctx, rd, weekDays)
+	if !ok {
+		return nil, errors.New("the week's numbers couldn't be read")
+	}
+	from, to := statsPeriod(weekDays, now)
+	rows, err := rd.within(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return livepublic.WeekOf(h.This, lostIn(rows.days)), nil
+}
+
 // livePage is s's live pages.
 func livePage(s *Server) *livepublic.Page {
 	return s.per.livePage.get(func() *livepublic.Page {
@@ -400,6 +421,7 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 		}
 		return mergesCounted(ctx, s, repo, week, now)
 	}
+	f.Headline = func(ctx context.Context) (*livepage.WeekFacts, error) { return liveWeek(ctx, s, repo, now) }
 	f.Events = func(ctx context.Context) ([]events.Event, error) {
 		if s.Why == nil || f.Newest == 0 {
 			return nil, nil
@@ -496,7 +518,7 @@ func (d liveData) publicFacts(now time.Time, webBase changeLinks) livepage.Facts
 		}
 	}
 	c := d.changes(now)
-	f := livepage.Facts{TestsPass: !d.Status.MainRed}
+	f := livepage.Facts{TestsPass: !d.Status.MainRed, TestsWords: todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested)}
 	for _, r := range c.Rows {
 		f.Changes = append(f.Changes, livepage.Change{Title: r.Title, Place: ui.Places[r.Place], Words: r.Words})
 	}

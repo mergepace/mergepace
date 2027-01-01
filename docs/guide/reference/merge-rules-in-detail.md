@@ -102,6 +102,27 @@ Each line whose pull requests could now merge more easily gets its own
 at once lists every one of them, with the easiest outcome its pull
 requests can now get.
 
+To name files or folders the picker doesn't list, open **Type a folder or
+pattern** and type them, separated by commas: `migrations/`, `db/**/*.sql`. A
+folder's name means the folder and everything in it. While you type, the line
+under the box says how many of the repository's files each one covers now.
+One that covers no file is refused, with what you typed kept in the box:
+check the name, or write `**/` in front of a folder that isn't there yet. A
+file pattern can't hold a space.
+
+**Remove** leaves the line's place with **Put it back** until your next
+change, so the line below doesn't move under your pointer. Nothing is saved
+until you press **Save**.
+
+If someone else saves the rules while you're changing them, your **Save**
+saves nothing and says so. Everything you changed stays on the page, with the
+rules as saved now listed above it: check them, then press **Save** again to
+save yours over them (anything looser is still asked first).
+
+**Try it on a pull request**, under the rules, checks the saved rules on any
+open pull request, or on one merged in the last 30 days. It is only a try: it
+changes nothing.
+
 If you have no second approver, a rule that asks for a person can never
 be met. The page says so where it matters: answers that need a person say
 they need "1 person other than you, and nobody else can approve here
@@ -132,8 +153,8 @@ rules from above, the first **Save** saves nothing and says that saving
 makes them the repository's own. Press **Save** again to go ahead.
 
 Risky files and open security alerts can get a reviewer agent instead of
-a person. When they get 1 reviewer agent, the **Risky files** line on
-**What's on now** says why:
+a person. When they get 1 reviewer agent, the **Risky files** row on
+**Merging** says why:
 
 - While only one account can approve here, it says so: 2 reviewer agents
   could never both approve, so 1 is the most that works. Press **Add a
@@ -150,8 +171,8 @@ reviewer agent"), and adds "and other lines changed" when more changed at
 the same time.
 
 A rule saved with a file pattern Mergepace can't read (an unclosed `[` or
-a trailing `\`) lets no pull request merge until it is fixed. **What's on
-now** marks that rule **This pattern can't be read: fix it**, with the
+a trailing `\`) lets no pull request merge until it is fixed. **Merging**
+marks that rule **This pattern can't be read: fix it**, with the
 pattern. Press **fix it** to open that rule on the rules page, then correct or
 remove the pattern and save. A **Needs no tests** pattern that can't be
 read is marked the same way; it is set in `.mergepace.yml`
@@ -160,8 +181,7 @@ read is marked the same way; it is set in `.mergepace.yml`
 ## When the workspace sets the rules
 
 A repository follows its workspace's merge rules until it saves its own. Each
-line of **What's on now**, and each row on **Merging**, has a label only where
-it matters: **Changed here**, **Set by the workspace** or **Fixed on this
+row on **Merging** has a label only where it matters: **Changed here**, **Set by the workspace** or **Fixed on this
 server**. Each value this repository changes is marked **Changed here**.
 
 The workspace's **Defaults** page shows the rules set there, in the same words.
@@ -245,7 +265,7 @@ What you leave as it is keeps following the level above, so a later change
 there still reaches this repository. **Save** applies the change at once.
 Turning a line off lists what gets looser and asks you to confirm first. If the
 workspace holds the checklist, the page says so and nothing
-changes here. **Use the inherited values** clears this repository's own
+changes here. **Use what is set above** clears this repository's own
 choices.
 
 What a pull request seems to miss also appears under its row in **Needs you**

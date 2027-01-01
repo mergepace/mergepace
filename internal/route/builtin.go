@@ -3,7 +3,9 @@ package route
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,6 +134,8 @@ const (
 	TaskFull     = "too_many_tasks"
 	TaskRate     = "too_many_changes"
 	TaskNotFound = "not_found"
+	// TaskChanged: the task was changed since the version sent (EditIf).
+	TaskChanged = "changed"
 )
 
 // TaskError is a change to the own task list that was refused: Code says
@@ -506,6 +510,49 @@ func (p TaskPatch) Apply(in TaskInput) TaskInput {
 // this minute. Edit never adds a task.
 func (b *Builtin) Edit(ctx context.Context, repo, by, ref string, p TaskPatch) error {
 	return b.edit(ctx, repo, by, ref, func(cur store.OwnTask) (store.OwnTask, error) {
+		return b.check(p.Apply(TaskInput{Ref: strings.TrimSpace(ref), Title: cur.Title, URL: cur.URL, Paths: cur.Paths, DoneWhen: cur.DoneWhen, Priority: cur.Priority,
+			OwnTaskFields: cur.OwnTaskFields}))
+	})
+}
+
+// TaskVersion is the version of a saved task: a hash of every field an
+// edit may change, so a form opened on it can tell, when it is saved,
+// whether the task changed meanwhile (EditIf). It is no secret and
+// carries no text.
+func TaskVersion(t store.OwnTask) string {
+	b, _ := json.Marshal(struct {
+		Title, URL, DoneWhen string
+		Paths                []string
+		Priority             int
+		store.OwnTaskFields
+	}{t.Title, t.URL, t.DoneWhen, t.Paths, t.Priority, t.OwnTaskFields})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+// MsgTaskChanged is what a refused stale save says.
+const MsgTaskChanged = "Nothing was saved: this task changed since you opened it. Your text is below, next to what it says now."
+
+// IsTaskChanged says whether err is a save refused because the task
+// changed since the form was opened (TaskChanged).
+func IsTaskChanged(err error) bool {
+	for _, te := range TaskErrors(err) {
+		if te.Code == TaskChanged {
+			return true
+		}
+	}
+	return false
+}
+
+// EditIf is Edit for a form opened on the task as it was at version (from
+// TaskVersion): when the task has a different version when the change is
+// made, under the list's lock, nothing is saved and the error is
+// TaskChanged. An empty version is refused the same way (fail closed).
+func (b *Builtin) EditIf(ctx context.Context, repo, by, ref string, p TaskPatch, version string) error {
+	return b.edit(ctx, repo, by, ref, func(cur store.OwnTask) (store.OwnTask, error) {
+		if version == "" || TaskVersion(cur) != version {
+			return cur, taskErr(TaskChanged, "%s", MsgTaskChanged)
+		}
 		return b.check(p.Apply(TaskInput{Ref: strings.TrimSpace(ref), Title: cur.Title, URL: cur.URL, Paths: cur.Paths, DoneWhen: cur.DoneWhen, Priority: cur.Priority,
 			OwnTaskFields: cur.OwnTaskFields}))
 	})

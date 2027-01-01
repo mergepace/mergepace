@@ -99,19 +99,24 @@ func headlineAnchor(key string) string {
 }
 
 // headlineTiles are the six rows as Today's tiles. A tile says what is
-// under its number, then last week's value and the change.
+// under its number, then the 7 days before's value and the change.
 func headlineTiles(repo string, h stats.HeadlineNumbers) []weekTile {
-	return headlineTilesFor(h, "last week", func(key string) string { return headlineHref(repo, key) })
+	return headlineTilesFor(h, "the 7 days before", func(key string) string { return headlineHref(repo, key) })
 }
 
 // headlineTilesFor is the six rows as tiles, each against the period named
-// by before ("last week", "the 7 days before") and opening href(key): the
+// by before ("the 7 days before") and opening href(key): the
 // one place Today and the Report make their tiles.
 func headlineTilesFor(h stats.HeadlineNumbers, before string, href func(key string) string) []weekTile {
 	var out []weekTile
 	for _, r := range digest.HeadlineRows(h) {
 		t := weekTile{Num: r.Value, Label: r.Label, Href: href(r.Key), Bad: strings.HasSuffix(r.Change, "worse")}
 		t.Words = r.Key == digest.HeadlineWait && h.Wait != nil
+		if h.This.Few && r.Value == h.This.TooFew() { // a sentence, not a number
+			t.Num, t.Hint = "–", r.Value
+			out = append(out, t)
+			continue
+		}
 		sub := []string{}
 		if r.Sub != "" {
 			sub = append(sub, r.Sub)

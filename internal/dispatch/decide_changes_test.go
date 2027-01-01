@@ -380,7 +380,7 @@ func TestDecideChangesClaimRefused(t *testing.T) {
 	}
 	f = facts(many...)
 	f.OpenPRs = map[int]bool{9: true}
-	if d = Decide(f); builders(d) != 0 || !holds(d, "none got a claim") {
+	if d = Decide(f); builders(d) != 0 || !holds(d, "won't start another by itself") {
 		t.Errorf("%d refusals: starts %+v, held %+v; want none", MaxRefusedFixStarts, d.Starts, d.Held)
 	}
 }

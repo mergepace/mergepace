@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/weekrows"
@@ -77,7 +78,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.ended = endedN
 	v.timeStack, v.timeTotal = timeStackOf(endedFlow, endedN)
 	if v.timeStack != nil {
-		v.timeLine = "Average change: " + stats.Duration(v.timeTotal) + " from start to main."
+		v.timeLine = "Average change: " + stats.Duration(v.timeTotal) + " from start to finish, closed ones included."
 	}
 	if mostlyUnknown(a) {
 		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
@@ -107,6 +108,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	}
 	if h, ok := s.headlineOver(ctx, rd, days); ok {
 		v.usual = h.This.ReadyMedian
+		v.greenText, v.green = weekrows.MainShare(h)
 		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
 		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return weekrows.At(repoPath(repo), days, headlineAnchor(key)) })
 		for i, r := range digest.HeadlineRows(h) {
@@ -567,7 +569,7 @@ func reportWastedLines(w statsWasted, idle, runs int) []string {
 			n(w.TasksRanOut) + " ran out of time).",
 		"Test runs stopped by a newer push: " + n(w.TestsStopped) + "; the tests had run up to " +
 			plural(int(w.TestsStoppedMinutes), "minute", "minutes") + ".",
-		"Pull requests redone: " + n(w.PRsRedone) + ".",
+		"Pull requests closed and started again: " + n(w.PRsRedone) + ".",
 		closedLine(w),
 		w.mainTotals().Sentence(),
 	}
@@ -576,7 +578,7 @@ func reportWastedLines(w statsWasted, idle, runs int) []string {
 // closedLine is the pull requests that closed without merging, on a line of
 // their own: no run is wasted for it (#1576).
 func closedLine(w statsWasted) string {
-	return "Pull requests closed without merging: " + strconv.Itoa(w.PRsClosed) + ". Time on them: " + stats.Duration(secondsOf(w.TimeThrownSeconds)) + "."
+	return "Pull requests closed without merging: " + strconv.Itoa(w.PRsClosed) + ". They were open or in work for " + stats.Duration(secondsOf(w.TimeThrownSeconds)) + " in all, waiting included."
 }
 
 // reportAgentTotals is one agent's or account's numbers over the period.
@@ -630,7 +632,11 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 		}
 	}
 	usualOf := func(h stats.Histogram) string {
-		if u := usual(h); u > 0 {
+		longest := stats.Buckets[len(stats.Buckets)-1]
+		switch u := usual(h); {
+		case u > longest: // past the last step, so how far isn't known
+			return "over " + stats.Duration(longest)
+		case u > 0:
 			return stats.Duration(u)
 		}
 		return "—"
@@ -811,7 +817,8 @@ func reportPreventedOf(p stats.Prevented) *reportPrevented {
 	}
 	reasons := make([]string, 0, len(p.StartsHeld))
 	for r, n := range p.StartsHeld {
-		if n > 0 {
+		// While main is broken only merges wait: agents still start.
+		if n > 0 && r != string(dispatch.HoldMainBroken) {
 			reasons = append(reasons, r)
 		}
 	}

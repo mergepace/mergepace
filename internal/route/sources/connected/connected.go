@@ -6,6 +6,7 @@
 package connected
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,8 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources"
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 const (
@@ -45,31 +48,111 @@ func Kinds(r *sources.Registry) []sources.Source {
 	return out
 }
 
+// Tracker is an integration that reads tasks: it can be tried before anything
+// is saved, and can list the places to read from.
+type Tracker interface {
+	integration.Connectable
+	// Try reads the tasks once, as conn says, and says what it found.
+	Try(ctx context.Context, conn integration.Connection) (Found, error)
+	// Form says how a form asks for it.
+	Form() Form
+	// Places are the places conn's secret can see (sources.Source.Places).
+	Places(ctx context.Context, conn integration.Connection) ([]taskhelp.Place, error)
+}
+
+// Form says how a form asks for a tracker's options.
+type Form struct {
+	// Place and Label are the options asked for after the secret
+	// (sources.Source).
+	Place, Label string
+	// Lists says that Places answers, so the place can be picked.
+	Lists bool
+}
+
 // Connectable is k as an integration a repository connects to.
-func Connectable(k sources.Source) integration.Connectable { return connectable{k} }
+func Connectable(k sources.Source) Tracker { return connectable{k} }
 
 type connectable struct{ k sources.Source }
 
 func (c connectable) Name() string           { return c.k.Spec.Name }
 func (c connectable) Spec() integration.Spec { return c.k.Spec }
+func (c connectable) Form() Form {
+	return Form{Place: c.k.Place, Label: c.k.Label, Lists: c.k.Places != nil}
+}
 
-// Test reads the tasks once and says how many there are.
+func (c connectable) Places(ctx context.Context, conn integration.Connection) ([]taskhelp.Place, error) {
+	if c.k.Places == nil {
+		return nil, nil
+	}
+	return c.k.Places(ctx, conn.Options, conn.Secrets, newClient(c.k))
+}
+
+// Test reads the tasks once and says what it found.
 func (c connectable) Test(ctx context.Context, conn integration.Connection) (string, error) {
+	f, err := c.Try(ctx, conn)
+	if err != nil {
+		return "", err
+	}
+	return f.String(), nil
+}
+
+func (c connectable) Try(ctx context.Context, conn integration.Connection) (Found, error) {
+	f := Found{Tool: c.k.Spec.Title}
 	src, err := c.k.New(conn.Options, conn.Secrets, newClient(c.k))
 	if err != nil {
-		return "", err
+		return f, err
+	}
+	if p, ok := src.(sources.Placed); ok {
+		if f.Place, err = p.Place(ctx); err != nil {
+			return f, err
+		}
+	}
+	for _, o := range c.k.Spec.Options {
+		if o.Key == c.k.Label {
+			f.Kind, f.Label = strings.ToLower(o.Label), cmp.Or(strings.TrimSpace(conn.Options[o.Key]), o.Default)
+		}
 	}
 	tasks, err := src.Tasks(ctx, "")
-	if err != nil {
-		return "", err
+	f.Tasks = len(tasks)
+	return f, err
+}
+
+// Found is what trying a connection found.
+type Found struct {
+	// Tool and Place are their names for a person; Place is "" when the
+	// tool gives none.
+	Tool, Place string
+	// Kind is what the tool calls a label ("label", "tag") and Label the one
+	// that marks a task; "" when the tool has none to ask for.
+	Kind, Label string
+	// Tasks is how many open tasks have it.
+	Tasks int
+}
+
+// String says it in a sentence or two.
+func (f Found) String() string {
+	switch {
+	case (f.Place == "" || f.Label == "") && f.Tasks == 0:
+		return f.Tool + " answered. It has no open tasks with that label yet."
+	case f.Place == "" || f.Label == "":
+		return fmt.Sprintf("Read %s from %s.", wording.Count(f.Tasks, "open task", "open tasks"), f.Tool)
+	case f.Tasks == 0:
+		return fmt.Sprintf("No open task in %s has the %s %s. Add the %s to one in %s and it shows here within a minute.", f.Place, f.Kind, f.Label, f.Kind, f.Tool)
 	}
-	switch len(tasks) {
-	case 0:
-		return fmt.Sprintf("%s answered. It has no open tasks with that label yet.", c.k.Spec.Title), nil
-	case 1:
-		return fmt.Sprintf("Read 1 open task from %s.", c.k.Spec.Title), nil
+	return fmt.Sprintf("%s in %s %s the %s %s.", wording.Count(f.Tasks, "open task", "open tasks"), f.Place, wording.Plural(f.Tasks, "has", "have"), f.Kind, f.Label)
+}
+
+// readTasks reads src's tasks. When there are none, or the service doesn't
+// find what it is set to, it looks the place up: one the secret can't see
+// answers as if it were only empty.
+func readTasks(ctx context.Context, src route.TaskSource, repo string) ([]route.Task, error) {
+	tasks, err := src.Tasks(ctx, repo)
+	if p, ok := src.(sources.Placed); ok && len(tasks) == 0 && (err == nil || taskhelp.NotFound(err)) {
+		if _, placeErr := p.Place(ctx); placeErr != nil {
+			return nil, placeErr
+		}
 	}
-	return fmt.Sprintf("Read %d open tasks from %s.", len(tasks), c.k.Spec.Title), nil
+	return tasks, err
 }
 
 // newClient is a client for one connection. It is never shared between two:
@@ -171,6 +254,9 @@ var _ route.ConnectedSource = (*Source)(nil)
 // Name is the kind's name.
 func (s *Source) Name() string { return s.kind.Spec.Name }
 
+// Title is the kind's name for people.
+func (s *Source) Title() string { return s.kind.Spec.Title }
+
 // Owns says whether ref is in the kind's form.
 func (s *Source) Owns(ref string) bool { return s.kind.Ref.Owns(ref) }
 
@@ -182,6 +268,16 @@ func (s *Source) Connected(ctx context.Context, repo string) (bool, error) {
 
 // State is how repo's last read went (Set.StateOf).
 func (s *Source) State(repo string) (State, bool) { return s.set.StateOf(repo, s.Name()) }
+
+// Seen keeps n as what repo's tracker holds: a try that was just saved read
+// it, so a page needn't wait for the next read to say so.
+func (s *Source) Seen(repo string, n int) {
+	s.set.mu.Lock()
+	// The old connection's client goes, and what was wrong with it.
+	s.set.kept.Put(keyOf(s.Name(), repo), kept{})
+	s.set.mu.Unlock()
+	s.note(repo, n, nil)
+}
 
 // with calls do with the source of repo's connection, its calls checked by
 // the connection's guard; it does nothing when repo has none.
@@ -211,7 +307,11 @@ func (s *Source) client(repo, version string) *integration.Client {
 	key := keyOf(s.Name(), repo)
 	k, ok := s.set.kept.Get(key)
 	if !ok || k.client == nil || k.version != version {
+		was := k
 		k = kept{version: version, client: newClient(s.kind)}
+		if was.client == nil {
+			k.state = was.state // of the connection just saved (Seen)
+		}
 		s.set.kept.Put(key, k)
 	}
 	return k.client
@@ -223,7 +323,7 @@ func (s *Source) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
 	read := false
 	err := s.with(ctx, repo, func(ctx context.Context, src route.TaskSource) (err error) {
 		read = true
-		tasks, err = src.Tasks(ctx, repo)
+		tasks, err = readTasks(ctx, src, repo)
 		return err
 	})
 	if err != nil {

@@ -14,7 +14,7 @@ func TestStopPage(t *testing.T) {
 	t.Parallel()
 
 	srv, _, h, c, issue, _, _ := stopSite(t)
-	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, c, srv+"/r/acme/app/setup?open=leave")
 	inOrder(t, body, "Stop using Mergepace", "Pauses everything", "Stops requiring Mergepace", "Closes the status issue",
 		"Removes 1 connection", "Cancels 1 access key", "To come back: new keys and connections", `class="ask-first"`, `action="/r/acme/app/stop"`,
 		"What Mergepace can't remove", "task label", "Workflow files", "Secrets", "Scheduled tasks", "mergepace logout")
@@ -44,7 +44,7 @@ func TestStopPageListsWhatExists(t *testing.T) {
 	t.Parallel()
 
 	srv, app, h, c, issue, fl, _ := stopSite(t)
-	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, c, srv+"/r/acme/app/setup?open=leave")
 	for _, want := range []string{"Removes 1 connection and its secret.", "Cancels 1 access key for this repository.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -64,7 +64,7 @@ func TestStopPageListsWhatExists(t *testing.T) {
 	fl.mu.Lock()
 	delete(fl.saved, "web")
 	fl.mu.Unlock()
-	_, body = get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body = get(t, c, srv+"/r/acme/app/setup?open=leave")
 	for _, gone := range []string{"Stops requiring Mergepace", "Closes the status issue", "Removes 1 connection", "To come back: new keys and connections"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("%q listed though it doesn't exist here\n%s", gone, body)
@@ -113,7 +113,7 @@ func TestStopPageKeepsKeysNotReadYet(t *testing.T) {
 	delete(fl.saved, "web")
 	fl.mu.Unlock()
 	app.Issued.WaitForSaved()
-	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, c, srv+"/r/acme/app/setup?open=leave")
 	for _, want := range []string{"Cancels this repository&#39;s agent keys.", "Keys can&#39;t be brought back", "To come back: new keys."} {
 		if !strings.Contains(body, want) && !strings.Contains(body, strings.ReplaceAll(want, "&#39;", "'")) {
 			t.Fatalf("missing %q\n%s", want, body)
@@ -130,7 +130,7 @@ func TestStopPageKeepsLaunchersItCantRead(t *testing.T) {
 	fl.mu.Lock()
 	fl.down = true
 	fl.mu.Unlock()
-	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, c, srv+"/r/acme/app/setup?open=leave")
 	for _, want := range []string{"Removes its connections and their secrets.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)

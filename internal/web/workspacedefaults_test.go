@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -42,7 +43,7 @@ func TestWorkspaceDefaultsSave(t *testing.T) {
 		{"who", "mode", settings.ModeWatch, levels.Mode, settings.ModeWatch, false, "everything"},
 		{"level", "merge", "people_approve", levels.Merge, nil, false, "sometimes"},
 		{"level", "merge", "tests_pass", levels.Merge, nil, true, ""},
-		{"risky", "risky_files", "only/this/**", levels.RiskyFiles, []string{"only/this/**"}, true, ""},
+		{"risky", "risky_files", "only/this/**", levels.RiskyFiles, []string{mergerule.RiskyMarker, "only/this/**"}, false, ""},
 		{"broken", "merge.stop_after_break", "until_person", levels.StopAfterBreak, "until_person", false, "never"},
 		{"broken", "merge.stop_after_break", "off", levels.StopAfterBreak, "off", true, ""},
 		{"broken", "merge.auto_revert", "on", levels.AutoRevert, true, true, "maybe"},

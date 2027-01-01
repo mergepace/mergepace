@@ -423,6 +423,11 @@ type Config struct {
 	// or SaveWorkOn. A value Mergepace can't read counts as SaveWorkOff
 	// (savework.go).
 	SaveWork string `yaml:"save_work"`
+	// LeftoverBranches is leftover_branches (#1647): LeftoverOff (the
+	// default, also when left out) or how long after its last push an
+	// agent's leftover branch is deleted. A value Mergepace can't read
+	// counts as LeftoverOff (branchclean.go).
+	LeftoverBranches string `yaml:"leftover_branches"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -831,6 +836,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := SaveWorkError(c.SaveWork); err != nil {
+		return err
+	}
+	if err := LeftoverError(c.LeftoverBranches); err != nil {
 		return err
 	}
 	if err := AboutCodeError(c.Prompts.AboutCode); err != nil {

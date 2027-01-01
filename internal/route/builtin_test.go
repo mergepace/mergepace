@@ -1037,3 +1037,41 @@ func TestBuiltinSaysEveryMistake(t *testing.T) {
 		t.Fatalf("not about a task: %v", got)
 	}
 }
+
+// A save over a version the task no longer has changes nothing; one on its
+// current version is kept, and another save on the old version is refused
+// once the first changed the task.
+func TestBuiltinEditIfRefusesAnOldVersion(t *testing.T) {
+	t.Parallel()
+	m := &memTasks{}
+	b := &Builtin{Store: m}
+	ctx := context.Background()
+	if _, err := b.Put(ctx, "acme/app", "api", TaskInput{Ref: "ENG-1", Title: "Old", DoneWhen: "Works", Paths: []string{"a/**"}}); err != nil {
+		t.Fatal(err)
+	}
+	opened := TaskVersion(m.tasks[m.key("acme/app", "ENG-1")])
+	first, second := "First", "Second"
+	if err := b.EditIf(ctx, "acme/app", "one", "ENG-1", TaskPatch{Title: &first}, opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.EditIf(ctx, "acme/app", "two", "ENG-1", TaskPatch{Title: &second}, opened); !IsTaskChanged(err) {
+		t.Fatalf("a save on the old version: %v", err)
+	}
+	if got := m.tasks[m.key("acme/app", "ENG-1")]; got.Title != "First" {
+		t.Fatalf("the old version's save changed the task: %+v", got)
+	}
+	if err := b.EditIf(ctx, "acme/app", "two", "ENG-1", TaskPatch{Title: &second}, ""); !IsTaskChanged(err) {
+		t.Fatalf("a save with no version: %v", err)
+	}
+	if err := b.EditIf(ctx, "acme/app", "two", "ENG-1", TaskPatch{Title: &second}, TaskVersion(m.tasks[m.key("acme/app", "ENG-1")])); err != nil {
+		t.Fatal(err)
+	}
+	// Edit, which sends only the fields it changes, still keeps both.
+	prio := 2
+	if err := b.Edit(ctx, "acme/app", "api", "ENG-1", TaskPatch{Priority: &prio}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.tasks[m.key("acme/app", "ENG-1")]; got.Title != "Second" || got.Priority != 2 {
+		t.Fatalf("edits of different fields: %+v", got)
+	}
+}

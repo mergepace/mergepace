@@ -18,7 +18,7 @@ task. When it merges, the task is done.
 ## From Linear, Jira, ClickUp or GitLab
 
 A repository's admin connects a task tracker in **Work › Where tasks come from**,
-on the row that names the task tools. Connecting it turns it on: its open issues with your label are
+under **Other task tools**. Connecting it turns it on: its open issues with your label are
 handed out beside the repository's other tasks, and a merged pull request that
 names one finishes it there. What to fill in, and what Mergepace reads and
 writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),
@@ -60,8 +60,8 @@ and **Merged today**. Each card shows the task's title and one plain note:
 why it waits ("After #12 merges", "Waits for you to allow it"), which agent
 works on it and for how long, or where its pull request is. The colour on a
 card's top edge is its state: green moving, amber waiting, red needs you,
-grey not started. A card opens the task's page: the step it is at, **Done
-when**, its files, its ID, where it comes from and who added it, then what
+grey not started. A card opens the task's page: the step it is at, **What to
+do** and **Done when** (the writer's words, shown as text), its files, its ID, where it comes from and who added it, then what
 happened. A task on Mergepace's list has **Edit** and **Remove** there; any
 other links to its source. **Needs you** shows only the
 red cards; **Mine** only the tasks you last changed and the pull requests you
@@ -96,6 +96,14 @@ everywhere else:
   its task to be allowed;
 - **Hand out again** on a task set aside after too many review rounds, or
   given back twice with no pull request.
+
+An edit form is saved only if the task is still as it was when you opened it.
+If someone else saved it meanwhile (or you did, in another tab), nothing is
+saved: the form comes back with your text and, beside each field that differs,
+what it says now ("Nothing was saved: this task changed since you opened it.
+Your text is below, next to what it says now."). Press **Save** again to keep
+your text. Changes through the API, the connector's `edit_task` or the command
+line send only the fields they change, so two of them at once both stay.
 
 A card shows its priority when it isn't Normal. The limits are the API's
 (below); every field that breaks one says why next to it, all at once, what you
@@ -286,6 +294,16 @@ from a branch with its task's name (`LIN-482`) is that task's too: the task's
 page shows it and when it merged, and the Report counts the task as done by
 it. The branch doesn't mark the task done, only the words do, so agents are
 told to write them for a task from any list.
+
+### When a task is canceled in its tracker
+
+Cancel or delete a task in Linear, Jira or ClickUp, or close it in GitLab, and the work on it stops, as it does for a GitHub issue you close:
+
+- The agent that holds it is told to stop at its next call (`renew_claim`, `next_task`, `claim_task` or `can_merge`), and its claim ends.
+- A pull request that says it finishes the task isn't merged by Mergepace, and `can_merge` answers no, with the reason: "LIN-482 was canceled in Linear. So this pull request isn't merged." Close it. If the work is still wanted, open the task again in its tracker, or merge the pull request yourself.
+- Before a task of a tracker is handed out, Mergepace looks at it there once more, so one you canceled a moment ago doesn't go out.
+
+A task you mark as done doesn't hold its pull request. While the tracker doesn't answer, or its key can't see the team, project or list any more, Mergepace can't tell: the agent keeps its task, the pull request isn't merged, and Mergepace looks again by itself. Merge it yourself if you don't want to wait.
 
 ### When another pull request already did the task
 
@@ -854,7 +872,7 @@ broken):
   its reviews listed under "Follow-ups (not blocking)" are still waiting.
   Each such pull request gets one planner, once. The planner gets the waiting
   follow-ups when it calls `start_info` (as outside text, each with an ID),
-  files one "Follow-ups from #N" issue per pull request, skips items an open
+  files one "Follow-ups from #N: what is left" issue per pull request, skips items an open
   issue already covers, and marks each one filed or skipped with
   `mark_follow_ups`. When Mergepace can't read which follow-ups wait, it
   starts no planner for them and tries again at its next run.

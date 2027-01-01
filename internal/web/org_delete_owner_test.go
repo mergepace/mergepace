@@ -53,7 +53,7 @@ func TestDeleteOrgDataOwner(t *testing.T) {
 	rec := httptest.NewRecorder()
 	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
 	// Back to the page (Post/Redirect/Get), so reloading it sends nothing.
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings?repo=octo/app&open=leave#org-delete-title" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/r/octo/app/setup?open=leave#org-delete-title" {
 		t.Fatalf("pressed: %d to %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	orgDeleterOf.wg.Wait()

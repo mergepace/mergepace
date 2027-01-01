@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Desk is where a panel's forms go and what they send along.
@@ -35,6 +36,20 @@ type Desk struct {
 	// Posted is a form that asked something or was refused, shown again as
 	// it was filled in; nil shows what is saved.
 	Posted url.Values
+	// Reviews: "Add a house rule" was opened from repeated review findings
+	// (Today's "Make this a rule?", the Report's suggestion): their files
+	// fill in "Only for these files" and their pull requests are linked,
+	// each at Pull's address. nil: opened as usual.
+	Reviews *FromReviews
+	Pull    func(n int) string
+	// Connect is the app the address typed in "Paste an address" is in, when
+	// it has to be connected first; nil otherwise.
+	Connect *ConnectApp
+	// Scope is "Who gets it?" (scope.go): the zero one asks nothing.
+	// MoveLevel is the version of the workspace's list a move compares with,
+	// and MovePrint the fingerprint of the repository's own lists.
+	Scope                Scope
+	MoveLevel, MovePrint string
 }
 
 // TestsKnown is which of a repository's files Mergepace counts as tests.
@@ -192,15 +207,64 @@ func (d Desk) Add(p *ui.Panel) {
 	p.Groups = []ui.Choices{readers(RoleField, role), {Name: CheckField, Label: "Should Mergepace check it?", Items: []ui.Choice{
 		{Value: "yes", Title: "Yes", Line: "Next, you pick what happens when a change breaks it.", On: check == "yes"},
 		{Value: "no", Title: "No, only tell them", On: check != "yes"}}}}
+	d.Scope.Ask(p, ScopeRule, d.was(ScopeField, ""))
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Told)}
+	d.fromReviews(p)
+}
+
+// fromReviews is what Add shows when it was opened from repeated review
+// findings: what reviewers kept asking about, their pull requests to read,
+// and "Only for these files" filled in with their files, which a check
+// then looks at. Only the files and the numbers are given: the reviews'
+// words stay on the pull requests, and the person writes the rule.
+func (d Desk) fromReviews(p *ui.Panel) {
+	f := d.Reviews
+	if f == nil {
+		return
+	}
+	n := len(f.Pulls)
+	p.About = "Reviewers asked for changes on " + f.Files + " in " + wording.Count(n, "pull request", "pull requests") +
+		". Read what they asked for, then say the fix in your own words."
+	if n == 0 {
+		p.About = "Reviewers kept asking for changes on " + f.Files + ". Say the fix they asked for in your own words."
+	}
+	for _, pr := range f.Pulls {
+		row := ui.Row{Title: "Pull request #" + strconv.Itoa(pr), Line: "Its review asked for changes on these files."}
+		if d.Pull != nil {
+			row.Href = d.Pull(pr)
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	// A rule that is only told keeps no files, so app.js hides this field
+	// while "No, only tell them" is picked (the field stays in the panel, so
+	// picking "Yes" again shows it).
+	p.Fields = append(p.Fields, ui.PanelField{Name: AppliesField, Label: "Only for these files", Value: d.was(AppliesField, f.Files),
+		Hint: "From the reviews. A check looks only at these. Clear it for every file."})
+	p.Save.Fields = append(p.Save.Fields, hidden(FilesField, f.Files, PullsField, pullsText(f.Pulls))...)
+}
+
+// pullsText is pull request numbers as PullsField carries them.
+func pullsText(prs []int) string {
+	out := make([]string, len(prs))
+	for i, n := range prs {
+		out[i] = strconv.Itoa(n)
+	}
+	return strings.Join(out, ",")
 }
 
 const agentrulesSecret = "Never put a password or a key in a rule: every agent reads it."
 
 // addChecked is the second step of Add: the check that fits the words.
 func (d Desk) addChecked(p *ui.Panel, words, role string) {
+	if all, _ := d.Scope.ForAll(d.Posted); all {
+		d.addForAll(p, words, role)
+		return
+	}
 	offer, ok := Match(words)
 	c, fails := offer.Check, offer.Fails
+	if only := strings.TrimSpace(d.was(AppliesField, "")); only != "" && len(offer.AppliesTo) == 0 {
+		offer.AppliesTo = []string{only}
+	}
 	fields := hidden("action", "save", "v", d.Checked, WordsField, words, RoleField, role, CheckField, "yes", RolesSent, "1", "title", Title(words), "text", strings.TrimSpace(words))
 	if ok {
 		p.About = "“" + strings.TrimSpace(words) + "” Mergepace can check this by itself. A change breaks it when " + CheckWords(c) + "."
@@ -208,7 +272,7 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	} else {
 		fails = agentrules.Warn
 		p.About = "“" + strings.TrimSpace(words) + "” No ready-made check fits these words, so a reviewer checks it when it reads a change."
-		by := agentrules.Principle{CheckedBy: agentrules.ByReviewer}
+		by := agentrules.Principle{CheckedBy: agentrules.ByReviewer, AppliesTo: offer.AppliesTo}
 		fields = append(fields, checkFields(by)...)
 		costs(p, d.reviewsWords(by))
 	}
@@ -216,6 +280,18 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + checkedPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Only tell agents", Post: d.Base + toldPath, Target: "#panel",
 		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "no")}
+}
+
+// addForAll is the second step of Add for everyone in the workspace: the
+// workspace's own rules are told, and Mergepace checks a rule for one
+// repository at a time, so it says so and offers both.
+func (d Desk) addForAll(p *ui.Panel, words, role string) {
+	p.About = "“" + strings.TrimSpace(words) + "” Every agent of " + d.Scope.Workspace + " it is for will be told it. " +
+		"Mergepace checks a rule in one repository at a time, so to have it checked, add it for " + d.Scope.Repo + " only."
+	p.Save = &ui.Action{Label: "Tell everyone in " + d.Scope.Workspace, Post: d.Base + toldPath,
+		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "no", ScopeField, ScopeAll)}
+	p.Second = &ui.Action{Label: "Check it in " + d.Scope.Repo + " only", Post: d.Base + toldPath, Target: "#panel",
+		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "yes", ScopeField, ScopeHere)}
 }
 
 // checkFields are how a rule is checked, as today's form sends it: a panel
@@ -283,6 +359,9 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	p.Groups = []ui.Choices{readers("rule_role"+at, d.was("rule_role"+at, strings.Join(r.Roles, ",")))}
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Told, "rule_roles"+at, "1")}
 	p.Second = remove
+	if mv := d.Scope.Move(r.Title, d.Base+MovePath, MoveFields(ScopeRule, Print(r.Block), d.MovePrint, d.MoveLevel)...); mv != nil {
+		p.Ways = append(p.Ways, mv)
+	}
 }
 
 func (d Desk) checked(p *ui.Panel, r Rule) {

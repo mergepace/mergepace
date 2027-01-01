@@ -208,6 +208,7 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 		"add_files":        postNoRepo("/api/v1/add-files", s.apiAddFiles),
 		"can_merge":        post("/api/v1/can-merge", s.apiCanMerge),
 		"approve_pr":       post("/api/v1/approve", s.apiApprove),
+		"request_changes":  post("/api/v1/request-changes", s.apiRequestChanges),
 		"report_checks":    post("/api/v1/checks", s.apiChecks),
 		"report_usage":     post("/api/v1/usage", s.apiUsage),
 		"pause_everything": post("/api/v1/pause", s.apiPause),
@@ -252,10 +253,18 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 			}
 			id := argString(a, "start_id")
 			target := "/api/v1/starts/" + url.PathEscape(id)
+			query := ""
 			if repo := argString(a, "repo"); repo != "" {
-				target += "?" + url.Values{"repo": {repo}}.Encode()
+				query = "?" + url.Values{"repo": {repo}}.Encode()
 			}
-			return s.keyCall(ctx, http.MethodGet, target, nil, map[string]string{"start_id": id}, s.apiStartInfo)
+			if end := argString(a, "end"); end != "" {
+				body, err := json.Marshal(map[string]string{"end": end})
+				if err != nil {
+					return nil, err
+				}
+				return s.keyCall(ctx, http.MethodPost, target+"/end"+query, body, map[string]string{"start_id": id}, s.apiEndStart)
+			}
+			return s.keyCall(ctx, http.MethodGet, target+query, nil, map[string]string{"start_id": id}, s.apiStartInfo)
 		},
 		// The claim names the repository; one sent must match it (#35).
 		"report_flaky_main": postNoRepo("/api/v1/flaky-main", s.apiFlakyMain),

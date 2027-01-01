@@ -152,7 +152,7 @@ func TestSetupLeadsToTheConflictPanel(t *testing.T) {
 	p := newPanelSite(t)
 	p.app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	const to = "/r/acme/app/merging?open=conflict"
-	_, setup := get(t, p.c, p.srv.URL+"/settings?repo=acme/app&open=setup")
+	_, setup := get(t, p.c, p.srv.URL+"/r/acme/app/setup?open=setup")
 	has(t, setup, `href="`+to+`"`)
 	page := mergingOf(t, p.c, p.srv.URL, "?open=conflict")
 	has(t, page, `data-panel="conflict"`, `name="conflicts" value="on"`, `name="branch_updates" value="on"`, "Each fix by a builder is one more start.", "write access to contents")
@@ -165,7 +165,7 @@ func TestCallsAreInTheReport(t *testing.T) {
 	p := newPanelSite(t)
 	p.app.Router.Src = useSource{Source: p.app.Router.Src, use: github.HourUse{Calls: map[string]int{"page": 10}, Limit: 5000, Remaining: 4990, Reset: time.Now().Add(30 * time.Minute)}}
 	_, page := get(t, p.c, p.srv.URL+"/r/acme/app/report?open=rp5")
-	has(t, page, "This hour: 10 calls to GitHub, against a limit of 5,000 an hour; 4,990 left until <time datetime=")
+	has(t, page, "This hour, for all your repositories on this GitHub account: 10 calls, against a limit of 5,000 an hour; 4,990 left until <time datetime=")
 }
 
 func TestSpeedSaysWhyTrainsArePaused(t *testing.T) {

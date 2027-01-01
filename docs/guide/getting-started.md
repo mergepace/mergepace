@@ -20,11 +20,12 @@ Where does that pull request come from? Pick one:
 
 - **Your agents already open them.** You connect no agent. In part 2, press
   **My agents already open pull requests** and pick how careful to be. Then
-  give your agents one line:
-  [Land any pull request](how-to/land-any-pull-request.md) has it.
+  tell your agents: "When your pull request is ready, add the label `land`."
+  [Land any pull request](how-to/land-any-pull-request.md) says where to put
+  that line.
 - **Mergepace hands out the work.** You label an issue `agent-ready`, and one
   agent takes it. No other agent gets a task that touches the same files. The
-  seven parts below follow this way.
+  eight parts below follow this way.
 
 Working alone? GitHub doesn't let you approve a pull request opened under your
 own account. Connect a reviewer agent, or pick **Balanced** so small changes
@@ -32,21 +33,10 @@ merge once tests pass.
 
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
-should be, and a tour of the app. Then you're on **Today**. The
-repository's **Setup** in Settings has the rest of the checks: each time, press the
-filled button. Done steps leave the list. This guide has seven parts. Every detail is in
-[Setup in detail](reference/setup-in-detail.md).
-
-With several repositories, **All repositories** lists them 25 at a time,
-slowest first and grouped as on the page ("Showing 25 of 312", then
-**Next 25** and **Previous 25**). Type part of a name in **Find a
-repository** to narrow the list, and pick **Show**: **Needs you** (only the
-repositories with something for you), **Slowest** (only those with a time
-to merge or a wait this week) or **All** (the default). The address keeps
-what you picked, so you can bookmark it or share it. The card at the top
-always counts every repository, whatever the list shows. Under the list are
-**Add a repository ↗** (when the GitHub App is installed) and **Groups and
-their limits**.
+should be, and a tour of the app. Then you're on **Today**. The steps left
+are in **Setup** (the repository menu, or the Setup button on its row on Home): press the coloured button on the first one. A
+step leaves the list when it's done. This guide has eight parts. Every detail
+is in [Setup in detail](reference/setup-in-detail.md).
 
 ## 1. Sign in and pick the repository
 
@@ -61,8 +51,19 @@ goes away once they can be opened.
 
 **Pick the repository your agents work in.** With none yet, press
 **Install on GitHub ↗**, pick the account or organization, then the
-repositories; GitHub sends you back and the next screen opens. With several,
-pick one and press **Use this repository**. With just one, Mergepace skips
+repositories; GitHub sends you back and the next screen opens. Before you go,
+the screen says what GitHub will list: Mergepace reads and writes code and
+pull requests to merge them. Two permissions surprise people, so each has
+a line of its own: Administration (only to add the "Require Mergepace's
+check" rule when you press its button, and to read whether a branch must be
+up to date) and Workflows (only to put the launcher's workflow file in a pull
+request when you press its button). GitHub preselects **All repositories**:
+if you're not sure, pick **Only select repositories** and start with one.
+The address you come back to (`/start?repo=…&step=…`) is the same after a
+reload or Back. With several,
+pick one and press **Use this repository**. If you just installed on two or
+more, the screen asks **Which one first?** and says the others only watch
+until you open them. With just one, Mergepace skips
 this screen.
 
 Installing on an account makes a workspace named after it, with you as its
@@ -77,33 +78,47 @@ can rename it on its **Workspace** page, under **Name and address**.
 
 ## 2. Connect your first agent
 
-The line on the screen needs the `mergepace` program on the computer your
-agent runs on: [get it](../releases.md#get-one), then run `mergepace login`
-once.
-With a chat app or a scheduled routine there is nothing to install: press
-**Other ways to connect**.
+Press **Pick your agent**. It opens **Agents › Add an agent**: pick your
+agent by its name. Its steps show what to copy and where to paste it, and the
+last one says whether it has connected. Claude Code with a scheduled routine
+is the shortest way: there is nothing to install, and one routine can build
+and review ([the steps](how-to/claude-code.md)). The screen says **Waiting
+for your agent to connect…** and moves on by itself once the agent asks
+Mergepace for anything, no reload needed. When you open **Add an agent** from
+these steps, it has **Back to step 2** and, once an agent is connected,
+**Next: how careful**. If you can't change the repository's settings, step 2
+starts with **Ask an admin of the repository to connect an agent.** and a link
+that opens a message to send; you can still look around.
 
-Copy the one line, `mergepace next --repo owner/name`, and paste it where
-your agent starts (Claude Code, Codex or a script): it asks Mergepace for
-the next task each time. The screen says **Waiting for your agent to
-connect…** and moves on by itself once the agent asks Mergepace for
-anything, no reload needed. **Other ways to connect** opens **Agents › Add an agent**: pick your agent by its name, and its steps
-show ([the steps for a Claude Code routine](how-to/claude-code.md)). **My agents already
+**I run my own script** shows one line, `mergepace next`, for people who
+start their agents themselves. It needs the `mergepace` program
+([get it](../releases.md#get-one)), a name for the agent
+(`--agent builder-1`), the server's address in `MERGEPACE_URL` and an access
+key in `MERGEPACE_TOKEN`, which you make on **Agents › Access keys**.
+
+**My agents already
 open pull requests** needs no agent here: you pick how careful Mergepace
 should be, and it merges what they label
 ([Land any pull request](how-to/land-any-pull-request.md)).
 
 ## 3. How careful should it be?
 
-Pick **Careful** (a reviewer reads every change, except docs; the default),
-**Balanced** (big or risky changes get a reviewer) or **Fast** (green tests
-are enough, except for risky files), then **Use this**. These are the same
+Pick **Careful** (a reviewer agent reads every change, except small document
+changes; the default), **Balanced** (small changes merge once tests pass, and
+a reviewer agent reads bigger ones) or **Fast** (changes merge once tests
+pass), then **Use this**. With all three, risky files need a person. These are the same
 three choices as on **Merging**, where you can change it any time. **Use this** on
 the choice already picked goes straight on to the tour. A choice that lets
 more through first says what will happen, right under it: press the button
 that says it (such as **Let agents merge**) to save it, or **Keep Careful** (or whichever choice is in force) to go on
 with nothing changed. Only admins of the repository can pick; everyone else
 sees the choice and presses **Next**.
+
+**Careful** and **Balanced** need a reviewer. A Claude Code routine builds and
+reviews. With another agent, check the **Reviewers** row on **Agents**: if it
+says **Waits for an agent**, connect a reviewer, or have a person with write
+access approve on GitHub. While no reviewer is connected, this step says who
+reads a change until then.
 
 If you're the only person on the repository, nobody else can approve there,
 so the question also says that a reviewer agent reads risky files. To have a
@@ -124,8 +139,11 @@ how much they may do), **Knowledge** (what agents should know), **Merging**
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
   Setup has the step **Run your tests on pull requests**, press **Open a pull
   request with a test run** and merge it on GitHub.
-- **Require it**: makes Mergepace's check required before a merge. Leave
-  **Also add two sets of rules: Security basics + Tests with code** ticked.
+- **Who may merge**: press **Require it**. GitHub then refuses any merge that
+  your rules don't allow. The two sets of rules ticked beside it are stricter:
+  a change that adds a password or key can't merge, risky files wait for a
+  strong reviewer, and code without a test goes back to the agent. Untick the
+  box if you don't want them yet.
 
 - **Suggestions** (optional, once an agent is connected in part 2):
   press **Read my repository and suggest settings**. One agent reads your
@@ -141,10 +159,23 @@ is merged in** on, so a reviewer agent doesn't read a pull request again when
 only main was merged into it; turn it off in **Merging › Whose approval counts**, under **Changed less
 often** (**After main is merged in**).
 
-## 6. Write a first task
+## 6. Turn Mergepace on
+
+A new repository only watches, each one when you add several: no agent gets a
+task and nothing merges. An admin turns it on in two presses:
+
+1. On **Today**, press **Turn on**. Agents now take tasks, and people merge.
+2. To let Mergepace merge too, open **Merging › Who merges**, pick
+   **Mergepace** and save.
+
+Each time, Mergepace says what will change and asks before it does it.
+
+## 7. Write a first task
 
 Press **Write a first task** (on the tour, or on Setup). It opens a new
-GitHub issue with the label and a `Paths:` line already filled in. A good task looks like this:
+GitHub issue with the label and two things to fill in: what should change,
+and how to tell it's done. Add a `Paths:` line when you know the files. A good
+task looks like this:
 
 ```
 Add a link to the privacy page in the footer.
@@ -162,14 +193,11 @@ page tests pass.
 Only a label added by someone with write access makes an issue a task.
 More in [How to write a good task](how-to/write-a-good-task.md).
 
-## 7. Watch it go through
+<a id="7-watch-it-go-through"></a>
 
-The mode a new repository starts in is set by whoever runs Mergepace (the
-server's default): on some servers it is **Watch only** (no agent starts
-until you allow it on the last Setup step), on others **Agents take tasks
-and merge**. See which one under **Merging › Who merges**.
+## 8. Watch it go through
 
-Then open **Today**. What needs you comes first. Under it, each change on its way to main has one row across four places (**Building**, **Tests**, **Review** and **Merging**), with a mark that says where it is and what it is doing. Open **Working now, up next and pull requests** under it for the lists, where your task is in one of three places:
+Open **Today**. What needs you comes first. Under it, each change on its way to main has one row across four places (**Building**, **Tests**, **Review** and **Merging**), with a mark that says where it is and what it is doing. Open **Working now, up next and pull requests** under it for the lists, where your task is in one of three places:
 
 1. **Up next**: waiting for an agent.
 2. **Working now**: an agent has it.

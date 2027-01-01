@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/quiethours"
@@ -128,6 +130,8 @@ type Codec struct {
 	// is p with the ready-made ones of that name.
 	Answer  func(p mergerule.Policy) string
 	Careful func(name string, p mergerule.Policy) mergerule.Policy
+	// Files are the repository's, as far as they are known.
+	Files Files
 }
 
 func yes(b bool) string {
@@ -160,7 +164,8 @@ func (c Codec) Text(key string, v any) string {
 	case float64:
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case []string:
-		return strings.Join(v, "\n")
+		// Mergepace's own risky files aren't typed: the panel names them.
+		return strings.Join(slices.DeleteFunc(slices.Clone(v), func(g string) bool { return g == mergerule.RiskyMarker }), "\n")
 	case levels.AgentRange:
 		if key == "agents.fewest" {
 			return strconv.Itoa(v.Fewest)
@@ -252,11 +257,18 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 		}
 		return n, ""
 	case []string:
-		if list := Entries(text); len(list) > 0 {
-			return list, ""
-		}
 		if s == levels.RiskyFiles {
-			return Unset{}, "" // the list Mergepace comes with, never no risky file
+			return c.putRisky(Entries(text), v)
+		}
+		if list := Entries(text); len(list) > 0 {
+			if s == levels.Reviewers {
+				for _, a := range list {
+					if strings.IndexFunc(a, unicode.IsSpace) >= 0 {
+						return nil, fmt.Sprintf("%q isn't an account: it has a space. Type one account a line, such as my-agent[bot].", wording.AtWord(a, 40))
+					}
+				}
+			}
+			return list, ""
 		}
 		return []string{}, ""
 	case levels.AgentRange:
@@ -283,6 +295,24 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 		return putTrialRanges(key, text, v)
 	}
 	return nil, pickOne
+}
+
+// putRisky is typed as the risky files over saved, those in force. They add
+// to the list Mergepace comes with (mergerule.RiskyMarker), except where a
+// saved list took its place: that stays the team's choice. None typed is that
+// list alone, never no risky file.
+func (c Codec) putRisky(typed, saved []string) (any, string) {
+	list := match.FolderPatterns(typed)
+	if len(list) == 0 {
+		return Unset{}, ""
+	}
+	if why := c.Files.Problem(list, saved); why != "" {
+		return nil, why
+	}
+	if (len(saved) == 0 || slices.Contains(saved, mergerule.RiskyMarker)) && !slices.Contains(list, mergerule.RiskyMarker) {
+		list = slices.Insert(list, 0, mergerule.RiskyMarker)
+	}
+	return list, ""
 }
 
 // putAgents sets the fewest or the most agents at once.
@@ -625,7 +655,7 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 	case "merge.agent_checks":
 		p.AgentChecks = text == on
 	case "merge.needs_no_tests":
-		p.NeedsNoTests = folderPatterns(Entries(text))
+		p.NeedsNoTests = match.FolderPatterns(Entries(text))
 	case "merge.risky":
 		kind, count, _ := strings.Cut(text, ":")
 		n, err := strconv.Atoi(count)
@@ -655,22 +685,6 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 		return nil, pickOne
 	}
 	return p, ""
-}
-
-// folderPatterns are list's entries, each once: a folder's name, with no
-// wildcard and no file extension, is the folder and everything in it.
-func folderPatterns(list []string) []string {
-	var out []string
-	for _, typed := range list {
-		dir := strings.Trim(typed, "/")
-		if last := dir[strings.LastIndex(dir, "/")+1:]; dir != "" && !strings.ContainsAny(dir, `*?[\`) && (strings.HasSuffix(typed, "/") || !strings.Contains(last, ".")) {
-			typed = dir + "/**"
-		}
-		if !slices.Contains(out, typed) {
-			out = append(out, typed)
-		}
-	}
-	return out
 }
 
 func checklistText(key string, s prchecks.Settings) string {
@@ -718,7 +732,7 @@ func putChecklist(key, text string, s prchecks.Settings) (any, string) {
 		if l == nil {
 			return nil, pickOne
 		}
-		*l = Entries(text)
+		*l = match.FolderPatterns(Entries(text))
 	}
 	if err := s.Problem(); err != nil {
 		return nil, err.Error()

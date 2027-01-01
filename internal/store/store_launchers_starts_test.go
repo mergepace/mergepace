@@ -726,3 +726,33 @@ func TestStartReadsKeepTheHolder(t *testing.T) {
 		}
 	}
 }
+
+// A run that called in can still say it couldn't open the code
+// (launcher.RefusedNoCode), unlike start_info's own refusals, and the end of
+// its run is kept beside it.
+func TestNoteNoCodeAfterTheCallIn(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	st := launcher.Start{ID: "s-00000000c0", Repo: "acme/app", LauncherID: "l-a", Role: launcher.RoleReviewer, Rule: "review", At: now, Result: launcher.ResultSent, CalledIn: now.Add(time.Minute)}
+	if err := db.AddStart(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.NoteStartRefused(ctx, "acme/app", st.ID, launcher.RefusedNoAccess); err != nil || ok {
+		t.Fatalf("start_info's refusal after the call-in: %v %v, want no change", ok, err)
+	}
+	if ok, err := db.NoteStartRefused(ctx, "acme/app", st.ID, launcher.RefusedNoCode); err != nil || !ok {
+		t.Fatalf("no code after the call-in: %v %v, want it kept", ok, err)
+	}
+	if ok, err := db.MarkStartEnded(ctx, "acme/app", st.ID, now.Add(2*time.Minute)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	last, err := db.LastStarts(ctx, "acme/app", "l-a", 1)
+	if err != nil || len(last) != 1 || last[0].Refused != launcher.RefusedNoCode || last[0].Ended.IsZero() {
+		t.Fatalf("read back: %+v %v", last, err)
+	}
+	if broken, why := launcher.Broken(last, now.Add(3*time.Minute)); !broken || why != launcher.NoCodeReason {
+		t.Errorf("its launcher: %v %q, want it stopped", broken, why)
+	}
+}

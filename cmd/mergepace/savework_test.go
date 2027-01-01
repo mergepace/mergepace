@@ -69,3 +69,58 @@ func TestWorkSavesTheRunsEdits(t *testing.T) {
 		}
 	}
 }
+
+// A run a worker starts as a separate agent user (#1481): the claim's saved
+// branch and files reach the runner in its arguments, unless the runner is an
+// older copy that doesn't know them, and only when Mergepace named a branch.
+func TestTheRunnerGetsTheSavedBranch(t *testing.T) {
+	t.Parallel()
+	const saved = "mergepace/saved/7-s-0000000001"
+	claim := withSaveClaim(context.Background(), saved, []string{"a.go", "docs/**"})
+	w := &workCmd{key: workerKey{Token: "mpt_WORKER", Role: "builder"}, runAs: "mpa-builder", runner: agentRunner, runnerSaves: true}
+	args := func(ctx context.Context) string {
+		return strings.Join(w.agentRunArgv(ctx, "builder", "acme/app", "s-1", []string{"./a"}, nil), " ")
+	}
+	if got := args(claim); !strings.Contains(got, " --save-branch="+saved+" --save-path=a.go --save-path=docs/** -- ") {
+		t.Errorf("argv %q", got)
+	}
+	if got := w.fork(); !got.runnerSaves {
+		t.Error("a start running beside others doesn't save")
+	}
+	if got := args(context.Background()); strings.Contains(got, "--save-") {
+		t.Errorf("no saved branch named: argv %q", got)
+	}
+	w.runnerSaves = false
+	if got := args(claim); strings.Contains(got, "--save-") {
+		t.Errorf("an older runner: argv %q", got)
+	}
+}
+
+// The runner saves the run's edits, as mergepace work does for its own runs.
+func TestAgentRunSavesTheEdits(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("agent-run needs sh and a user that isn't root")
+	}
+	dir := t.TempDir()
+	bare := gitRepoWithHead(t, dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	const saved = "mergepace/saved/7-s-0000000001"
+	in := filepath.Join(dir, "in")
+	os.WriteFile(in, []byte("do it"), 0o600)
+	f, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	stdin := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = stdin }()
+	if err := runAgentRun([]string{"--start", "s-0000000001", "--repo", "acme/app", "--clone", bare,
+		"--save-branch=" + saved, "--save-path=a.go", "--", "sh", "-c", "echo package a >a.go"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := exec.Command("git", "-C", bare, "show", "refs/heads/"+saved+":a.go").Output(); err != nil || string(got) != "package a\n" {
+		t.Errorf("a.go saved as %q (%v)", got, err)
+	}
+}

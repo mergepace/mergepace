@@ -17,7 +17,7 @@ docs page. Nothing outside an integration's own file names its vendor.
 | Sign-in (OAuth) | `internal/integration/oauthclient` | The OAuth 2 sign-in every code host or tracker uses, built once: see "Adding sign-in" below. |
 | Health | `internal/integration` | `Health` keeps how each integration's targets answer: working, slow (over 5 seconds), or unavailable since when and why, e.g. "unavailable since Nov 1, 14:02 UTC (no answer in time)". It is kept in memory for at most 10,000 targets. A target that keeps failing is backed off: from the second failure in a row, the client waits 30 seconds before calling it again, doubling up to 15 minutes. |
 | Conformance kit | `internal/integration/integrationtest` | `Run(t, spec, newFake)` plays the outside service and checks any integration: secrets never in errors, logs or answers; private addresses refused; a service that never answers gives up in time; a rate limit, then success; an outage, backed off, then recovery; the `Spec`'s options refuse what they must; and a launcher's setup `Steps` cover its whole setup. Area kits (task sources) add their own checks on top. |
-| Agent adapters | `internal/agent`, `internal/agent/agenttest` | One adapter for each coding agent `mergepace work --agent <name>` runs by name (today `claude`, `codex` and `opencode`, area `agent`): its headless command (the person's own arguments, then `--` and the task as the last argument), and the collector that reads its usage. `agenttest.Run(t, adapter)` is the conformance kit: the `Spec` is sound, the task is always one argument after `--`, the person's arguments pass through unchanged, and every run gets a new collector. An adapter also gives its headless `Defaults` (what runs when the person gives nothing, never a skip-every-permission option), `SetByDefaults` (which of the person's arguments set what the defaults set, so the worker refuses the clash), its `Tier` presets (`light`, `standard`, `strong`) and `SetByTier`, and its `Setup` (check, install and sign-in commands). The person's side is `mergepace work` with `--tiers`, `--light`, `--standard`, `--strong`, `--agent-args` (replaces the defaults) and `--print` (shows what runs): see [the worker](worker.md). Adding an agent is one file in `internal/agent`, its test and a docs page; `cmd/mergepace` names no agent. |
+| Agent adapters | `internal/agent`, `internal/agent/agenttest` | One adapter for each coding agent `mergepace work --agent <name>` runs by name (today `claude`, `codex`, `opencode` and `antigravity`, area `agent`): its headless command (the person's own arguments, then `--` and the task as the last argument; an agent that takes the task as an option's value, such as `antigravity` with `-p`, says so with `TaskOptioner` in `internal/agent/agent.go`, and gets the task there instead), and the collector that reads its usage. `agenttest.Run(t, adapter)` is the conformance kit: the `Spec` is sound, the task is always one argument after `--`, the person's arguments pass through unchanged, and every run gets a new collector. An adapter also gives its headless `Defaults` (what runs when the person gives nothing, never a skip-every-permission option), `SetByDefaults` (which of the person's arguments set what the defaults set, so the worker refuses the clash), its `Tier` presets (`light`, `standard`, `strong`) and `SetByTier`, and its `Setup` (check, install and sign-in commands). The person's side is `mergepace work` with `--tiers`, `--light`, `--standard`, `--strong`, `--agent-args` (replaces the defaults) and `--print` (shows what runs): see [the worker](worker.md). Adding an agent is one file in `internal/agent`, its test and a docs page; `cmd/mergepace` names no agent. |
 | Registry | `internal/integration` | `Registry[T]` holds one area's integrations by name: register at start-up (a repeated or badly formed name stops the program), list in name order, look up by name. |
 | Description | `internal/integration` | `Spec` says what an integration is: its `Name`, `Title`, `Area` (`launcher`, `task_source`, `notifier`, `usage`, `code_host`, `ci`, `agent`, `doc_source`, `identity`, `model`, or a new one), its `Docs` page, the `Options` a person fills in (text, URL, list, choice or number, each with a label, help, default and check), its `Scope` options (what a connection may reach in the service: projects, teams, spaces; typed in like options) the `Secrets` it keeps (pasted by the person, or made by Mergepace and shown once), and its setup `Steps` (see "Setup steps" below). Two optional fields say where repository files are: `HostFolder` (a git host adapter's own folder where a file such as a pull request template also counts, e.g. a hidden folder at the root, written without a leading or trailing `/`) and `InstructionFiles` (the files a launcher kind's agent reads, from the repository root, a trailing `/` for a folder). [Repository files](design/projects/README.md) checks use them: the setup check looks in the root, `docs/` and the `HostFolder`, and tells people to point each instruction file at AGENTS.md. Nothing else names a vendor's folder or file. `Spec.CheckOptions` and `Spec.CheckScope` check what a person gave: a key the `Spec` doesn't declare is refused, each value is checked against its kind and its check, and defaults are filled in. |
 | Plan providers | `internal/integration/plans`, `planstest` | On a shared server, sells plans through an adapter kept outside this repository (area `plans`): `plans.Provider` gives the address to start a paid plan for an organization (`Checkout`), the address to manage it (`Portal`) and `Verify`, which turns the provider's signed webhook into "organization X is on plan Y". Events arrive at `/hooks/plans/<name>`; an unverified one changes nothing, and each is saved once, so a replay changes nothing twice. Off unless the server file's `plans.provider` names a registered one. `planstest.Run` is its conformance kit and `planstest.Fake` a fake provider: see [How to sell plans on a shared server](guide/how-to/plan-providers.md). |
@@ -157,8 +157,8 @@ organization's own key on a hosted server) and bound to the connection.
 A repository has at most 50, a scope at most 200 entries.
 
 **Secrets are never shown again.** Answers, pages, the event log and the
-server's logs say only when and by whom each was set ("Set at 14:02 UTC on
-Nov 16 by alex"). A secret Mergepace makes (a signing secret) is answered
+server's logs say only when and by whom each was set ("Saved by alex, Mon
+Nov 16, 14:02 UTC"). A secret Mergepace makes (a signing secret) is answered
 once, when it is made. Removing an integration deletes its secrets with it,
 and so does deleting the organization's data. They are never in
 `.mergepace.yml`.
@@ -359,6 +359,13 @@ four pieces as any integration, with a ready-made kit for the task parts.
    another registered source could also own: **one form of ref per source**. Two
    trackers whose refs start with their project's key (`ENG-12`) set `Keyed` and
    may share the form: a ref is the one's that has it among its tasks.
+   Most trackers answer "no tasks" for a team or project the key can't see. So
+   give the `route.TaskSource` a `Place` (`sources.Placed`) that looks the place
+   up and says which ones the key can see: nothing is saved, and no row says
+   Connected, until it answers. Name the options asked for after the key in the
+   `Source`'s `Place` and `Label`, and give it `Places` when the tracker can list
+   them, so a person picks the place instead of typing it. `Page` of the
+   secret's spec is the address of the page where the key is made.
    Calls to the tracker go through `integration.Client` (see above), never
    its own HTTP client.
 2. **Use the shared helpers** in `internal/route/sources/taskhelp`, never your
@@ -407,12 +414,26 @@ SharePoint (one page each under `docs/doc-sources/`). The interface and the limi
   the address is inside the connection's scope. `internal/docconnect` finds
   the connection, reads with it and checks every serve against it (see "A
   workspace's connections" above), so a new one (Google Docs, Notion,
-  SharePoint) needs nothing more. To be connected it also has `Test`
+  SharePoint) needs nothing more. That includes stopping a connection made
+  by signing in once the person who signed in has no role left in the
+  workspace (`docconnect.Leaver`), a role through a company group counted
+  from the groups kept with their account (`store.DB.CodeHostGrants`). To be connected it also has `Test`
   (`integration.Connectable`); then `cmd/mergepace/kinds.go` offers it
   with no line of its own, once its package is imported there. Its name
   differs from any task source's for the same service (`jira-docs`, not
   `jira`), so a workspace's connection for documents and a repository's for
   tasks are never taken for each other.
+- A source that can list the pages its connection may read, for a person
+  picking them on Knowledge, implements `sources.Lister`:
+  `List(ctx, conn, find, most)` gives titles and addresses, in one space,
+  page tree or site at a time. Callers use `sources.ListWithin`, which keeps
+  only what `Within` allows, and `docconnect.Pages`, which lists only for a
+  private repository the connection serves, through the connection's scope
+  check. Titles are never saved or logged. Its test runs
+  `sourcetest.List(t, sourcetest.ListFixture{...})`: a page outside the scope
+  that the service lists anyway must never show. A source whose key can't
+  list (Google Docs, which reads only what its chooser picked) doesn't
+  implement it, and the picker offers its own chooser instead.
 - Its test runs the suite: `sourcetest.Run(t, sourcetest.Fixture{...})`, in
   `internal/agentrules/sources/sourcetest`. It checks that bad addresses are
   refused, the size limit, that the version changes with the text and not

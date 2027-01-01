@@ -2,8 +2,7 @@
 
 Every detail. For the short version, read [How to read the Report](../how-to/read-the-report.md).
 
-Open **Full report** from **Today › This week**, or go to
-`/r/<owner>/<name>/report`. **Back to Today** is at the top. The page
+Open **Report**, the last tab of a repository. **Back to Today** is at the top. The page
 answers one question in a sentence, then shows seven rows. Each row says its
 number and opens its chart and details in a side panel with an address of its
 own:
@@ -12,7 +11,7 @@ own:
 |---|---|
 | **Changes merged** | The bars, **Numbers**, what Mergepace would have done, **Everything that happened**, **Download** |
 | **Where time goes** | The parts of a change's time, **Flow**, **Where the time went**, runs saved by trains, **Files changed by several pull requests** |
-| **Was main working?** | The hours, **Tests on main**, **Main red time**, **Flaky tests**, **Quarantined tests**, **Errors from your app** |
+| **Was main working?** | The hours, **Tests on main**, **Time the default branch was broken**, **Flaky tests**, **Quarantined tests**, **Errors from your app** |
 | **What each agent did** | The bars, **Agents**, **New tasks** |
 | **Tokens** | Ways to use fewer tokens, **Usage**, **Wasted work**, **GitHub calls** |
 | **What Mergepace learned** | The trials, the changes Mergepace made with **Undo**, **Mergepace fixed by itself** |
@@ -110,11 +109,11 @@ What each part says:
     setting or the text since; if someone did, it changes nothing and says so, and you change it on **Merging** or **Agents**.
   - *Dropped* and *Stopped*: why, and "Not tried again before [date]". A
     trial with too little work says how many more days or tasks it needed.
-  - *Undone*: the old value or text is back and isn't tried again for 90 days. **Settings › What changed here** shows the undo.
+  - *Undone*: the old value or text is back and isn't tried again for 90 days. **Setup › What changed here** shows the undo.
 
   **Stop** and **Undo** are for the people who may change the repository's
-  settings; others see who can. With nothing learned yet, or *Try changes*
-  not picked, the panel says in one sentence what to do next.
+  settings; others see who can. With nothing learned yet, or *Yes, and try
+  others* not picked, the panel says in one sentence what to do next.
 - **What to change**: suggestions for the
   repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More
   suggestions**. Each says what it was made from and has a short reason
@@ -168,53 +167,53 @@ What each part says:
   (Mergepace checks again every 15 minutes), and "Not enough yet" until the
   repository has at least 5 pull requests from agents in the period.
 - **Numbers**: the six headline numbers for the period, the same ones
-  **This week** on Today and the Monday digest show, worked out by the same
+  **Last 7 days** on Today and the Monday digest show, worked out by the same
   function from the same saved rows, so the same days give the same values
   everywhere. Each shows the period and the days before it ("vs. the 7 days
   before"), and **See the part** opens the part of the Report that explains
   it. An arrow and "better" or "worse" show only when the change is at
   least 20% and both periods have at least 5 finished pull requests from
-  agents; under 5, the numbers read "Too few yet (N)", and the Report's own
-  lines "Too few yet (N of M pull requests)", of all that merged. Without saved days
+  agents. Under 5, it says "Shows after 5 finished pull requests from agents (N
+  so far)". Without saved days
   (no database, or nothing counted yet) the tiles wait and the page says so.
-  - **Merged a day**: pull requests from agents merged in the period,
+  - **Agents' pull requests merged a day**: how many merged in the period,
     divided by its days, with the count under it, and how many closed
     without merging. It counts every change an agent worked on, whoever
     opened it. Opens the numbers.
-  - **Ready to merged**: the middle time, and the slowest 10%, from when a
-    task was ready to the merge. Opens **Where the time went**.
-  - **Merged first time**: the share merged with no changes asked and no
+  - **From start to merged**: the middle time from when a task was ready to
+    the merge, and what 1 in 10 took over. Opens **Where the time went**.
+  - **Merged without a fix**: the share merged with no changes asked and no
     failed commit. Opens **What to change**.
-  - **Runs wasted**: runs that did nothing, or ended without saying
+  - **Runs that did nothing**: runs that did nothing, or ended without saying
     anything, out of all runs. A pull request that closed without merging
     isn't one. Opens **Wasted work**.
-  - **Main green**: the share of the period main's tests passed, with the
+  - **Main was working**: the share of the period main's tests passed, with the
     number of breaks. Opens **Tests on main**.
-  - **Biggest wait**: where waiting went most, in a sentence. Opens the
+  - **Biggest wait, finished changes**: where waiting went most, in a sentence. Opens the
     suggestion at the top.
 - **More lines**, one line each under the numbers, with **Why** for how it
   is counted:
   - **Undone within 7 days**: merged pull requests from agents that a revert
     undid within 7 days (Mergepace's own reverts, and merged pull requests
     that revert one). A bad merge that got past tests and review.
-  - **Needed a person**: the share of merged pull requests from agents that
+  - **Waited for a person to approve**: the share of merged pull requests from agents that
     waited for people to approve, or had a commit or review from someone
     who isn't an agent.
   - **Agents busy**: how many agents were working on average, against
-    **Most agents at once**, with the free tasks left at the end. Low use
-    with free tasks left points to launchers; high use with none left points
-    to the planner.
-  - **Test minutes per merged**: the minutes the tests ran (stopped runs
+    **Most agents at once**, with the free tasks left at the end. Low,
+    with free tasks left: your agents aren't being started often enough.
+    High, with no tasks left: you're running out of tasks.
+  - **Test minutes per merged pull request**: the minutes the tests ran (stopped runs
     included) divided by pull requests merged. Shown only where test minutes
     are known.
-  - **Tokens per merged**, by size of task. A number shows only when at
+  - **Usage of a merged pull request**, by size of task. A number shows only when at
     least 70% of the period's runs reported usage; otherwise the line says
     how many runs report and offers the setup button.
-- **Where the time went** has, above its table, **Ready to merged** (from
+- **Where the time went** has, above its table, **From start to merged** (from
   the task's start) beside **Open to merged** (from when the pull request
   opened), so you can tell waiting before the pull request from waiting
   after it. **Open to merged** counts the merged pull requests from agents
-  of the period, with "slowest 10%". Hours when nothing could merge don't
+  of the period, with what 1 in 10 took over. Hours when nothing could merge don't
   count: time while everything was paused, and while Mergepace held merges
   after a bad merge (the same time that sets how many agents Mergepace
   starts, `merge_hours`). **Reviews** are in the **Agents** table, and test
@@ -239,7 +238,7 @@ What each part says:
   test is quarantined: each one with its flaky test issue (a link) and how
   often it failed in the period you picked. Mergepace keeps the failed test
   runs for a week, so 14 and 30 days show the last 7.
-  **Main red time** shows only when main's tests failed in the period: how
+  **Time the default branch was broken** shows only when main's tests failed in the period: how
   many times, how many passed on a re-run (flaky), the usual time until
   they passed again, each time with why it passed again (fixed by a pull
   request, passed on a re-run, or Mergepace reverted the merge), and the
@@ -294,7 +293,7 @@ The parts, one by one:
   a private repository's usage shows to anyone who can see the
   repository, and a public one's only to people with write access; others
   see "Usage is shown to people with write access." At the end of the section,
-  **What Mergepace prevented** counts, for the period, the agent starts
+  **Agent starts Mergepace held back** counts, for the period, the agent starts
   held back (by reason, such as the usage budget or a pause), the times an
   agent was sent to other work because another agent was changing the same
   files, the runs stopped at the run limit, and the tasks set aside after
@@ -342,7 +341,7 @@ The parts, one by one:
   every merge and revert, setting and rule change, mode change, pause,
   access key made or cancelled, and launcher change. If you may change the
   repository's rules, each setting change ends with **Change back**, which
-  opens Settings › What changed here, where **Restore** shows what gets looser
+  opens Setup › What changed here, where **Restore** shows what gets looser
   before it puts the old value back. Press **Show older** for earlier
   entries; they keep the filter. **Changes and actions** ignores the
   period: it goes back 400 days, 50 entries at a time, so a change from

@@ -171,7 +171,7 @@ func TestDecideMostAgentsHold(t *testing.T) {
 			}
 			continue
 		}
-		want := "acme/app has as many agents working or starting as “Most agents at once” allows (2): the free task waits for one of them to finish."
+		want := "acme/app has as many agents working or starting as “Agents at once” allows (2): the free task waits for one of them to finish."
 		if h.Reason != HeldMostAgents || h.Code != "" || h.Role != RoleBuilder || h.Why != want {
 			t.Fatalf("%s: hold %+v", tc.name, h)
 		}

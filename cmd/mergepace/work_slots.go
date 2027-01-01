@@ -14,10 +14,13 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
 )
 
 // maxSlots is the most starts one worker process runs at once.
@@ -97,7 +100,7 @@ func (s *slots) waitFree(ctx context.Context) bool {
 func (w *workCmd) fork() *workCmd {
 	return &workCmd{key: w.key, agent: w.agent, tiers: w.tiers, name: w.name, only: w.only, out: w.out,
 		client: w.client, run: w.run, report: w.report, slots: w.slots, dir: w.dir, clone: w.clone, openPR: w.openPR,
-		runAs: w.runAs, runner: w.runner, separate: w.separate, keyEnv: w.keyEnv, own: w.own, ready: w.ready, ff: w.ff, pre: w.pre}
+		runAs: w.runAs, runner: w.runner, separate: w.separate, keyEnv: w.keyEnv, runnerSaves: w.runnerSaves, own: w.own, ready: w.ready, ff: w.ff, pre: w.pre, help: w.help, machine: w.machine}
 }
 
 // workSettings is the worker's settings file (work.json beside the keys, or
@@ -213,14 +216,36 @@ func (w *workCmd) startDir(ctx context.Context, repo, startID string) (string, e
 	}
 	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
+	to := dir
+	if w.clonesBelow() {
+		to = filepath.Join(dir, path.Base(repo))
+	}
 	// "--" ends git's options, so the address is never read as one.
-	cmd := exec.CommandContext(cctx, "git", "clone", "--quiet", "--", strings.ReplaceAll(w.clone, "{repo}", repo), dir)
+	cmd := exec.CommandContext(cctx, "git", "clone", "--quiet", "--", strings.ReplaceAll(w.clone, "{repo}", repo), to)
 	cmd.Env = agentEnv(os.Environ(), gitEnvFrom(ctx)) // no worker key reaches git; the run's own git access may (#6510)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
 		return "", fmt.Errorf("cloning %s into the start's folder failed: %v: %s. Check --clone and that this computer can read the repository", repo, err, strings.TrimSpace(string(out)))
 	}
 	return dir, nil
+}
+
+// clonesBelow says whether a start's clone goes into a subfolder of its
+// folder: for an agent that can't make a branch in the folder it starts in.
+// With --open-pr the worker makes the branch itself, in the folder.
+func (w *workCmd) clonesBelow() bool {
+	return w.clone != "" && w.openPR == "" && agentpkg.KeepsTopGit(w.adapter())
+}
+
+// folderLine tells such an agent where its clone is, or goes.
+func (w *workCmd) folderLine(repo string) string {
+	switch {
+	case !agentpkg.KeepsTopGit(w.adapter()) || w.openPR != "":
+		return ""
+	case w.clone != "" && w.runAs == "":
+		return fmt.Sprintf("\n\nThe repository is cloned in the subfolder %s of this run's folder: work there.", path.Base(repo))
+	}
+	return "\n\nClone the repository into a subfolder of this run's folder and work there, never into the folder itself: you can't write a .git there, so you couldn't make a branch."
 }
 
 // cloneTimeout is the longest a start's clone may take.

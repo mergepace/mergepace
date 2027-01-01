@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,8 @@ var panelAsks = []struct {
 	{id: "z_mw", key: "max_waiting", value: "20", undo: true},
 	{id: "z_save", key: "save_work", value: "on", asks: true},
 	{id: "z_save", key: "save_work", value: "off", from: url.Values{"save_work": {"on"}}, undo: true},
+	{id: "z_leftover", key: "leftover_branches", value: "7 days", asks: true},
+	{id: "z_leftover", key: "leftover_branches", value: "off", from: url.Values{"leftover_branches": {"7 days"}}, undo: true},
 	{id: "perfolder", key: "max_open_per_folder", value: "8", asks: true},
 	{id: "hours", key: "quiet_hours", value: "workdays", undo: true},
 	{id: "budget", key: "usage_budgets", value: "500M", undo: true},
@@ -130,7 +133,8 @@ var panelAsks = []struct {
 	{id: "z_land", key: "merging.land", value: "off", from: url.Values{"merging.land": {"on"}}, undo: true},
 	{id: "risky", key: "merge.risky", value: "reviewer:1", asks: true},
 	{id: "risky", key: "merge.risky", value: "reviewer:2", asks: true, undo: true},
-	{id: "risky", key: "risky_files", value: "only/this/**", asks: true, undo: true},
+	{id: "risky", key: "risky_files", value: "only/this/**", undo: true}, // on top of Mergepace's own
+	{id: "risky", key: "risky_files", value: "only/this/**", from: url.Values{"risky_files": {"web/**\nonly/this/**"}}, asks: true, undo: true},
 	{id: "approval", key: "merge.other_person", value: "on", undo: true},
 	{id: "z_trusted", key: "reviewers", value: "some-bot", asks: true},
 	{id: "z_carry", key: "merge.approval_carries_over", value: "on", asks: true},
@@ -419,13 +423,15 @@ func TestPanelLevelOverOwnRulesAsks(t *testing.T) {
 func TestPanelYesIsForTheValuesShown(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
+	p.save("risky", url.Values{"risky_files": {"a/**\nb/**"}})
+	was := p.saved(levels.RiskyFiles)
 	form := panelForm(p.open("risky"))
 	form.Set("risky_files", "a/**")
 	_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/risky", form)
 	yes := panelUseIt(body)
 	yes.Set("risky_files", "b/**")
 	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/risky", yes)
-	if p.saved(levels.RiskyFiles) != nil || !strings.Contains(body, `class="ui-looser"`) {
+	if !reflect.DeepEqual(p.saved(levels.RiskyFiles), was) || !strings.Contains(body, `class="ui-looser"`) {
 		t.Errorf("a yes for other files saved %v", p.saved(levels.RiskyFiles))
 	}
 }

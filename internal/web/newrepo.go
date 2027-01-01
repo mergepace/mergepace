@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -50,7 +51,7 @@ func (n *newSeen) first(repo string) bool {
 // defaults stay, as before). StartNew never saves a size looser than
 // the defaults in force; the one line that does get looser, on purpose and only
 // for a new repository, is an approval carrying over (newRepoStart, #1319). It starts the repository watching too, as the
-// installation event does (startWatching, #1612). Each repository is checked once per server copy.
+// installation event does (startNewRepo, #1612). Each repository is checked once per server copy.
 func (s *Server) startNewSeen(ctx context.Context, repo string) {
 	if s.App != nil || s.Settings == nil || s.Events == nil || !validRepo(repo) || !s.settingsReady() {
 		return
@@ -61,20 +62,42 @@ func (s *Server) startNewSeen(ctx context.Context, repo string) {
 	if _, saved := s.Settings.Get(repo); saved || !s.noEvents(ctx, repo) {
 		return
 	}
-	done, err := s.Settings.StartNew(repo, newRepoBy, s.Now(), newRepoStart(ctx, s, repo)...)
-	switch {
-	case err != nil:
-		s.Log.Warn("new repository: couldn't start it on Small; it keeps the defaults", "repo", repo, "err", err)
-	case done:
-		s.Log.Info("settings saved", "repo", repo, "by", newRepoBy, "setting", "usage_"+settings.NewRepoUsage)
-		// Its level too, so it never runs with the server's larger count
-		// once levels are read.
-		s.heldToLevel(ctx, repo, levels.Agents, levels.ApprovalCarriesOver)
-		s.afterSettings(repo)
+	if !startNewRepo(ctx, s, repo, s.Now(), newRepoMode(ctx, s, repo)) {
+		// Small wasn't saved (the server's own defaults are smaller): Watch
+		// only still is.
+		s.startWatching(ctx, repo)
 	}
-	// Watch only too, as an App install does (startWatching re-checks
-	// everything and only makes the mode stricter).
-	s.startWatching(ctx, repo)
+}
+
+// startNewRepo saves what Mergepace starts a repository new to it with, all
+// in one save (Settings.StartNew): the Small preset, an approval that carries
+// over (newRepoStart) and mode (newRepoMode; "" keeps the one it has). So no
+// other server copy, and no agent asking meanwhile, ever sees it half started,
+// and what the first part records never makes the repository look known to the
+// second (#1771). A repository with saved settings keeps them. It reports
+// whether it saved anything.
+func startNewRepo(ctx context.Context, s *Server, repo string, at time.Time, mode string) bool {
+	opts := newRepoStart(ctx, s, repo)
+	held := []levels.Setting{levels.Agents, levels.ApprovalCarriesOver}
+	if mode != "" {
+		opts, held = append(opts, settings.WithMode(mode)), append(held, levels.Mode)
+	}
+	done, err := s.Settings.StartNew(repo, newRepoBy, at, opts...)
+	if err != nil {
+		s.Log.Warn("new repository: couldn't save how it starts; it keeps the defaults", "repo", repo, "err", err)
+	}
+	if !done {
+		return false
+	}
+	s.Log.Info("settings saved", "repo", repo, "by", newRepoBy, "setting", "usage_"+settings.NewRepoUsage, "mode", mode)
+	// Its level too, so it never runs with the server's larger count, or its
+	// mode, once levels are read.
+	s.heldToLevel(ctx, repo, held...)
+	if mode != "" {
+		newRepoWatches(s, repo, "", mode)
+	}
+	s.afterSettings(repo)
+	return true
 }
 
 // newRepoStart is what a new repository starts with beside the Small

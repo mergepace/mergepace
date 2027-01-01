@@ -362,6 +362,10 @@ type Settings struct {
 	RerunFlaky   OnlyTrue `json:"rerun_reported_flaky_on_pulls,omitempty"`
 	FlakyIssues  OnlyTrue `json:"flaky_issues,omitempty"`
 	OpenPulls    OnlyTrue `json:"open_pull_requests,omitempty"`
+	// OpenPullsOff: somebody turned OpenPulls off here (SetOpenPulls), so
+	// adding a computer that builds asks before it turns it on again. It
+	// allows and refuses nothing itself.
+	OpenPullsOff OnlyTrue `json:"open_pull_requests_off,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),
@@ -1208,13 +1212,13 @@ func (st Settings) validateTrain() error {
 	switch st.Train {
 	case "", config.TrainAuto, config.TrainOff:
 	default:
-		return errors.New("Merge train must be auto or off. Pick one, then save.")
+		return errors.New("Merge changes together must be Automatic or Off. Pick one, then save.")
 	}
 	if config.TrainSizeError(st.TrainSize) != nil {
-		return fmt.Errorf("Merge train size must be from %d to %d pull requests. Pick a number in that range, then save.", config.MinTrainSize, config.MaxTrainSize)
+		return fmt.Errorf("Most changes together must be from %d to %d pull requests. Pick a number in that range, then save.", config.MinTrainSize, config.MaxTrainSize)
 	}
 	if config.TrainsAtOnceError(st.TrainsAtOnce) != nil {
-		return fmt.Errorf("Trains at once must be Automatic or 1 to %d. Pick one, then save.", config.MaxTrainsAtOnce)
+		return fmt.Errorf("Groups tested at once must be Automatic or 1 to %d. Pick one, then save.", config.MaxTrainsAtOnce)
 	}
 	return nil
 }
@@ -1224,7 +1228,7 @@ func (st Settings) validateTrain() error {
 // only, never on what may merge. Nil when nothing gets looser.
 func TrainsAtOnceLooser(was, now config.Config) []string {
 	if now.TrainOn() && now.TrainsAtOnce() > was.TrainsAtOnce() {
-		return []string{fmt.Sprintf("Looser: up to %d merge trains may test at once, each on top of the one before, so more test machines are used at a time.", now.TrainsAtOnce())}
+		return []string{fmt.Sprintf("Looser: up to %d groups of pull requests may be tested together at once, each on top of the one before, so more test machines are used at a time.", now.TrainsAtOnce())}
 	}
 	return nil
 }

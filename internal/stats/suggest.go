@@ -53,6 +53,7 @@ const (
 	AnchorYours        = "#yours"         // Agents › Your agents
 	AnchorStartBuilder = "#start-builder" // Agents › Let Mergepace start it (the builder)
 	AnchorWaste        = "#waste"         // Report › Wasted work
+	AnchorHouseRules   = "#house-rules"   // Knowledge › Add a house rule
 )
 
 // AnchorStartPrefix followed by an agent's name is Agents › that agent's
@@ -436,7 +437,8 @@ type SuggestInput struct {
 // had (#2783).
 type RepeatedFinding struct {
 	Pattern string
-	Reviews int // pull requests
+	Reviews int   // pull requests
+	PRs     []int // those pull requests, newest first (as many as were read)
 }
 
 // RepeatedFindingsMin is how many pull requests' reviews must name one
@@ -981,7 +983,7 @@ func idleRuns(in SuggestInput) (Suggestion, bool) {
 	// keeps "not shown when tests are failing on main" for the builder's
 	// answers, which come from asking for tasks (reviewers don't).
 	if a.Reviewer {
-		s.Sentence = fmt.Sprintf("The reviewer found nothing to review in %d of %d runs today: let Mergepace start it only when a pull request is ready.", a.Idle, a.Runs)
+		s.Sentence = fmt.Sprintf("The reviewer found nothing to review in %d of %d runs in the last 24 hours: let Mergepace start it only when a pull request is ready.", a.Idle, a.Runs)
 		s.Anchor = AnchorStartPrefix + a.Name
 		return s, true
 	}
@@ -996,7 +998,7 @@ func idleRuns(in SuggestInput) (Suggestion, bool) {
 	for _, c := range []string{AnswerNoFreeTask, AnswerPaceReached, AnswerFilesInUse, AnswerMainBroken} {
 		s.Numbers = append(s.Numbers, Number{"Answer: " + answerWords[c], strconv.Itoa(max(a.Answers[c], 0))})
 	}
-	took := fmt.Sprintf("%s took no task in %d of %d runs today", a.Name, a.Idle, a.Runs)
+	took := fmt.Sprintf("%s took no task in %d of %d runs in the last 24 hours", a.Name, a.Idle, a.Runs)
 	switch code {
 	case AnswerNoFreeTask:
 		s.Sentence = took + ": there were no ready tasks. Add more ready tasks, or pause one builder."
@@ -1261,22 +1263,8 @@ func mergeLimit(in SuggestInput) (Suggestion, bool) {
 // reviews of 3 or more pull requests in 14 days. The pattern with the most
 // pull requests is shown; the others are counted.
 func repeatedFindings(in SuggestInput) (Suggestion, bool) {
-	var top RepeatedFinding
-	others := 0
-	for _, f := range in.RepeatedFindings {
-		if f.Reviews < RepeatedFindingsMin || f.Pattern == "" {
-			continue
-		}
-		if top.Pattern == "" {
-			top = f
-			continue
-		}
-		if f.Reviews > top.Reviews {
-			top = f
-		}
-		others++
-	}
-	if top.Pattern == "" {
+	top, others, ok := TopRepeatedFinding(in.RepeatedFindings, nil)
+	if !ok {
 		return Suggestion{}, false
 	}
 	nums := []Number{
@@ -1288,12 +1276,34 @@ func repeatedFindings(in SuggestInput) (Suggestion, bool) {
 	}
 	return Suggestion{
 		ID:       SuggestRepeatedFindings,
-		Sentence: fmt.Sprintf("Reviewers asked for the same fix %d times: add a line to AGENTS.md (or Rules for agents).", top.Reviews),
+		Sentence: fmt.Sprintf("Reviewers asked for the same fix %d times: make it one of the house rules.", top.Reviews),
 		Numbers:  nums,
 		Why:      "Shown when reviews asked for changes on files of one kind in one folder (for example internal/web/*.go) in 3 or more pull requests in 14 days.",
-		Anchor:   AnchorInstructions,
+		Anchor:   AnchorHouseRules,
 		Count:    top.Reviews,
 	}, true
+}
+
+// TopRepeatedFinding is rule 19's pattern, the one rule the Report and
+// Today's "Make this a rule?" (#1550) both use: of list, the pattern in the
+// most pull requests, at least RepeatedFindingsMin (the first of a tie), and
+// how many other patterns reached that. skip leaves patterns out (Today's
+// Not now); nil leaves none out. ok is false when none qualifies.
+func TopRepeatedFinding(list []RepeatedFinding, skip func(pattern string) bool) (top RepeatedFinding, others int, ok bool) {
+	for _, f := range list {
+		if f.Reviews < RepeatedFindingsMin || f.Pattern == "" || skip != nil && skip(f.Pattern) {
+			continue
+		}
+		if top.Pattern == "" {
+			top = f
+			continue
+		}
+		if f.Reviews > top.Reviews {
+			top = f
+		}
+		others++
+	}
+	return top, others, top.Pattern != ""
 }
 
 // The Report's tiles that lead to a suggestion (#4195).

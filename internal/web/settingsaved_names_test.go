@@ -77,7 +77,7 @@ func TestChangesListRulesDocumentsAndDecisions(t *testing.T) {
 	}
 	by := store.Who{ID: "1", Login: "alice"}
 	rl := &recentLevels{list: []store.RecentChange{
-		{Setting: levels.AgentRules, By: by, At: at, Before: []agentrules.Block{rule("Old style", "a"), rule("Tests", "a")}, After: []agentrules.Block{rule("No raw SQL", "b"), rule("Tests", "b")}},
+		{Setting: levels.AgentRules, By: by, At: at, Before: []agentrules.Block{rule("Old style", "a"), rule("Tests", "a")}, After: []agentrules.Block{rule("Tests", "b"), rule("No raw SQL", "b")}},
 		{Setting: levels.References, By: by, At: at.Add(-time.Hour), Before: nil, After: []agentrules.Reference{doc("one"), doc("two"), doc("three"), doc("four")}},
 		{Setting: levels.References, By: by, At: at.Add(-3 * time.Hour), Before: []agentrules.Reference{doc("zero")}, After: nil},
 	}}
@@ -89,12 +89,15 @@ func TestChangesListRulesDocumentsAndDecisions(t *testing.T) {
 		Detail: events.SettingChangedDetail(false, decisionRecordedName+": Use UTC (answers #7)")})
 	_, _, raw := panelHX(t, noFollow(), site, http.MethodGet, "/r/acme/app/panel/changes", nil)
 	first, more, ok := strings.Cut(raw, "<summary>See more</summary>")
-	if !ok || strings.Count(first, `class="ui-row"`) != recentChangesShown || strings.Count(more, `class="ui-row"`) != 2 {
-		t.Fatalf("want %d changes and 2 more under See more:\n%s", recentChangesShown, raw)
+	if !ok || strings.Count(first, `class="ui-row"`) != recentChangesShown || strings.Count(more, `class="ui-row"`) != 7 {
+		t.Fatalf("want %d changes and 7 more under See more (one line for each rule):\n%s", recentChangesShown, raw)
 	}
 	inOrder(t, panelText(raw),
-		"House rules: added “No raw SQL”; removed “Old style”; changed “Tests” alice ·",
-		"Documents and skills: added “one”, “two”, 2 more alice ·",
+		"House rules: changed “Tests” alice ·",
+		"House rules: added “No raw SQL” alice ·",
+		"House rules: removed “Old style” alice ·",
+		"Documents and skills: added “one” alice ·",
+		"Documents and skills: added “four” alice ·",
 		"Decision recorded: Use UTC (answers #7) bob ·",
 		"Documents and skills: removed “zero” alice ·")
 }

@@ -18,6 +18,20 @@ type Handler struct {
 	Log   *slog.Logger
 	// Base is this server's address, for the locations answered.
 	Base string
+	// Left, when set, is told after a change is saved that it may have
+	// taken the role of people (their IDs) in workspace: turned off,
+	// removed, or taken out of a group (#1681). A person given another
+	// externalId is told as FormerID of the old one: what was linked to it
+	// lost its role (#1749). It must not block: the company's answer waits
+	// for it.
+	Left func(workspace string, people []string)
+}
+
+// left tells Left, if set, about people.
+func (h *Handler) left(workspace string, people ...string) {
+	if h.Left != nil && len(people) > 0 {
+		h.Left(workspace, people)
+	}
 }
 
 const (
@@ -55,13 +69,13 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	on("GET /Users/{id}", h.user)
 	on("PUT /Users/{id}", h.putUser)
 	on("PATCH /Users/{id}", h.patchUser)
-	on("DELETE /Users/{id}", h.remover(h.Store.RemoveSyncPerson))
+	on("DELETE /Users/{id}", h.removeUser)
 	on("GET /Groups", h.groups)
 	on("POST /Groups", h.addGroup)
 	on("GET /Groups/{id}", h.group)
 	on("PUT /Groups/{id}", h.putGroup)
 	on("PATCH /Groups/{id}", h.patchGroup)
-	on("DELETE /Groups/{id}", h.remover(h.Store.RemoveSyncGroup))
+	on("DELETE /Groups/{id}", h.removeGroup)
 	mux.HandleFunc(Path+"/", func(w http.ResponseWriter, r *http.Request) {
 		h.serve(w, r, func(*http.Request, string) (int, any, error) {
 			return 0, nil, problem{http.StatusNotFound, "", "Mergepace keeps Users and Groups only."}

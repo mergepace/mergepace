@@ -245,6 +245,8 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 		if can.AppInstall != "" {
 			add(link("Install on "+hostName+" ↗", can.AppInstall))
 		}
+	case setupcheck.KeyAlerts:
+		page(codehost.PageAlertsOn, "")
 	case setupcheck.KeyTemplateTask, setupcheck.KeyTemplateQuestion:
 		// One next action: the first template it names, in the code
 		// host's editor (#1753).

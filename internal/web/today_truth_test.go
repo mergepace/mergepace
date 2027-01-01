@@ -30,7 +30,7 @@ func TestReadyPullSaysWhoMergesIt(t *testing.T) {
 		state, next, note, color string
 		you                      int
 	}{
-		settings.ModeFull:    {"Ready to merge", "The builder merges it on its next run, or merge it on GitHub now.", "ready to merge", ui.StateNow, 0},
+		settings.ModeFull:    {"Ready to merge", "The agent merges it on its next run, or you can merge it on GitHub now.", "ready to merge", ui.StateNow, 0},
 		settings.ModeHandOut: {"Ready for you to merge", "People merge here: merge it on GitHub.", "ready for you to merge", ui.StateStop, 1},
 		settings.ModeWatch:   {"Ready to merge", "Mergepace only watches here: merge it on GitHub.", "ready to merge", ui.StateNow, 0},
 	} {
@@ -121,11 +121,11 @@ func TestReviewWithNoReviewerSaysSo(t *testing.T) {
 		seedDecision(s, 13, pass, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}, nil)
 		return s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(13, "d")}), false, nil).Pulls[0]
 	}
-	if p := next(); p.Next != "A reviewer starts when tests pass." || p.NextHref != "" {
+	if p := next(); p.Next != "Tests passed. A reviewer agent reads it next." || p.NextHref != "" {
 		t.Errorf("not known yet: %q (%s)", p.Next, p.NextHref)
 	}
 	s.plans.Note(overviewRepo, agentplan.Make(agentplan.Facts{RulesAskReviewer: true, Waiting: []agentplan.Review{{Reviewers: 1}}}), overviewNow)
-	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents?open=addagent" || p.NextLinkText != "Add an agent" {
+	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents?open=addagent&role=reviewer" || p.NextLinkText != "Connect a reviewer" {
 		t.Errorf("none connected: %q (%s %s)", p.Next, p.NextLinkText, p.NextHref)
 	}
 }
@@ -159,7 +159,7 @@ func TestSetupNeedAfterSetupIsDone(t *testing.T) {
 func TestSetupNeedDoesNotSayAllStops(t *testing.T) {
 	t.Parallel()
 
-	d := liveData{Repo: "acme/app", Over: overview{SetupNeed: &setupNeed{Text: "GitHub can't reach Mergepace", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-events"}}}
+	d := liveData{Repo: "acme/app", Over: overview{SetupNeed: &setupNeed{Text: "GitHub can't reach Mergepace", Action: "Fix it", Href: "/r/acme/app/setup?open=setup#setup-events"}}}
 	for _, r := range d.NeedRows() {
 		if strings.Contains(fmt.Sprint(r.Line), "can't go on") {
 			t.Errorf("%q says everything stops: %q", r.Title, r.Line)

@@ -66,6 +66,9 @@ type undoView struct {
 	Refused string
 	// Why is the pull request's why page, linked as "Why it merged".
 	Why string
+	// MergesItself: Mergepace merges the revert by itself once its tests
+	// pass (mergesHere), so its text says how to stop it instead.
+	MergesItself bool
 }
 
 // Change is the host's word for a change; Ref is change n as the host writes it.
@@ -167,6 +170,7 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	v.MergesItself = mergesHere(ctx, s, repo)
 	revert, err := s.openRevert(ctx, host, rv, repoID, repo, n, undoBody(n, v, undoAskedBy(pagePauseBy(who))))
 	if err != nil {
 		code, msg := http.StatusBadGateway, "Couldn't reach "+v.Host+" just now, so nothing was undone. Try again in a minute, or revert "+v.Ref(n)+" on "+v.Host+"."
@@ -492,8 +496,15 @@ func undoBody(n int, v *undoView, by string) string {
 		m.Next = "merge this to undo it, or close it to keep the change."
 		m.Detail = m.Detail[:1]
 	}
+	if v.MergesItself {
+		// Nobody has to merge it: the one thing a person may do is stop it.
+		m.Next = undoMergesNext
+	}
 	return message.PullRequest(m).Body + "\n"
 }
+
+// undoMergesNext is a revert's Next where Mergepace merges it by itself.
+const undoMergesNext = "Mergepace merges this when its tests pass. To stop it, close it now."
 
 // undoAskedBy is the who of undoBody for a press of Undo this merge by by.
 func undoAskedBy(by string) string {

@@ -1,6 +1,8 @@
-# OpenCode (`--agent opencode`)
+# OpenCode
 
-The agent adapter for [OpenCode](https://opencode.ai), in `internal/agent/opencode.go`. OpenCode runs the models of any provider you sign in to. `mergepace work --agent opencode --print` shows exactly what runs on each tier.
+Mergepace starts [OpenCode](https://opencode.ai) on a computer you leave running, when there is work. You use the model provider you already signed in to in OpenCode.
+
+On the repository's **Agents** page, press **Add an agent**, pick **OpenCode**, then **A computer or server**, and run the line it shows.
 
 ## Install and sign in
 
@@ -10,7 +12,11 @@ The agent adapter for [OpenCode](https://opencode.ai), in `internal/agent/openco
 - Sign in: `opencode auth login`, then pick your provider. The sign-in stays with you on that machine; Mergepace never sees it.
 - Pick your model once in OpenCode's own settings, or pass it: `--args "--model <provider>/<model>"`.
 
-## What runs
+## Details for engineers
+
+`mergepace work --agent opencode --print` shows exactly what runs on each tier. The adapter is in `internal/agent/opencode.go`.
+
+### What runs
 
 ```sh
 opencode run --format json --title Mergepace <defaults> <--args> -- "<task>"
@@ -32,10 +38,10 @@ Replace the defaults with `--agent-args "<args>"` (or `"agent-args"` in the sett
 
 **Tier presets:** none. OpenCode has no names for a light or a strong model, so every tier uses your default model. Give each tier its own: `--tiers light,standard,strong --light "--model <provider>/<small>" --strong "--model <provider>/<big>"`.
 
-## In CI
+### In CI
 
-Name the secret after your provider's key, e.g. `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. The key of OpenCode's own model service is `OPENCODE_API_KEY`.
+OpenCode has no model of its own in CI, so **Agents › Add an agent › In my CI** asks for one, as `provider/model` (such as `openrouter/anthropic/claude-sonnet-4.5`). The workflow file passes it to `mergepace work` as `--args "--model=…"`, through `env:` only. The key's secret is named after the provider: `OPENROUTER_API_KEY` for `openrouter/…`, `ANTHROPIC_API_KEY` for `anthropic/…`, `GOOGLE_GENERATIVE_AI_API_KEY` for `google/…`, and `OPENCODE_API_KEY` for OpenCode's own model service (`opencode/…`). Change the name on the page if your provider names its key differently; for a provider whose sign-in isn't one key (such as `amazon-bedrock`), type the name yourself.
 
-## Usage
+### Usage
 
 The worker adds up the tokens of the `step_finish` events, and reports them for the start ([usage](../usage.md)).

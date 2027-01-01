@@ -37,6 +37,16 @@ const (
 	Cases     Page = "Cases"
 )
 
+// WorkspaceKnowledge is a workspace's Knowledge page: the tab says
+// "Knowledge", as a repository's does, and its rows are what every
+// repository of the workspace gets.
+const WorkspaceKnowledge Page = "Knowledge for everyone"
+
+// Repository is the light page of one repository, at its /setup: its Setup,
+// what changed in it, its data and Stop using Mergepace there. It is no tab:
+// the repository menu and Home lead to it.
+const Repository Page = "Repository"
+
 // Feature is one feature: a row on its page that opens a side panel.
 type Feature struct {
 	ID, Name, Line string
@@ -110,12 +120,12 @@ const (
 
 // Names are what the list leaves open, as only an adapter names a code host
 // or a task tool: a text says {host} (its name), {hostkey} (its name in
-// settings), {trackers} ("A, B or C") and {fewtrackers} ("A, B and more").
-type Names struct{ Host, HostKey, Trackers, FewTrackers string }
+// settings) and {trackers} ("A, B or C").
+type Names struct{ Host, HostKey, Trackers string }
 
 // For is f with n's names in every text, value and key.
 func (f Feature) For(n Names) Feature {
-	put := strings.NewReplacer("{host}", n.Host, "{hostkey}", n.HostKey, "{trackers}", n.Trackers, "{fewtrackers}", n.FewTrackers).Replace
+	put := strings.NewReplacer("{host}", n.Host, "{hostkey}", n.HostKey, "{trackers}", n.Trackers).Replace
 	each := func(list []string) []string {
 		out := make([]string, len(list))
 		for i, s := range list {
@@ -156,8 +166,8 @@ func ByID(id string) (Feature, bool) {
 	return all[i], true
 }
 
-// ThisRepository is the section of Settings about the repository the person
-// came from. The page shows the repository's name in its place.
+// ThisRepository is the section of the Repository page: the repository's own
+// setup, history, data and leaving. The page shows its name in its place.
 const ThisRepository = "This repository"
 
 // Sections are page p's sections in page order: its rows, without the rare

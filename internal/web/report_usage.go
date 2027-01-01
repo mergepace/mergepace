@@ -36,7 +36,7 @@ const reportTierLookback = 30
 const (
 	msgUsageHidden = "Usage is shown to people with write access."
 	msgUsageFailed = "Usage couldn't be read just now. Reload in a minute."
-	msgUsageIntro  = "Usage is counted in tokens, the units AI agents are measured in (about 4 characters of text each). Numbers come from your agents' own reports."
+	msgUsageIntro  = "Usage is a weighted count of tokens, so it won't match your agent's own number. A token your agent writes counts as 5, and one it re-reads counts as 0.1. Numbers come from your agents' own reports."
 )
 
 // reportUsage is the Report's Usage section. Exactly one of Hidden,
@@ -85,16 +85,15 @@ type PreventedCounter interface {
 }
 
 // msgNothingPrevented is shown when every count is 0.
-const msgNothingPrevented = "Nothing prevented this period."
+const msgNothingPrevented = "No agent start was held back in this period."
 
 // startHeldWords is each start_held reason (dispatch.HoldCode) in plain
 // words.
 var startHeldWords = map[string]string{
-	string(dispatch.HoldBudget):         "because the day's starts were used up",
+	string(dispatch.HoldBudget):         "because the starts of the last 24 hours were used up",
 	string(dispatch.HoldHourlyLimit):    "over the hourly limit",
 	string(dispatch.HoldPaused):         "while paused",
 	string(dispatch.HoldWatchOnly):      "while Mergepace only watched",
-	string(dispatch.HoldMainBroken):     "while main was broken",
 	string(dispatch.HoldNoLauncher):     "with no way to start an agent",
 	string(dispatch.HoldCINotStarted):   "while tests weren't starting",
 	string(dispatch.HoldCodeHostLimit):  "near the code host's call limit",
@@ -404,7 +403,7 @@ func reportTierRows(tasks []store.UsageTask, merged []store.StatsPull, cols map[
 		}
 		out = append(out, row)
 	}
-	note := "Usage per merged counts building and reviews of merged pull requests whose runs all reported, as the number above (work thrown away is apart)."
+	note := "Usage per merged counts building and reviews of merged pull requests whose runs all reported. Work thrown away isn't in it."
 	if len(out) == 1 {
 		note = "Only " + strings.ToLower(out[0].Name) + " agents ran in this period. " + note
 	}
@@ -435,7 +434,7 @@ func agentUsageCell(a reportAgentUsage, merged, reviews int, reviewer bool) stri
 	case reviewer && reviews > 0:
 		cell += " · " + aboutTokens(a.usage/float64(reviews)) + " per review"
 	case !reviewer && merged > 0:
-		cell += " · " + aboutTokens(a.usage/float64(merged)) + " per merged"
+		cell += " · " + aboutTokens(a.usage/float64(merged)) + " per merged, wasted work included"
 	}
 	if a.unknown > 0 {
 		cell += " · from " + strconv.Itoa(a.reported) + " of " + plural(a.reported+a.unknown, "run", "runs")

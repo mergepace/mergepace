@@ -225,6 +225,9 @@ type Store struct {
 	pending []Approval            // not written to the database yet
 	count   int
 	be      Backend // nil: memory
+	// asks are the kinds' change requests made in memory (changes.go),
+	// moved to the database with the approvals.
+	asks memRequests
 }
 
 func key(repo string, pr int) string {
@@ -247,6 +250,36 @@ func (s *Store) UseBackend(ctx context.Context, b Backend) error {
 			return nil
 		}
 		if len(s.pending) == 0 {
+			// The change requests made in memory go too, when b keeps
+			// them (#1514).
+			if rs, ok := b.(RequestStore); ok && s.asks.count > 0 {
+				asks := s.asks.all()
+				s.mu.Unlock()
+				for _, r := range asks {
+					if err := rs.AddChangeRequest(ctx, r); err != nil {
+						return err
+					}
+				}
+				s.mu.Lock()
+				// Those made meanwhile are written in the next round.
+				if s.asks.count == len(asks) {
+					s.asks = memRequests{}
+				} else {
+					written := map[string]bool{}
+					for _, r := range asks {
+						written[r.ID] = true
+					}
+					rest := memRequests{}
+					for _, r := range s.asks.all() {
+						if !written[r.ID] {
+							rest.add(r)
+						}
+					}
+					s.asks = rest
+					s.mu.Unlock()
+					continue
+				}
+			}
 			s.be, s.byKey, s.pending, s.count = b, nil, nil, 0
 			s.mu.Unlock()
 			return nil

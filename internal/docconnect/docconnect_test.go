@@ -444,6 +444,11 @@ func TestUsesLog(t *testing.T) {
 		if len(f.rows) != 2 || f.rows[0] != want {
 			t.Errorf("logged %+v, want first %+v", f.rows, want)
 		}
+		if len(f.marked) != 0 { // a person's, with a list to pick from or a test
+			t.Errorf("in use %v, by a person: marked %v", inUse, f.marked)
+		}
+		byNobody := docconnect.Uses{Store: f}.Log(conn, "acme", "", "", inUse)
+		byNobody(context.Background(), integration.Use{At: at, Method: "GET", Outcome: integration.UseOK})
 		if marks := map[bool]int{true: 1, false: 0}[inUse]; len(f.marked) != marks {
 			t.Errorf("in use %v: marked %v", inUse, f.marked)
 		}

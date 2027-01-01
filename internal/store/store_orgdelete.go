@@ -641,6 +641,8 @@ var orgDeleteStages = []orgDeleteStage{
 	// repository in lower case (#1235).
 	{table: "approval_kind_moves", key: "repo"},
 	{table: "approval_kind_versions", key: "repo"},
+	// Kinds' change requests, by the repository in lower case (#1514).
+	{table: "change_requests", key: "repo"},
 	{table: "agents_seen", key: "repo"},
 	{table: "dispatch_holds", key: "repo"},
 	{table: "found_entries", key: "repo"},
@@ -750,6 +752,9 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "leader_handoffs", key: "repo"},
 	// Pushes to task branches keep their repository in lower case (#4220).
 	{table: "branch_pushes", key: "repo"},
+	// So do the leftover branches' heads and looks (#1647).
+	{table: "leftover_heads", key: "repo"},
+	{table: "leftover_looks", key: "repo"},
 	// So do Mergepace's tries to update pull requests' branches (#4706).
 	{table: "branch_tries", key: "repo"},
 	// So do the heads Mergepace added to the merge queue (#4839).
@@ -785,6 +790,9 @@ var orgDeleteStages = []orgDeleteStage{
 	// requests (#3402). The reads and results key on repo_key.
 	{table: "review_findings", key: "repo"},
 	{table: "review_findings_given", key: "repo"},
+	// Not now on Today's "Make this a rule?", by the repository in lower
+	// case (#1550).
+	{table: "findings_not_now", key: "repo"},
 	{table: "replay_jobs", key: "repo_key"},
 	{table: "merge_check_yes", key: "repo_key"},
 	{table: "posted_checks", key: "repo_key"},

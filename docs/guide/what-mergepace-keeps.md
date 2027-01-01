@@ -1,7 +1,7 @@
 # What Mergepace keeps
 
 Mergepace keeps only what it needs to hand out work, decide merges and show
-you what happened. This page lists each kind of data, why, and for how long.
+you what happened. This page lists the main kinds of data Mergepace keeps, why, and for how long.
 The times are the ones Mergepace uses today; a server's owner can change only
 the ones that name a setting.
 
@@ -25,6 +25,12 @@ your code: see "GitHub's answers" below.
 | Documents the rules for agents point to (references): their address, title and text, and a newer version waiting for an admin | Giving agents the version an admin accepted | Until the reference is removed or the account's data is deleted |
 | Files attached to a task's text, found when the task is handed out: each file's name (cut to 100 characters) and type from its ending, when the task was last handed out, and whether who wrote the text can write to the repository. Never the file itself, its address or its contents | The line naming them on the task's page, and the count on Stats. The names are kept as text and never followed as instructions | 90 days after the task was last handed out, and at most 5,000 tasks per repository: the oldest go first. Deleted with the account's data |
 | On a server that counts its own weak spots (`weak_spots` in its settings file; off by default): for each repository and day, how often Mergepace got in the way (setup stopped, a form was refused, a page was slow, an agent started for nothing, a person had to step in, a setting moved up or down) out of how often it could have, and the repository's rough type (its size, main language, code host, and whether it has tests or a merge queue). Never who did it, code, titles, comments, a setting's value, a file or branch name, or what anyone typed | So whoever runs the server can fix Mergepace. A problem seen in 3 or more workspaces can become a task for Mergepace, which holds no name and nothing that leads to a workspace | 90 days. Deleted at once when an admin turns off **Help improve Mergepace** on the workspace's **Workspace** page, and with the account's data |
+| The end of a failing test's log: the last 60 lines of up to 3 failing jobs, with what looks like a secret hidden | So the agent that fixes the failure can see what went wrong | 14 days |
+| Errors from your app, if you connect your error tool: type, file, function, text, versions and counts | Making tasks from them | The text: 30 days after the error was last seen. The rest: 400 days |
+| Checks of stuck work: the cause found and the steps tried | Working out why work is stuck | Checks: 30 days after they close. Steps tried: 7 days |
+| Comments that start with "Decision:", with their text and who wrote them, until someone confirms or dismisses them | Suggesting them on **Knowledge › Decisions** | The newest 100 waiting per repository |
+| Short summaries of issues that people outside the repository wrote (up to 2,000 characters), when an agent sorts them | So a person can decide what becomes a task | The newest 1,000 per repository |
+| What the security check found, stored sealed | So an admin can look at it and have it fixed | The newest 500 per repository |
 | Reviewer approvals Mergepace recorded | The merge rules that need a reviewer | 30 days |
 | Follow-ups: each item listed under "Follow-ups (not blocking)" in an agent's pull request description, or in a review verdict comment from someone who can write to the repository (its text as written, up to 300 characters, and the file and line it names) | So small follow-ups can be filed as issues without searching comments. The text is kept as data and never followed as instructions | Until it's filed or skipped, then 90 days. At most 1,000 waiting per repository: past that, the oldest are set aside and counted, and deleted 90 days later |
 | Green CI statuses a merge decision left out, only because the account that posted them made commits in the pull request (or is an agent's account), with the status name, that account, the pull request and since when (names and logins only) | The Setup row that offers `ci.trusted_statuses`, so a restart still knows what was seen | Until a later read trusts the status or no longer leaves it out. At most 50 per repository: the oldest go first. Deleted with the account's data |
@@ -39,7 +45,8 @@ your code: see "GitHub's answers" below.
 
 | What | Why | How long |
 |---|---|---|
-| Usage reports: token counts, and cost and plan use when an agent sends them (never prompts, code or task text) | The usage numbers and limits | 400 days |
+| Usage reports: token counts, and cost and plan use when an agent sends them (never prompts, code or task text) | The usage numbers and limits | 400 days by default, set by `retention.raw_days` |
+| Daily usage totals: tokens per repository, agent, role and model | Usage over time | 400 days |
 | Budget buckets | Keeping to a usage budget | 8 days |
 | Where a renamed or moved repository is now: the account it was in, by its code host and ID (one entry per repository ever renamed or moved) | Keeping its usage when the account it left has its data deleted | Until that account's data is deleted |
 
@@ -57,6 +64,8 @@ your code: see "GitHub's answers" below.
 | Who changed a setting, and when | The audit list | 400 days, or until the account's data is deleted (its own entries at the workspace included) |
 | The last data read for a repository's pages, one copy per page (today: Today's cards; nothing about who looked) | So after an update, or on another server, the first visit shows the last data at once ("Updated 3 minutes ago · updating") instead of waiting for the code host | Replaced by every newer read, and deleted 30 days after the last one |
 | When each person last opened a repository's Today page (their account on the code host and the time, nothing else) | "Since you were last here" on Today | 90 days after their last visit to that repository |
+| Calls made through your connections: which connection, when, who, and whether it read or wrote (never the content) | Seeing what a connection was used for | 90 days, and at most 100,000 |
+| Which repositories each person opened, with their login and access | Sending alerts to the people who work there | 30 days |
 | Integration connections for a repository (task sources, notifiers): their options and scope, and their secrets | Working with other tools | Until the connection is removed or the account's data is deleted. Secrets are always stored sealed (on the hosted app, with a key of the account's own): never shown again, logged or sent back. Removed with the account that added the connection |
 | Mergepace's own task list: each task's ref, title, address, files, "Done when" and priority, and who or what last changed it | Handing out work for teams that don't track it in GitHub issues. The text is kept as data and never followed as instructions | Open tasks until they're done or removed; done tasks 90 days |
 | Decisions for a repository: who recorded each one, its issue, its text (up to 1,000 characters), and who struck it out and when | Decisions for a repository's agents, and the record of what was replaced | Until struck. A struck decision is kept 400 days after it was struck. At most 5,000 per repository: struck ones go first, then the oldest. All are deleted when the account's data is deleted |
@@ -96,6 +105,7 @@ row on **Knowledge** says why.
 | A connected GitLab group: its name, the repositories picked, who connected it, and that person's access and refresh tokens for it with a key for its webhooks, all three encrypted | Reading those repositories and acting there | Until the group is disconnected, its workspace is deleted, or the account that connected it is deleted |
 | Who owns a workspace's connected accounts and who can write to its repositories, as GitHub or GitLab last said: login, account number, and how many repositories (never which) | The People tab, for those who may give roles | Until it is read again; deleted when one of the accounts is disconnected or the workspace is deleted |
 | The groups a company's sign-in told of: their ID and name, never who is in them | Picking a group to give a role to | The last 500 seen, until the company sign-in is changed or removed |
+| The groups your last sign-in with a workspace's company sign-in carried: their IDs, at most 50, never shown on any page | Telling, after your sign-in ends, whether a group still gives you a role there, so a document connection you signed in for stops once you've left | Until your next sign-in with the company replaces them, the company sign-in is changed or removed, the workspace is deleted, or you delete your account |
 | Where a company keeps its people in sync: each person's ID, user name and shown name, their groups, and whether they are on; and the key it calls with, as a hash | Roles that follow the company, and signing out who left | Until sync is turned off, or the company sign-in is changed or removed. Of someone the company removed, only the ID |
 | The connector's sign-in (refresh) and what you allowed | So an agent app stays connected | 30 days for a refresh, 30 days for what you allowed |
 | Your account: its ID, your GitHub user ID and login, where you're signed in (browser and system, agent app name) | **Settings › How you sign in**: **Sign out** on another browser's row ends only that one, **Disconnect** on an agent app's row ends only that app's sign-in, and **Sign out everywhere** ends them all | Until you delete your account |

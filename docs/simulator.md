@@ -75,7 +75,7 @@ Every run, in every scenario, checks each repository once a simulated minute for
 It fails when:
 
 1. **Ready work waits.** A task is ready, no agent is running and the `held` lines of `repo_status` say nothing, for more than 15 minutes.
-2. **A green, approved pull request isn't merged.** Its newest commit passed CI and has an approval, and it stays open for more than 15 minutes while nothing says why: no held reason, main isn't red, merging isn't stopped.
+2. **A green, approved pull request isn't merged.** Its newest commit passed CI and has an approval, and it stays open for more than 15 minutes while nothing says why: no held line that names this pull request (a line about another one, or about none, doesn't count), main isn't red, merging isn't stopped.
 3. **A merge stop doesn't end.** Main has been green for 30 minutes (`BreakGreenFor`) plus 15, and `can_merge` still says merging is stopped.
 4. **Fixers wait on each other.** For more than 15 minutes nobody runs and every hold says a fixer waits for another pull request's files.
 5. **Flaky tests count main as red.** Main is red only in tests that failed and then passed on a re-run of the same commit, and that the quarantine list holds (its issue open), and for more than 5 minutes (`flakyGrace`) the dispatcher holds merges because main is broken, while agents keep taking new work.
@@ -105,7 +105,7 @@ A restart that leaves work standing still fails with the timeline, as any run do
 
 The restart scenarios also cover the merge rules check loop and the reconcile at start (`Config.Checks`, on in `restartConfig`). The server gets a fake GitHub App (`internal/sim/app.go`, served by the fake code host: its installations, tokens and the check runs it posts), so it runs the check loop as with a real App. The code host sends signed webhooks for what changes (a new head, a finished CI run: `hooks.go`), once a step, to the first copy. Between steps the loop runs until nothing is due on the run's clock and nothing it started (a commit lookup, a brake recheck) is still reading the code host (`SettleChecks`), so a run stays repeatable. Each server copy keeps its own record of who has write access, timed on the run's clock, so one run never finds an answer an earlier run left behind. At a restart the server saves its sweep facts as it shuts down, and the deliveries of the step it is down for are lost: the reconcile at start (`ReconcileAtStart`) has to find what they said. The sweep facts and posted checks are kept in memory shared by the copies, as the database keeps them (`dbfacts.go`).
 
-Not covered by the check loop yet: its timers (the sweep, the brake and CI-wait looks start again with each step, so only checks that events queue and the reconcile run), main's own CI results as webhooks, and reverting #3611's or #3622's fix: the scenarios still pass with the dispatcher's fallback decision and the start checks taken out, because later events (a review, a push, a finished run) queue the same checks, so those two fixes aren't shown by a failing run yet. Not checked yet: Mergepace merging on its own, which the simulator doesn't do.
+Not covered by the check loop yet: its timers (the sweep, the brake and CI-wait looks start again with each step, so only checks that events queue and the reconcile run), main's own CI results as webhooks, and reverting #3611's or #3622's fix: the scenarios still pass with the dispatcher's fallback decision and the start checks taken out, because later events (a review, a push, a finished run) queue the same checks, so those two fixes aren't shown by a failing run yet. Mergepace merging on its own is played only in runs with `Config.Checks` (the restart scenarios and `TestFixersStartAfterARestart`); the other runs merge through the reviewer agents only.
 
 ### A flaky test on main
 
@@ -163,3 +163,7 @@ Not simulated yet: webhooks (the server reads the code host instead), Mergepace 
 ## In tests
 
 `go test ./internal/sim` runs a short simulation (3 agents, 3 hours) every time, including with `-short`, and checks that work merges, that every call Mergepace makes is one the fake host serves, and that limits are counted. The long runs at 1, 10 and 100 agents need `-sim.long`, and fail if one takes over 5 minutes.
+
+## Fix runs
+
+Claims use the run's own clock, in the first store and in the one made at a restart, so a claim that was given back is "just given back" only for a few simulated minutes. With the real clock it counted as just given back for ever, and no run started a builder to fix failing tests. `TestSmoke` now fails when CI failed and not one fix run started, and `TestFixersStartAfterGivenBackClaims` and `TestFixersStartAfterARestart` (`internal/sim/fixruns_test.go`) run with half the pushes failing. The fake code host serves a job by its check run's id (`actions/jobs/<id>`), which a fix run reads.

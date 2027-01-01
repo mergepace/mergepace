@@ -27,7 +27,7 @@ func TestSignInSaysWhatHappensNext(t *testing.T) {
 			{Button: hostsignin.Button{Title: "Forge", Href: "/login/host/forge"}, NoRepos: true},
 			{Button: hostsignin.Button{Title: "Other", Href: "/login/host/other"}},
 		}})
-	for _, want := range []string{"What happens next", "Pick a repository.", "Connect an agent.", "Choose how careful it is.", "Write a first task.",
+	for _, want := range []string{"What happens next", "Pick a repository.", "Connect an agent.", "Choose how careful it is.", "Look around.",
 		"Skip connecting an agent and writing a first task", `href="/docs/new-to-this"`, `<a class="brand" href="https://mergepace.com/">`, "Sign in with GitHub", "Sign in with Forge", "Sign in with your company", `name="password"`, "Sign in to open the page you asked for.",
 		"Mergepace can't open repositories on Forge yet."} {
 		if !strings.Contains(page, want) {

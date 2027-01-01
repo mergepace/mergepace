@@ -139,7 +139,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 			t.Errorf("%s: Report link %q keeps no filter", show, v.AllHref)
 		}
 	}
-	if v := app.happenedFor("acme/app", "problems"); !strings.Contains(v.Rows[0].Text, "CI failed on #6") {
+	if v := app.happenedFor("acme/app", "problems"); !strings.Contains(v.Rows[0].Text, "Tests failed on #6") {
 		t.Errorf("problems row: %q", v.Rows[0].Text)
 	}
 
@@ -150,7 +150,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 			green = eventTextAt(e, now)
 		}
 	}
-	if green != "Tests pass on main again. Tasks are handed out again." {
+	if green != "Tests pass on main again. Merging starts again." {
 		t.Errorf("main_green: %q", green)
 	}
 }
@@ -196,10 +196,10 @@ func TestOverviewThisWeek(t *testing.T) {
 	// Four pull requests merged in the 7 days: 0.6 a day; too few ended for
 	// the numbers that need 5 (design, "Never a number from too little").
 	got := app.weekFor(context.Background(), "acme/app").Tiles
-	if got[0].Num != "0.6 a day" || got[1].Num != "Too few yet (4)" || got[4].Num != "Too few yet (4)" {
+	if got[0].Num != "0.6 a day" || got[1].Hint != "Shows after 5 finished pull requests from agents (4 so far)" || got[4].Hint != got[1].Hint {
 		t.Errorf("with data: %+v", got)
 	}
-	if got[5].Label != "Biggest wait" || !strings.HasSuffix(got[4].Href, "#mainred") {
+	if got[5].Label != "Biggest wait, finished changes" || !strings.HasSuffix(got[4].Href, "#mainred") {
 		t.Errorf("tiles %+v", got)
 	}
 
@@ -217,7 +217,7 @@ func TestOverviewPageHasWhatHappenedAndThisWeek(t *testing.T) {
 	srv, app, _, c := signedInMergeSite(t)
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 5, At: time.Now()})
 	_, page := get(t, c, srv.URL+"/r/acme/app/today?show=merged")
-	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">This week</h2>", "Full report</strong>",
+	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">Last 7 days</h2>", "Full report</strong>",
 		`aria-current="true">✓ Merged`, `">Problems`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -255,14 +255,14 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 	if n := strings.Count(page, "<h2"); n > 7 {
 		t.Errorf("%d blocks on the Overview, want at most 7", n)
 	}
-	for _, gone := range []string{"Last 7 days", "Last 3 days", `report/part`, `class="tiles" aria-label="Now"`, `aria-label="Summary"`} {
+	for _, gone := range []string{"Last 3 days", `report/part`, `class="tiles" aria-label="Now"`, `aria-label="Summary"`} {
 		if strings.Contains(page+live, gone) {
 			t.Errorf("the Overview still has %q", gone)
 		}
 	}
 	// Each number once: the week's block has the six headline numbers, once,
 	// and a link to the Report.
-	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(page, "Merged a day") != 1 {
+	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(html.UnescapeString(page), "Agents' pull requests merged a day") != 1 {
 		t.Errorf("This week isn't one block with one merged number:\n%s", page)
 	}
 	// What happened keeps a space between the text and its time.
@@ -335,6 +335,17 @@ func TestAnswerText(t *testing.T) {
 	d = liveData{Top: &overviewCard{Facts: factsNeeds}}
 	if got, want := d.AnswerText(), "Tests pass on main. No agent working."; got != want {
 		t.Errorf("no agent: %q, want %q", got, want)
+	}
+	// Never that tests pass where none ran, or nobody can say (#1771).
+	for want, st := range map[string]route.Status{
+		"No tests have run on main yet. No agent working.":              {MainUntested: true},
+		"Can't tell right now if tests pass on main. No agent working.": {MainUnread: true},
+	} {
+		for _, facts := range []string{factsNeeds, factsYes} {
+			if got := (liveData{Status: st, Top: &overviewCard{Facts: facts}}).AnswerText(); got != want {
+				t.Errorf("%s: %q, want %q", facts, got, want)
+			}
+		}
 	}
 	// A draft doesn't move by itself; tests that run do.
 	d.Over.Pulls = []overviewPull{{Number: 1, Phase: stats.PhaseDraft}}
@@ -419,12 +430,12 @@ func TestTodayStates(t *testing.T) {
 		{name: "watch only, nothing yet", in: todayIn{Repo: "acme/app", Watch: true},
 			title: "Watching only: agents get no tasks", text: "Mergepace's check holds nothing."},
 		{name: "no agent", in: todayIn{Repo: "acme/app", NoAgent: true, Tasks: 1},
-			title: "No agent is connected", text: "Connect one, and Mergepace starts it when there is work. 1 task waits.", action: "Connect an agent", href: "/r/acme/app/agents?open=addagent"},
+			title: "No agent is connected", text: "Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task. 1 task waits.", action: "Connect an agent", href: "/r/acme/app/agents?open=addagent"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
-			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
+			title: "No new agents start: a usage budget is used up", text: "Agents at work finish. New ones start when the budget has room again. 3 tasks wait.",
 			action: "Change the budget", href: "/r/acme/app/agents?open=budget"},
 		{name: "quiet hours", in: todayIn{Repo: "acme/app", Quiet: "07:00 UTC", Tasks: 2},
-			title: "Quiet hours until 07:00 UTC", text: "No new starts at night, as set on Agents › How much. 2 tasks wait.",
+			title: "Quiet hours until 07:00 UTC", text: "No agent starts at these hours, as set on Agents. 2 tasks wait.",
 			action: "Change quiet hours", href: "/r/acme/app/agents?open=hours"},
 		{name: "read-only", in: todayIn{Repo: "acme/app", ReadOnly: true, Waiting: 4}, instead: true,
 			title: "4 things need an admin", text: "You can see this repository but not change it. Ask an admin of this repository."},

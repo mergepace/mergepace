@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/store"
 	"regexp"
 	"strings"
 	"testing"
@@ -60,19 +61,26 @@ func TestDocumentMustBeReadOptions(t *testing.T) {
 // the last 30 days.
 func TestMustOften(t *testing.T) {
 	t.Parallel()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	old, fresh := now.AddDate(0, 0, -40), now.AddDate(0, 0, -3)
+	ran := func(m map[int64]int) knowledge.Use { return knowledge.Use{Runs: 20, Sent: m} }
 	for _, c := range []struct {
-		size int
-		runs map[int64]int
-		want string
+		name  string
+		size  int
+		use   knowledge.Use
+		added time.Time
+		want  string
 	}{
-		{9200, map[int64]int{7: 12}, "About 2,300 tokens each time it is sent. Sent with 12 tasks in the last 30 days."},
-		{400, map[int64]int{7: 1}, "About 100 tokens each time it is sent. Sent with 1 task in the last 30 days."},
-		{400, map[int64]int{}, "About 100 tokens each time it is sent. Not sent in the last 30 days."},
-		{0, nil, ""},
-		{400, nil, "About 100 tokens each time it is sent."},
+		{"many", 9200, ran(map[int64]int{7: 12}), old, "About 2,300 tokens each time it is sent. Sent with 12 tasks in the last 30 days."},
+		{"one", 400, ran(map[int64]int{7: 1}), fresh, "About 100 tokens each time it is sent. Sent with 1 task in the last 30 days."},
+		{"none, listed long", 400, ran(nil), old, "About 100 tokens each time it is sent. Not sent in the last 30 days."},
+		{"none, listed lately", 400, ran(nil), fresh, "About 100 tokens each time it is sent."},
+		{"none, listing time unknown", 400, ran(nil), time.Time{}, "About 100 tokens each time it is sent."},
+		{"no task ran: never 0", 400, knowledge.Use{}, old, "About 100 tokens each time it is sent."},
+		{"nothing known", 0, knowledge.Use{}, old, ""},
 	} {
-		if got := knowledge.Often(c.size, c.runs, 7); got != c.want {
-			t.Errorf("knowledge.Often(%d, %v) = %q, want %q", c.size, c.runs, got, c.want)
+		if got := knowledge.Often(c.size, c.use, 7, c.added, now); got != c.want {
+			t.Errorf("%s: knowledge.Often = %q, want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -101,11 +109,13 @@ func TestStayingDocumentNewVersionWords(t *testing.T) {
 // server's does (cmd/mergepace launcherDB).
 type countsStore struct {
 	LauncherStore
-	n map[int64]int
+	use map[string]store.ReferenceUse
+	got []string // the repositories of the last ask
 }
 
-func (c countsStore) ReferenceReceiptCounts(context.Context, string, time.Time) (map[int64]int, error) {
-	return c.n, nil
+func (c *countsStore) ReferenceUses(_ context.Context, repos []string, _ time.Time) (map[string]store.ReferenceUse, error) {
+	c.got = repos
+	return c.use, nil
 }
 
 // "How often" reads the counts of the store the server runs on: the
@@ -114,13 +124,44 @@ func (c countsStore) ReferenceReceiptCounts(context.Context, string, time.Time) 
 func TestReceiptCountsReachTheWords(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	s := &Server{Now: func() time.Time { return now }, Launch: launchDeps{Store: countsStore{n: map[int64]int{7: 12}}}}
-	k := &knowledgeRead{s: s, repo: "acme/app"}
-	if got := knowledge.Often(400, k.receiptCounts(context.Background()), 7); got != "About 100 tokens each time it is sent. Sent with 12 tasks in the last 30 days." {
+	cs := &countsStore{use: map[string]store.ReferenceUse{"acme/app": {Runs: 30, Sent: map[int64]int{7: 12}}}}
+	s := &Server{Now: func() time.Time { return now }, Launch: launchDeps{Store: cs}}
+	k := &knowledgeRead{s: s, repo: "Acme/App"}
+	if got := knowledge.Often(400, k.receiptUse(context.Background()), 7, now.AddDate(0, 0, -40), now); got != "About 100 tokens each time it is sent. Sent with 12 tasks in the last 30 days." {
 		t.Errorf("with counts: %q", got)
 	}
+	// The workspace's page asks once for all its repositories.
+	got := receiptUses(context.Background(), s, []string{"acme/app", "acme/web"})
+	if len(cs.got) != 2 || got["acme/app"].Runs != 30 {
+		t.Errorf("one ask for both repositories: asked %v, got %v", cs.got, got)
+	}
 	s.Launch = launchDeps{}
-	if n := k.receiptCounts(context.Background()); n != nil {
-		t.Errorf("without a counting store: %v", n)
+	if u := k.receiptUse(context.Background()); u.Ran() {
+		t.Errorf("without a counting store: %v", u)
+	}
+}
+
+// "Not used lately" lists what was listed for 30 days and not sent, and only
+// when tasks ran; a count that isn't known never lands there.
+func TestNotUsedLately(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	old, fresh := now.AddDate(0, 0, -40), now.AddDate(0, 0, -3)
+	mk := func() []knowledge.Doc {
+		return []knowledge.Doc{{SavedID: 1, Added: old}, {SavedID: 2, Added: old}, {SavedID: 3, Added: fresh}, {SavedID: 0, Added: old}, {SavedID: 4}}
+	}
+	docs := mk()
+	knowledge.NotUsed(docs, knowledge.Use{Runs: 5, Sent: map[int64]int{1: 2}}, now)
+	for i, want := range []bool{false, true, false, false, false} {
+		if docs[i].Stale != want {
+			t.Errorf("doc %d stale = %v, want %v", i, docs[i].Stale, want)
+		}
+	}
+	docs = mk()
+	knowledge.NotUsed(docs, knowledge.Use{}, now) // no task ran: nothing is known
+	for i, d := range docs {
+		if d.Stale {
+			t.Errorf("doc %d is not used with no task run", i)
+		}
 	}
 }

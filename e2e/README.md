@@ -2,7 +2,8 @@
 
 `phone.mjs` opens every app page (Today, Work, a task page, First run, Team,
 Rules, Report, Settings, the panel Go away and `/dev/parts`) in light and
-dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
+dark at 390 and 1280 px, and in light at 1360 px (a small laptop, where the
+app bar is narrower), and checks, as `docs/design/app/README.md`
 ("Accessibility") asks:
 
 - no sideways scroll on the page (wide boards scroll inside their own box);
@@ -64,6 +65,23 @@ opens Work, at 390 and 1280 px in light and dark, and checks that a task opens
 in a side panel from there, from Today, the Report and Needs you: its address,
 the keyboard in and back, Back, Stop this run's question, and the task's own
 page when the panel can't be loaded. It opens where tasks come from too.
+
+`panelloading.mjs` (`TestPanelLoadingBrowser`, `internal/web/panelloading_browser_test.go`)
+presses a Report row while its panel's answer is held back, at 390 and 1280 px:
+the panel opens at once with the row's title and "Reading…", a second press asks
+nothing again, and Close, Escape and Back each leave the page at the right
+address, with the late answer not opening the panel again.
+
+`homesetup.mjs` (`TestHomeSetupBrowser`, `internal/web/homesetup_browser_test.go`)
+presses a repository's Setup button on a workspace's Home while its answer is
+held back, at 390 and 1280 px: the panel opens at once beside the list, shows
+that repository's Setup, and Escape gives the focus back to the button. When the
+panel can't be loaded, the press opens the repository's Setup page.
+
+`several.mjs` (`TestSeveralBrowser`, `internal/web/several_browser_test.go`)
+turns token counts on for several repositories from a workspace's Home, at 390
+and 1280 px, with the keyboard: the lines ask one after the other, a refused one
+says so and holds up no other, and one whose answer is lost can be tried again.
 
 `panelsaid.mjs` (`TestPanelSaysItBrowser`, `internal/web/panelsaid_browser_test.go`)
 presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a

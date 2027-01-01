@@ -88,7 +88,7 @@ func TestSetupRowSaysDone(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			browser, site, _ := doneApp(t, c.perm, c.rows, c.firstDone, c.hand)
-			_, body := get(t, browser, site+"/settings?repo=acme/app")
+			_, body := get(t, browser, site+"/r/acme/app/setup")
 			if at := between(body, `id="feature-setup"`, `</a>`); strings.Contains(at, ">Done<") != c.gone {
 				t.Errorf("the row says done %v, want %v:\n%s", !c.gone, c.gone, at)
 			}
@@ -117,7 +117,7 @@ func TestSetupRowSaysWhatIsKnown(t *testing.T) {
 		app.mu.Lock()
 		app.frameSetups = map[string]*frameSetup{"acme/app": kept}
 		app.mu.Unlock()
-		_, page := get(t, browser, site+"/settings?repo=acme/app")
+		_, page := get(t, browser, site+"/r/acme/app/setup")
 		if row := between(page, `id="feature-setup"`, `</a>`); !strings.Contains(row, want) {
 			t.Errorf("want %s:\n%s", want, row)
 		}
@@ -177,7 +177,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 	if !st.Done || st.Todo != 1 || st.Need == nil {
 		t.Fatalf("state %+v, want done with one need", st)
 	}
-	want := setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}
+	want := setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup?open=setup#setup-tests"}
 	if *st.Need != want {
 		t.Errorf("need %+v, want %+v", *st.Need, want)
 	}
@@ -187,7 +187,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, `Run your tests on pull requests</h3>`, `href="/settings?repo=acme/app&amp;open=setup#setup-tests">Fix it</a>`)
+	has(t, needs, `Run your tests on pull requests</h3>`, `href="/r/acme/app/setup?open=setup#setup-tests">Fix it</a>`)
 	if strings.Contains(needs, "Finish setup") {
 		t.Errorf("setup is done, but Needs you says to finish it:\n%s", needs)
 	}
@@ -219,14 +219,14 @@ func TestSetupNotDoneWithNoTests(t *testing.T) {
 	if st := app.setupStateFor(context.Background(), "acme/app"); st.Done || st.Todo == 0 {
 		t.Fatalf("state %+v, want not done", st)
 	}
-	code, body := get(t, browser, site+"/settings?repo=acme/app&open=setup")
+	code, body := get(t, browser, site+"/r/acme/app/setup?open=setup")
 	if code != http.StatusOK {
 		t.Fatalf("%d", code)
 	}
 	if strings.Contains(body, "Setup is done") {
 		t.Error("the page says Setup is done")
 	}
-	inOrder(t, body, `id="setup-step-4"`, "Run your tests on pull requests", ">To do<", `id="setup-tests"`, `id="setup-other"`)
+	inOrder(t, body, `id="setup-step-1"`, "Run your tests on pull requests", ">To do<", `id="setup-tests"`, `id="setup-other"`)
 	if n := strings.Count(body, `id="setup-tests"`); n != 1 {
 		t.Errorf("the tests' card is on the page %d times", n)
 	}
@@ -247,10 +247,10 @@ func TestSetupNeedOf(t *testing.T) {
 		want     *setupNeed
 	}{
 		{"nothing", nil, 0, nil},
-		{"one", []setupcheck.Row{tests}, 1, &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}},
-		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Setup", Href: "/settings?repo=acme/app&open=setup"}},
+		{"one", []setupcheck.Row{tests}, 1, &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup?open=setup#setup-tests"}},
+		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Setup", Href: "/r/acme/app/setup?open=setup"}},
 		// Counted without a card of its own (the status issue, say).
-		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Setup", Href: "/settings?repo=acme/app&open=setup"}},
+		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Setup", Href: "/r/acme/app/setup?open=setup"}},
 	}
 	for _, c := range cases {
 		got := setupNeedOf("acme/app", c.problems, c.todo)
@@ -320,9 +320,9 @@ func TestBannerNamesFirstNeed(t *testing.T) {
 	t.Parallel()
 
 	d := liveData{Repo: "acme/app", Waiting: 1, Top: &overviewCard{Facts: factsNeeds},
-		SetupTodo: 1, Over: overview{SetupReq: 1, SetupNeed: &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}}}
+		SetupTodo: 1, Over: overview{SetupReq: 1, SetupNeed: &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup?open=setup#setup-tests"}}}
 	n := d.FirstNeed()
-	if n == nil || n.Text != "Run your tests on pull requests" || n.Action != "Fix it" || n.Href != "/settings?repo=acme/app&open=setup#setup-tests" {
+	if n == nil || n.Text != "Run your tests on pull requests" || n.Action != "Fix it" || n.Href != "/r/acme/app/setup?open=setup#setup-tests" {
 		t.Fatalf("first need %+v", n)
 	}
 	if d.NeedsMore() != 0 {
@@ -355,7 +355,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 3, 0)
 	app.ChangeHost = newFakeChanges(map[string]string{usageSettingsPath: `{}`})
 	app.RepoFiles = hookFiles()
-	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, body := get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if !strings.Contains(body, "Installed: 3 of 3 runs since ") || !strings.Contains(body, "reported how much they used. Last run reported: yes") {
 		t.Errorf("the row isn't done since the first report:\n%s", body)
 	}
@@ -368,7 +368,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	site, app, browser = usageSetupApp(t, "admin", nil, "", 20, 3, 0)
 	app.ChangeHost = newFakeChanges(map[string]string{usageSettingsPath: `{}`})
 	app.RepoFiles = &mapFiles{head: "c1", files: map[string]string{}}
-	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, body = get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if !strings.Contains(body, "how much 17 of 20 runs in the last 7 days used") || !strings.Contains(body, ">Add the usage report</button>") {
 		t.Errorf("without the hook the row isn't a problem with the button:\n%s", body)
 	}
@@ -379,7 +379,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	app.RepoFiles = hookFiles()
 	db := app.Usage.(*usageSetupDB)
 	db.reports = []store.UsageReport{db.reports[0], db.reports[2]} // the middle run didn't report
-	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+	_, body = get(t, browser, site.URL+"/r/acme/app/setup?open=setup")
 	if !strings.Contains(body, "how much 1 of 3 runs since ") || strings.Contains(body, ">Add the usage report</button>") {
 		t.Errorf("a run since the first report that didn't report isn't counted, or the button shows:\n%s", body)
 	}

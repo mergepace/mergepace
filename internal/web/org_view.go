@@ -435,7 +435,7 @@ func fillByRole(ctx context.Context, s *Server, h *workspaceHome, names []string
 		x := byRoleRepo{Name: name}
 		var line []string
 		if m, ok := week.repos[strings.ToLower(name)]; ok {
-			line = append(line, strconv.Itoa(m.merged)+" merged this week")
+			line = append(line, strconv.Itoa(m.merged)+" merged in the last 7 days")
 		}
 		if k, ok := s.orgLast.get(name, now); ok && k.row.agents > 0 {
 			line = append(line, plural(k.row.agents, "agent", "agents")+" working")
@@ -587,7 +587,7 @@ func workspaceHomeRows(ctx context.Context, s *Server, r *http.Request, v *level
 		rows = append(rows, sec.Rows...)
 	}
 	rows = slices.DeleteFunc(rows, func(row ui.Row) bool {
-		return row.ID == "feature-group" && !v.CanGroup && h.Projects == 0 || row.ID == "feature-newws" && s.Auth != nil && s.user(r) == ""
+		return row.ID == "feature-group" && !v.CanGroup && h.Projects == 0 || row.ID == "feature-several" && !severalShown(ctx, s, v) || row.ID == "feature-newws" && s.Auth != nil && s.user(r) == ""
 	})
 	last := len(h.Groups) - 1
 	if last < 0 || h.Groups[last].Href != "" {
@@ -662,6 +662,10 @@ func workspaceAnswer(o orgData) string {
 // workspaceRepoRow is a repository's row, with its merges from week.
 func workspaceRepoRow(row orgRow, week workspaceWeek) ui.Row {
 	x := wspages.Repo{Name: row.Name, Href: row.Link, Known: row.hasData, Red: row.red, Needs: orgNeedsOf(row), Agents: row.agents, Merged: -1}
+	x.Setup = wspages.SetupButton{Page: setupAt(row.Name), Panel: repoPath(row.Name) + "/panel/setup", Left: -1}
+	if row.hasData && !row.setupUnread {
+		x.Setup.Left = row.setupTodo
+	}
 	switch {
 	case row.red:
 		x.State = goingRed
@@ -719,7 +723,7 @@ func workspaceWeekOf(ctx context.Context, s *Server, repos []string) workspaceWe
 	all := stats.Headline(stats.HeadlineInput{Pulls: pulls}, from, end).This
 	w.tiles = []weekTile{{Num: strconv.Itoa(all.Merged), Label: "merged"}}
 	if all.Merged > 0 {
-		w.tiles = append(w.tiles, weekTile{Num: stats.Duration(all.ReadyMedian), Label: "task to merged"})
+		w.tiles = append(w.tiles, weekTile{Num: stats.Duration(all.ReadyMedian), Label: "from start to merged"})
 	}
 	// Each repository's tests on main are read on their own, so only for as
 	// many as one page shows.

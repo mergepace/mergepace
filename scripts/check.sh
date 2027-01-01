@@ -34,9 +34,16 @@ rules() {
 	go test ./cmd/mergepace -run '^TestLauncherDBHasEveryStorePartWebLooksFor$'
 }
 
+# Added lines the merge rule "No secrets in the code" would block (a made-up
+# value in a test counts): same pattern, compared with the same base.
+secrets() {
+	go run ./internal/agentrules/secretscan "${DUPCHECK_BASE:-origin/main}"
+}
+
 step "format" format
 step "vet" go vet ./...
 step "house rules" rules
+step "secret-looking text" secrets
 step "copied code" scripts/dupcheck.sh
 step "unused code" scripts/staticcheck.sh
 

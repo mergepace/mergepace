@@ -74,7 +74,7 @@ open **Merging › For engineers**. It shows the settings file's path, when the
 server read it (or that no settings file was read and the built-in defaults
 are used), and the rules in use, with where they come from.
 
-**What's on now.** The **Merging** page's rows say what is in force, and
+**What is in force now.** The **Merging** page's rows say what is in force, and
 **Folders with their own rule** opens the rule lines, with **Change the rules**
 to edit them on their own page (`/r/owner/name/merging/rules`). Rules are named
 in plain words, like "Changes to deploy/, internal/access/ and 4 more". The
@@ -188,8 +188,28 @@ rule groups them:
 Every pattern matches in any folder, except `.github/**`, `.circleci/**`,
 `.gitlab/**`, `.buildkite/**`, `.woodpecker/**`, `.travis.yml`,
 `.drone.yml` and `.mergepace.yml`, which match only at the top of the
-repository. Change the list in the rule (up to 150 patterns). File patterns
-ignore case, and a renamed file counts under its old and new names.
+repository. File patterns ignore case, and a renamed file counts under its
+old and new names.
+
+**Your own risky files.** Write them in **Merging › Risky files**, one a
+line. They add to the list above. A folder's name is the folder and
+everything in it: `internal/ledger`, `internal/ledger/` and
+`/internal/ledger/**` all mean the same, and are saved as
+`internal/ledger/**`. The panel says how many files each line covers now. A
+line that covers no file isn't saved, so a mistyped name is caught; for a
+folder that isn't there yet, write `**/` in front of it. A list saved before
+January 2027 took the place of the one above. It still does, and the panel
+says so: empty the box and save to have the list above back, then add yours.
+
+**Folders in "touches".** A folder's name there is the folder and everything
+in it too, in rules saved before as well. Where a line matches only because
+of that, it decides only when it asks for more than the line that would
+decide without it, so no rule saved before lets more merge. "Only touches"
+reads a pattern as written: write `docs/**`.
+
+**Square brackets.** A pattern matches its own name, so
+`app/[slug]/page.tsx` covers the page of that name. `[0-9]` still means one
+of those characters.
 
 **Found in your repository.** Mergepace also looks at your repository's own
 files and adds what fits, so you don't have to type it. This only ever adds to
@@ -226,13 +246,10 @@ request that touches a found entry, or code under a docs folder, never merges
 as docs or as a small change. It needs what Risky files asks, or what Anything
 else asks if that is stricter.
 
-In **Merging › Risky files**, the panel says how many entries Mergepace found
-in your repository; they count as risky too. They are folded by kind
-(dependency files, database changes, files with an owner in `CODEOWNERS`,
-code under docs folders). The line leaves out what the list in force already
-has. Open "See all" to read every entry and the file each came from, where
-there is one. If Mergepace
-read only part of a big repository, the line says "at least". If it can't read
+In **Merging › Risky files**, the panel says how many of your files are risky
+now, and lists the entries found in your repository, each with the file it
+came from and how many files it covers. Code under docs folders is one line.
+If Mergepace read only part of a big repository, it says "at least". If it can't read
 the repository right now, it says so and keeps using what it found last, with
 the date.
 
@@ -253,7 +270,7 @@ rare one is under **Changed less often** in its panel:
 - the daily digest: **Settings › What reaches you**;
 - **Folders that need no tests** ([below](#needs-no-tests)) and fixing merge
   conflicts (**A change falls behind or conflicts**): **Merging**;
-- **Stop using Mergepace here**: **Settings**.
+- **Stop using Mergepace here**: the repository's **Setup** page.
 
 ### Undo the last save
 
@@ -266,7 +283,7 @@ is saved and **Undo** for it.
 If going back makes anything looser, it lists the "Looser:" lines first and
 restores only when you confirm. **Undo** is for the repository's
 admins, and Mergepace checks that again when you press it. Older versions of
-each value are in **Settings › What changed here**. **Undo** isn't offered when
+each value are in **Setup › What changed here**. **Undo** isn't offered when
 the server keeps no settings history, or when the rules include this
 repository's own file rules; the page says so.
 
@@ -299,7 +316,7 @@ out.
 
 ## The custom way: rules
 
-Press **Advanced rules (edit each line)** under What's on now, then change, add, move or
+On **Merging**, open **Folders with their own rule** and press **Change the rules**, then change, add, move or
 remove rules there. **The first rule
 that matches decides**; if none matches, the last line ("Everything else")
 applies.
@@ -390,7 +407,9 @@ numbers.
   branch is named after, or the first one it says it finishes (`Fixes
   LIN-482`). A person's pull request, and one that names no such task, has no
   Paths to be outside of: the condition doesn't hold, and the other lines
-  decide.
+  decide. The same goes for a task that names no files: no `Paths:` line (or
+  `Paths: **`), none that a person kept, and none in the claim it was handed
+  out with.
 - **Its Paths** are the task's `Paths:` line while the task is in the list
   of tasks, or else the paths of the first claim the task was handed out
   with, read from the claims saved in the database, so a restart or an old
@@ -402,8 +421,8 @@ numbers.
 - **When Mergepace can't read the task's Paths** just then (the task is no
   longer in the list of tasks and no saved first claim can be read: there is
   no database, the read fails, or no claim was saved; or that claim listed
-  too many paths to keep, so it covers every file; or the task has no
-  `Paths:` line), or can't read which tasks agents claimed or the files they
+  too many paths to keep, so it covers every file; or the task has a
+  `Paths:` line Mergepace can't read), or can't read which tasks agents claimed or the files they
   added just then, the condition holds: "Can't tell
   which files are outside #12's Paths just now". It also holds when GitHub
   couldn't list every changed file (over 3,000).
@@ -712,7 +731,7 @@ Then one outcome:
   counted: a second reviewer account, or a trusted reviewer account
   (so an old account you no longer use is easy to spot).
   Repositories whose rules need 1 reviewer agent don't see it. The rule lines editor
-  shows the same as a hint while you edit a line, see "What's on now".
+  shows the same as a hint while you edit a line, see "What is in force now".
 
   **Approvals through an access key** (the API or `mergepace approve`):
   - Making an access key needs write access to the repository, and the key
@@ -914,6 +933,12 @@ general one. A kind whose approval is **needed** (the default) must approve
 the exact commit, **on top of** what the rules above ask: turning a kind on
 only ever makes merging stricter.
 
+A kind's files are an admin's: picked when adding it, or proposed by one of
+the team's agents (only patterns that match files on the default branch are
+kept) and accepted under **Needs you**. A proposal never changes them by
+itself, and one that takes files away from a kind that is on lists what gets
+looser first.
+
 - A kind's approval is given through `approve_pr` by a run Mergepace
   started for that kind, with the approval key `start_info` gives it.
   Which kind it counts for comes from the run's own start, never from what
@@ -931,21 +956,30 @@ only ever makes merging stricter.
   every changed file. A kind that only labels call reviews every new commit
   that changes a file. Merging `main` into the branch counts what `main`
   changed too. The general reviewer's approval never stays this way.
-- An **advice only** kind writes its findings as one comment and holds
-  nothing.
+- A kind asks for changes with `request_changes`, on the exact commit it
+  read, with its findings; never with a comment, since every agent may
+  write as one account. Its kind comes from the run's own start, as for an
+  approval. A needed kind's request holds the pull request until the same
+  kind approves a later commit, or a person approves: the general
+  reviewer's approval doesn't lift it. A builder is started to fix the
+  findings, which it gets as outside text. After a new commit the kind is
+  asked again, and its request stands until it answers. The request is
+  saved, so a restart keeps the hold; while saved requests can't be read,
+  the pull request waits.
+- An **advice only** kind sends its findings with `request_changes` too:
+  they show on the merge check, and nothing waits for them.
 - A list of changed files that couldn't be read whole calls every needed
   kind.
 
 The merge rules check has one line for each needed kind the pull request
 calls ("✓ Database: approved", "✓ Database: approved 4f2a91c, none of its
 files changed since", "! Database: waiting for its review (2 of its files
-changed)"), and while only kinds hold it, its first line says which review
-it waits for. When no agent can do a kind's review (it needs a
+changed)", "✗ Database: asked for changes on 4f2a91c"), and while only kinds
+hold it, its first line says which review it waits for, or which kind asked
+for changes. The findings are under "For engineers". When no agent can do a kind's review (it needs a
 strong agent and no strong reviewer connection works), Today › Needs you
 says so for that pull request, with **Add a strong reviewer**, or approve
-it yourself. Asking for changes as a kind comes later; until then a kind
-that finds a blocking problem comments it and doesn't approve, and the
-pull request waits.
+it yourself.
 
 ## How agents use it
 
@@ -1008,18 +1042,29 @@ well as agents'. Each
 copy also looks every minute for a **Success** decided on settings
 older than those in force, and checks that pull request again.
 
-- **Success:** the rules allow merging it now: "Ready to merge".
+- **Success:** the rules allow merging it now: "Ready to merge". Where
+  something the rules don't look at still stops it, the title says that
+  instead, and the check stays **Success**: "Waiting: it conflicts with
+  main" (GitHub can't merge it until the conflict is fixed) and "Waiting: a
+  reviewer asked for changes" (Mergepace merges nothing while changes are
+  asked). Where your rules ask for no review, its text says "Tests passed,
+  and your rules ask for no review here."
 - **In progress:** it waits for tests, an approval, a ready-for-review draft
   or a hold. The title says for what, and whether a person has to act:
   "Waiting: tests are running", "Waiting: a reviewer agent must approve"
   (where Mergepace can start a reviewer; elsewhere "Needs a person: start a
-  reviewer"), "Needs a person: approve it", "Needs a person: 1 of 2
+  reviewer"), "Waiting: a reviewer agent is reviewing it" (a reviewer's run
+  was started or handed it: "A reviewer agent is reading it."), "Waiting: a
+  reviewer asked for changes", "Needs a person: approve it", "Needs a person: 1 of 2
   approved", "Waiting: main is broken since 14:05 UTC", "Can't tell: main's
   tests couldn't be read". A pull request that conflicts with its base branch
   says "Waiting: it conflicts with main" instead of waiting for tests or a
   reviewer agent: it can't merge until main is merged into its branch and the
   conflict is fixed, and GitHub starts no pull request tests on it before
   that. `can_merge` says so under `needs` while it waits for tests.
+  Mergepace writes the check again when a reviewer that can start is added,
+  when a reviewer's run starts on it or is handed it, and when a reviewer
+  asks for changes: a burst of these makes one new check.
 - **Failure:** the rules don't allow merging it as it is. When tests are what
   stand in the way first, the title says so ("Blocked: tests failed",
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
@@ -1340,7 +1385,7 @@ one pull request merge although one principle fails on it:
 - The merge rules check then shows the line as "⚠ Tests with code: let merge
   on this commit by octo (a newer commit is checked again)", `can_merge`
   gives its result as `waived`, and no builder is sent back for it.
-- Each one shows in Settings › What changed here and in the Report's changes (as a
+- Each one shows in Setup › What changed here and in the Report's changes (as a
   looser change): who, when, which principle and which commit ("Let it merge: “Tests with code” on #812
   at commit 4f2a9c1").
 - It needs a database (`DATABASE_URL`): every server copy and a restart see
@@ -1728,7 +1773,9 @@ change. Mergepace knows that revert only from its own records (the revert
 it saved for the commit that broke main, and its own note that it opened
 it by itself), never from a pull request's title, body or labels. A
 revert a person opened, with **Undo this merge** or on GitHub, waits like
-every other pull request.
+every other pull request. Where Mergepace merges the agents' work, the
+revert it opens says so: "Mergepace merges this when its tests pass. To
+stop it, close it now."; where people merge, it asks them to merge it.
 
 A server run without saved repository settings keeps the stop in memory
 only: **Merging** then offers no **Resume merging**, and a restart ends
@@ -1890,7 +1937,7 @@ doesn't set its own. Off, a pull request the
 rules allow merges without waiting for tests on the updated branch, and
 a pull request held only for it is let through on its next check.
 Turning it off is looser, so the page lists the "Looser:" line before it
-saves, and **Settings › What changed here** shows who changed it. A level above that locks
+saves, and **Setup › What changed here** shows who changed it. A level above that locks
 it on, or makes it "stricter", keeps it on. When Mergepace can't read the
 settings, it counts as on.
 

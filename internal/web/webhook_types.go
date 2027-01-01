@@ -50,8 +50,10 @@ func (*kickFacts) run(ctx context.Context, s *Server, repo string) {
 const taskListLag = 5 * time.Second
 
 // tasksAfter has repo's task list and Today's cards read again once the git
-// host's list has caught up, and the open pages told (#677). A burst of
-// deliveries makes few reads: the cards wait liveCoalesce between two.
+// host's list has caught up, the open pages told (#677) and the dispatcher
+// run (#1685). A burst of deliveries makes few reads: the cards wait
+// liveCoalesce between two, and the dispatcher's kicks close together are
+// one run (dispatch.Runner.Kick).
 func tasksAfter(ctx context.Context, s *Server, repo string) {
 	s.addHookWork(ctx, hookWork{Repo: repo, Key: "tasks|" + strings.ToLower(repo), Kind: "tasks", Facts: &tasksFacts{}, Wait: taskListLag})
 }
@@ -59,11 +61,17 @@ func tasksAfter(ctx context.Context, s *Server, repo string) {
 // tasksFacts is that follow-up: it reads nothing but its repository.
 type tasksFacts struct{}
 
+// run drops the cached task list, then runs the dispatcher for repo when it
+// has launchers (#1685): an issues delivery kicks nothing itself
+// (kicksDispatcher), since a run at the delivery could read a list that
+// doesn't show the task yet. A task another event's run already started
+// counts as working there, so no second agent starts for it.
 func (*tasksFacts) run(_ context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
 	s.Router.Changed(repo, route.Change{Tasks: true})
+	s.Launch.kickIfLaunchers(repo)
 	cardsAgain(s, s.changes.notify, repo)
 }
 
@@ -144,6 +152,8 @@ func (d *deliveries) first(id string) bool {
 // not), a review submitted, a check suite or workflow run completed, or a
 // push to the default branch. A check run completed doesn't kick on its own:
 // it comes once per CI job, and the suite and run completions cover it.
+// An issues delivery about a task runs it a little later, once the task
+// list was read again (tasksAfter).
 func kicksDispatcher(event, action, ref, defaultBranch string) bool {
 	switch event {
 	case "pull_request":

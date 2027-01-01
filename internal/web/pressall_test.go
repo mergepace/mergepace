@@ -55,9 +55,9 @@ var pressPages = []string{
 	"/r/acme/app/merging", "/r/acme/app/merging?open=level", "/r/acme/app/merging?open=folders", "/r/acme/app/merging?open=flaky", "/r/acme/app/merging?open=broken", "/r/acme/app/merging?open=approval", "/r/acme/app/merging?open=enforce", "/r/acme/app/merging?open=eng", "/r/acme/app/merging?open=notests", "/r/acme/app/merging/rules",
 	"/r/acme/app/knowledge", "/r/acme/app/knowledge?open=addrule", "/r/acme/app/knowledge?open=docs2", "/r/acme/app/knowledge?open=z_address", "/r/acme/app/knowledge?open=addrule&text=Never+log+emails", "/r/acme/app/knowledge?open=dec", "/r/acme/app/knowledge?open=r2",
 	"/r/acme/app/knowledge?open=z_packs", "/r/acme/app/knowledge?open=code", "/r/acme/app/knowledge?open=files", "/r/acme/app/report", "/r/acme/app/report?open=rp1", "/r/acme/app/report?open=rp2", "/r/acme/app/report?open=rp3", "/r/acme/app/report?open=rp4", "/r/acme/app/report?open=rp5", "/r/acme/app/report?open=rp6", "/r/acme/app/report?open=rp7", "/r/acme/app/report/activity", "/r/acme/app/security", "/r/acme/app/digest",
-	"/settings", "/settings?repo=acme/app", "/settings?repo=acme/app&open=told", "/settings?repo=acme/app&open=changes", "/settings?repo=acme/app&open=setup", "/settings?repo=acme/app&open=leave", "/settings?open=signin", "/settings?open=delme", "/needs", "/connect", "/start",
+	"/settings", "/settings?repo=acme/app", "/settings?repo=acme/app&open=told", "/r/acme/app/setup?open=changes", "/r/acme/app/setup?open=setup", "/r/acme/app/setup?open=leave", "/settings?open=signin", "/settings?open=delme", "/needs", "/connect", "/start",
 	"/w/acme", "/w/acme?open=group", "/w/acme/projects", "/w/acme?open=newws", "/w/acme/people", "/w/acme/people?open=people", "/w/acme/people?open=sso", "/w/acme/settings", "/w/acme/settings?open=ws4",
-	"/w/acme/defaults", "/w/acme/defaults?open=atonce", "/w/acme/defaults?open=addrule", "/w/acme/defaults?open=d5", "/w/acme/defaults?open=defaults", "/w/acme/model-key",
+	"/w/acme/defaults", "/w/acme/defaults?open=atonce", "/w/acme/knowledge?open=addrule", "/w/acme/knowledge?open=d5", "/w/acme/defaults?open=defaults", "/w/acme/model-key",
 	"/w/acme/p/" + apiProjectID,
 	"/login", "/dev/parts",
 }

@@ -1,4 +1,4 @@
-# Workspaces and projects
+# Workspaces and groups
 
 A **workspace** is the top level of Mergepace: it holds your
 **groups**, the **people** who may change them, and the **code and work**
@@ -33,8 +33,7 @@ under its repositories. With one workspace, the home page is **All
 repositories**.
 
 A workspace opens on its **Home**: first what needs you, three lines and the
-rest behind **more**, then its repositories as cards under their groups
-(groups),
+rest behind **more**, then its repositories as cards under their groups,
 then the week. A card says how the repository is going and how much it merged
 this week, the same number its own Today shows; press it to open the
 repository. You see only the repositories you can open on their code host.
@@ -42,8 +41,9 @@ repository. You see only the repositories you can open on their code host.
 group**) below the repositories, for those who may.
 
 At its top are these tabs: **Home**, **Defaults** (what every repository
-starts with), **People** and **Workspace**. A workspace with fewer than two repositories
-shows no **Defaults** tab.
+starts with), **Knowledge** (what agents know in every repository), **People**
+and **Workspace**. A workspace with fewer than two repositories shows no
+**Defaults** or **Knowledge** tab.
 
 The repository's name in the header (**Switch**, on pages about no repository)
 lists the same workspaces and repositories from every page, the workspace you
@@ -58,7 +58,7 @@ Escape takes you back to where you were. On a phone it is the magnifying glass.
 
 Press **New workspace** in the header's switcher, or on the home page.
 Type its name and press **Make workspace**. No account is picked in advance:
-pick one to connect it right away, or leave **Skip for now**. Before an
+pick one to connect it right away, or leave **I'll add it later**. Before an
 account is connected you see what that changes in its repositories, and
 nothing is made until you press **Make and connect**.
 
@@ -67,7 +67,7 @@ Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now**, picked at first, makes the workspace without code: its page opens on its
+**I'll add it later**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
 
 ## Settings › Workspace
@@ -130,14 +130,27 @@ old workspace stay there: nobody gets a role in the new one by the move. If
 something changed since the question was shown, nothing moves and you get
 the new one.
 
-## Projects
+## Set up several repositories at once
+
+With two repositories or more, the workspace's **Home** has **Set up several**.
+Pick what to turn on, [saved work](../saved-work.md) or [token counts](../usage.md),
+tick the repositories and press **Turn it on**. Mergepace opens one pull request
+in each, and each line of the panel shows its pull request, or why there is none.
+It starts in a repository once somebody merges it there. One press takes 20
+repositories at most.
+
+You see the repositories where you may change the setup. One that has it already
+says so. For saved work, a public repository isn't ticked for you, because anyone
+could read unfinished edits there.
+
+## Groups
 
 The workspace's **Home** shows its repositories under their groups. **Group repositories** opens a panel with them, where **Make a group**
 makes one inside the workspace. A group belongs to exactly one
 workspace, and it can hold repositories from any code account connected to
 it, on any host.
 
-### A project's page
+### A group's page
 
 A group's page is the workspace's **Home** for just its repositories: how
 many there are and how many need you, what needs you, each repository as a
@@ -156,6 +169,104 @@ Members, Admins and Owners of the workspace get:
   group can be brought back for 30 days from **Group repositories**.
 
 **Everything changed here** at the bottom keeps the group's history.
+
+A group holds no settings, budgets, agents or roles: those are on the workspace and
+on each repository. If you had a group before that, see [What changed for groups made
+earlier](#what-changed-for-groups-made-earlier).
+
+## Who can do what
+
+Each person has one role in the workspace:
+
+- **Owner**: made the workspace, or owns a connected code account on its host.
+  Owners can delete the workspace.
+- **Admin**: can change rules and limits, connect and disconnect code, and manage
+  people. A change that makes rules looser also needs admin on each repository
+  it reaches, on the host.
+- **Member**: has write access to at least one of the workspace's
+  repositories on its host.
+- **Viewer**: can read the workspace's pages.
+
+Owners and Admins add more people: press **Invite people** on the workspace's Home (or **Invite someone** on
+**People**), pick a role, then type email addresses and press **Send**, or make
+an invite link and send it yourself. Each link works once, for 7 days. You can
+email 20 people at a time and 50 a day for each workspace. On a server without
+email set up, only the link is offered. If the mail server is slow, the page says
+who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
+can be given a role there too.
+
+Roles are given on the workspace only, never on a group: everyone with a
+role on the workspace sees all its groups. A group's old **People**
+address leads to the group's page.
+
+## Rules and limits
+
+What is set on the workspace's **Defaults** page applies to every repository in
+it, unless a repository changes it. Each value can be a default repositories may change,
+one they may only make stricter, or one the workspace holds. See [How to set
+rules for a workspace](how-to/set-rules-for-a-workspace.md) and
+[Workspace rules in detail](reference/workspace-rules-in-detail.md).
+
+## Decisions
+
+**Decisions**, under **House rules for everyone** on the **Knowledge** page
+(`/w/<workspace>/decisions`), lists the
+decisions people recorded for the workspace's repositories, newest first,
+with the repository and the issue each one answers. It only lists: press a
+decision to open it on its repository. See [Decisions](../decisions.md).
+
+## Disconnect code, or delete the workspace
+
+- **Disconnect** under **Connected accounts** on the **Workspace** page takes a
+  code account's repositories out of the workspace's groups. The page
+  first lists what gets looser. It takes an owner of a connected account on
+  its code host, or whoever made the workspace: a role given in Mergepace
+  isn't enough, as for any change that makes rules looser.
+- **Delete this workspace** is the last row of the **Workspace** page.
+  Only an Owner can do it: type the workspace's name and press **Delete it**. Its groups, settings and connections go with it, and its
+  code accounts are disconnected. Nothing changes on the code host.
+
+If the Mergepace GitHub App is removed from a code account, only that account
+is disconnected. The workspace keeps its other code, groups and connections.
+
+## On a shared server with a monthly cap
+
+Some shared servers cap how many agent pull requests each workspace
+merges a month. From 80% of the cap, All repositories shows a line such as
+"240 of 300 merged agent pull requests this month · resets 1 Feb" and an
+item under Needs you. At the cap, the workspace keeps its full pace for
+7 more days, then new work starts at the Low pace (2 agents at once) until
+the month ends or the plan changes. Merges, reviews and fixes never stop.
+A plan with a bigger cap starts a fresh 7 days, so a workspace that
+upgrades after using its 7 days gets them again at the new cap; a smaller
+cap (a downgrade, or cancelling back to Free) keeps what was left. If
+Mergepace can't read the workspace's plan or its count, All
+repositories says so and new work waits until it can.
+
+On a server that sells plans, **Settings › Plan** lists each of your
+workspaces with its plan and how much of its cap it used this month,
+with a button for the first plan on sale and the rest under **Other plans**
+(or **Upgrade** when the server sells one), or **Manage plan** once it pays (changing, cancelling and invoices are
+there). From 80% of the cap, **Upgrade** also shows next to
+that line. Only the workspace's admins can use them.
+Merges into public repositories don't count.
+
+A workspace has one plan, whichever of its code accounts pays for it:
+merges from all its accounts count together toward its cap, and its 7
+days start when the first of them reaches it. When its accounts have
+different plans, the workspace uses the highest (a paid plan before a
+free one, then the biggest cap), so nobody loses what they pay for. An
+account whose workspace's plan is paid through another account shows
+"Paid through …" and no button: the admins of the paying account change
+it. If two accounts pay, the workspace keeps using the plan it had, and
+both rows say "You pay twice" with the one to cancel under **Manage
+plan**. When the plan in use ends while another account still pays, the
+other one takes over, so the workspace doesn't drop to Free.
+
+## What changed for groups made earlier
+
+Groups were once called projects and held settings of their own. This is where each
+of those went. If you made your first group after that, you can skip this part.
 
 ### Shared budgets
 
@@ -210,32 +321,7 @@ A repository added to the group later gets none of this, and one moved out
 keeps it. Saving a setting on a group is refused: set it on the workspace
 or on the repository.
 
-## Who can do what
-
-Each person has one role in the workspace:
-
-- **Owner**: made the workspace, or owns a connected code account on its host.
-  Owners can delete the workspace.
-- **Admin**: can change rules and limits, connect and disconnect code, and manage
-  people. A change that makes rules looser also needs admin on each repository
-  it reaches, on the host.
-- **Member**: has write access to at least one of the workspace's
-  repositories on its host.
-- **Viewer**: can read the workspace's pages.
-
-Owners and Admins add more people: press **Invite people** on the workspace's Home (or **Invite someone** on
-**People**), pick a role, then type email addresses and press **Send**, or make
-an invite link and send it yourself. Each link works once, for 7 days. You can
-email 20 people at a time and 50 a day for each workspace. On a server without
-email set up, only the link is offered. If the mail server is slow, the page says
-who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
-can be given a role there too.
-
-Roles are given on the workspace only, never on a group: everyone with a
-role on the workspace sees all its groups. A group's old **People**
-address leads to the group's page.
-
-### Roles that were given on a project
+### Roles that were given on a group
 
 A role given on a group became a role on its workspace, at most
 **Member**: a group Admin, Owner or Member is now a Member, and a Viewer stays
@@ -246,67 +332,3 @@ is for. Nobody can see less than before; people who had a role on one group
 only now see every group of the workspace. Each Owner sees this once on
 **People** ("3 people now see every group here; 1 group Admin or Owner now
 has a lower role."), and each moved role is in the group's history.
-
-## Rules and limits
-
-What is set on the workspace's **Defaults** page applies to every repository in
-it, unless a repository changes it. Each value can be a default repositories may change,
-one they may only make stricter, or one the workspace holds. See [How to set
-rules for a workspace](how-to/set-rules-for-a-workspace.md) and
-[Workspace rules in detail](reference/workspace-rules-in-detail.md).
-
-## Decisions
-
-**Decisions**, under **House rules for everyone** on the **Defaults** page
-(`/w/<workspace>/decisions`), lists the
-decisions people recorded for the workspace's repositories, newest first,
-with the repository and the issue each one answers. It only lists: press a
-decision to open it on its repository. See [Decisions](../decisions.md).
-
-## Disconnect code, or delete the workspace
-
-- **Disconnect** under **Connected accounts** on the **Workspace** page takes a
-  code account's repositories out of the workspace's groups. The page
-  first lists what gets looser. It takes an owner of a connected account on
-  its code host, or whoever made the workspace: a role given in Mergepace
-  isn't enough, as for any change that makes rules looser.
-- **Delete this workspace** is the last row of the **Workspace** page.
-  Only an Owner can do it: type the workspace's name and press **Delete it**. Its groups, settings and connections go with it, and its
-  code accounts are disconnected. Nothing changes on the code host.
-
-If the Mergepace GitHub App is removed from a code account, only that account
-is disconnected. The workspace keeps its other code, groups and connections.
-
-## On a shared server with a monthly cap
-
-Some shared servers cap how many agent pull requests each workspace
-merges a month. From 80% of the cap, All repositories shows a line such as
-"240 of 300 merged agent pull requests this month · resets 1 Feb" and an
-item under Needs you. At the cap, the workspace keeps its full pace for
-7 more days, then new work starts at the Low pace (2 agents at once) until
-the month ends or the plan changes. Merges, reviews and fixes never stop.
-A plan with a bigger cap starts a fresh 7 days, so a workspace that
-upgrades after using its 7 days gets them again at the new cap; a smaller
-cap (a downgrade, or cancelling back to Free) keeps what was left. If
-Mergepace can't read the workspace's plan or its count, All
-repositories says so and new work waits until it can.
-
-On a server that sells plans, **Settings › Plan** lists each of your
-workspaces with its plan and how much of its cap it used this month,
-with a button for the first plan on sale and the rest under **Other plans**
-(or **Upgrade** when the server sells one), or **Manage plan** once it pays (changing, cancelling and invoices are
-there). From 80% of the cap, **Upgrade** also shows next to
-that line. Only the workspace's admins can use them.
-Merges into public repositories don't count.
-
-A workspace has one plan, whichever of its code accounts pays for it:
-merges from all its accounts count together toward its cap, and its 7
-days start when the first of them reaches it. When its accounts have
-different plans, the workspace uses the highest (a paid plan before a
-free one, then the biggest cap), so nobody loses what they pay for. An
-account whose workspace's plan is paid through another account shows
-"Paid through …" and no button: the admins of the paying account change
-it. If two accounts pay, the workspace keeps using the plan it had, and
-both rows say "You pay twice" with the one to cancel under **Manage
-plan**. When the plan in use ends while another account still pays, the
-other one takes over, so the workspace doesn't drop to Free.

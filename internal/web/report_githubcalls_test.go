@@ -24,7 +24,7 @@ func TestReportCallsPeopleApart(t *testing.T) {
 	if !slices.Contains(lines, people) {
 		t.Fatalf("no line for the people's calls:\n%s", strings.Join(lines, "\n"))
 	}
-	if lines[0] != "This hour: 10 calls to GitHub, against a limit of 5,000 an hour; 4,990 left until 13:00 UTC." {
+	if lines[0] != "This hour, for all your repositories on this GitHub account: 10 calls, against a limit of 5,000 an hour; 4,990 left until 13:00 UTC." {
 		t.Fatalf("the people's calls count in the installation's: %q", lines[0])
 	}
 	// The installation made none yet: the line still shows.

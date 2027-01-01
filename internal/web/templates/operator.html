@@ -20,10 +20,33 @@
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
   {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
   {{else if eq .Page "server"}}
+  {{template "operatoragents" .Agents}}
   {{with .Conns}}<section class="card" aria-labelledby="conns-title"><h3 id="conns-title">Database</h3>{{template "rows" .}}</section>{{end}}
   {{with .Day}}<section class="card" aria-labelledby="day-title"><h3 id="day-title">Last 24 hours, by where cases come from</h3>{{template "mp-daylanes" .}}</section>{{end}}
   {{end}}
 {{end}}
+
+{{/* The agents on This server, each with its switch: it asks first and needs a reason. Data: operator.AgentsView, nil for none. */}}
+{{define "operatoragents"}}{{with .}}
+<section class="card" aria-labelledby="agents-title"><h3 id="agents-title">Agents</h3>
+  <p class="hint">For every workspace on this server. An agent that is off can't be added, and Mergepace starts nothing on it. One that signs in to Mergepace by itself, or that runs in a CI workflow set up before, can still take tasks.</p>
+  {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read which agents are on just now. Reload in a minute.</p>{{end}}
+  {{if not .Press}}<p class="hint">Turning one on or off needs you signed in on this page.</p>{{end}}
+  {{range .Rows}}<div class="agent-row">
+  {{range .Row}}<div class="agent-main" id="{{.ID}}"><span class="agent-name">{{.Title}}</span> {{template "pill" .Pill}}{{with .Line}}<br><span class="hint">{{.}}</span>{{end}}</div>{{end}}
+  {{if $.Press}}<details class="ask-first">
+    <summary class="button secondary" aria-label="Turn {{.Title}} {{if .Off}}on{{else}}off{{end}}"><span class="ask-go">Turn {{if .Off}}on{{else}}off{{end}}</span><span class="ask-back">Keep it {{if .Off}}off{{else}}on{{end}}</span></summary>
+    <form method="post" action="/admin/server/agent/{{.Name}}" hx-post="/admin/server/agent/{{.Name}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+      <input type="hidden" name="to" value="{{if .Off}}on{{else}}off{{end}}">
+      {{if .Off}}<p>Turn {{.Title}} on for everyone? It can be added again, and connections and workers that were kept start by themselves.</p>
+      {{else}}<p>Turn {{.Title}} off for everyone? Within two minutes, Mergepace starts nothing more on it, in any workspace. Work that already started finishes, and connections and workers stay for when you turn it on again.</p>{{end}}
+      {{template "operator-why" .Reasons}}
+      <p><button type="submit" class="{{if .Off}}primary{{else}}danger{{end}}">Turn {{.Title}} {{if .Off}}on{{else}}off{{end}}</button></p>
+    </form>
+  </details>{{end}}
+  </div>{{end}}
+</section>
+{{end}}{{end}}
 
 {{/* Weak spots: what needs the operator, what is being fixed, how each fix did, and, while tasks don't open by themselves, what would have opened one. No workspace or repository is named. Data: operator.WeakView. */}}
 {{define "operatorweak"}}

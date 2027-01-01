@@ -27,6 +27,8 @@ type Panel struct {
 	// Body is what the page's own template drew for it: a task's steps and
 	// story, a form of a service.
 	Body template.HTML
+	// Inside is a part of its own in the form, over its buttons: an app's key.
+	Inside template.HTML
 	// BodyFirst puts Body before the form: what a delete takes, read first.
 	BodyFirst bool
 	// Saved, Looser and Problem are what the last press did, asks first, or
@@ -93,6 +95,8 @@ type PanelOption struct {
 type PanelText struct {
 	Title, Text string
 	Folded      bool
+	// Fold is the fold's own words instead.
+	Fold string
 }
 
 // Form reports whether Save sends a form of this panel's own.

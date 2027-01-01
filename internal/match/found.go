@@ -397,7 +397,7 @@ func toGlobs(p string, withDir bool) []string {
 	switch {
 	case dir:
 		return []string{p + "/**"}
-	case withDir && !strings.ContainsAny(last, "*?["):
+	case withDir && !strings.ContainsAny(last, "*?"):
 		return []string{p, p + "/**"}
 	case withDir && last == "*":
 		return []string{p}

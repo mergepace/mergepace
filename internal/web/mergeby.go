@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Mergepace merges (config.Config.Merging, on by default; each repository can
@@ -432,7 +433,8 @@ func closedTasks(pd github.PullDetail) []string {
 // questionHeld says whether Mergepace's own merge of ans waits because a
 // task it closes waits for an answer to a question, or whether one does
 // can't be read (fail closed): questionWait, as can_merge reads it
-// (questionHold).
+// (questionHold). A task canceled in its task tool holds it too
+// (canceledTask), and so does one another pull request did (doneByOther).
 func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 	task, label, unread := s.questionWait(ctx, ans)
 	switch {
@@ -446,7 +448,21 @@ func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 		s.holdMerge(ans, questionWhy(task, label), time.Time{})
 		return true
 	}
-	return false
+	if issue, by := doneByOther(s, ans); by > 0 {
+		why := stuck.NotNeeded(issue, by) + " " + stuck.NotNeededFix(ans.PR, issue)
+		s.Log.Info("Mergepace merges: another pull request did this one's task", "repo", ans.Repo, "pr", ans.PR, "by", by)
+		s.holdMergeSoon(ans, why)
+		return true
+	}
+	// No event says that a task was opened again in its tool, or that the
+	// tool answers again, so both are checked again by themselves.
+	t, held := canceledTask(s, ans)
+	if held {
+		why, needs := canceledWords(t)
+		s.Log.Info("Mergepace merges: a task it finishes was canceled in its task tool, or can't be read there", "repo", ans.Repo, "pr", ans.PR, "task", t.Ref, "state", t.State)
+		s.holdMergeSoon(ans, why+" "+needs)
+	}
+	return held
 }
 
 // mergeAnswerMax bounds the code host's answer kept in a merge_failed
@@ -494,17 +510,22 @@ func answerLine(msg string) string {
 // Anything it can't read is "no", so nobody is told to wait for a merge
 // that doesn't come (#1622).
 func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
-	if !s.checksOn() || ans.Draft || !ans.testsPass() || ans.Head == "" {
-		return false
-	}
-	if !s.mergingOn(ctx, ans.Repo) {
-		return false
-	}
-	if m, known := s.modeOf(ans.Repo); !known || m != settings.ModeFull {
+	if ans.Draft || !ans.testsPass() || ans.Head == "" || !mergesHere(ctx, s, ans.Repo) {
 		return false
 	}
 	claimed, err := s.agentsWork(ctx, ans)
 	return err == nil && claimed
+}
+
+// mergesHere says whether Mergepace merges the agents' work in repo at
+// all: checks on, merging turned on and the full mode. Anything it can't
+// read says no.
+func mergesHere(ctx context.Context, s *Server, repo string) bool {
+	if !s.checksOn() || !s.mergingOn(ctx, repo) {
+		return false
+	}
+	m, known := s.modeOf(repo)
+	return known && m == settings.ModeFull
 }
 
 // agentsWork says whether ans's pull request is the agents' work, which

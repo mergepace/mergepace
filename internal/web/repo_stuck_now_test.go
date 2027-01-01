@@ -26,7 +26,7 @@ func TestStuckTaskDoneElsewhere(t *testing.T) {
 	st := route.Status{DoneElsewhere: []route.DoneElsewhere{{PR: 2688, Issue: 155, By: 2682, Opened: opened}}}
 	items := app.stuckNow(context.Background(), "acme/app", st, nil)
 	if len(items) != 1 || items[0].Kind != stuck.TaskDoneElsewhere || items[0].Ref != "PR #2688" ||
-		items[0].Fix != "#2688's task #155 was done by #2682. Close it, or push again if it adds something." {
+		items[0].Fix != stuck.NotNeededFix(2688, 155) {
 		t.Fatalf("items %+v, want task_done_elsewhere for PR #2688", items)
 	}
 	if items := app.stuckNow(context.Background(), "acme/app", route.Status{}, nil); len(items) != 0 {

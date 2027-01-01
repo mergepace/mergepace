@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/pace"
@@ -302,6 +303,11 @@ type RepoFacts struct {
 	// Changes call one gets a reviewer of that kind too. None: no kind
 	// reviewer is started.
 	Kinds []reviewkinds.Kind
+	// Previews are, by pull request, the saved preview of the head it
+	// waits with (deploy.Preview, #1523), filled only while Try the app is
+	// in force: its reviewer waits while one of that exact commit is still
+	// being made (deploy.Preview.Waits). None: it starts at once.
+	Previews map[int]deploy.Preview
 	// UnreadTask lists pull requests that would wait for a reviewer but
 	// whose task couldn't be read this run, so they are left out of
 	// WaitingReview (no reviewer starts for them); each gets a hold line
@@ -826,9 +832,10 @@ type ChangeRequest struct {
 	// access (always, for a verdict written as a comment). Only then does
 	// it also hold the head from reviewers (PRHead.ChangesAsked, #845).
 	Writer bool
-	// ByReview is true when the request is a person's review on the code
-	// host, which only that person's newer review lifts, so no reviewer is
-	// started to post the Approve line for it (#2739); also when what asks
+	// ByReview is true when only the request's own author lifts it: a
+	// person's review on the code host, or a comment asking for changes
+	// from an account other than the agents'. No reviewer is then started
+	// to post the Approve line for it (#2739). Also when what asks
 	// couldn't be read. False: a verdict comment (`Review on <head>:
 	// Request changes`), which a newer `Review on <head>: Approve` line
 	// lifts.
@@ -1550,11 +1557,11 @@ func (d *decider) run() Decision {
 		return d.out
 	}
 	if f.StartsToday >= f.Budget {
-		d.holdCode(HoldBudget, d.budget(Hold{Why: fmt.Sprintf("Today's %d starts are used up.", f.Budget)}, f.StartsToday, nil))
+		d.holdCode(HoldBudget, d.budget(Hold{Why: fmt.Sprintf("All %d agent starts of the last 24 hours are used.", f.Budget)}, f.StartsToday, nil))
 		return d.out
 	}
 	if f.StartsToday*100 >= f.Budget*BudgetNearShare {
-		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%d of today's %d starts are used.", f.StartsToday, f.Budget),
+		d.out.Held = append(d.out.Held, Hold{Why: fmt.Sprintf("%d of the %d agent starts of the last 24 hours are used.", f.StartsToday, f.Budget),
 			Reason: HeldBudgetNear, Used: f.StartsToday, Limit: f.Budget})
 	}
 

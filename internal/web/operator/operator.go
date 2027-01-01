@@ -112,6 +112,9 @@ type Deps struct {
 	// (tasks.go), the same every time; nil, or an answer of nil, without
 	// ProblemsRepoEnv or a way to open issues there: no button.
 	Tasks func() *Tasks
+	// Agents is the agents that have a switch and their switches (agents.go);
+	// nil: This server shows none.
+	Agents func() AgentSwitches
 	// Weak is what the server's file says about weak spots (weakspots.go).
 	Weak func() Weak
 }
@@ -166,6 +169,8 @@ type View struct {
 	// Conns is the row about the database's connections; nil when the
 	// store can't say.
 	Conns []ui.Row
+	// Agents is the agents' switches on This server; nil when not drawn.
+	Agents *AgentsView
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
 	Case *CaseView
@@ -225,6 +230,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /admin/case/{id}/task", d.Wrap(h.makeTask))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/server", d.Wrap(h.server))
+	mux.Handle("POST /admin/server/agent/{name}", d.Wrap(h.turnAgent))
 	mux.Handle("GET "+weakPath, d.Wrap(h.weak))
 	mux.Handle("POST "+weakPath+"/task", d.Wrap(h.makeWeakTask))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))

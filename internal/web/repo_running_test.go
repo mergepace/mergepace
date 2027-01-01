@@ -576,7 +576,7 @@ func TestNextForIdle(t *testing.T) {
 		"ready, no dispatcher":      {ready: 2, want: "the next agent that asks for work gets a ready task."},
 		"ready, launcher":           {ready: 2, dispatcher: true, launcher: true, want: "Mergepace starts an agent on a ready task at its next run, in a few minutes."},
 		"ready, no launcher":        {ready: 2, dispatcher: true, want: "the next agent that asks for work gets a ready task."},
-		"main red":                  {ready: 2, mainRed: true, want: "the next agent fixes main first; new tasks wait until main's tests pass."},
+		"main red":                  {ready: 2, mainRed: true, want: "the next agent fixes main first; merges wait for the fix."},
 		"tests running, reviewer":   {ready: 2, dispatcher: true, pending: true, want: "a reviewer starts when tests pass on", link: "/r/acme/app/pr/2"},
 		"tests running, no starter": {ready: 2, pending: true, want: "Mergepace checks the merge rules again when tests finish on", link: "/r/acme/app/pr/2"},
 		"builder missing":           {ready: 2, gap: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected.", link: "/r/acme/app/agents?open=addagent"},

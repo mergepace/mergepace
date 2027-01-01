@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/message"
@@ -204,7 +205,7 @@ func (s *Server) openHandoffPull(ctx context.Context, host changeHost, repo stri
 	if base == h.Branch {
 		return "the branch is the default branch"
 	}
-	title, body := s.handoffPullText(repo, h.Task, title)
+	title, body := s.handoffPullText(repo, h.Task, title, "")
 	pr, err := host.CreatePull(ctx, owner, name, h.Branch, base, title, body)
 	if err != nil {
 		// Opened meanwhile (by the builder, a person or another copy).
@@ -230,6 +231,17 @@ var handoffIssue = regexp.MustCompile(`^#[1-9][0-9]{0,9}$`)
 // handoffOpenedLine is the body's line saying why Mergepace opened it.
 const handoffOpenedLine = "An agent finished this task but isn't allowed to open pull requests, so Mergepace opened it."
 
+// handoffOpenedLineFor is handoffOpenedLine naming the program the agent
+// runs ("Codex finished this task. Mergepace opened the pull request,
+// because the agent can't."), or handoffOpenedLine when program isn't a
+// plain name (agentname.Program).
+func handoffOpenedLineFor(program string) string {
+	if p := agentname.Program(program); p != "" {
+		return p + " finished this task. Mergepace opened the pull request, because the agent can't."
+	}
+	return handoffOpenedLine
+}
+
 // maxHandoffTitle is the longest title taken from the task.
 const maxHandoffTitle = 200
 
@@ -237,7 +249,7 @@ const maxHandoffTitle = 200
 // title (title, or as the cached list has it; one line of plain text, else
 // one made from the ref), and "Fixes #N" (or the task's ref) with
 // handoffOpenedLine. Nothing the builder sent is in them.
-func (s *Server) handoffPullText(repo, task, title string) (string, string) {
+func (s *Server) handoffPullText(repo, task, title, program string) (string, string) {
 	ref := task
 	if title == "" && s.Router != nil {
 		if t, ok := s.Router.HandedOutTask(repo, task); ok {
@@ -256,7 +268,7 @@ func (s *Server) handoffPullText(repo, task, title string) (string, string) {
 		link = "Fixes " + ref
 	}
 	m := message.Message{
-		Why:    handoffOpenedLine,
+		Why:    handoffOpenedLineFor(program),
 		Next:   "it needs the same checks and review as any other pull request.",
 		Detail: []string{"Opened from the branch the agent pushed. Setting: `handoff.open_pull_request`."},
 	}

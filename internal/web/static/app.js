@@ -969,6 +969,25 @@ mpInit(function (root) { mpEach(root, "label[data-pause-date]", function (label)
   show();
 }); });
 
+// The button of the panel Pause says what will happen: "Pause until Sat 9:00"
+// (#1787). Its words follow the choice picked: the day and time it means, or
+// its own words without "Until".
+mpInit(function (root) { mpEach(root, "button[data-pause-button]", function (button) {
+  var form = button.closest("form");
+  if (!form) return;
+  var say = function () {
+    var on = form.querySelector("input[name=until]:checked, select[name=until]");
+    if (!on) return;
+    var label = on.closest("label"), line = label && label.querySelector(".choice-line"), title = label && label.querySelector(".choice-title");
+    var text = line ? line.textContent : (title ? title.textContent : "").replace(/^Until /, "");
+    var date = form.elements.date;
+    if (on.value === "date" && date && date.value) text = date.value.replace("T", " ");
+    button.textContent = "Pause until " + text;
+  };
+  form.addEventListener("change", say);
+  say();
+}); });
+
 // Customize your rules: drag a rule onto another to move it there. It posts
 // the move as Move up / Move down do (they work without script), so the
 // page redraws with "Moved:" under "Before you save".
@@ -1319,6 +1338,7 @@ document.addEventListener("change", function (e) {
   var left = false;  // close went back over them itself
   var at = {};       // where each panel seen on this page is read from
   var asked = null;  // the link whose task's panel is on its way
+  var beside = '.has-act > a[hx-target="#panel"]'; // a row's own button for a panel (Setup, on a workspace's Home)
   function panel() { return document.getElementById("panel"); }
   function openID() { var p = panel(); return p && !p.hidden ? p.getAttribute("data-panel") : ""; }
   function address(id) {
@@ -1347,6 +1367,11 @@ document.addEventListener("change", function (e) {
     var h = p.querySelector("h2");
     if (h) h.focus({ preventScroll: true });
   }
+  // An answer drawn inside the panel, over the button that was pressed.
+  document.addEventListener("htmx:afterSettle", function (e) {
+    var t = e.detail && e.detail.target;
+    if (t && t.hasAttribute && t.hasAttribute("data-asks")) mpAsk(t);
+  });
   // back is where the keyboard goes when it closes: what opened it, or the
   // link to the same task when a refresh drew it again meanwhile.
   function back() {
@@ -1360,6 +1385,7 @@ document.addEventListener("change", function (e) {
     var p = panel();
     if (!p || p.hidden) return;
     if (window.htmx) window.htmx.trigger(p, "htmx:abort");
+    if (window.htmx && p.hasAttribute("data-panel-loading") && opener) window.htmx.trigger(opener, "htmx:abort"); // its answer would open it again
     var empty = document.createElement("div");
     empty.id = "panel";
     empty.hidden = true;
@@ -1404,8 +1430,28 @@ document.addEventListener("change", function (e) {
   }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
-    if (el && el.matches && el.matches(".mp-feature, .panel-link") && !openID()) opener = el;
+    if (!el || !el.matches || !el.matches(".mp-feature, .panel-link, " + beside)) return;
+    var p = panel();
+    if (p && p.hasAttribute("data-panel-loading")) { e.preventDefault(); return; } // a press while it loads doesn't ask twice
+    if (openID()) return;
+    opener = el;
+    loading(el);
   });
+  // loading opens the panel at once with its row's title (or its button's words) and "Reading…", until
+  // its own answer takes its place (a slow one never leaves the press blank).
+  function loading(row) {
+    var title = row.matches(beside) ? row : row.querySelector("strong"), p = panel();
+    if (!title || !p || !row.matches(".mp-feature, " + beside)) return;
+    var box = p; // filled in place: htmx swaps its answer over this very element
+    box.hidden = false;
+    box.className = "mp-panel";
+    box.setAttribute("data-panel-loading", "");
+    box.setAttribute("data-panel", row.id || "loading");
+    box.innerHTML = '<section class="mp-panel-box" role="dialog" aria-modal="true" aria-labelledby="loading-panel-title" aria-busy="true"><header class="mp-panel-head"><h2 id="loading-panel-title" tabindex="-1"></h2><a class="button" href="#" data-panel-close>Close</a></header><p class="hint" role="status">Reading…</p></section>';
+    box.querySelector("h2").textContent = title.textContent;
+    behind(true);
+    box.querySelector("h2").focus({ preventScroll: true });
+  }
   document.addEventListener("htmx:afterSwap", function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== "panel") return;
@@ -1422,6 +1468,11 @@ document.addEventListener("change", function (e) {
   // Heard before htmx's own, which would load the page again.
   window.addEventListener("popstate", function (e) {
     if (left) { left = false; e.stopImmediatePropagation(); return; }
+    // Back while a panel is still loading: it had no address step yet, so the
+    // browser has left the page for the one before. Take the request back and
+    // shut the panel; htmx's own handler goes on to show that page.
+    var wait = panel();
+    if (wait && wait.hasAttribute("data-panel-loading")) { steps = 0; shut(); return; }
     var id = new URL(window.location.href).searchParams.get("open") || "", open = openID();
     if (id === open) { if (open) e.stopImmediatePropagation(); return; }
     if (!open && !at[id]) return; // no panel's step: htmx's own
@@ -1456,7 +1507,7 @@ document.addEventListener("change", function (e) {
   // wrong, or works.
   function failed(e) {
     var el = e.detail && e.detail.elt, t = e.detail && e.detail.target;
-    if (el && el.matches && el.matches("a.mp-feature, a.panel-link, #panel a[hx-get]")) window.location.assign(el.href);
+    if (el && el.matches && el.matches("a.mp-feature, a.panel-link, #panel a[hx-get], " + beside)) window.location.assign(el.href);
     else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
@@ -1483,4 +1534,26 @@ document.addEventListener("change", function (e) {
   document.addEventListener("htmx:afterSettle", function (e) {
     if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = asked = null; if (openID()) drawn(); else behind(false); }
   });
+})();
+
+// A rule that is only told keeps no files: the add-rule panel hides "Only for
+// these files" (applies_to) while "No, only tell them" (check=no) is picked,
+// and shows it again for "Yes". A hidden field is disabled, so it sends nothing.
+(function () {
+  function sync(root) {
+    (root.querySelectorAll ? root : document).querySelectorAll(".mp-panel-form").forEach(function (f) {
+      var pick = f.querySelector("input[type=radio][name=check]:checked");
+      var box = f.querySelector("input[name=applies_to]:not([type=hidden])");
+      var field = box && box.closest(".mp-panel-field");
+      if (!pick || !field) return;
+      var told = pick.value === "no";
+      field.hidden = told;
+      box.disabled = told;
+    });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("input[type=radio][name=check]")) sync(document);
+  });
+  document.addEventListener("htmx:afterSettle", function () { sync(document); });
+  document.addEventListener("DOMContentLoaded", function () { sync(document); });
 })();

@@ -12,7 +12,7 @@ Each line reads "who · what: before → after · when". For example: `alice · 
 - **Mergepace** as the person means Mergepace made the change itself, for example when it pauses merging.
 - Limits you change on **Agents** (how many agents, how much they may use) show here too.
 - Every setting has one name: the one on its own panel, here, in the "Saved" line and on a workspace's page.
-- A house rule or a document says which one was added, removed or changed. A decision that was recorded or struck is listed too. These have no **Undo** here: change them on **Knowledge**.
+- A house rule or a document has a line of its own for each one that moved: added, removed, changed, or "renamed “Old” to “New”" when only its title changed (a title and text changed together say "changed"). Each of these has its own **Undo**, which puts back that one rule and leaves every other change as it is, later ones included. If that rule changed again since, it has no **Undo**, and a press that still comes says so and saves nothing. Undo that takes a rule out, or makes anything looser, asks first, with the same words as elsewhere, and only admins see it. A decision that was recorded or struck is listed too, with no **Undo** here: change it on **Knowledge**.
 - Turning **Mergepace's own list** on or off shows too, and so does each pause and its end, of everything or of one agent. Hours show the old and the new ones.
 - A change to how careful it is or to a long text, such as what builders are told, says **changed** instead of the whole value.
 - **No changes yet.** means nothing was saved at this repository. Changes saved before Mergepace kept this history aren't listed.
@@ -39,7 +39,7 @@ Change the rules**).
 When you're signed in, **Today** lists, under **Needs you**, the changes saved at your repository since you last opened Today: who made each one, the value before and after, and when, newest first. The heading says when you were last here, in your time zone.
 
 - The section opens with a line like "3 pull requests merged · 1 stuck · **See them**" (the **See them** link opens the report). It's shown only when something merged since your last visit or something is stuck now.
-- It lists at most 10. If there are more, **And N more on Settings › What changed here** takes you to the full list.
+- It lists at most 10. If there are more, **And N more on the repository's Setup page › What changed here** takes you to the full list.
 - Your own changes are listed too, so you can see everything that changed.
 - Nothing changed since your last visit, or it's your first visit? The section isn't shown.
 - Reloading Today, or coming back within half an hour, keeps the same list. After that, your next visit starts from this one.
@@ -66,4 +66,4 @@ Every task and its pull request have one **task page**. Open it from the task's 
 
 ## Older changes
 
-**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Settings › What changed here. If Mergepace can't read the older ones, the list says so; try again in a minute.
+**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Setup › What changed here. If Mergepace can't read the older ones, the list says so; try again in a minute.

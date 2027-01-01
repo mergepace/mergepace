@@ -4,6 +4,8 @@ import (
 	"context"
 	"html"
 	"net/url"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,13 +136,19 @@ func TestPickNamedAgent(t *testing.T) {
 	d := &pageData{Repo: "acme/app", ConnectorURL: "https://x/mcp", TokensOn: true}
 	a := &addAgentsData{Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{
 		{ID: "launcher-hook", Kind: "hook", Title: "Webhook"}, {ID: "launcher-issue_label", Kind: launcher.KindIssueLabel, Title: "Label"}}}
-	names := app.namedAgents(d, a)
+	names := app.namedAgents(d, a, nil)
 	var titles []string
 	for _, n := range names {
 		titles = append(titles, n.Title)
 	}
-	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Jules, Another agent" {
+	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
 		t.Errorf("the names are %s", got)
+	}
+	all, inCI := agentChoices(nil)
+	if in := func(l []agentChoice) bool {
+		return slices.ContainsFunc(l, func(c agentChoice) bool { return c.Value == "antigravity" })
+	}; !in(all) || in(inCI) || inCI[0].Value != "claude" {
+		t.Errorf("an agent with no key to sign in with is offered in CI: %v", inCI)
 	}
 	for _, c := range []struct{ query, form, made, agent, how string }{
 		{query: ""}, {query: "how=nope"}, {query: "role=builder&tier=strong"},
@@ -160,7 +168,10 @@ func TestPickNamedAgent(t *testing.T) {
 		{query: "where=ci&ci_agent=opencode", agent: "opencode", how: howCI},
 		{query: "where=ci&ci_agent=any", agent: agentOther, how: howCI},
 		{query: "how=launcher-hook", agent: agentOther, how: "launcher-hook"},
-		{query: "how=launcher-issue_label", agent: "jules", how: "launcher-issue_label"},
+		{query: "agent=antigravity", agent: "antigravity", how: howSignIn},
+		{query: "agent=antigravity&how=computer", agent: "antigravity", how: howComputer},
+		{query: "agent=antigravity&how=ci", agent: "antigravity", how: howSignIn}, // it can't sign in there
+		{query: "how=launcher-issue_label", agent: agentOther, how: "launcher-issue_label"},
 		// A refused Save shows its own form.
 		{query: "agent=codex", form: "launcher-hook", agent: agentOther, how: "launcher-hook"},
 	} {
@@ -188,7 +199,12 @@ func TestAddAgentByName(t *testing.T) {
 	has(t, page, `aria-label="Which agent?"`, `name="agent" value="claude"`, `name="tier" value="strong"`)
 	lacks(t, page, where, `id="agent-steps"`, `name="agent" value="claude" checked`)
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude")
-	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `tabindex="-1" data-focus>`, "Waiting for Claude Code to connect…")
+	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `<h3 id="add-ways" tabindex="-1" data-focus>`, "Waiting for Claude Code to connect…")
+	lacks(t, page, `data-autosubmit`, `id="agent-steps" role="group" aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
+	// Picking where it runs next puts the focus on its steps.
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude&how=routine")
+	has(t, page, `aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
+	lacks(t, page, `id="add-ways" tabindex`)
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=opencode")
 	has(t, page, where, `<input type="hidden" name="agent" value="opencode">`)
 	lacks(t, page, `<h3 id="routine">`, `<select id="add-agent"`)
@@ -207,6 +223,8 @@ func TestAddAgentSignInSteps(t *testing.T) {
 	for agent, want := range map[string]string{
 		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp\ncodex mcp login mergepace",
 		"cursor": `"mergepace": { "url": "https://mp.example.com/mcp" }`,
+
+		"antigravity": "https://mp.example.com/mcp",
 	} {
 		got := app.shortStepsOf(d, namedAgent{Value: agent}, howSignIn)
 		if got == nil || len(got.Steps) != 2 || !strings.Contains(got.Steps[0].Copy.Value, want) || got.Steps[1].Copy.Value != "Get your next task from Mergepace in acme/app." {
@@ -276,4 +294,19 @@ func TestSheetConnectorSeen(t *testing.T) {
 	if got := app.sheetStepsOf(context.Background(), d, k, f); got[0].Seen != "octo" {
 		t.Errorf("connector seen, yet step 1 says %q, want octo", got[0].Seen)
 	}
+}
+
+// TestAddAgentPickInViewBrowser picks an agent in Add an agent, in a real
+// browser (e2e/panelsaid.mjs): the next thing to do is in view and has the
+// focus, at 360, 390 and 1280 px, with the keyboard. It runs only with
+// MERGEPACE_E2E=1 (e2e/README.md).
+func TestAddAgentPickInViewBrowser(t *testing.T) {
+	if os.Getenv("MERGEPACE_E2E") != "1" {
+		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
+	}
+	t.Parallel()
+	srv, app, _, c, _, _ := routineSite(t)
+	settleBackground(t, app)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	runE2E(t, "panelsaid.mjs", "E2E_BASE="+srv.URL, "E2E_COOKIE="+cookieLine(srv.URL, c), "E2E_ADD_AGENT=1")
 }

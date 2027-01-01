@@ -248,6 +248,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 	// (dispatch's AddersGone, #5313): from the access answers Mergepace
 	// keeps, so a page load reads nothing new while nothing changes.
 	gone := s.AddersGone(ctx, repo, all)
+	off := agentsStopped(ctx, s, all, nil)
 	seen := map[string][]seenLauncher{}
 	for _, l := range all {
 		if l.Kind == launcher.KindWorker {
@@ -255,7 +256,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		}
 		// Role names every role it starts, as its Change form does (#843).
 		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: connRoles(l), Tier: launcher.TierOf(l), IsLauncher: true}
-		as.Title = launcherTitle(s.kindTitle(string(l.Kind)), l.URL)
+		as.Title = connTitle(s.kindTitle(string(l.Kind)), l)
 		as.SkillsTold = s.skillsTold(string(l.Kind))
 		as.Same = sameLauncher(seen, l, as.Title)
 		if l.RunsAs != "" {
@@ -277,7 +278,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 			if launcher.HasOwnFix(l.Broken) {
 				fix = launcherRetestText
 			}
-			as.Detail = joinDetail(as.Detail+". "+strings.TrimSuffix(launcher.CleanReason(l.Broken), "."), fix)
+			as.Detail = joinDetail(as.Detail+". "+strings.TrimSuffix(launcher.CleanReason(brokenWhy(s, l)), "."), fix)
 		case ok && now.Sub(f.At) < startedAgainShown:
 			as.Status, as.LastSeen = statusStartedAgain, f.At
 			as.Detail = "Started again at " + pastClock(f.At, now) + ": its test run called Mergepace"
@@ -358,6 +359,8 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 			// only to the level's admins (setUpAgainAsks).
 			as.Status, as.Detail = statusStopped, stoppedText(why)
 			as.SetUpAgain = s.setUpAgainHref(repo, l)
+		} else if why := off[l.ID]; why != "" {
+			as.Status, as.Detail = statusStopped, stoppedText(why) // nothing to do here: it starts again by itself
 		}
 		if line, fix := s.approvalKeyLine(l); line != "" && as.Inherited == nil {
 			as.Also = append(as.Also, line)
@@ -409,6 +412,17 @@ func launcherTitle(kindTitle, addr string) string {
 	return kindTitle
 }
 
+// connTitle is launcher l's row name, its kind's title kindTitle: a start
+// event connection names the workflow file it runs ("Start event (CI
+// workflow): mergepace-launcher-2.yml"), so two CI agents of the same kind
+// can be told apart (#1623); any other, launcherTitle's.
+func connTitle(kindTitle string, l launcher.Launcher) string {
+	if l.Kind == launcher.KindStartEvent && kindTitle != "" && l.URL != "" {
+		return kindTitle + ": " + l.URL
+	}
+	return launcherTitle(kindTitle, l.URL)
+}
+
 // seenLauncher is a launcher noted by sameLauncher: its title and the
 // account its runs sign in as.
 type seenLauncher struct {
@@ -440,6 +454,11 @@ func sameLauncher(seen map[string][]seenLauncher, l launcher.Launcher, title str
 	}
 	slices.Sort(roles)
 	key := string(l.Kind) + "|" + strings.Join(roles, ",") + "|" + launcher.TierOf(l)
+	if l.Kind == launcher.KindStartEvent {
+		// Each workflow file is its own agent (#1623): only one running the
+		// same file is the same.
+		key += "|" + l.URL
+	}
 	var first *seenLauncher
 	for i, e := range seen[key] {
 		if sameAccount(e.l, l) {
@@ -511,6 +530,15 @@ func (s *Server) approvalKeyLine(l launcher.Launcher) (line string, fix bool) {
 	return "", false
 }
 
+// brokenWhy is why launcher l stopped, with the fix in its kind's own words
+// where it has some (launcher.ReasonFor).
+func brokenWhy(s *Server, l launcher.Launcher) string {
+	if kind, ok := s.Launch.kindFor(l.Kind); ok {
+		return launcher.ReasonFor(kind, l.Broken)
+	}
+	return l.Broken
+}
+
 // startOutcomer is the store's read of what a launcher answered a start
 // (store.DB has it): the cause a failed test shows.
 type startOutcomer interface {
@@ -537,6 +565,8 @@ func launcherTestRow(id string, starts []launcher.Start, now time.Time, detailOf
 	switch {
 	case last == nil:
 		return statusNotTested, "Press Test to check that it reaches your agent.", time.Time{}
+	case launcher.CheckingCode(*last, now):
+		return statusTesting, "It called back at " + pastClock(last.CalledIn, now) + " and is opening the code. This page updates when it has.", last.At
 	case !last.CalledIn.IsZero():
 		return statusConnected, "It called back at " + pastClock(last.CalledIn, now) + ".", last.CalledIn
 	case last.Result == launcher.ResultFailed || last.Result == launcher.ResultLimited:

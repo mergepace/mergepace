@@ -66,14 +66,14 @@ var text = map[string]string{
 	"merge_queue.refused.name":   "\"{name}\" isn't a merge queue Mergepace knows. Pick {names}, or off.",
 	"merge_queue.refused.unread": "Mergepace couldn't check yet whether your CI and its check run on the merge queue's {event} events. Try again in a few minutes.",
 
-	"merge_train.title":            "Ready pull requests are tested together in a train",
-	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so a train can test several pull requests in one run.",
-	"merge_train_ci.title":         "The merge train is off until your CI runs on its branches",
+	"merge_train.title":            "Ready pull requests are tested together",
+	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so several pull requests can be tested together in one run.",
+	"merge_train_ci.title":         "Testing pull requests together is off until your CI runs on its branches",
 	"merge_train_ci.detail":        "Until then each pull request merges on its own. To test several together, add {glob} to the push branches of your CI workflow{example}.",
-	"merge_train_paused.title":     "The merge train is paused: a required check never ran on its last one",
-	"merge_train_paused.detail":    "A check {branch} requires never ran on the last train, so pull requests merge one by one for now.",
-	"merge_train_up_to_date.title": "The merge train is off while {host} wants branches up to date",
-	"merge_train_up_to_date.detail": "{host} makes every pull request be up to date with {branch} before it merges, so each merge after the first would need a new run and a train couldn't save any. " +
+	"merge_train_paused.title":     "Testing together is paused: a required check never ran on the last group",
+	"merge_train_paused.detail":    "A check {branch} requires never ran on the last group, so pull requests merge one by one for now.",
+	"merge_train_up_to_date.title": "Testing together is off while {host} wants branches up to date",
+	"merge_train_up_to_date.detail": "{host} makes every pull request be up to date with {branch} before it merges, so each merge after the first would need a new run and testing together couldn't save any. " +
 		"Turn off \"Require branches to be up to date before merging\" for {branch} on {host}, then check again. Until then each pull request merges on its own.",
 
 	"rerun_not_allowed.title": "Re-running main's failed jobs isn't allowed",
@@ -101,12 +101,16 @@ var text = map[string]string{
 	"task_label_not_known.detail": "Agents take open issues labelled {label}, and none have it yet. Mergepace couldn't check whether the label exists: " +
 		"add it to the issues agents may work on, creating it on {host} first if it isn't there.",
 
-	"events.title":                 "{host} reaches Mergepace",
-	"events.detail":                "Last update from {host} {ago}. None failed today.",
-	"github_cant_reach.title":      "{host} can't reach Mergepace",
-	"github_cant_reach.detail":     "{n} updates from {host} failed today. " + cantReachNext,
-	"github_cant_reach.detail.one": "1 update from {host} failed today. " + cantReachNext,
-	"github_cant_reach.detail.0":   "No update from {host} has arrived yet. " + cantReachNext,
+	"events.title":                  "{host} reaches Mergepace",
+	"events.detail":                 "Last update from {host} {ago}. None failed today.",
+	"events.detail.quiet":           "It reaches Mergepace. Nothing has happened in this repository since it was added.",
+	"events.detail.first":           "No update from {host} has arrived yet. The first one comes by itself, so there is nothing to do here.",
+	"github_cant_reach.title":       "{host} can't reach Mergepace",
+	"github_cant_reach.detail":      "{n} updates from {host} failed today. {next}",
+	"github_cant_reach.detail.one":  "1 update from {host} failed today. {next}",
+	"github_cant_reach.detail.0":    "No update from {host} has arrived yet. {next}",
+	"github_cant_reach.next":        cantReachNext + "Whoever runs this server should check that it's online.",
+	"github_cant_reach.next.hosted": cantReachNext + "There is nothing for you to do.",
 
 	"agent.title":         "An agent is connected",
 	"agent.detail":        "{agent} asked for work {ago}.",
@@ -240,8 +244,7 @@ const (
 		"Add a step to your test system that runs your tests on every pull request, then push a commit " +
 		"to an open pull request. This turns green by itself once results arrive."
 	templateTaskWhy = "Issues from people without write access don't become tasks this way."
-	cantReachNext   = "Mergepace still re-checks pull requests every 15 minutes, so things are slower but nothing is lost. " +
-		"Whoever runs this server should check that it's online."
+	cantReachNext   = "Mergepace still re-checks pull requests every 15 minutes, so things are slower but nothing is lost. "
 )
 
 // What counted as another reviewer on the done reviewers row (#2122), so

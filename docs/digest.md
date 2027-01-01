@@ -14,13 +14,12 @@ Each digest also has these lines (the last two only when Mergepace knows):
 - **Questions waiting:** how many open issues and pull requests carry the
   question label (`needs-answer`, or the label the repository picked) and wait
   for a person to answer.
-- **Improvements:** "N ideas, N accepted, N not taken", with the best two.
+- **Improvements:** "N ideas, N accepted, N not taken", with the last two accepted.
   Ideas are `idea` issues opened in the digest's time. Accepted and not taken
   are the planner's comments starting "Accepted:" and "Not taken:" written in
   that time (closed ideas count too); a comment counts only from an account
   with write access (Mergepace asks the code host, so a member whose
-  membership is private counts too), and one per idea. The best two are the newest accepted
-  ideas, by when the "Accepted:" comment was written. In the text they are
+  membership is private counts too), and one per idea. The last two are picked by when the "Accepted:" comment was written. In the text they are
   only numbers; the titles are on the page, each linking to its issue, and in
   the JSON. The line is left out when the code host can't list issues, and
   Mergepace says it couldn't read the improvements when a read fails or
@@ -56,12 +55,14 @@ top 3 are the first three of the [Report](guide/how-to/read-the-report.md)'s
 **What to change**; the numbers are worked out from the same stored numbers as the
 Report's **This week in one line**.
 
-- The numbers are the six headline numbers, the same as **This week** on
-  Today: merged a day, ready to merged (the usual time and the slowest 10%),
-  merged first time, runs wasted, main green, and the biggest wait. Each has
+- The numbers are the six headline numbers, the same as **Last 7 days** on
+  Today: merged a day, from start to merged (the usual
+  time, and what 1 in 10 took over), merged without a fix, runs that did
+  nothing, main was working, and the biggest wait of finished changes. Each has
   last week's value and, only when it changed by 20% or more, an arrow with
   "better" or "worse". Under 5 pull requests from agents ended in a week, the
-  numbers other than merged a day read "Too few yet (N)". A number that can't
+  numbers other than merged a day read "Shows after 5 finished pull requests from
+  agents (N so far)". A number that can't
   be worked out yet (nothing merged) shows "–".
 - The suggestions are in the order of the Org page's "What to change", each
   with its numbers and at most one link. It says "Nothing to change this
@@ -140,7 +141,7 @@ exact body, keyed with the signing secret.
 ```json
 {
   "kind": "digest",
-  "text": "acme/app: 2 merged, 1 needs you, main is green.\nSince Mon 16 Nov, 20:30 UTC.\n- Merged: #12, #14\n…",
+  "text": "acme/app: 2 merged, 1 needs you, tests pass on main.\nSince Mon 16 Nov, 20:30 UTC.\n- Merged: #12, #14\n…",
   "sent_at": "2026-11-17T20:31:07Z",
   "digest": {
     "repo": "acme/app",
@@ -163,7 +164,7 @@ exact body, keyed with the signing secret.
 ```
 
 - `text` is a few lines most chat tools show as is. Its first line is the
-  answer ("2 merged, 1 needs you, main is green."). Then come what needs you,
+  answer ("2 merged, 1 needs you, tests pass on main."). Then come what needs you,
   what is stuck, what merged and the numbers; a line with nothing to say
   ("Stuck now: 0") is left out, and the server's version is last. A part
   Mergepace couldn't read is never said as "nothing". It holds counts, pull

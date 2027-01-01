@@ -25,6 +25,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -38,6 +39,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
@@ -59,6 +61,7 @@ const (
 	// a tracker's row: source=<name>, and its fields to connect
 	trackerConnectAction = "sources_connect"
 	trackerRemoveAction  = "sources_disconnect"
+	trackerLookAction    = "sources_look" // what a tracker's form finds so far; saves nothing
 	// who writes the planner's tasks: planner_tasks=<value>, v, and
 	// confirm after asking "Looser:"
 	plannerTasksAction = "planner_tasks"
@@ -66,7 +69,7 @@ const (
 
 // isSourcesAction says whether action is one of the rows'.
 func isSourcesAction(action string) bool {
-	return action == sourcesAction || action == secretAction || action == sourcesTestAction || action == trackerConnectAction || action == trackerRemoveAction ||
+	return action == sourcesAction || action == secretAction || action == sourcesTestAction || action == trackerConnectAction || action == trackerRemoveAction || action == trackerLookAction ||
 		action == plannerTasksAction
 }
 
@@ -466,7 +469,7 @@ func firstPanel(ctx context.Context, s *Server, r *http.Request, v *panelValues,
 // workRow says in row, of a feature of Work, what its own setting doesn't:
 // that issues are on, which trackers are connected, the order in words.
 func workRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
-	if v.sp.repo == "" {
+	if v.sp.repo == "" || v.unread { // its row says it can't be read
 		return
 	}
 	switch f.ID {
@@ -486,7 +489,12 @@ func workRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
 		}
 	case "trackers":
 		rows, _ := trackerRows(v.ctx, v.s, v.sp.repo, nil)
-		row.Value = wording.AndList(trackers.On(rows))
+		switch n := len(trackers.On(rows)); {
+		case n > 0:
+			row.Value = fmt.Sprintf("%d connected", n)
+		case rows != nil:
+			row.Value = "None"
+		}
 	}
 }
 
@@ -553,20 +561,162 @@ func trackerRows(ctx context.Context, s *Server, repo string, press *trackers.Pr
 		return nil, integrationsNoDBNow
 	}
 	return trackers.Rows(trackers.Page{Repo: repo, Kinds: specs, Connections: conns, When: whenText, Press: press,
-		Fields: func(spec integration.Spec, c *store.Connection) any { return s.integrationFields(spec, c) },
+		Fields: func(spec integration.Spec, c *store.Connection) any {
+			v := s.integrationFields(spec, c)
+			v.askAfterKey(trackerForm(s, spec.Name).Place)
+			if page := s.guideDocs(spec.Docs); strings.HasPrefix(page, "/docs/") {
+				v.DocsURL, v.GuideURL = "", page
+			}
+			return v
+		},
 		State: func(name string) (connected.State, bool) {
-			for _, src := range s.Router.TaskSources {
-				if c, ok := src.(*connected.Source); ok && c.Name() == name {
-					return c.State(repo)
-				}
+			if src := connectedSource(s, name); src != nil {
+				return src.State(repo)
 			}
 			return connected.State{}, false
 		}}), ""
 }
 
+// typedTracker reads spec's form: the options, and the secrets typed.
+func typedTracker(r *http.Request, spec integration.Spec) trackers.Typed {
+	t := trackers.Typed{Options: map[string]string{}, Secrets: map[string]string{}}
+	for _, o := range spec.Options {
+		t.Options[o.Key] = strings.TrimSpace(r.PostFormValue("option:" + o.Key))
+	}
+	for _, k := range spec.Secrets {
+		if v := strings.TrimSpace(r.PostFormValue("secret:" + k.Key)); v != "" {
+			t.Secrets[k.Key] = v
+		}
+	}
+	return t
+}
+
+// trackerKept says why repo can't have a tracker's tasks, in the page's
+// words (the API's are written for a program), "" when it can: agents' work
+// on a public repository is public.
+func trackerKept(s *Server, ctx context.Context, repo string, spec integration.Spec) string {
+	if s.RepoPublic == nil {
+		return fmt.Sprintf(trackerUnchecked, repo)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	switch public, err := s.RepoPublic(ctx, repo); {
+	case err != nil:
+		return fmt.Sprintf(integrationsPublicNow, repo)
+	case public:
+		return fmt.Sprintf(trackerPublic, repo, spec.Title)
+	}
+	return ""
+}
+
+// tryTracker tries a tracker's form (trackers.Try) as the integrations API
+// runs a test: for an admin, its calls checked, nothing saved. The activity
+// log gets what is saved, not what was tried.
+func tryTracker(s *Server) func(http.ResponseWriter, *http.Request, integrationCall) {
+	return func(w http.ResponseWriter, r *http.Request, c integrationCall) {
+		var form trackers.Typed
+		if !readBody(w, r, &form) {
+			return
+		}
+		t, ok := c.conn.(connected.Tracker)
+		if !ok {
+			writeErr(w, http.StatusUnprocessableEntity, c.spec.Title+" holds no tasks to read.")
+			return
+		}
+		g, was, _, ok := keptForTry(s, w, r, c, form.Secrets)
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), integrationTestWait)
+		defer cancel()
+		out := trackers.Try(integration.WithGuard(ctx, g), t, form, was)
+		out.Message = hideSecrets(hideSecrets(out.Message, form.Secrets), was.Secrets)
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// keptForTry is what trying a form of c's integration needs: the guard its
+// calls are checked against, which logs them for a saved connection (found),
+// and what is saved. typed are the secrets in the form. It answers the call
+// itself, and ok is false, when it can't be tried.
+func keptForTry(s *Server, w http.ResponseWriter, r *http.Request, c integrationCall, typed map[string]string) (g *integration.Guard, was integration.Kept, found, ok bool) {
+	for _, v := range typed {
+		if msg := checkSecretValue(v); msg != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": msg})
+			return nil, was, false, false
+		}
+	}
+	conn, found, err := c.db.LevelConnection(r.Context(), c.levelKind(), c.levelID, c.spec.Name)
+	if err != nil {
+		s.dbProblem(w, c, "read", err)
+		return nil, was, false, false
+	}
+	was.Options = conn.Options
+	g = &integration.Guard{Spec: c.spec, Name: c.spec.Title + " for " + c.place(), Test: true, Now: s.Now}
+	if found {
+		if was.Secrets, err = openSecrets(r.Context(), c.sealer, conn); err != nil && !errors.Is(err, secret.ErrCantOpen) {
+			s.dbProblem(w, c, "open secrets", err)
+			return nil, was, false, false
+		}
+		g = levelGuard(s, c.spec, conn, g.Name, "", c.orgKey(), c.repo, "", c.who)
+	}
+	return g, was, found, true
+}
+
+// lookTracker answers what a tracker's form can find as it is filled in: the
+// places its key can see, to pick from, and how many tasks are there.
+// Nothing is saved.
+func lookTracker(s *Server, w http.ResponseWriter, r *http.Request, repo string, spec integration.Spec) {
+	form := typedTracker(r, spec)
+	form.Look = true
+	var look struct {
+		Text  string
+		Bad   bool
+		Place *fieldView
+	}
+	if look.Text = trackerKept(s, r.Context(), repo, spec); look.Text != "" {
+		look.Bad = true
+	} else {
+		ans := callIntegration(s, r, repo, spec.Name, "POST /try", form, true, access.Connect, tryTracker(s))
+		look.Text = cmp.Or(ans.Error, ans.Message)
+		look.Bad = look.Text != "" && (ans.OK == nil || !*ans.OK)
+		fields := s.integrationFields(spec, &store.Connection{Options: form.Options})
+		if fields.askAfterKey(trackerForm(s, spec.Name).Place); len(fields.Late) > 0 {
+			place := fields.Late[0]
+			if place.Picks = trackers.Choices(ans.Places, place.Value); place.Picks != nil {
+				place.Swap, look.Place = true, &place
+			}
+		}
+	}
+	if !s.renderHX(w, r, "work", "tracker-look", look) {
+		http.Redirect(w, r, repoPath(repo)+"/tasks?open=trackers", http.StatusSeeOther)
+	}
+}
+
+// trackerForm says how the form of the tracker named asks for its options.
+func trackerForm(s *Server, name string) connected.Form {
+	if k, ok := s.connectables().Lookup(name); ok {
+		if t, ok := k.(connected.Tracker); ok {
+			return t.Form()
+		}
+	}
+	return connected.Form{}
+}
+
+// connectedSource is the router's source of the tracker named, nil without one.
+func connectedSource(s *Server, name string) *connected.Source {
+	for _, src := range s.Router.TaskSources {
+		if c, ok := src.(*connected.Source); ok && c.Name() == name {
+			return c
+		}
+	}
+	return nil
+}
+
 // pressTracker is Connect, Save or Disconnect on a tracker's row, through
-// the integrations API's own handlers. Connecting saves the options and the
-// key, then reads the tasks once, so a wrong key or name shows at once.
+// the integrations API's own handlers. The form is tried first and saved
+// only when its tasks can be read, so a wrong key or name never takes the
+// place of a connection that works.
 func pressTracker(s *Server, r *http.Request, repo, action string, spec integration.Spec) *trackers.Press {
 	p := &trackers.Press{Name: spec.Name}
 	fail := func(msg string) *trackers.Press { p.Text, p.Bad = msg, true; return p }
@@ -577,56 +727,36 @@ func pressTracker(s *Server, r *http.Request, repo, action string, spec integrat
 		p.Text = spec.Title + " is disconnected and its key is deleted. Its tasks aren't handed out any more; an agent already working on one goes on."
 		return p
 	}
-	opts, keys := map[string]string{}, map[string]string{}
-	for _, o := range spec.Options {
-		opts[o.Key] = strings.TrimSpace(r.PostFormValue("option:" + o.Key))
-	}
-	for _, k := range spec.Secrets {
-		if v := strings.TrimSpace(r.PostFormValue("secret:" + k.Key)); v != "" {
-			keys[k.Key] = v
-		}
-	}
-	p.Typed = opts
+	form := typedTracker(r, spec)
+	p.Typed = form.Options
 	rows, note := trackerRows(r.Context(), s, repo, nil)
 	if note != "" {
 		return fail("Nothing was saved. " + note)
 	}
 	was := slices.IndexFunc(rows, func(x trackers.Row) bool { return x.Name == spec.Name && x.Connected }) >= 0
-	if missing := trackers.Missing(spec, was, opts, keys); missing != "" {
+	if missing := trackers.Missing(spec, was, form.Options, form.Secrets); missing != "" {
 		return fail("Nothing was saved: fill in " + missing + " too.")
 	}
-	// Said in the page's words, before anything is saved: the API's answer
-	// is written for a program.
-	if s.RepoPublic != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		public, err := s.RepoPublic(ctx, repo)
-		cancel()
-		if err != nil {
-			return fail("Nothing was saved. " + fmt.Sprintf(integrationsPublicNow, repo))
-		}
-		if public {
-			return fail("Nothing was saved. " + fmt.Sprintf(trackerPublic, repo, spec.Title))
-		}
-	} else {
-		return fail("Nothing was saved. " + fmt.Sprintf(trackerUnchecked, repo))
+	if why := trackerKept(s, r.Context(), repo, spec); why != "" {
+		return fail("Nothing was saved. " + why)
 	}
-	if ans := callIntegration(s, r, repo, spec.Name, "PUT", map[string]any{"options": opts, "may_serve": []string{repo}}, true, access.Connect, s.putIntegration); ans.Error != "" {
+	tried := callIntegration(s, r, repo, spec.Name, "POST /try", form, true, access.Connect, tryTracker(s))
+	if tried.Error != "" || tried.OK == nil || !*tried.OK {
+		return fail("Nothing was saved. " + cmp.Or(tried.Error, tried.Message))
+	}
+	if ans := callIntegration(s, r, repo, spec.Name, "PUT", map[string]any{"options": form.Options, "may_serve": []string{repo}}, true, access.Connect, s.putIntegration); ans.Error != "" {
 		return fail("Nothing was saved: " + ans.Error)
 	}
 	p.Typed = nil // saved: the row shows it
-	if len(keys) > 0 {
-		if ans := callIntegration(s, r, repo, spec.Name, "PUT /secret", map[string]any{"secrets": keys}, true, access.Connect, s.putIntegrationSecret); ans.Error != "" {
+	if len(form.Secrets) > 0 {
+		if ans := callIntegration(s, r, repo, spec.Name, "PUT /secret", map[string]any{"secrets": form.Secrets}, true, access.Connect, s.putIntegrationSecret); ans.Error != "" {
 			return fail("The settings are saved, but not the key: " + ans.Error)
 		}
 	}
-	ans := callIntegration(s, r, repo, spec.Name, "POST /test", nil, true, access.Connect, s.testIntegration)
-	switch {
-	case ans.Error != "":
-		return fail("Saved, but it couldn't be tried: " + ans.Error)
-	case ans.OK == nil || !*ans.OK:
-		return fail("Saved, but its tasks can't be read: " + ans.Message + " Correct it here and save again.")
+	if src := connectedSource(s, spec.Name); src != nil {
+		src.Seen(repo, tried.Tasks)
 	}
-	p.Text = "Saved. " + ans.Message
+	p.Text = "Saved. " + tried.Message
 	return p
 }
 
@@ -696,14 +826,26 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 		savePlannerTasks(s, r, repo, show)
 		return
 	}
-	if action == trackerConnectAction || action == trackerRemoveAction {
+	if action == trackerConnectAction || action == trackerRemoveAction || action == trackerLookAction {
 		name := r.PostFormValue("source")
 		i := slices.IndexFunc(trackerSpecs(s), func(x integration.Spec) bool { return x.Name == name })
 		if i < 0 {
 			problem(http.StatusUnprocessableEntity, msgSourcesReload)
 			return
 		}
+		if action == trackerLookAction {
+			lookTracker(s, w, r, repo, trackerSpecs(s)[i])
+			return
+		}
 		press := pressTracker(s, r, repo, action, trackerSpecs(s)[i])
+		if press.Bad && isHX(r) {
+			// Only what went wrong is drawn, over the button, so the form
+			// keeps all that was typed, the key too.
+			w.Header().Set("HX-Retarget", "#said-"+name)
+			w.Header().Set("HX-Reswap", "innerHTML")
+			s.renderHX(w, r, "work", "tracker-said", press)
+			return
+		}
 		show(http.StatusOK, func(v *taskSourcesView) { v.Trackers, v.TrackersNote = trackerRows(r.Context(), s, repo, press) })
 		return
 	}

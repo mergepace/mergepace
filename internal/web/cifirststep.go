@@ -131,8 +131,8 @@ func (s *Server) ciFirstStepOffered(repo string) bool {
 // request survive pressing the button again.
 func ciFirstStepChange(path, content, who string) repoChange {
 	body := pressedBody("Mergepace saw many test runs stopped by a newer push, so this adds its light first step: it skips a run when a newer commit's run replaces it.", who, ciFirstStepButton, "Report",
-		"`"+path+"`: a small job that says whether the run is still the newest. To use it, make your slow jobs wait for it (`needs: pace`) and run only unless it said to skip. Mergepace's guide, docs/ci.md, shows how.",
-		"Merge it to start.")
+		"`"+path+"`: a small job that says whether the run is still the newest. Next, copy the `pace` job into the workflow file that runs your tests, then add `needs: pace` to the slow jobs in that file. The guide, docs/ci.md, shows the whole file.",
+		"Merging this alone changes nothing: copy its job into the workflow file that runs your tests.")
 	return newFileChange(ciFirstStepChangeName, "Add Mergepace's light first step for CI", body, path, content)
 }
 

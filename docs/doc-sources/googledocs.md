@@ -7,7 +7,7 @@ searches your Google account or Drive.
 ## Connect with Google
 
 A workspace admin connects Google Docs once for the workspace, on
-the workspace's **Defaults** page, under **Documents**:
+the workspace's **Knowledge** page, under **Documents**:
 
 1. Press **Connect with Google**. Google asks you to sign in and shows its
    own file chooser: pick the documents Mergepace may read (documents only:
@@ -16,8 +16,11 @@ the workspace's **Defaults** page, under **Documents**:
    press **Save**.
 
 Then add a document by its address, under **Knowledge › Documents and skills**
-(or **Defaults › House rules for everyone**). **Choose documents in Google**
-picks more; coming back with none changes nothing. The row says whose Google
+(or **Knowledge › House rules for everyone**). Google isn't listed in
+**Browse files and pages**: choosing **Google Docs** there opens the same
+**Choose documents in Google** on the workspace's Knowledge page, because
+Mergepace may read only what is picked in Google's own chooser. **Choose
+documents in Google** picks more; coming back with none changes nothing. The row says whose Google
 account Mergepace reads with. If Google refuses that sign-in later (the
 account was removed, or its access to Mergepace taken away in Google), the
 row says so and a workspace admin presses **Choose documents in Google** to
@@ -34,9 +37,20 @@ admins, once for the connection, that this person left; an admin presses
 own account, which ends it. Someone whose
 role only changed keeps the connection, and one made with a key never
 stops this way. When Mergepace can't check the person's role just now, it
-deletes nothing and reads nothing new until it can. A role given to a group
-of your company sign-in can't be checked for one person, so a workspace
-that gives roles to groups keeps such connections as they are.
+deletes nothing and reads nothing new until it can.
+
+In a workspace that gives a role to a group of your company sign-in, a
+group counts when it is among the groups the person's last sign-in with
+the company carried (Mergepace keeps them with their account; while the
+company keeps its people in sync, the groups it sent count instead). So
+the connection also stops when the company turns that person off, or when
+their next sign-in no longer carries the group. While the company keeps its
+people in sync, it stops as soon as the company turns the person off,
+removes them or takes them out of the group, not only at the next read:
+Mergepace finds the person by the GitHub account they linked to their
+company sign-in. If they haven't signed in
+with the company since Mergepace began keeping groups, it can't tell, so
+the connection stays and reads as before.
 
 The chooser is Google's own page: none of Google's code runs on Mergepace's
 pages. The sign-in's tokens are sealed, renewed one at a time, and never
@@ -64,7 +78,9 @@ The button shows only once the server has a sign-in with Google:
        secret_env: GOOGLE_DOCS_SECRET
    ```
 
-Without it, **Connect** asks for a service account's key instead (below).
+Without it, Google Docs reads **Coming** in the list of documents, and a
+service account's key can still be used (below). A connection made before keeps
+working.
 
 ## With a service account's key
 
@@ -77,7 +93,9 @@ Google Cloud project, which most admins don't have.
 2. **Share each document** with the service account's email address, as a
    **viewer**. Nobody else needs to be given anything.
 3. In Mergepace, press **Connect** on Google Docs, paste the key and list the
-   documents (see below).
+   documents (see below). Where the row reads **Coming**, open
+   `/w/your-workspace/knowledge?open=d6&connect=googledocs` on your Mergepace
+   address instead.
 
 The key is kept sealed and is never shown again.
 

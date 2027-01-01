@@ -203,16 +203,18 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 	// starts no reviewer: their approvals can't count (#1901).
 	k.runner.ReviewersCantApprove = app.ReviewersCantApprove
 	// A launcher starts nothing once the person who added it loses write
-	// access to the repository (#5313).
-	k.runner.AddersGone = app.AddersGone
+	// access to the repository (#5313), or its agent is turned off on this
+	// server (#1721).
+	k.runner.AddersGone = web.LaunchersStopped(app)
 	// A broken launcher gets a Test start on its own now and then (#2448).
 	k.runner.TryBroken = app.TryBrokenLaunchers
-	app.Launch.Kick = k.Changed             // a launcher added, resumed or tested
-	app.Launch.KickIfLaunchers = k.Delivery // webhook deliveries
-	app.Launch.Delivered = k.Noted          // every webhook delivery, of any kind
-	app.Launch.Visited = k.Visited          // a page visit: starts a stopped repository again
-	app.StartSetup = k.runner.StartSetup    // Setup's button: one setup run
-	app.Launch.Held = k.runner.Held         // repo_status's "held"
+	app.Launch.Kick = k.Changed                         // a launcher added, resumed or tested
+	app.Launch.KickIfLaunchers = k.Delivery             // webhook deliveries
+	app.Launch.Delivered = k.Noted                      // every webhook delivery, of any kind
+	app.Launch.Visited = k.Visited                      // a page visit: starts a stopped repository again
+	app.StartSetup = k.runner.StartSetup                // Setup's button: one setup run
+	app.Launch.Held = k.runner.Held                     // repo_status's "held"
+	app.Launch.StartKindFiles = k.runner.StartKindFiles // "Ask one of your agents which files"
 	return k
 }
 

@@ -41,6 +41,6 @@ func (p Pause) Why() string {
 	if n := len(quoted); n > 1 {
 		what, it = "The required checks "+strings.Join(quoted[:n-1], ", ")+" and "+quoted[n-1], "them"
 	}
-	return fmt.Sprintf("%s never ran on merge train #%d, so it ended and pull requests merge one by one. To use trains again, run %s on pushes to %s** too, or stop requiring %s.",
+	return fmt.Sprintf("%s never ran when changes were tested together (group #%d), so that test ended and pull requests merge one by one. To test changes together again, run %s on pushes to %s** too, or stop requiring %s.",
 		what, p.Train, it, TrainPrefix, it)
 }

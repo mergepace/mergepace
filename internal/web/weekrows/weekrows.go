@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -106,6 +107,13 @@ type Facts struct {
 	// Red is how long main's tests failed in Length, and Breaks how often.
 	Red, Length time.Duration
 	Breaks      int
+	// Untested: no test run was seen on main, so nobody can say it worked.
+	Untested bool
+	// GreenText and Green are main's share of the period as the headline
+	// numbers say it ("99.9%", 0.999), the same one Today shows: when set,
+	// the line says it and not a share worked out again from Red and Length.
+	GreenText string
+	Green     float64
 
 	Agents []Agent
 	// Others are the merged pull requests of no known agent.
@@ -204,18 +212,13 @@ func (f Facts) merged() (line, value, tone string) {
 	return line, stats.PerDayWords(stats.PerDay(f.Merged, float64(f.Days))), ui.ToneOK
 }
 
-// tooFew says how many of the merged pull requests the numbers come from,
-// while they are too few to count: a bare number read as all of them.
-func (f Facts) tooFew() string {
-	if !f.HasListed || f.Listed <= f.Ended {
-		return stats.TooFewYet(f.Ended)
-	}
-	return fmt.Sprintf("Too few yet (%d of %d pull requests)", f.Ended, f.Listed)
-}
+// notYet is a row's value while too few pull requests ended to count; its
+// line says how many it takes (stats.TooFewYet).
+const notYet = "Not yet"
 
 func (f Facts) time() (line, value, tone string) {
 	if !stats.EnoughData(f.Ended) {
-		return "", f.tooFew(), ""
+		return stats.TooFewYet(f.Ended) + ".", notYet, ""
 	}
 	if len(f.Steps) == 0 || f.Total <= 0 { // or no step was timed
 		if f.Usual <= 0 {
@@ -239,15 +242,37 @@ func (f Facts) time() (line, value, tone string) {
 	of := time.Duration(most.Value * float64(unit)).Round(time.Minute)
 	// The chart's parts are rounded, so the whole is never less than one.
 	total := max(f.Total.Round(time.Minute), of)
-	return stats.Duration(total) + " a change. " + stats.Duration(of) + " of it: " + lower(most.Label) + ".", most.Label, ""
+	return "Average change: " + stats.Duration(total) + ", closed ones included. " + stats.Duration(of) + " of it: " + lower(most.Label) + ".", most.Label, ""
+}
+
+// MainShare is main's share of h's period for Facts' GreenText and Green,
+// as the headline's "Main was working" row says it (the one Today shows).
+// While too few pull requests have ended that row says so instead, which is
+// no share: then it is empty, and the row works out the share itself.
+func MainShare(h stats.HeadlineNumbers) (text string, green float64) {
+	if h.This.Few {
+		return "", 0
+	}
+	for _, r := range digest.HeadlineRows(h) {
+		if r.Key == digest.HeadlineMain {
+			return r.Value, h.This.MainGreen
+		}
+	}
+	return "", 0
 }
 
 func (f Facts) main() (line, value, tone string) {
+	if f.Untested && f.Red == 0 && f.Breaks == 0 {
+		return "Mergepace has seen no test run on main in this period.", "Not known", ""
+	}
 	pct := 100
 	if f.Length > 0 {
 		pct = max(0, 100-int((100*f.Red+f.Length-1)/f.Length)) // any break shows: never rounded up to 100%
 	}
 	value = strconv.Itoa(pct) + "%"
+	if f.GreenText != "" {
+		value, pct = f.GreenText, int(f.Green*100)
+	}
 	tone = ui.ToneOK
 	if pct < 90 {
 		tone = ui.ToneWarn
@@ -292,9 +317,9 @@ func (f Facts) tokens() (line, value, tone string) {
 	}
 	said = append(said, fmt.Sprintf("%d of %s did nothing.", f.Idle, wording.Count(f.Runs, "run", "runs")))
 	if !stats.EnoughData(f.Ended) {
-		return strings.Join(said, " "), f.tooFew(), ""
+		return strings.Join(append(said, stats.TooFewYet(f.Ended)+"."), " "), notYet, ""
 	}
-	return strings.Join(said, " "), stats.WastedShare(f.Idle, f.Runs) + " wasted", ""
+	return strings.Join(said, " "), stats.WastedShare(f.Idle, f.Runs) + " of runs did nothing", ""
 }
 
 func lower(s string) string {

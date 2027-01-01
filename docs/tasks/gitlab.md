@@ -1,6 +1,6 @@
 # GitLab issues as tasks
 
-An admin of the repository connects it in **Work › Where tasks come from**: open the row that names the task tools, press **Connect** on the GitLab row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
+An admin of the repository connects it in **Work › Where tasks come from**: open **Other task tools**, press **Connect** on the GitLab row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once, says how many it found, and saves only what works. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team keeps its work in GitLab, Mergepace can hand out your GitLab issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it closes that issue.
 
@@ -40,7 +40,7 @@ Write the issue the way you would for any task:
 - Say what finished looks like after a `Done when` heading or line: Mergepace shows it to the agent.
 - **Priority:** add a scoped label `priority::1` (most urgent) to `priority::4` (least). `priority::1` goes first. An issue with no priority label, or `priority::4`, has no priority; with several, the most urgent counts.
 - Oldest issues go first.
-- To make it wait for other work, add a line that starts with `After:` and the refs: `After: group/project#12, #40`. It waits for another GitLab issue, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. Two tasks that wait for each other say so.
+- To make it wait for other work, add a line that starts with `After:` and the refs: `After: group/project#12, #40`. It waits for another GitLab issue, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. One that isn't in its tracker is also under **Needs you**, so you can correct the number. Two tasks that wait for each other say so.
 - GitLab's own "blocked by" links are not read yet: its issue list carries only a count, not the issues, so reading them would take a call for each task. Use the `After:` line.
 
 ## Ending a task
@@ -59,5 +59,6 @@ Fixes my-group/my-project#12
 - If GitLab says its call limit is used up, Mergepace waits until it resets and says so.
 - The token is only sent to the GitLab address you gave.
 - **Private repositories only.** Agents' work on a public repository is public, so Mergepace doesn't hand out GitLab tasks there.
+- **When you cancel an issue an agent works on,** the agent is told to stop and its pull request isn't merged by itself ([more](../tasks.md#when-a-task-is-canceled-in-its-tracker)). Closed (GitLab doesn't say why) or deleted counts as canceled.
 - **When GitLab doesn't answer,** or refuses the key, its tasks wait and the row says why and since when. Tasks from other places go on.
 - Mergepace reads the list when an agent asks for work or a page shows the tasks, at most about once a minute.

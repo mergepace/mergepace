@@ -20,6 +20,11 @@ const (
 	PackClean    = "clean"
 )
 
+// SecretPattern is what the "No secrets in the code" rule looks for in added
+// lines. It is the one copy: the rule and scripts/check.sh's secret-looking
+// text check (internal/agentrules/secretscan) both use it.
+const SecretPattern = `(?i)(secret|token|passw(or)?d|api[_-]?key)["']?\s*[:=]\s*["'][^"'\s]{12,}["']|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bghp_[0-9A-Za-z]{36}\b`
+
 // SetupPacks are the packs Setup's merge step offers, ticked: Security
 // basics + Tests with code.
 var SetupPacks = []string{PackSecurity, PackTests}
@@ -60,7 +65,7 @@ func Packs() []Pack {
 		{PackSecurity, "Security basics", "Keep passwords and keys out of the code, and have a strong reviewer look at risky files.", []PackLine{
 			{Block: rule("No secrets in the code",
 				"Never add a password, token or key to the code. Read secrets from the environment.",
-				principles.Check{Kind: principles.AddsPattern, Pattern: `(?i)(secret|token|passw(or)?d|api[_-]?key)["']?\s*[:=]\s*["'][^"'\s]{12,}["']|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bghp_[0-9A-Za-z]{36}\b`, Regexp: true},
+				principles.Check{Kind: principles.AddsPattern, Pattern: SecretPattern, Regexp: true},
 				BlockMerge),
 				Says: "A change that adds a password or a key can't merge."},
 			{Block: Block{Title: "Risky files need the strong reviewer",

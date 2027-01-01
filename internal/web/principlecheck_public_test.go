@@ -34,7 +34,7 @@ func TestPrinciplesPublicShowCounts(t *testing.T) {
 	d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success", Message: message.Message{State: message.Ready}}}
 	ans := mergeAnswer{Decision: mergerule.Decision{Allowed: true}}
 	applyPrinciples(&d, &ans, principleReport{Lines: lines, Public: true})
-	if body := message.Check(d.Message).Body; d.Conclusion != "failure" || d.Message.Title() != "Blocked: fails a principle" || strings.Contains(body, "Hidden") || strings.Contains(body, "secret") || ans.Allowed {
+	if body := message.Check(d.Message).Body; d.Conclusion != "failure" || d.Message.Title() != "Blocked: fails a house rule" || strings.Contains(body, "Hidden") || strings.Contains(body, "secret") || ans.Allowed {
 		t.Fatalf("public failing: %q %q allowed %v\n%s", d.Conclusion, d.Message.Title(), ans.Allowed, body)
 	}
 	if text := principleText(principleReport{Lines: lines}); !strings.Contains(text, "- ✗ Hidden two: secret reason") || strings.Contains(text, "from organization") {
@@ -58,7 +58,7 @@ func TestApplyPrinciplesHolds(t *testing.T) {
 	}{
 		"warn":      {principleReport{Lines: []principleResult{warn}}, "completed", "Ready to merge", true},
 		"send back": {principleReport{Lines: []principleResult{warn, block}}, "completed", "Blocked: fails “Tests with code”", false},
-		"unread":    {principleReport{Unread: true}, "in_progress", "Can't tell: the rules for agents couldn't be read", false},
+		"unread":    {principleReport{Unread: true}, "in_progress", "Can't tell: the house rules couldn't be read", false},
 	} {
 		d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success",
 			Message: message.Message{State: message.Ready, Why: "Reason.", Next: "Nothing to do.", Detail: []string{"Rule: “Everything else”."}}}}
@@ -103,7 +103,7 @@ func TestUnreadRulesTitle(t *testing.T) {
 	d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success", Message: message.Message{State: message.Ready}}}
 	ans := mergeAnswer{Decision: mergerule.Decision{Allowed: true}}
 	applyPrinciples(&d, &ans, principleReport{Unread: true})
-	if d.Message.Title() != "Can't tell: the rules for agents couldn't be read" || strings.Contains(d.Message.Title(), "principles") || ans.Allowed {
+	if d.Message.Title() != "Can't tell: the house rules couldn't be read" || strings.Contains(d.Message.Title(), "principles") || ans.Allowed {
 		t.Fatalf("title %q allowed %v", d.Message.Title(), ans.Allowed)
 	}
 }

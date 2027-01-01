@@ -56,10 +56,10 @@ func TestReportShowsFlakyTests(t *testing.T) {
 	)
 	inBodyOrder(t, body, `id="chart-main"`, `<span id="flaky">Flaky tests`, `<span id="agents-title">Agents`, `<span id="waste">Wasted work`)
 	for _, want := range []string{
-		"2 tests failed and then passed on the same commit in the last 7 days: 1 run on main and 3 runs on pull requests broke, and agents' new work was held for 2 h.",
+		"2 tests failed and then passed on the same commit in the last 7 days: 1 run on main and 3 runs on pull requests broke, and merging waited 2 h.",
 		"TestSlow", "lint", "CI job (matched by job only)",
-		"Pull request runs hold none.",
-		"Test TestSlow failed 3 times and passed on re-run: fix it, it held agents for 2 h this week.",
+		"A failed run on a pull request holds up only that pull request.",
+		"Test TestSlow failed 3 times and passed on re-run: fix it, it held up merging for 2 h this week.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)
@@ -208,6 +208,7 @@ func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 		preventedEvent(h, events.StartHeld, "", "budget"),
 		preventedEvent(2*h, events.StartHeld, "", "budget"),
 		preventedEvent(3*h, events.StartHeld, "", "paused"),
+		preventedEvent(4*h, events.StartHeld, "", "main_broken"), // agents still start then
 		preventedEvent(4*h, events.TaskAsked, "", "files_in_use"),
 		preventedEvent(5*h, events.TaskHeld, "#5", "run_limit"),
 		preventedEvent(6*h, events.TaskHeld, "#6", "review_rounds"),
@@ -215,9 +216,12 @@ func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 		preventedEvent(20*24*h, events.StartHeld, "", "budget"), // before the period
 		preventedEvent(-2*24*h, events.StartHeld, "", "budget"), // after the period
 	}})
-	inBodyOrder(t, body, `<span id="usage-title">Usage`, "What Mergepace prevented", "2 agent starts held back because the day's starts were used up",
+	inBodyOrder(t, body, `<span id="usage-title">Usage`, "Agent starts Mergepace held back", "2 agent starts held back because the starts of the last 24 hours were used up",
 		"1 agent start held back while paused", "1 time an agent was sent to other work because another agent was changing the same files",
 		"1 run stopped at the run limit", "1 task set aside after too many rounds of review")
+	if strings.Contains(body, "main broken") || strings.Contains(body, "main was broken") {
+		t.Error("a start is said to be held while main was broken")
+	}
 	if strings.Contains(body, "Nothing prevented") {
 		t.Errorf("says nothing prevented:\n%s", body)
 	}
@@ -257,10 +261,10 @@ func TestReportPreventedHidesTasksSetAside(t *testing.T) {
 func TestReportPreventedAllZero(t *testing.T) {
 	t.Parallel()
 	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows()})
-	if !strings.Contains(body, "What Mergepace prevented") || !strings.Contains(body, "Nothing prevented this period.") {
+	if !strings.Contains(body, "Agent starts Mergepace held back") || !strings.Contains(body, "No agent start was held back in this period.") {
 		t.Errorf("no short line:\n%s", body)
 	}
-	if strings.Contains(body, "held back") || strings.Contains(body, "<ul></ul>") {
+	if strings.Contains(body, "starts held back") || strings.Contains(body, "<ul></ul>") {
 		t.Errorf("empty block:\n%s", body)
 	}
 }
@@ -270,7 +274,7 @@ func TestReportPreventedAllZero(t *testing.T) {
 func TestReportPreventedReadError(t *testing.T) {
 	t.Parallel()
 	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), err: errors.New("db down")})
-	if strings.Contains(body, "What Mergepace prevented") || strings.Contains(body, "db down") || strings.Contains(body, "Nothing prevented") {
+	if strings.Contains(body, "Agent starts Mergepace held back") || strings.Contains(body, "db down") || strings.Contains(body, "Nothing prevented") {
 		t.Errorf("the page shows the failed counts:\n%s", body)
 	}
 	if !strings.Contains(body, `<span id="usage-title">Usage`) {
@@ -282,7 +286,7 @@ func TestReportPreventedReadError(t *testing.T) {
 func TestReportPreventedHasNoMoney(t *testing.T) {
 	t.Parallel()
 	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{preventedEvent(time.Hour, events.StartHeld, "", "budget")}})
-	i := strings.Index(body, "<h4>What Mergepace prevented")
+	i := strings.Index(body, "<h4>Agent starts Mergepace held back")
 	if i < 0 {
 		t.Fatalf("no section:\n%s", body)
 	}
@@ -315,8 +319,8 @@ func TestReportShowsGitHubCalls(t *testing.T) {
 		"failed on the limit": {
 			j:    &job{Started: time.Now(), Done: true, Err: "GitHub's API limit is used up"},
 			past: []github.HourCalls{{Hour: busiest, Calls: map[string]int{"dispatcher": 6000}}},
-			want: []string{`<span id="calls-title">GitHub calls</span>`, "This hour: 4,950 calls to GitHub, against a limit of 5,000 an hour; 0 left until <time datetime=",
-				"Main callers: merge checks 4,800, pages 150.", "Busiest hour in the last 24 hours: 6,000 calls, from <time datetime=\"" + busiest.Format(time.RFC3339) + "\">", ", mostly dispatcher."},
+			want: []string{`<span id="calls-title">GitHub calls</span>`, "This hour, for all your repositories on this GitHub account: 4,950 calls, against a limit of 5,000 an hour; 0 left until <time datetime=",
+				"Main callers: merge checks 4,800, pages 150.", "Busiest hour in the last 24 hours: 6,000 calls, from <time datetime=\"" + busiest.Format(time.RFC3339) + "\">", ", mostly handing out work."},
 			notWant: []string{"only with a database", "rules page", "merge check "},
 		},
 		"reading, no database": {

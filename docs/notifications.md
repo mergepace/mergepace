@@ -18,7 +18,7 @@ number stays, so the pages never show a shorter one. Each repository with
 something for you has a row with how many, and **Open Today**, and a thing that
 isn't one repository's (the code host's limit running low) has a row of its own;
 the rows add up to the number at the top. Your repositories, on Home, says the
-same number under **Waiting for you**.
+same number under **Needs you**.
 
 **Alerts still open** lists the alerts whose cause isn't over, each with its
 repository, the time, **! Needs you** and one button that opens the place
@@ -150,11 +150,11 @@ what to do about each.
 made it: you saw its "Looser:" lines when you saved it, so Mergepace keeps it
 as you saved it and doesn't ask you again (any other admin is still asked).
 Your own is under **Earlier, fixed**, with **Undo**, when the repository has
-another admin, and always in Settings › What changed here. When a saved change lets Mergepace do more (a rule, the
+another admin, and always in Setup › What changed here. When a saved change lets Mergepace do more (a rule, the
 mode, or a limit that allows more), each other admin sees a line such as
-"octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
+"octo-owner made a rule less strict in acme/app:  Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
-clears it for them only, or **Undo**, which opens Settings › What changed here,
+clears it for them only, or **Undo**, which opens Setup › What changed here,
 where Restore asks before it changes anything. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
 by one person to the same setting before you look show as one line, the
@@ -251,18 +251,21 @@ The stalls it tells you about, one line each, for as long as they last:
 - `main` is broken: tests have failed for more than 30 minutes (**See what
   failed**);
 - tests aren't starting on pull requests (**See why**);
-- no agent can start: no connection fits the waiting work (none set up,
-  one broken or paused; **Fix it on Agents**);
+- some work can't start: no working connection fits it (none set up,
+  one broken or paused; **See why**);
 - a pull request the rules allow but GitHub refused to merge: "#42
   couldn't merge" (**See why**);
 - the limits holding work back that the repository's **Today** page shows at the top, one line per limit: the **Agent starts a day** (the last 24 hours)
   used up or mostly used, and, after 30 minutes of holding waiting work, **Most agents at
   once**, **Reviewers at once**, a launcher's hourly limit or the code
   host's request limit. **See why** on the start-budget and limit lines leads to
-  **Agents**, under **How much**, where admins change the limit;
+  **Agents**, under **How much**, where admins change the limit. A limit clears
+  by itself, so its line is under "For your information", isn't counted, and
+  never opens the issue on its own;
 - a setting Mergepace changed by itself for a suggestion, for 7 days, while Undo works (after that the button reads **Open**): "Mergepace added `go.sum` to “One pull request at a time”
   because Most pull requests at once: 4. Undo it on the Report."
-  **Open** leads to the Report's line for it.
+  **Open** leads to the Report's line for it. It is under "For your
+  information" too.
 
 Each line stays word for word until it clears, so the issue is written once
 when it appears and once when it clears. Each line's **Open** link leads to

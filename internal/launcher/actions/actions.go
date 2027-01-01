@@ -16,8 +16,8 @@
 // Mergepace started, so a scheduled or relayed run could never sign in
 // (owner's answer on #259, 2026-11-10). The three inputs Mergepace sends
 // (role, start_id, reason) reach the steps only through env:, and so does
-// every value the caller gives (the agent command, its install line,
-// Mergepace's address): nothing is pasted into a run: script.
+// every value the caller gives (the agent command, its install line, the
+// model, the task sizes, Mergepace's address): nothing is pasted into a run: script.
 //
 // The package names no agent vendor: the agent is a registered agent
 // adapter (internal/agent), whose install line the file uses, or any
@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agent"
@@ -42,8 +43,9 @@ import (
 const (
 	// WorkflowName is the workflow's name on the Actions tab.
 	WorkflowName = "Mergepace launcher"
-	// FileName is the file's suggested name in .github/workflows/: the
-	// name the launcher is added with.
+	// FileName is the first file's name in .github/workflows/: the name
+	// its launcher is added with. A repository's later files are
+	// FileNameN's (#1623).
 	FileName = "mergepace-launcher.yml"
 	// GitHubTokenSecret is the secret with the GitHub token the agent
 	// pushes and opens pull requests with.
@@ -85,11 +87,82 @@ type Options struct {
 	Version string
 	// MaxMinutes is --max-minutes (default DefaultMaxMinutes).
 	MaxMinutes int
+	// Model is the model the agent runs, for an agent adapter that runs
+	// any provider's models (agent.AnyModel): passed with the adapter's
+	// own option. "" keeps the agent's own default; refused for any other
+	// agent.
+	Model string
+	// Tiers are the task sizes the job serves (mergepace work --tiers),
+	// known ones only; none: every size.
+	Tiers []string
+	// File is the file's name, one of FileNameN's; "" is FileName. The
+	// workflow's name on the Actions tab follows its number, so two files
+	// can be told apart there.
+	File string
+}
+
+// MaxFiles is the most launcher files Mergepace names in one repository.
+const MaxFiles = 50
+
+// FileNameN is the name of a repository's n-th launcher file:
+// mergepace-launcher.yml for the first, mergepace-launcher-2.yml for the
+// second, and so on. Mergepace picks it, so nobody is asked for one.
+func FileNameN(n int) string {
+	if n <= 1 {
+		return FileName
+	}
+	return fmt.Sprintf("mergepace-launcher-%d.yml", n)
+}
+
+// FileNumber is the number of a launcher file FileNameN names (1 for
+// FileName); ok is false for any other name.
+func FileNumber(name string) (n int, ok bool) {
+	if name == FileName {
+		return 1, true
+	}
+	rest, found := strings.CutPrefix(name, "mergepace-launcher-")
+	if !found {
+		return 0, false
+	}
+	digits, found := strings.CutSuffix(rest, ".yml")
+	if !found || digits == "" || len(digits) > 2 || digits[0] == '0' {
+		return 0, false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	fmt.Sscan(digits, &n)
+	if n < 2 || n > MaxFiles {
+		return 0, false
+	}
+	return n, true
+}
+
+// workflowName is the name on the Actions tab of the file named file:
+// WorkflowName, with the file's number after the first.
+func workflowName(file string) (string, error) {
+	if file == "" {
+		file = FileName
+	}
+	n, ok := FileNumber(file)
+	if !ok {
+		return "", fmt.Errorf("The workflow file's name must be %s, or %s and so on.", FileName, FileNameN(2))
+	}
+	if n == 1 {
+		return WorkflowName, nil
+	}
+	return fmt.Sprintf("%s %d", WorkflowName, n), nil
 }
 
 var (
 	secretName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,99}$`)
 	versionRe  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	// modelRe is a model's name: letters, digits and . _ : @ / + -, with
+	// no space, quote, $ or brace, so it can't become a second argument
+	// or a GitHub expression.
+	modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$`)
 )
 
 // Workflow returns the workflow file for o. The error says in plain words
@@ -130,12 +203,25 @@ func Workflow(o Options) ([]byte, error) {
 		return nil, fmt.Errorf("The time limit must be from 1 to %d minutes.", MaxMaxMinutes)
 	}
 
+	args, err := modelArgs(o.Agent, strings.TrimSpace(o.Model))
+	if err != nil {
+		return nil, err
+	}
+	tiers, err := fileTiers(o.Tiers)
+	if err != nil {
+		return nil, err
+	}
+	title, err := workflowName(o.File)
+	if err != nil {
+		return nil, err
+	}
+
 	var b strings.Builder
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	w("# %s: runs one agent when Mergepace starts it (docs/launchers/github-actions.md).", WorkflowName)
+	w("# %s: runs one agent when Mergepace starts it (docs/launchers/github-actions.md).", title)
 	w("# Secrets: %s (the agent's own API key) and %s (a GitHub token that can push", o.KeySecret, GitHubTokenSecret)
 	w("# branches and open pull requests). Mergepace never sees them.")
-	w("name: %s", WorkflowName)
+	w("name: %s", title)
 	w("")
 	w("on:")
 	w("  workflow_dispatch:")
@@ -191,12 +277,57 @@ func Workflow(o Options) ([]byte, error) {
 	w("          MERGEPACE_AGENT: %s", q(o.Agent))
 	w("          MERGEPACE_CLONE: ${{ github.server_url }}/{repo}.git")
 	w("          MERGEPACE_MAX_MINUTES: %s", q(fmt.Sprint(minutes)))
+	w("          MERGEPACE_TIERS: %s", q(tiers))
+	if args != "" {
+		w("          MERGEPACE_MODEL_ARGS: %s", q(args))
+	}
 	w("          %s: ${{ secrets.%s }}", o.KeySecret, o.KeySecret)
 	w("          GH_TOKEN: ${{ secrets.%s }}", GitHubTokenSecret)
 	w("        run: |")
 	w(`          mergepace work --once --role "$MERGEPACE_ROLE" --agent "$MERGEPACE_AGENT" \`)
-	w(`            --tiers light,standard,strong --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"`)
+	if args != "" {
+		w(`            --args "$MERGEPACE_MODEL_ARGS" \`)
+	}
+	w(`            --tiers "$MERGEPACE_TIERS" --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"`)
 	return []byte(b.String()), nil
+}
+
+// modelArgs is the --args value that runs model with agentName's adapter
+// (its model option, then =model): "" without a model. A model is only for
+// an adapter that runs any provider's models, and only a plain name.
+func modelArgs(agentName, model string) (string, error) {
+	if model == "" {
+		return "", nil
+	}
+	ad, _ := agent.For(agentName)
+	m, ok := agent.AnyModelOf(ad)
+	if !ok {
+		return "", errors.New("Only an agent that runs any provider's models takes a model here: leave the model empty.")
+	}
+	if !modelRe.MatchString(model) {
+		return "", errors.New("A model's name is letters, digits and . _ : @ / + -, with no spaces, at most 200 characters.")
+	}
+	return m.ModelOption() + "=" + model, nil
+}
+
+// fileTiers is --tiers for tiers: the known ones in the agents' order,
+// each once; every tier when none is given.
+func fileTiers(tiers []string) (string, error) {
+	if len(tiers) == 0 {
+		return strings.Join(agent.Tiers, ","), nil
+	}
+	var out []string
+	for _, t := range tiers {
+		if !slices.Contains(agent.Tiers, t) {
+			return "", fmt.Errorf("Pick the task sizes from %s.", strings.Join(agent.Tiers, ", "))
+		}
+	}
+	for _, t := range agent.Tiers {
+		if slices.Contains(tiers, t) {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, ","), nil
 }
 
 // checkServer is Mergepace's address as the file names it: https, no

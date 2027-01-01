@@ -189,9 +189,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 		}
 		return pr + ": tests " + name + " stopped after " + minutes + " min"
 	case events.CIPassed:
-		return "CI passed on " + pr + " (" + e.Detail + ")"
+		return "Tests passed on " + pr + " (" + e.Detail + ")"
 	case events.CIFailed:
-		return "CI failed on " + pr + " (" + e.Detail + ")"
+		return "Tests failed on " + pr + " (" + e.Detail + ")"
 	case events.MainRed:
 		if e.PR != 0 {
 			return "The tests on main started failing after " + pr + " merged (commit " + e.Detail + ")"
@@ -205,7 +205,7 @@ func eventTextAt(e events.Event, now time.Time) string {
 		}
 		return what + " failed and then passed on the same commit " + commit
 	case events.MainGreen:
-		return "Tests pass on main again. Tasks are handed out again."
+		return "Tests pass on main again. Merging starts again."
 	case events.MergeFalseRed:
 		return "Merging started again: main's failure passed when it was run again."
 	case events.MergeFailed:
@@ -216,9 +216,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 		c, label := landlabel.Read(e)
 		who := cmp.Or(c.By, "Someone")
 		if !c.Added {
-			return who + " took the landing label " + label + " off " + pr + ": Mergepace no longer merges it for the label"
+			return who + " took the label " + label + " off " + pr + ": Mergepace no longer merges it for the label"
 		}
-		return who + " put the landing label " + label + " on " + pr + ": Mergepace merges it once your merge rules allow it, if " + who + " has write access or is a listed agent"
+		return who + " put the label " + label + " on " + pr + ": Mergepace merges it once your merge rules allow it, if " + who + " has write access or is a listed agent"
 	case events.BranchUpdated:
 		return "Mergepace merged the base branch into " + pr + " (it was at " + short(e.Detail) + ")"
 	case events.PRRerunAfterMain:
@@ -244,18 +244,17 @@ func eventTextAt(e events.Event, now time.Time) string {
 	case events.CIHoldCleared:
 		return "CI started again: the hold on new work is over"
 	case events.MergeCheck:
-		return map[string]string{"success": "Merge check green on ", "failure": "Merge check red on ", "in_progress": "Merge check waiting on "}[e.Detail] + pr
+		return pr + map[string]string{"success": " is ready to merge", "failure": " can't merge yet", "in_progress": " waits before it can merge"}[e.Detail]
 	case events.Approved:
 		return who + " approved " + pr + " at " + short(e.Detail)
 	case events.KindApproved:
 		head, kind, _ := strings.Cut(e.Detail, " ")
 		return who + " approved " + pr + " at " + short(head) + " for the " + kind + " review"
 	case events.ReviewHandedOut:
-		head, _, _ := strings.Cut(e.Detail, " ")
 		if e.Agent == "" {
-			return "A reviewer was started for " + pr + " at " + short(head)
+			return "A reviewer agent was started for " + pr
 		}
-		return who + " was handed " + pr + " at " + short(head) + " to review"
+		return who + " started reading " + pr
 	case events.FixerStarted:
 		return "A fixer was started for " + pr
 	case events.FixerEnded:
@@ -310,7 +309,7 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return who + " ignored a usage report: " + e.Detail
 	case events.LauncherTierChanged:
 		a, rest := launcherWords(e.Detail)
-		return who + " changed the tier of " + a + rest
+		return who + " changed the size of tasks for " + a + rest
 	case events.LauncherRolesChanged:
 		a, rest := launcherWords(e.Detail)
 		if c := rolesChangeOf(e); c.WasRoles != "" {
@@ -581,7 +580,7 @@ func mergeRecordedText(pr string, e events.Event) string {
 	case events.MergedByMergepace():
 		text += " by Mergepace"
 		if m.ByLabel {
-			text += ", with its landing label on"
+			text += ", because it has the label"
 		}
 	case events.MergedByAgent():
 		text += " by an agent"

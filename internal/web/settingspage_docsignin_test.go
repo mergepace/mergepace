@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 const (
@@ -101,13 +102,13 @@ func signInState(t *testing.T, o *levelPageSite) (*httptest.ResponseRecorder, st
 func TestConnectWithGoogle(t *testing.T) {
 	t.Parallel()
 	o, db, tokens := signInSite(t, true)
-	_, page := o.get("/w/fabrikam/defaults?open=d6")
+	_, page := o.get("/w/fabrikam/knowledge?open=d6")
 	wantIn(t, "the button", page, "Google Docs", "Connect with Google")
 	wantNotIn(t, "no key", page, `name="secret:service_account"`, `name="secret:google_sign_in"`)
 
 	start, state := signInState(t, o)
 	back := googleBack(o, start, url.Values{"state": {state}, "code": {"c1"}, "picked_file_ids": {gDocA}})
-	if back.Code != http.StatusSeeOther || !strings.Contains(back.Header().Get("Location"), "/w/fabrikam/defaults?open=d6&") {
+	if back.Code != http.StatusSeeOther || !strings.Contains(back.Header().Get("Location"), "/w/fabrikam/knowledge?open=d6&") {
 		t.Fatalf("back: %d %s", back.Code, back.Header().Get("Location"))
 	}
 	saved, ok := db.find("org", "github.com:50", "googledocs")
@@ -172,7 +173,7 @@ func TestConnectWithGoogleNeedsItsState(t *testing.T) {
 	_, page = o.get(landing(back))
 	wantIn(t, "refused", page, "The sign-in was refused, so nothing changed.")
 	// The address can't make the page say anything else.
-	_, page = o.get("/w/fabrikam/defaults?open=d6&signin=%3Cb%3Ehi&source=googledocs")
+	_, page = o.get("/w/fabrikam/knowledge?open=d6&signin=%3Cb%3Ehi&source=googledocs")
 	wantNotIn(t, "forged", page, "<b>hi")
 }
 
@@ -184,7 +185,7 @@ func TestConnectWithGoogleOnlyAdmins(t *testing.T) {
 	o, db, _ := signInSite(t, true)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
-	_, page := o.get("/w/fabrikam/defaults?open=d6")
+	_, page := o.get("/w/fabrikam/knowledge?open=d6")
 	wantNotIn(t, "no button", page, "Connect with Google")
 	w := docsPress(o, url.Values{"act": {docsSignInAct}, "integration": {"googledocs"}})
 	if w.Code != http.StatusForbidden || w.Header().Get("Location") != "" || len(db.rows) != 0 {
@@ -196,10 +197,10 @@ func TestConnectWithGoogleOnlyAdmins(t *testing.T) {
 func TestConnectWithGoogleNotSetUp(t *testing.T) {
 	t.Parallel()
 	o, _, _ := signInSite(t, false)
-	_, page := o.get("/w/fabrikam/defaults?open=d6")
-	wantIn(t, "the row", page, "Google Docs", `aria-label="Connect Google Docs"`)
-	wantNotIn(t, "no button", page, "Connect with Google")
-	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=googledocs")
+	_, page := o.get("/w/fabrikam/knowledge?open=d6")
+	wantIn(t, "the row", page, "Google Docs can't be connected on this server yet.", "Coming")
+	wantNotIn(t, "no button", page, "Connect with Google", `aria-label="Connect Google Docs"`)
+	_, page = o.get("/w/fabrikam/knowledge?open=d6&connect=googledocs")
 	wantIn(t, "the key", page, `name="secret:service_account"`)
 	wantNotIn(t, "no sign-in field", page, `name="secret:google_sign_in"`)
 	if w := docsPress(o, url.Values{"act": {docsSignInAct}, "integration": {"googledocs"}}); w.Code != http.StatusBadRequest {
@@ -221,4 +222,21 @@ func TestConnectWithGoogleNotSetUp(t *testing.T) {
 func landing(w *httptest.ResponseRecorder) string {
 	to, _, _ := strings.Cut(w.Header().Get("Location"), "#")
 	return to
+}
+
+// The pickers leave Google Docs out while this server has no sign-in for it;
+// one connected before keeps Change.
+func TestGoogleDocsIsComingWithoutItsSignIn(t *testing.T) {
+	t.Parallel()
+	o, db, _ := signInSite(t, false)
+	for _, a := range pickerApps(o.app, func(sources.DocSource) bool { return false }) {
+		if a.Name == "googledocs" {
+			t.Error("the picker offers it")
+		}
+	}
+	db.mu.Lock()
+	db.rows = map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:50", Integration: "googledocs", Scope: map[string]string{sources.GoogleDocsScope: gDocA}, SealedSecret: []byte("sealed")}}
+	db.mu.Unlock()
+	_, page := o.get("/w/fabrikam/knowledge?open=d6")
+	wantIn(t, "connected before", page, `aria-label="Change Google Docs"`)
 }

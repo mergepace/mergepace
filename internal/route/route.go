@@ -92,6 +92,7 @@ type Router struct {
 	onHandoffs atomic.Pointer[func(string, []Handoff, time.Time)]
 	fixers     map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
 	ready      map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
+	lent       map[string]string        // the claim a person's own agent got on the place kept for a fix, by repository (filesbusy.go)
 	Src        Source
 	// SourceOf, when set, gives the reader of a repository on another code
 	// host than Src's; nil from it (or no SourceOf) reads with Src. Every read
@@ -550,6 +551,8 @@ type snapshot struct {
 	// mainKnown: the default branch's runs could be read, so signals.MainRed
 	// says whether its tests fail (false: it can't be told; MainState).
 	mainKnown bool
+	// mainUntested: main's runs were read and there is none.
+	mainUntested bool
 	// settingsErr: the settings in force couldn't be read (ConfigFor) when
 	// this was read. The board is still shown (Status), but no account
 	// counts as a listed agent, the agent pull request count and CI runners
@@ -825,6 +828,9 @@ type Task struct {
 	// with no pull request, the newest at givenBackAt (taskholds.go).
 	givenBack   int
 	givenBackAt time.Time
+	// stopped: the set-aside is for runs that stopped (givenBack then
+	// counts the stops in a row), not for claims given back.
+	stopped bool
 	// doneCheck: a builder said the task is already done, and that claim
 	// holds it (its state, alreadydone.go).
 	doneCheck alreadydone.State
@@ -855,6 +861,9 @@ type Task struct {
 	// keptPaths: Paths are the ones a person kept on Today (KeepPaths),
 	// not a Paths line.
 	keptPaths bool
+	// keptUnread: whether a person kept paths for it couldn't be read, so
+	// it isn't known to have none (NoPathsKnown).
+	keptUnread bool
 	// pathsWait: waits for a planner to write its Paths (paths_wait.go).
 	pathsWait bool
 	// ownStart: held for the start asking next_task, tried first;

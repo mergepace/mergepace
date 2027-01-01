@@ -73,6 +73,29 @@ func TestSayNobodyDoesIt(t *testing.T) {
 	}
 }
 
+// The rows say how many connections are paused, and how many agents have a
+// task but no news (#1646).
+func TestSayCountsPausedAndNoNews(t *testing.T) {
+	t.Parallel()
+	b := launcher.RoleBuilder
+	for _, c := range []struct {
+		id, want string
+		f        Facts
+	}{
+		{Connections, "3 connections, 1 paused", Facts{Connected: 3, Paused: 1}},
+		{Connections, "1 connection", Facts{Connected: 1}},
+		{Builders, "3 working, 1 with no news", Facts{Working: map[launcher.Role]int{b: 3}, NoNews: map[launcher.Role]int{b: 1}}},
+		{Builders, "2 with no news", Facts{NoNews: map[launcher.Role]int{b: 2}}},
+		{Builders, "3 working", Facts{Working: map[launcher.Role]int{b: 3}}},
+	} {
+		c.f.Read = true
+		var row ui.Row
+		if c.f.Say(c.id, &row); row.Value != c.want {
+			t.Errorf("%s of %+v says %q, want %q", c.id, c.f, row.Value, c.want)
+		}
+	}
+}
+
 // An old link's #part leads to the panel that holds it, a connection's own
 // to the list of connections.
 func TestPartLinks(t *testing.T) {

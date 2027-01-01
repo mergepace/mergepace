@@ -117,6 +117,7 @@ var orgAnchors = map[string][2]string{
 	stats.AnchorPace:         {"/agents?open=atonce", "Open Agents: agents at once"},
 	stats.AnchorYours:        {"/agents?open=builders", "Open Agents: each agent"},
 	stats.AnchorWho:          {"/merging?open=level", "Open Merging: how careful"},
+	stats.AnchorHouseRules:   {"/knowledge?open=addrule", "Open Knowledge: add a house rule"},
 }
 
 // orgRepoStats is one repository's stored numbers for "By project": its
@@ -422,7 +423,7 @@ func orgWastedLines(w statsWasted) []string {
 		"Runs that did nothing: " + strconv.Itoa(w.RunsIdle) + " of " + strconv.Itoa(w.Runs) + ".",
 		tasks + ".",
 		tests + ".",
-		"Pull requests redone: " + strconv.Itoa(w.PRsRedone) + ".",
+		"Pull requests closed and started again: " + strconv.Itoa(w.PRsRedone) + ".",
 		closedLine(w),
 		w.mainTotals().Sentence(),
 	}
@@ -452,6 +453,8 @@ func (s *Server) orgSuggestionOf(repo string, a statsAnswer, sg statsAdvice) org
 			if t, ok := orgAnchors["#"+anchor]; ok {
 				o.Href, o.Link = repoPath(repo)+t[0], t[1]
 			}
+		} else if t, ok := orgAnchors[stats.AnchorHouseRules]; ok && strings.HasPrefix(sg.Link, repoPath(repo)+t[0]+"&") {
+			o.Href, o.Link = sg.Link, t[1] // the panel with the reviews' files filled in (houseRuleFrom)
 		}
 	case stats.ActionMakeTask:
 		// The advice stands as text: no button yet (#6564), and nothing

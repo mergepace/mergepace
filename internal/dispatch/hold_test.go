@@ -172,8 +172,8 @@ func TestDecideHeldReasonCodes(t *testing.T) {
 		reason    bool // in Hold.Reason, not a start held back
 		whyPrefix string
 	}{
-		{"budget used up", func(f *Facts) { f.StartsToday = 24 }, HoldBudget, false, "Today's 24 starts are used up."},
-		{"budget used up by this run", func(f *Facts) { newWork(f); f.StartsToday = 23; f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}} }, HoldBudget, false, "Today's 24 starts are used up."},
+		{"budget used up", func(f *Facts) { f.StartsToday = 24 }, HoldBudget, false, "All 24 agent starts of the last 24 hours are used."},
+		{"budget used up by this run", func(f *Facts) { newWork(f); f.StartsToday = 23; f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}} }, HoldBudget, false, "All 24 agent starts of the last 24 hours are used."},
 		{"hourly limit", func(f *Facts) {
 			newWork(f)
 			f.Launchers = map[Role]int{}
@@ -181,7 +181,7 @@ func TestDecideHeldReasonCodes(t *testing.T) {
 		}, HoldHourlyLimit, false, "No builder can be started"},
 		{"no launcher", func(f *Facts) { newWork(f); f.Launchers = map[Role]int{} }, HoldNoLauncher, false, "No builder can be started"},
 		{"CI not started", func(f *Facts) { newWork(f); f.CIHold = "CI hasn't started." }, HoldCINotStarted, false, "CI hasn't started."},
-		{"code host budget low", func(f *Facts) { newWork(f); f.CodeHostLow = f.Now.Add(time.Minute) }, HoldCodeHostLimit, false, "The code host's API budget is low until"},
+		{"code host budget low", func(f *Facts) { newWork(f); f.CodeHostLow = f.Now.Add(time.Minute) }, HoldCodeHostLimit, false, "The code host is limiting Mergepace's requests until"},
 		{"fix-main pull request stalled", func(f *Facts) {
 			f.LastMerge = ago(4 * time.Hour) // the base hasn't moved since the tries
 			f.MainRed = true

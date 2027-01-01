@@ -37,7 +37,7 @@ type awayBlock struct {
 	On    bool
 	Until time.Time
 	// Day is Until's day as the notice says it ("Fri Dec 4"): the day
-	// picked, which is in UTC.
+	// picked, on the clock of the person who left.
 	Day     string
 	CanEdit bool
 	// Form: an admin, away mode off: the sheet shows, with Default (a week
@@ -77,11 +77,12 @@ func (s *Server) awayBlockFor(r *http.Request, repo string) *awayBlock {
 	switch {
 	case st.AwayOn(now) != nil:
 		b.On, b.Until = true, st.Away.Ends()
-		b.Day = b.Until.UTC().Format("Mon Jan 2")
+		b.Day = b.Until.In(st.Away.Location()).Format("Mon Jan 2")
 	case admin:
 		b.Form = true
-		b.Default = now.AddDate(0, 0, awayDefaultDays).UTC().Format(awayDay)
-		b.Max = now.Add(settings.MaxAwayFor).UTC().Format(awayDay)
+		zone := clockOf(r, now).Zone
+		b.Default = now.In(zone).AddDate(0, 0, awayDefaultDays).Format(awayDay)
+		b.Max = now.Add(settings.MaxAwayFor).In(zone).Format(awayDay)
 		for _, l := range st.AwayLooser(now) {
 			b.Looser = append(b.Looser, awayLooserLine(l))
 		}
@@ -115,7 +116,7 @@ func awayPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p 
 	default:
 		p.Row.Value = "Off"
 		if len(b.Looser) > 0 {
-			p.Looser = (&ui.Looser{ID: "away-back-panel", Title: "You're back. Nothing is looser until you say so.", Lines: b.Looser, Use: press("", "/away/use")}).In(looser.Of(looser.Back))
+			p.Looser = (&ui.Looser{ID: "away-back-panel", Title: "You're back. What you ticked before you left is still on:", Lines: b.Looser, Use: press("", "/away/use")}).In(looser.Of(looser.Back))
 		}
 		p.Body = drawn(s, p, "repo", "awayfields", b)
 	}
@@ -148,16 +149,18 @@ func awayLooserLine(l string) string {
 	return "Looser: merging and starting agents come back."
 }
 
-// awayUntil is the end of the day picked (UTC); on the last day allowed
-// (60 days ahead) it is the latest moment allowed, and a later day is left
-// for SetAway to refuse in words. ok false when the date can't be read.
-func awayUntil(date string, now time.Time) (time.Time, bool) {
-	d, err := time.Parse(awayDay, date)
+// awayUntil is the end of the day picked on the clock in zone (the person
+// who left), so it is the same evening wherever that person is and when the
+// clocks change meanwhile; on the last day allowed (60 days ahead) it is the
+// latest moment allowed, and a later day is left for SetAway to refuse in
+// words. ok false when the date can't be read.
+func awayUntil(date string, zone *time.Location, now time.Time) (time.Time, bool) {
+	d, err := time.ParseInLocation(awayDay, date, zone)
 	if err != nil {
 		return time.Time{}, false
 	}
-	until := d.Add(24*time.Hour - time.Minute)
-	if most := now.Add(settings.MaxAwayFor); until.After(most) && d.Format(awayDay) == most.UTC().Format(awayDay) {
+	until := time.Date(d.Year(), d.Month(), d.Day(), 23, 59, 0, 0, zone)
+	if most := now.Add(settings.MaxAwayFor); until.After(most) && d.Format(awayDay) == most.In(zone).Format(awayDay) {
 		until = most
 	}
 	return until, true
@@ -238,13 +241,17 @@ func (s *Server) awaySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now().UTC()
-	until, ok := awayUntil(r.PostFormValue("date"), now)
+	zone, ok := pickedZone(r, r.PostFormValue("tz"))
+	var until time.Time
+	if ok {
+		until, ok = awayUntil(r.PostFormValue("date"), zone, now)
+	}
 	if !ok {
 		s.awayFail(w, r, repo, "Pick the day you're back from the calendar. Then save again.", http.StatusUnprocessableEntity)
 		return
 	}
 	who := pagePauseBy(s.user(r))
-	c := settings.AwayChoices{PauseNewWork: r.PostFormValue("pause") != "", OnlyPeopleMerge: r.PostFormValue("merge") != ""}
+	c := settings.AwayChoices{PauseNewWork: r.PostFormValue("pause") != "", OnlyPeopleMerge: r.PostFormValue("merge") != "", Zone: settings.ZoneName(zone)}
 	var refused error
 	_, _, err := s.Settings.Update(repo, func(st *settings.Settings) {
 		if refused = settings.SetAway(st, who, until, c, now); refused == nil {

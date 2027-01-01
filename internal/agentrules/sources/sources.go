@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -93,6 +94,29 @@ type Through interface {
 	// document or a site), read from the address alone, with no call and
 	// no secret. An address it can't place is an error in plain words.
 	Entry(conn integration.Connection, address string) (key, entry string, err error)
+}
+
+// Hosted is implemented by a source whose documents have web addresses that
+// nothing else can read: a page of an app, behind the app's own sign-in.
+type Hosted interface {
+	DocSource
+	// Hosts is whether u is the address of such a document, with no call.
+	Hosts(u *url.URL) bool
+}
+
+// AppOf is the source that reads the web address address, when only an app's
+// own source can: read as a web page, it would be the app's sign-in page.
+func AppOf(address string) (DocSource, bool) {
+	u, err := url.Parse(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(address), "+")))
+	if err != nil || u.Hostname() == "" {
+		return nil, false
+	}
+	for _, src := range Default.All() {
+		if h, ok := src.(Hosted); ok && h.Hosts(u) {
+			return src, true
+		}
+	}
+	return nil, false
 }
 
 // AddEntry is scope with entry added as a line of key (once: an entry

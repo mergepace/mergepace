@@ -9,8 +9,8 @@ import (
 // What to do for a pull request only the moved base branch holds when
 // nothing will update it (#6095), by what is off.
 const (
-	behindFixUpdatesOff = "Turn on branch updates in the repository's Settings, so Mergepace brings the branch up to date itself. Or press Update branch on the pull request."
-	behindFixTrainCI    = "CI doesn't run on merge train branches, so the train never starts. Make CI run on pushes to them (see Setup), or press Update branch on the pull request."
+	behindFixUpdatesOff = "On Merging, open “A change falls behind or conflicts” and let Mergepace update it. Or press Update branch on the pull request."
+	behindFixTrainCI    = "Tests don't run on the branches Mergepace makes to test pull requests together, so that never starts. Make CI run on pushes to them (see Setup), or press Update branch on the pull request."
 	behindFixUpdate     = "Press Update branch on the pull request, or merge the base branch into it."
 )
 

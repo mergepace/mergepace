@@ -57,9 +57,13 @@ type SetupResult struct {
 // working at now: recorded, not refused, and either not yet called in
 // (within CallInWindow) or called in and still running. It is decided from
 // the saved starts alone, so a restart or a second server copy agrees.
-func SetupWorking(starts []Start, now time.Time) bool {
+func SetupWorking(starts []Start, now time.Time) bool { return oneWorking(starts, now, RuleSetup) }
+
+// oneWorking reports whether one of starts is an improver run with rule
+// that is still working at now, as SetupWorking says.
+func oneWorking(starts []Start, now time.Time, rule Rule) bool {
 	for _, s := range starts {
-		if s.Role != RoleImprover || s.Rule != RuleSetup {
+		if s.Role != RoleImprover || s.Rule != rule {
 			continue
 		}
 		if !StartCalledIn(s) && !s.Ended && now.Sub(s.At) < CallInWindow {
@@ -102,6 +106,13 @@ func SetupNext(times []time.Time, used, budget int) (next time.Time, unknown boo
 // says which. The repository's lock is held meanwhile, so two presses (or a
 // press and a dispatcher run, in this copy or another) never both start.
 func (r *Runner) StartSetup(ctx context.Context, repo string) (SetupResult, error) {
+	return r.startOne(ctx, repo, RuleSetup, fmt.Sprintf("Mergepace started you: a person pressed Setup's button to have %s read and suggest settings.", repo))
+}
+
+// startOne starts one improver run with rule for repo, as a person's press
+// asks (StartSetup, StartKindFiles), with reason as its reason. It starts
+// nothing while another run with rule is working.
+func (r *Runner) startOne(ctx context.Context, repo string, rule Rule, reason string) (SetupResult, error) {
 	if r.RepoFacts == nil || r.Store == nil || r.Kinds == nil || r.Sealer == nil {
 		return SetupResult{}, errors.New("the dispatcher isn't set up: give the Runner its RepoFacts, Store, Kinds and Sealer")
 	}
@@ -146,8 +157,8 @@ func (r *Runner) StartSetup(ctx context.Context, repo string) (SetupResult, erro
 		return SetupResult{}, fmt.Errorf("Couldn't load the starts of the connections %s uses from its organization or project: %w", repo, err)
 	}
 	decided := decideStarts(starts, r.lastSeen(repo))
-	// A press while a setup run works starts nothing, whatever else is true.
-	if SetupWorking(decided, now) {
+	// A press while such a run works starts nothing, whatever else is true.
+	if oneWorking(decided, now, rule) {
 		return SetupResult{Status: SetupIsWorking}, nil
 	}
 	p := r.newPool(repo, launchers, poolStarts, now)
@@ -185,12 +196,7 @@ func (r *Runner) StartSetup(ctx context.Context, repo string) (SetupResult, erro
 	if err != nil {
 		return SetupResult{}, err
 	}
-	req := StartRequest{
-		Role:   RoleImprover,
-		Rule:   RuleSetup,
-		Tier:   TierStandard,
-		Reason: fmt.Sprintf("Mergepace started you: a person pressed Setup's button to have %s read and suggest settings.", repo),
-	}
+	req := StartRequest{Role: RoleImprover, Rule: rule, Tier: TierStandard, Reason: reason}
 	s, ok := p.pickFor(req, now)
 	if !ok {
 		return SetupResult{Status: SetupNoConnection}, nil
@@ -203,7 +209,7 @@ func (r *Runner) StartSetup(ctx context.Context, repo string) (SetupResult, erro
 		return SetupResult{}, fmt.Errorf("Couldn't read back the start for %s: %w", repo, err)
 	}
 	for _, st := range after {
-		if st.Rule != string(RuleSetup) || st.At.Before(now) || st.Role != launcher.RoleImprover {
+		if st.Rule != string(rule) || st.At.Before(now) || st.Role != launcher.RoleImprover {
 			continue
 		}
 		if st.Result == launcher.ResultFailed || st.Result == launcher.ResultLimited {
