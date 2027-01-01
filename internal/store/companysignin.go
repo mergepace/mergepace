@@ -165,6 +165,10 @@ func (db *DB) SaveCompanySignIn(ctx context.Context, c CompanySignIn) (changed b
 			if _, err := tx.Exec(ctx, `DELETE FROM company_groups WHERE provider_config = ANY($1)`, []string{oldProvider, c.Provider}); err != nil {
 				return err
 			}
+			// The groups people's sign-ins carried were the old one's.
+			if _, err := tx.Exec(ctx, `DELETE FROM account_groups WHERE org_id = $1`, org); err != nil {
+				return err
+			}
 			// Another company, for all Mergepace knows: its people come anew.
 			if _, err := tx.Exec(ctx, `DELETE FROM company_sync WHERE org_id = $1`, org); err != nil {
 				return err
@@ -372,7 +376,8 @@ func cleanGroups(groups []string) []string {
 // host or a server-level method) names none. At most access.MaxGroups
 // groups are kept, and the session keeps only its access.MaxSignIns
 // newest sign-ins: more are dropped, never an error. The rows go with the
-// session.
+// session. The groups a sign-in through an organization carried are also
+// kept with the person's account, beyond the session (saveAccountGroups).
 func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identityID int64, s access.SignIn) error {
 	if s.Provider == "" {
 		return errors.New("store: a sign-in names its provider config")
@@ -413,6 +418,9 @@ func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identit
 				if groups, err = seenGroups(ctx, tx, s); err != nil {
 					return err
 				}
+			}
+			if err := saveAccountGroups(ctx, tx, identityID, id, s, groups, synced); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO session_signins (session_hash, identity_id, provider_config, signed_in_at, groups, org_id, tenant)

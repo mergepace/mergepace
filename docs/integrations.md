@@ -407,7 +407,10 @@ SharePoint (one page each under `docs/doc-sources/`). The interface and the limi
   the address is inside the connection's scope. `internal/docconnect` finds
   the connection, reads with it and checks every serve against it (see "A
   workspace's connections" above), so a new one (Google Docs, Notion,
-  SharePoint) needs nothing more. To be connected it also has `Test`
+  SharePoint) needs nothing more. That includes stopping a connection made
+  by signing in once the person who signed in has no role left in the
+  workspace (`docconnect.Leaver`), a role through a company group counted
+  from the groups kept with their account (`store.DB.CodeHostGrants`). To be connected it also has `Test`
   (`integration.Connectable`); then `cmd/mergepace/kinds.go` offers it
   with no line of its own, once its package is imported there. Its name
   differs from any task source's for the same service (`jira-docs`, not

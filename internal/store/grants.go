@@ -541,23 +541,28 @@ func (db *DB) AccountGrants(ctx context.Context, account int64, refs []levels.Re
 // key is key (store.OrgKey) say of the code host account userID on host
 // (#1366: does the person who signed in for a connection still have a
 // role there?): account is whether an account grant there was made to
-// it, of any role, and groups whether the workspace gives any role to a
-// group (a group's members aren't saved, so whether it reaches userID
-// can't be told). The workspace's grants are found under any of its keys,
-// as AccountGrants finds them.
-func (db *DB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account, groups bool, err error) {
+// it, of any role, and groups what the roles it gives company groups say
+// of that person (#1639): from the groups their newest company sign-in
+// carried, kept with their account, or, while the company keeps its
+// people in sync, from what the company sent. The workspace's grants are
+// found under any of its keys, as AccountGrants finds them.
+func (db *DB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account bool, groups GroupRole, err error) {
 	if err := checkGrantLevel(levels.Org, key); err != nil {
-		return false, false, err
+		return false, GroupsUnknown, err
 	}
 	if host == "" || userID <= 0 {
-		return false, false, errors.New("Roles are read for a code host account by its ID.")
+		return false, GroupsUnknown, errors.New("Roles are read for a code host account by its ID.")
 	}
-	err = db.pool.QueryRow(ctx, `WITH `+grantLevelKeys+`
-		SELECT coalesce(bool_or(g.grantee_kind = 'account' AND g.code_host = $1 AND g.code_host_user_id = $4), false),
-			coalesce(bool_or(g.grantee_kind = 'group'), false)
-		FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key`,
-		host, []string{string(levels.Org)}, []string{key}, strconv.FormatInt(userID, 10)).Scan(&account, &groups)
-	return account, groups, err
+	var anyGroup, signIn, synced, known, companyIdentity, syncIn, saved, savedIn bool
+	err = db.pool.QueryRow(ctx, `WITH `+grantLevelKeys+groupRoleSQL+`,
+		coalesce((SELECT bool_or(g.grantee_kind = 'account' AND g.code_host = $1 AND g.code_host_user_id = $4)
+			FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key), false)`,
+		host, []string{string(levels.Org)}, []string{key}, strconv.FormatInt(userID, 10), codeHostIdentity).
+		Scan(&anyGroup, &signIn, &synced, &known, &companyIdentity, &syncIn, &saved, &savedIn, &account)
+	if err != nil {
+		return false, GroupsUnknown, err
+	}
+	return account, groupRoleOf(anyGroup, signIn, synced, known, companyIdentity, syncIn, saved, savedIn), nil
 }
 
 // grantLevelKeys is the part of a query, after WITH, that names each level
