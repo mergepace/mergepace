@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostevents"
@@ -279,7 +280,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		s.noteFlaky(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteStoppedPull(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteDeployEvent(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.Ref, p.WorkflowRun)
-		// A pull request's preview, for Try the app (previews.go, #1523).
+		// A pull request's preview, for Try the app (notePreviewEvent, #1523).
 		notePreviewEvent(r.Context(), s, event, p.Repository.FullName, body)
 		s.noteMainCheckIn(r.Context(), event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.CheckRun, statusFor(event, body))
 		// A fix merged, or a test's job passing on main: its flaky issue may close (#331).
@@ -963,5 +964,27 @@ func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger,
 	}
 	if err != nil {
 		log.Warn("webhook: couldn't save which CI job failed; the task's history says only that tests failed", "event", event, "repo", repo, "err", err)
+	}
+}
+
+// notePreviewEvent (#1523) saves what a code host's deployment status delivery says
+// about a commit's preview, and wakes repo's dispatcher when it changed, so
+// a Try the app run that waits for it starts on the event, not on a timer.
+func notePreviewEvent(ctx context.Context, s *Server, event, repo string, body []byte) {
+	st := previewStore(s)
+	if event != "deployment_status" || repo == "" || st == nil {
+		return
+	}
+	r, ok := github.PreviewOfStatus(body)
+	if !ok {
+		return
+	}
+	changed, err := deploy.Note(ctx, st, repo, github.PreviewSource, r, s.Now())
+	if err != nil {
+		s.Log.Warn("previews: couldn't save a deployment's preview", "repo", repo, "err", err)
+		return
+	}
+	if changed {
+		s.Launch.kickIfLaunchers(repo)
 	}
 }

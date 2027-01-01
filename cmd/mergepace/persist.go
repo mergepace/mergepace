@@ -2630,7 +2630,7 @@ func (d plannerTasksDB) EditPlannerTaskText(ctx context.Context, repo, ref, oldK
 }
 
 // previewsDB is the deploy facts' store with the previews of pull
-// requests' commits (#1523, web/previews.go): deploy.PreviewStore and the
+// requests' commits (#1523, internal/deploy/preview.go): deploy.PreviewStore and the
 // dispatcher's read of several at once.
 type previewsDB struct{ deployDB }
 

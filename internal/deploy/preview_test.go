@@ -163,3 +163,50 @@ func TestPreviewNote(t *testing.T) {
 		t.Fatal("a store that is down gave no error")
 	}
 }
+
+// listPreviews is fakePreviews that reads several at once.
+type listPreviews struct {
+	*fakePreviews
+	reads int
+}
+
+func (l *listPreviews) Previews(_ context.Context, repo string, commits []string) (map[string]Preview, error) {
+	l.reads++
+	out := map[string]Preview{}
+	for _, c := range commits {
+		if p, ok := l.saved[strings.ToLower(repo+"@"+c)]; ok {
+			out[strings.ToLower(c)] = p
+		}
+	}
+	return out, l.err
+}
+
+// OfHeads reads every head's preview in one read, by pull request; ReadyOf
+// gives only a ready preview's address of the exact commit.
+func TestPreviewOfHeadsAndReadyOf(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other := strings.Repeat("cd", 20)
+	st := &listPreviews{fakePreviews: &fakePreviews{}}
+	st.SavePreview(ctx, Preview{Repo: "acme/app", Commit: head, State: PreviewReady, URL: "https://pr-7.example.com"}) //nolint:errcheck
+	got, err := OfHeads(ctx, st, "acme/app", map[int]string{7: strings.ToUpper(head), 8: other})
+	if err != nil || len(got) != 1 || got[7].State != PreviewReady || st.reads != 1 {
+		t.Fatalf("heads: %+v %v, %d reads", got, err, st.reads)
+	}
+	if got, _ := OfHeads(ctx, st.fakePreviews, "acme/app", map[int]string{7: head}); got != nil {
+		t.Fatalf("a store that reads one at a time: %+v", got)
+	}
+	if url, err := ReadyOf(ctx, st, "acme/app", head); url != "https://pr-7.example.com" || err != nil {
+		t.Fatalf("ready: %q %v", url, err)
+	}
+	if url, _ := ReadyOf(ctx, st, "acme/app", other); url != "" {
+		t.Fatalf("another commit: %q", url)
+	}
+	if url, _ := ReadyOf(ctx, nil, "acme/app", head); url != "" {
+		t.Fatalf("no store: %q", url)
+	}
+	st.err = errors.New("down")
+	if _, err := OfHeads(ctx, st, "acme/app", map[int]string{7: head}); err == nil {
+		t.Fatal("a read that failed gave no error")
+	}
+}

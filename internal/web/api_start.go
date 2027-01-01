@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -612,7 +613,7 @@ type startInfoAnswer struct {
 	// go deep where they look. Left out when there are none.
 	KindsAlsoLook []string `json:"kinds_also_look,omitempty"`
 	// Preview, for a Try the app run, is the https address of a ready
-	// preview of exactly why.head (#1523, previews.go): the run opens it
+	// preview of exactly why.head (#1523, startPreview): the run opens it
 	// instead of starting the app. Mergepace never opens it. Outside text
 	// from a deploy tool, checked as an address only. Left out when there
 	// is none, and for every other start.
@@ -1637,4 +1638,18 @@ func (k kindReads) kinds(repo string) ([]reviewkinds.Kind, error) {
 		own = st
 	}
 	return kindsInForce(nil, nil, server, own.Kinds), nil
+}
+
+// startPreview is the address of the ready preview of st's exact commit
+// (#1523), for a Try the app run only: "" for any other start, with none
+// saved, or when it can't be read (the run then starts the app itself).
+func startPreview(ctx context.Context, s *Server, st launcher.Start) string {
+	if st.Role != launcher.RoleReviewer || !reviewkinds.IsTryIt(st.Kind) {
+		return ""
+	}
+	url, err := deploy.ReadyOf(ctx, previewStore(s), st.Repo, st.Head)
+	if err != nil {
+		s.Log.Warn("start_info: couldn't read the commit's preview", "repo", st.Repo, "start", st.ID, "err", err)
+	}
+	return url
 }

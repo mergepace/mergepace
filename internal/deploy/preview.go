@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -175,4 +176,52 @@ func Note(ctx context.Context, st PreviewStore, repo, source string, r Report, n
 		return false, nil
 	}
 	return true, st.SavePreview(ctx, p)
+}
+
+// PreviewLister is a PreviewStore that reads several commits' previews in
+// one read.
+type PreviewLister interface {
+	Previews(ctx context.Context, repo string, commits []string) (map[string]Preview, error)
+}
+
+// OfHeads are the saved previews of heads, by pull request: one read of st
+// for all of them, nil when st can't read several at once, none is saved or
+// the read fails (err). heads maps each pull request to its head commit.
+func OfHeads(ctx context.Context, st PreviewStore, repo string, heads map[int]string) (map[int]Preview, error) {
+	l, ok := st.(PreviewLister)
+	if !ok || len(heads) == 0 {
+		return nil, nil
+	}
+	commits := make([]string, 0, len(heads))
+	for _, h := range heads {
+		commits = append(commits, h)
+	}
+	slices.Sort(commits)
+	saved, err := l.Previews(ctx, repo, commits)
+	if err != nil {
+		return nil, err
+	}
+	var out map[int]Preview
+	for pr, head := range heads {
+		if p, ok := saved[strings.ToLower(head)]; ok {
+			if out == nil {
+				out = map[int]Preview{}
+			}
+			out[pr] = p
+		}
+	}
+	return out, nil
+}
+
+// ReadyOf is the address of st's ready preview of repo's commit, "" when
+// there is none or it can't be read (err).
+func ReadyOf(ctx context.Context, st PreviewStore, repo, commit string) (string, error) {
+	if st == nil || commit == "" {
+		return "", nil
+	}
+	p, found, err := st.Preview(ctx, repo, commit)
+	if err != nil || !found {
+		return "", err
+	}
+	return p.Ready(commit), nil
 }

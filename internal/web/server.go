@@ -53,6 +53,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/notify"
@@ -1425,7 +1426,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Errors from a team's app, signed by its error tool (#569).
 	mux.Handle(apperrors.Route, apperrors.Hook(appErrorsDeps(s)))
 	// Previews of a pull request's commit, signed by any deploy tool, for
-	// Try the app (previews.go, #1523).
+	// Try the app (previewHookDeps, #1523).
 	mux.Handle(deploy.HookRoute, deploy.Hook(previewHookDeps(s)))
 	// "Run again" on a check from another app that never finished
 	// (runagain.go, #4176).
@@ -2634,4 +2635,61 @@ type perServer struct {
 	webhookWork    lazy[workQueue]
 	hookSetup      lazy[hookSetup]
 	planner        lazy[plannerLists] // read through questionsOf (dispatch_roles.go)
+}
+
+// previewStore is where previews are kept: the deploy facts' store when it
+// keeps them too (the database), else nil.
+func previewStore(s *Server) deploy.PreviewStore {
+	st, _ := s.Deploys.(deploy.PreviewStore)
+	return st
+}
+
+// repoSecret opens repo's connection to integration name and its secret
+// key: the connection's ID, the secret, and found false when there is no
+// connection, or it has no such secret (revoked).
+func repoSecret(ctx context.Context, s *Server, repo, name, key string) (id, secret string, found bool, err error) {
+	ref, ok := s.repoRef(ctx, repo)
+	db := s.connectionStore()
+	if !ok || db == nil {
+		return "", "", false, nil
+	}
+	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), name)
+	if err != nil || !found || conn.SealedSecret == nil {
+		return "", "", false, err
+	}
+	secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
+	if err != nil {
+		return "", "", false, err
+	}
+	return conn.ID, secrets[key], secrets[key] != "", nil
+}
+
+// previewHookDeps is what the signed preview webhook needs from s: the
+// repository's connection to it, the preview store, and the webhooks' limit
+// of bad signatures per address.
+func previewHookDeps(s *Server) deploy.HookDeps {
+	return deploy.HookDeps{
+		Secret: func(ctx context.Context, repo string) (string, bool, error) {
+			if s.Launch.Sealer == nil {
+				return "", false, nil
+			}
+			_, secret, found, err := repoSecret(ctx, s, repo, deploy.WebhookName, deploy.WebhookSecret)
+			return secret, found, err
+		},
+		Store: func() deploy.PreviewStore { return previewStore(s) },
+		Blocked: func(r *http.Request) bool {
+			blocked, _ := s.limits().hookFails.blocked(s.clientAddr(r), s.now())
+			return blocked
+		},
+		Failed: func(r *http.Request) bool {
+			ok, _ := s.limits().hookFails.allow(s.clientAddr(r), s.now())
+			return ok
+		},
+		Saved:     s.Launch.kickIfLaunchers,
+		ValidRepo: validRepo,
+		Now:       func() time.Time { return s.now() },
+		Log:       func() *slog.Logger { return s.Log },
+		WriteErr:  writeErr,
+		WriteJSON: writeJSON,
+	}
 }
