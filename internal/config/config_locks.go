@@ -63,6 +63,9 @@ var LockSettings = []struct {
 	{"prompts.about_code", true},
 	// save_work: off is stricter (nothing is pushed to the repository).
 	{"save_work", true},
+	// leftover_branches: off is stricter, then a longer wait (less is
+	// deleted from the repository).
+	{"leftover_branches", true},
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},

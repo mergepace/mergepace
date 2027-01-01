@@ -733,7 +733,7 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, append(plannerTasksDefs, append(mustReadDefs, append(saveWorkDefs, kindsDefs...)...)...)...)...)...)...)...)
+}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, append(plannerTasksDefs, append(mustReadDefs, append(saveWorkDefs, append(leftoverDefs, kindsDefs...)...)...)...)...)...)...)...)...)
 
 // aboutCodeDef is AboutCode's Def: on or off, off the stricter. A value of
 // another type is refused rather than dropped for a looser one from above.

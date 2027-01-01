@@ -125,6 +125,7 @@ func server() Level {
 		PlannerTasks:        set(config.PlannerTasksPlanner),
 		AboutCode:           set(config.AboutCodeOn),
 		SaveWork:            set(config.SaveWorkOff),
+		LeftoverBranches:    set(config.LeftoverOff),
 		MustReadNotReceived: set(config.MustReadNotReceivedDefault),
 		Kinds:               set([]reviewkinds.Kind(nil)),
 	}}
