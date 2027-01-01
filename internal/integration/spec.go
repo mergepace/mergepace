@@ -64,6 +64,9 @@ type SecretSpec struct {
 	Key   string // stored name, e.g. "token"
 	Label string // e.g. "Token"
 	Help  string // where to find it or what it is for
+	// Page is the service's own page where a person makes it, an https://
+	// address; "" for none.
+	Page string
 	// Made is true when Mergepace makes the secret and shows it once (a
 	// signing secret), false when the person pastes it (a token).
 	Made bool

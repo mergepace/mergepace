@@ -15,10 +15,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,7 +119,7 @@ func Spec() integration.Spec {
 				Help:     "Open issues of the project with this label are the tasks agents can take.",
 				Validate: func(v string) error { _, err := cleanLabel(v); return err }},
 		},
-		Secrets: []integration.SecretSpec{{Key: SecKey, Label: "API token",
+		Secrets: []integration.SecretSpec{{Key: SecKey, Label: "API token", Page: "https://id.atlassian.com/manage-profile/security/api-tokens",
 			Help: "An API token from id.atlassian.com (Security, API tokens), made by an account that can see and move the project's issues."}},
 	}
 }
@@ -133,7 +135,14 @@ func checkEmail(v string) error {
 // Source is the registered kind of this source.
 func Source() sources.Source {
 	s := sources.Tracker(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, New)
-	s.Keyed = true
+	s.Keyed, s.Place, s.Label = true, OptProject, OptLabel
+	s.Places = func(ctx context.Context, opts, secrets map[string]string, client *integration.Client) ([]taskhelp.Place, error) {
+		t := &Tracker{client: client}
+		if err := t.signIn(opts, secrets); err != nil {
+			return nil, err
+		}
+		return t.projects(ctx)
+	}
 	return s
 }
 
@@ -166,11 +175,8 @@ func New(opts, secrets map[string]string, client *integration.Client) (*Tracker,
 		}
 	}
 	t := &Tracker{client: client}
-	var err error
-	if t.site, err = cleanSite(opts[OptURL]); err != nil {
-		return nil, err
-	}
-	if err = checkEmail(opts[OptEmail]); err != nil {
+	err := t.signIn(opts, secrets)
+	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(opts[OptProject]) == "" {
@@ -182,12 +188,23 @@ func New(opts, secrets map[string]string, client *integration.Client) (*Tracker,
 	if t.label, err = cleanLabel(opts[OptLabel]); err != nil {
 		return nil, err
 	}
+	return t, nil
+}
+
+// signIn sets the site, and the account and token its calls are made with.
+func (t *Tracker) signIn(opts, secrets map[string]string) (err error) {
+	if t.site, err = cleanSite(opts[OptURL]); err != nil {
+		return err
+	}
+	if err = checkEmail(opts[OptEmail]); err != nil {
+		return err
+	}
 	tok := secrets[SecKey]
 	if tok == "" || strings.ContainsAny(tok, "\r\n \t") {
-		return nil, fmt.Errorf("paste a Jira API token: make one at id.atlassian.com, under Security, API tokens")
+		return fmt.Errorf("paste a Jira API token: make one at id.atlassian.com, under Security, API tokens")
 	}
 	t.auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(opts[OptEmail])+":"+tok))
-	return t, nil
+	return nil
 }
 
 // Name is the source's name.
@@ -412,7 +429,7 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	}
 	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/issue/" + ref + "?fields=project,status,resolution", Header: t.header()}, nil, &is)
 	if taskhelp.NotFound(err) {
-		if err := t.seesProject(ctx); err != nil {
+		if _, err := t.seesProject(ctx); err != nil {
 			return "", err
 		}
 		return "", route.ErrRefMissing
@@ -432,13 +449,59 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	return route.RefClosed, nil
 }
 
-// seesProject is nil when the account can see the project set.
-func (t *Tracker) seesProject(ctx context.Context) error {
-	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/project/" + t.project, Header: t.header()}, nil, nil)
-	if taskhelp.NotFound(err) {
-		return fmt.Errorf("this token can't see a Jira project with the key %s. Give its account access to the project in Jira, or use another account's token", t.project)
+// errUnseen is the answer for a project the account can't see.
+type errUnseen struct{ project string }
+
+func (e errUnseen) Error() string {
+	return fmt.Sprintf("this token can't see a Jira project with the key %s. Give its account access to the project in Jira, or use another account's token", e.project)
+}
+
+// seesProject is the project set, when the account can see it; errUnseen
+// when it can't.
+func (t *Tracker) seesProject(ctx context.Context) (taskhelp.Place, error) {
+	var p struct {
+		Name string `json:"name"`
 	}
-	return err
+	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/project/" + t.project, Header: t.header()}, nil, &p)
+	if taskhelp.NotFound(err) {
+		err = errUnseen{t.project}
+	}
+	return taskhelp.Place{Key: t.project, Name: p.Name}, err
+}
+
+// projects are the projects the account can see, by their key.
+func (t *Tracker) projects(ctx context.Context) ([]taskhelp.Place, error) {
+	var page struct {
+		Values []struct {
+			Key  string `json:"key"`
+			Name string `json:"name"`
+		} `json:"values"`
+	}
+	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/project/search?orderBy=key&maxResults=" + strconv.Itoa(sources.MaxPlaces), Header: t.header()}, nil, &page)
+	if err != nil {
+		return nil, err
+	}
+	var out []taskhelp.Place
+	for _, p := range page.Values {
+		if projectRe.MatchString(p.Key) {
+			out = append(out, taskhelp.Place{Key: p.Key, Name: p.Name})
+		}
+	}
+	return out, nil
+}
+
+// Place is the project's name, or which projects the account can see when
+// not this one: Jira's search answers "no issues" for a project it can't see.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
+	p, err := t.seesProject(ctx)
+	if !errors.As(err, new(errUnseen)) {
+		return p.String(), err
+	}
+	all, listErr := t.projects(ctx)
+	if listErr != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("this token can't see a Jira project with the key %s. %s Give its account access to %s in Jira, or choose another project.", t.project, taskhelp.CanSee("project", all), t.project)
 }
 
 // transition is one step an issue's workflow offers.

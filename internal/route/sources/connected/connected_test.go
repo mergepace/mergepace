@@ -261,3 +261,58 @@ func TestConnectedOpensNoSecret(t *testing.T) {
 		t.Fatalf("tasks %v %v, secrets opened %d times", tasks, err, unsealed.Load())
 	}
 }
+
+// placed is a tracker whose key may not see the place it is set to.
+type placed struct {
+	*tracker
+	err error
+}
+
+func (p placed) Place(context.Context) (string, error) { return "Website (WEB)", p.err }
+
+// What a try found is said with the place and the label, and a place the key
+// can't see is a problem, not an empty tracker: before saving, and at every
+// read after it.
+func TestPlaceIsLookedUp(t *testing.T) {
+	t.Parallel()
+	tr := &tracker{clients: map[*integration.Client]bool{}, tasks: some()}
+	p := &placed{tracker: tr}
+	kind := tr.kind()
+	kind.Spec.Options = []integration.Option{{Key: "label", Label: "Tag", Default: "agent-ready"}}
+	kind.Label = "label"
+	kind.New = func(_, _ map[string]string, _ *integration.Client) (route.TaskSource, error) { return p, nil }
+	c := connected.Connectable(kind)
+	for want, refs := range map[string][]string{
+		"No open task in Website (WEB) has the tag agent-ready. Add the tag to one in Tracker and it shows here within a minute.": nil,
+		"1 open task in Website (WEB) has the tag agent-ready.":                                                                   {"T-1"},
+		"2 open tasks in Website (WEB) have the tag agent-ready.":                                                                 {"T-1", "T-2"},
+	} {
+		tr.tasks = some(refs...)
+		if got, err := c.Test(context.Background(), integration.Connection{}); err != nil || got != want {
+			t.Errorf("%q %v, want %q", got, err, want)
+		}
+	}
+	tr.tasks = some()
+	set := connected.New([]sources.Source{kind}, func(context.Context, string, string) (connected.Opened, bool, error) {
+		return opened("1"), true, nil
+	}, slog.New(slog.DiscardHandler), time.Now)
+	src := set.TaskSources()[0].(*connected.Source)
+	read := func(problem string) {
+		t.Helper()
+		_, err := src.Tasks(context.Background(), "acme/app")
+		if st, ok := src.State("acme/app"); !ok || st.Problem != problem || (err != nil) != (problem != "") {
+			t.Errorf("%+v %v, want %q", st, err, problem)
+		}
+	}
+	read("")
+	p.err = errors.New("this key can't see it")
+	read("this key can't see it")
+	if _, err := c.Try(context.Background(), integration.Connection{}); err == nil {
+		t.Error("a place the key can't see can be saved")
+	}
+	// What was just tried and saved is said at once, and kept until the next read.
+	src.Seen("acme/app", 3)
+	if st, ok := src.State("acme/app"); !ok || st.Problem != "" || st.Tasks != 3 {
+		t.Errorf("after a save: %+v", st)
+	}
+}

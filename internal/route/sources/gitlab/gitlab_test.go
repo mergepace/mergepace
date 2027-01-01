@@ -465,3 +465,9 @@ func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
 	f.hidden = true
 	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: refs[0], Unread: true})
 }
+
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	sourcetest.Places(t, tr, project, func() { f.hidden = true }, "GitLab can't find "+project+" with this token. Check the path, and that the token's account can open the project")
+}

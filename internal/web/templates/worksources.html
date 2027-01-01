@@ -41,18 +41,26 @@
 
 {{define "source-trackers"}}{{$t := .}}{{range .Trackers}}
 <li id="source-{{.Name}}"><span><strong>{{.Title}}</strong></span>
-  {{if .Notice}}<p{{if .NoticeBad}} class="error" role="alert"{{else}} role="status"{{end}}>{{.Notice}}</p>{{end}}
-  {{if .Connected}}<p class="{{if .Bad}}error{{else}}hint{{end}}">{{localTimes .Status}}</p>{{else if not $t.CanEdit}}<p class="hint">Not connected.</p>{{end}}
+  {{if and .Notice (not .NoticeBad)}}<p role="status" tabindex="-1" data-focus>{{.Notice}}</p>{{end}}
+  {{if .Status}}<p class="{{if .Bad}}error{{else}}hint{{end}}">{{localTimes .Status}}</p>{{else if .Connected}}{{else if not $t.CanEdit}}<p class="hint">Not connected.</p>{{end}}
   {{if $t.CanEdit}}
   <details{{if .Open}} open{{end}}><summary aria-label="{{if .Connected}}{{.Title}} settings{{else}}Connect {{.Title}}{{end}}">{{if .Connected}}Settings{{else}}Connect{{end}}</summary>
   <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{$t.Into}}" hx-swap="outerHTML" hx-sync="this:drop">
     <input type="hidden" name="source" value="{{.Name}}">
     {{template "integration-fields" .Fields}}
+    <p class="hint" role="status" hx-post="/r/{{.Repo}}/settings/merge" hx-vals='{"action":"sources_look"}' hx-trigger="change from:closest form, toggle from:closest details once" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"></p>
+    <div id="said-{{.Name}}" data-asks>{{if .NoticeBad}}{{template "tracker-said" (dict "Text" .Notice)}}{{end}}</div>
     <p class="actions"><button type="submit" name="action" value="sources_connect" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button>
     {{if .Connected}}<button type="submit" name="action" value="sources_disconnect" class="secondary" formnovalidate>Disconnect</button>{{end}}</p>
   </form></details>
   {{end}}</li>
 {{end}}{{end}}
+
+{{/* What a press on a tracker's row couldn't do, over its buttons (.Text). */}}
+{{define "tracker-said"}}<p class="error" role="alert" tabindex="-1" data-focus>{{.Text}}</p>{{end}}
+
+{{/* What a tracker's form finds so far (lookTracker), and its places to pick from. */}}
+{{define "tracker-look"}}{{if .Bad}}<span class="error">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{with .Place}}{{template "integration-field" .}}{{end}}{{end}}
 
 {{define "source-switch"}}{{if .Disabled}}<span class="source-state">{{if .On}}On{{else}}Off{{end}}</span>{{else}}
 <form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{.Into}}" hx-swap="outerHTML" hx-sync="this:drop">

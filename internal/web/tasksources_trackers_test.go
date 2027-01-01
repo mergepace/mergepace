@@ -18,8 +18,20 @@ import (
 )
 
 // madeUpTracker is a tracker kind whose reads answer refs, or err when the
-// key isn't "good-key".
-type madeUpTracker struct{ refs []string }
+// key isn't "good-key", which sees the team WEB and no other.
+type madeUpTracker struct {
+	refs []string
+	team string
+}
+
+func (m *madeUpTracker) Place(context.Context) (string, error) {
+	if m.team != "WEB" {
+		return "", errors.New("this key can't see an AcmeTrack team with the key " + m.team + ". " + taskhelp.CanSee("team", webTeam))
+	}
+	return webTeam[0].String(), nil
+}
+
+var webTeam = []taskhelp.Place{{Key: "WEB", Name: "Website"}}
 
 func (m *madeUpTracker) Name() string         { return "acmetrack" }
 func (m *madeUpTracker) Owns(ref string) bool { return strings.HasPrefix(ref, "ACME-") }
@@ -42,14 +54,21 @@ func (m *madeUpTracker) kind() sources.Source {
 					return errors.New("a team has no spaces")
 				}
 				return nil
-			}}},
-			Secrets: []integration.SecretSpec{{Key: "api_key", Label: "API key"}}},
-		Ref: taskhelp.MustPattern(`ACME-[0-9]+`), Examples: []string{"ACME-1"},
-		New: func(_, secrets map[string]string, _ *integration.Client) (route.TaskSource, error) {
+			}}, {Key: "label", Label: "Label", Kind: integration.OptionText, Default: "agent-ready"}},
+			Secrets: []integration.SecretSpec{{Key: "api_key", Label: "API key", Page: "https://acmetrack.example/keys"}}},
+		Place: "team", Label: "label",
+		Places: func(_ context.Context, _, secrets map[string]string, _ *integration.Client) ([]taskhelp.Place, error) {
 			if secrets["api_key"] != "good-key" {
 				return nil, errors.New("AcmeTrack refused the key.")
 			}
-			return m, nil
+			return webTeam, nil
+		},
+		Ref: taskhelp.MustPattern(`ACME-[0-9]+`), Examples: []string{"ACME-1"},
+		New: func(opts, secrets map[string]string, _ *integration.Client) (route.TaskSource, error) {
+			if secrets["api_key"] != "good-key" {
+				return nil, errors.New("AcmeTrack refused the key.")
+			}
+			return &madeUpTracker{refs: m.refs, team: opts["team"]}, nil
 		},
 	}
 }
@@ -86,37 +105,84 @@ func trackerPress(action string, kv ...string) url.Values {
 	return f
 }
 
-// The same on Work: the tracker's form is in the panel of its button over the
-// board, a press answers in the panel, and the button then names it.
+// The tracker's form is in the panel of its button over the board. It asks for
+// the key first, tries what was typed, and saves it only when its tasks can be
+// read; a press that can't answers over the button and leaves the form alone.
 func TestConnectATrackerInItsPanel(t *testing.T) {
 	t.Parallel()
 	st, _ := trackerSite(t)
+	var said http.Header
 	hx := func(method, path string, form url.Values) string {
 		t.Helper()
-		code, _, body := panelHX(t, st.c, st.srv.URL, method, path, form)
+		code, hd, body := panelHX(t, st.c, st.srv.URL, method, path, form)
 		if code != http.StatusOK {
 			t.Fatalf("%s %s: %d\n%s", method, path, code, body)
 		}
+		said = hd
 		return body
+	}
+	press := func(action, team, key string) string {
+		t.Helper()
+		return hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(action, "option:team", team, "secret:api_key", key))
+	}
+	refused := func(team, key, why string) {
+		t.Helper()
+		body := press(trackerConnectAction, team, key)
+		has(t, html.UnescapeString(body), `class="error" role="alert" tabindex="-1" data-focus>Nothing was saved. `+why)
+		if said.Get("HX-Retarget") != "#said-acmetrack" || said.Get("HX-Reswap") != "innerHTML" || strings.Contains(body, "<form") {
+			t.Errorf("it draws more than what went wrong: %v\n%s", said, body)
+		}
 	}
 	panel := hx(http.MethodGet, "/r/acme/app/panel/trackers", nil)
 	has(t, panel, `data-panel="trackers"`, `aria-label="Connect AcmeTrack"`, `name="option:team"`, `name="secret:api_key"`, `hx-target="#panel"`, "Mergepace's own list", "Your own tool")
-	body := hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "bad-key"))
-	has(t, trackerRow(t, body), `class="error" role="alert"`, "Disconnect")
-	body = hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"))
-	has(t, body, `<div id="panel" class="mp-panel" data-panel="trackers"`, `id="feature-trackers" hx-swap-oob="true"`, `<span class="mp-feature-value">AcmeTrack</span>`)
-	has(t, trackerRow(t, body), "Saved. Read 2 open tasks from AcmeTrack.", "Disconnect")
+	has(t, trackerRow(t, panel), `href="https://acmetrack.example/keys"`, "Make one at acmetrack.example", `id="said-acmetrack"`)
+	if k, o := strings.Index(panel, `name="secret:api_key"`), strings.Index(panel, `name="option:team"`); k > o {
+		t.Error("the team is asked for before the key")
+	}
+	refused("WEB", "bad-key", "AcmeTrack refused the key.")
+	refused("OPS", "good-key", "This key can't see an AcmeTrack team with the key OPS. Teams it can see: WEB.")
+	const unseen, found = "This key can't see an AcmeTrack team with the key OPS.", "2 open tasks in Website (WEB) have the label agent-ready."
+	for _, x := range []struct{ team, key, want, not string }{
+		{"", "", "", "<"},
+		{"", "bad-key", `<span class="error">AcmeTrack refused the key.</span>`, "<select"},
+		{"", "good-key", `<option value="WEB">Website (WEB)</option>`, `class="error"`},
+		{"", "good-key", "Pick the team.", ""},
+		{"web", "good-key", `<option value="WEB" selected>`, "Pick one"},
+		{"OPS", "good-key", `<option value="OPS" selected>OPS (this key can't see it)</option>`, ""},
+		{"OPS", "good-key", unseen, ""},
+		{"WEB", "good-key", found, `class="error"`},
+	} {
+		got := html.UnescapeString(press(trackerLookAction, x.team, x.key))
+		if !strings.Contains(got, x.want) || x.not != "" && strings.Contains(got, x.not) {
+			t.Errorf("look %+v: %s", x, got)
+		}
+	}
+	_, page := get(t, st.c, st.srv.URL+"/r/acme/app/tasks")
+	has(t, page, `Other task tools`, `<span class="mp-feature-value">None</span>`)
+	body := press(trackerConnectAction, "WEB", "good-key")
+	has(t, body, `<div id="panel" class="mp-panel" data-panel="trackers"`, `id="feature-trackers" hx-swap-oob="true"`, `<span class="mp-feature-value">1 connected</span>`)
+	has(t, trackerRow(t, body), `data-focus>Saved. `+found, "Disconnect")
+	if strings.Contains(trackerRow(t, body), "Connected.") {
+		t.Error("the row says how it is doing twice")
+	}
 	if strings.Contains(body, "good-key") || strings.Contains(st.log.String(), "good-key") {
 		t.Error("the key is on the page or in the log")
 	}
-	_, page := get(t, st.c, st.srv.URL+"/r/acme/app/tasks")
-	has(t, page, `<span class="mp-feature-value">AcmeTrack</span>`)
+	_, page = get(t, st.c, st.srv.URL+"/r/acme/app/tasks")
+	has(t, page, `<span class="mp-feature-value">1 connected</span>`)
+	// What doesn't work never takes the place of what does.
+	refused("OPS", "", unseen)
+	has(t, trackerRow(t, hx(http.MethodGet, "/r/acme/app/panel/trackers", nil)), "Connected. 2 open tasks", `name="option:team" value="WEB"`)
+	// Without script the page comes back with what was typed, and still says
+	// that there is a key.
+	_, page = postPage(t, st.c, st.srv.URL, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "OPS"))
+	has(t, trackerRow(t, page), "<details open>", unseen, `value="OPS"`, "Paste a new one to replace it", "Set at ")
 	// Trackers feed private repositories only, from the panel too.
 	settleBackground(t, st.app) // nothing the page started still reads RepoPublic
 	st.app.RepoPublic = func(context.Context, string) (bool, error) { return true, nil }
 	hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerRemoveAction))
-	body = hx(http.MethodPost, "/r/acme/app/settings/merge", trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"))
-	has(t, trackerRow(t, body), "Nothing was saved.", "public", `aria-label="Connect AcmeTrack"`)
+	refused("WEB", "good-key", "acme/app is public")
+	has(t, press(trackerLookAction, "WEB", "good-key"), `class="error"`, "acme/app is public")
 }
 
 // Your own tool's switch, its secret (shown once) and its test are in its

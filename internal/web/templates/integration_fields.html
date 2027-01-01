@@ -20,18 +20,24 @@ is never shown again: only when and by whom it was set. */}}
     {{else}}
     <label for="{{$.ID}}-secret-{{.Key}}">{{.Label}}</label>
     <input type="password" id="{{$.ID}}-secret-{{.Key}}" name="secret:{{.Key}}" autocomplete="off" spellcheck="false"{{if .Set}} placeholder="Paste a new one to replace it"{{end}} aria-describedby="{{$.ID}}-secret-{{.Key}}-status">
-    <p class="hint" id="{{$.ID}}-secret-{{.Key}}-status">{{.Status}}.{{with .Help}} {{.}}{{end}}</p>
+    <p class="hint" id="{{$.ID}}-secret-{{.Key}}-status">{{.Status}}.{{with .Help}} {{.}}{{end}}{{if .Page}} <a href="{{.Page}}" target="_blank" rel="noopener noreferrer">Make one at {{.PageHost}} ↗</a>{{end}}</p>
     {{end}}
   </div>
   {{end}}
+  {{range .Late}}{{template "integration-field" .}}{{end}}
+  {{with .GuideURL}}<p class="hint"><a href="{{.}}" target="_blank">How to connect {{$.Title}}</a></p>{{end}}
   {{with .DocsURL}}<p class="hint"><a href="{{.}}">How to set up {{$.Title}} ↗</a></p>{{end}}
 </fieldset>
 {{end}}
 
 {{define "integration-field"}}
-<div class="field">
+<div class="field"{{with .Box}} id="{{.}}"{{end}}{{if .Swap}} hx-swap-oob="true"{{end}}>
   <label for="{{.ID}}">{{.Label}}</label>
-  {{if .Choices}}
+  {{if .Picks}}
+  <select id="{{.ID}}" name="{{.Name}}"{{with .Help}} aria-describedby="{{$.ID}}-help"{{end}}>
+    {{range .Picks}}<option value="{{.Value}}"{{if .Picked}} selected{{end}}>{{.Text}}</option>{{end}}
+  </select>
+  {{else if .Choices}}
   <select id="{{.ID}}" name="{{.Name}}"{{with .Help}} aria-describedby="{{$.ID}}-help"{{end}}>
     {{range .Choices}}<option{{if eq . $.Value}} selected{{end}}>{{.}}</option>{{end}}
   </select>

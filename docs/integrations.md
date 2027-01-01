@@ -359,6 +359,13 @@ four pieces as any integration, with a ready-made kit for the task parts.
    another registered source could also own: **one form of ref per source**. Two
    trackers whose refs start with their project's key (`ENG-12`) set `Keyed` and
    may share the form: a ref is the one's that has it among its tasks.
+   Most trackers answer "no tasks" for a team or project the key can't see. So
+   give the `route.TaskSource` a `Place` (`sources.Placed`) that looks the place
+   up and says which ones the key can see: nothing is saved, and no row says
+   Connected, until it answers. Name the options asked for after the key in the
+   `Source`'s `Place` and `Label`, and give it `Places` when the tracker can list
+   them, so a person picks the place instead of typing it. `Page` of the
+   secret's spec is the address of the page where the key is made.
    Calls to the tracker go through `integration.Client` (see above), never
    its own HTTP client.
 2. **Use the shared helpers** in `internal/route/sources/taskhelp`, never your

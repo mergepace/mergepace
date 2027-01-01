@@ -111,7 +111,9 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(resp)
 	case p == "/rest/api/2/project/"+project && !f.hidden:
-		json.NewEncoder(w).Encode(map[string]any{"key": project})
+		json.NewEncoder(w).Encode(map[string]any{"key": project, "name": "Mobile"})
+	case p == "/rest/api/2/project/search":
+		json.NewEncoder(w).Encode(map[string]any{"values": []map[string]any{{"key": "OPS", "name": "Operations"}, {"key": "not a key"}}})
 	case strings.HasPrefix(p, "/rest/api/2/issue/"):
 		rest := strings.TrimPrefix(p, "/rest/api/2/issue/")
 		ref, sub, _ := strings.Cut(rest, "/")
@@ -582,4 +584,11 @@ func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
 		sourcetest.RefStateCase{Ref: "MOB-3", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "MOB-4", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "MOB-999", Missing: true})
 	f.hidden = true
 	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "MOB-1", Unread: true})
+}
+
+// A project the account can't see is said so, with the ones it can.
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	sourcetest.Places(t, tr, "Mobile (MOB)", func() { f.hidden = true }, "this token can't see a Jira project with the key MOB. Projects it can see: OPS. Give its account access to MOB in Jira, or choose another project.")
 }
