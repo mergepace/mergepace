@@ -786,6 +786,10 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		accountID = u.ID
 	}
 	s.noteStartInfoCallIn(st.Repo, st.ID, login, accountID)
+	if st.Role == launcher.RoleReviewer && st.PR > 0 {
+		// Its run starts: the check says a reviewer is reading it (#1806).
+		s.recheckHold(st.Repo, st.PR)
+	}
 	tier, _, err := s.Launch.Store.StartTier(ctx, st.Repo, st.ID)
 	if err != nil {
 		s.Log.Warn("start_info: reading a start's tier", "repo", st.Repo, "start", st.ID, "err", err)

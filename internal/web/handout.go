@@ -177,6 +177,8 @@ func (s *Server) handOutIf(ctx context.Context, agent string, connector bool, an
 	// with it (ReviewersCantApprove, #2015).
 	e.Holder = b.self()
 	s.Events.Add(e)
+	// The check says a reviewer is reading it now (#1806).
+	s.recheckHold(ans.Repo, ans.PR)
 	return withBrief(s, yours(ans.PR, now.Add(dispatch.HandoutIdle)), ans)
 }
 

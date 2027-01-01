@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -447,8 +448,12 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 			in.SetupStep = cleanupApp(s.queue(), ans.Repo, ans.PR, ans.Head, setupFailed)
 		}
 	}
-	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
+	if !ans.Allowed {
+		in.ChangesAsked = s.changesHeld(ans)
+	}
+	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent && !in.ChangesAsked {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
+		in.ReviewerReading = s.reviewerReading(ans.Repo, ans.PR, ans.Head)
 	}
 	c := checkmsg.Build(in)
 	kindsCheck(&c, ans)
@@ -530,6 +535,26 @@ func (s *Server) reviewerStarts(repo string) bool {
 	defer cancel()
 	all, err := s.Launch.Store.RepoLaunchers(ctx, repo)
 	return err == nil && slices.ContainsFunc(all, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleReviewer) })
+}
+
+// reviewerReading says whether a reviewer agent's run holds pull request
+// pr at head: a start made for it, or a run handed it (handout.go), that
+// no verdict, push or end closed yet. It reads the saved events only.
+func (s *Server) reviewerReading(repo string, pr int, head string) bool {
+	if s.Events == nil || head == "" {
+		return false
+	}
+	_, ok := dispatch.HandoutFor(dispatch.LiveHandouts(s.Events.KeptLonger(repo), s.Now()), pr, head)
+	return ok
+}
+
+// reviewerChanged writes the checks of repo again after a reviewer that
+// can start there was added: those that asked a person to start one no
+// longer need to. One queued check per pull request, however many come.
+func (s *Server) reviewerChanged(l launcher.Launcher) {
+	if !l.Paused && l.ServesRole(launcher.RoleReviewer) {
+		s.queueRepoChecks(l.Repo)
+	}
 }
 
 // emptySuites names the apps whose check suites on head have no checks
