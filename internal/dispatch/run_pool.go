@@ -52,8 +52,10 @@ type slot struct {
 	// gone is why the person who added the launcher keeps it from starting
 	// anything (Runner.AddersGone); "" when nothing does.
 	gone string
-	// credits is the hold of the account its runs sign in as, while it
-	// holds this launcher (Runner.creditHolds); nil when none does.
+	// credits is the hold of the account it uses (the login its runs sign
+	// in as and the provider its kind runs), while it holds this launcher
+	// (Runner.creditHolds); nil when none does. With two holds on it, the
+	// first (interrupted.CompareKeys) and no try.
 	// creditsTry is true while it may make the hold's one try, a builder
 	// start; creditsTried once a start through it was picked as that try.
 	credits                  *interrupted.AccountHold
@@ -200,13 +202,14 @@ func accountLimits(starts []launcher.Start, held func(login string) (time.Time, 
 	return out
 }
 
-// creditsTrySlot is the first of p's launchers whose runs sign in as
-// account (accounts: launcher ID to account) that could make a held
-// account's try now: a builder start, were it not for the hold. Nil when
-// none.
-func (p *pool) creditsTrySlot(account string, accounts map[string]string, now time.Time) *slot {
+// creditsTrySlot is the first of p's launchers h covers (accounts and
+// providers: launcher ID to login and to the provider its kind runs) that
+// could make h's try now: a builder start, were it not for the hold. One
+// another hold holds too can't. Nil when none.
+func (p *pool) creditsTrySlot(h interrupted.AccountHold, accounts, providers map[string]string, now time.Time) *slot {
 	for _, s := range p.slots {
-		if accounts[s.l.ID] != account || s.l.Kind == launcher.KindWorker {
+		if !h.Covers(s.l.ID, accounts[s.l.ID], providers[s.l.ID]) || s.l.Kind == launcher.KindWorker ||
+			(s.credits != nil && s.credits.Key() != h.Key()) {
 			continue
 		}
 		held, try := s.credits, s.creditsTry
@@ -220,18 +223,23 @@ func (p *pool) creditsTrySlot(account string, accounts map[string]string, now ti
 	return nil
 }
 
-// creditsHold holds back each of p's launchers whose runs sign in as h's
-// account while h holds it (interrupted.AccountHold.HoldsLauncher): a
-// waiting-worker launcher apart, as for the code host's limit. With try,
-// the first of them that could start a builder may make one start: the
-// hold's try.
-func (p *pool) creditsHold(h interrupted.AccountHold, accounts map[string]string, try bool, now time.Time) {
+// creditsHold holds back each of p's launchers h covers
+// (interrupted.AccountHold.Covers) while h holds it
+// (interrupted.AccountHold.HoldsLauncher): a waiting-worker launcher apart,
+// as for the code host's limit. With try, the first of them that could
+// start a builder may make one start: the hold's try. A launcher another
+// hold holds already stays with that one, and makes no try.
+func (p *pool) creditsHold(h interrupted.AccountHold, accounts, providers map[string]string, try bool, now time.Time) {
 	var first *slot
 	if try {
-		first = p.creditsTrySlot(h.Account, accounts, now)
+		first = p.creditsTrySlot(h, accounts, providers, now)
 	}
 	for _, s := range p.slots {
-		if accounts[s.l.ID] != h.Account || s.l.Kind == launcher.KindWorker || !h.HoldsLauncher(s.l.ID, now) {
+		if !h.Covers(s.l.ID, accounts[s.l.ID], providers[s.l.ID]) || s.l.Kind == launcher.KindWorker || !h.HoldsLauncher(s.l.ID, now) {
+			continue
+		}
+		if s.credits != nil && s.credits.Key() != h.Key() {
+			s.creditsTry = false
 			continue
 		}
 		hold := h
@@ -244,10 +252,10 @@ func (p *pool) creditsHold(h interrupted.AccountHold, accounts map[string]string
 // may start: its hold's next try for repo (interrupted.AccountHold.TryAt),
 // or once freed its place among the launchers that follow. Zero when none
 // waits.
-func (p *pool) creditsWake(account, repo string, now time.Time) time.Time {
+func (p *pool) creditsWake(account interrupted.AccountKey, repo string, now time.Time) time.Time {
 	var at time.Time
 	for _, s := range p.slots {
-		if s.credits == nil || s.credits.Account != account {
+		if s.credits == nil || s.credits.Key() != account {
 			continue
 		}
 		next := s.credits.TryAt(repo)
@@ -259,6 +267,21 @@ func (p *pool) creditsWake(account, repo string, now time.Time) time.Time {
 		}
 	}
 	return at
+}
+
+// providers is, per launcher ID of p, the one AI provider its kind runs
+// (launcher.ProviderOf); a launcher whose kind runs none Mergepace can tell
+// isn't in it.
+func (p *pool) providers() map[string]string {
+	out := map[string]string{}
+	for _, s := range p.slots {
+		if s.kind != nil {
+			if name := launcher.ProviderOf(s.kind); name != "" {
+				out[s.l.ID] = name
+			}
+		}
+	}
+	return out
 }
 
 // creditsWhy is the hold's "… is" words for a launcher held for its

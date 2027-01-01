@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -176,20 +177,21 @@ func TestAccountHolds(t *testing.T) {
 	if err != nil || h.Account != "octo" || h.Repo != "acme/app" {
 		t.Fatalf("hold: %+v, %v", h, err)
 	}
-	if ok, err := db.TakeAccountTry(ctx, "OCTO", t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+	octo := interrupted.AccountKey{Account: "octo"}
+	if ok, err := db.TakeAccountTry(ctx, interrupted.AccountKey{Account: "OCTO"}, t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
 		t.Fatalf("try: %v, %v", ok, err)
 	}
-	if ok, _ := db.TakeAccountTry(ctx, "octo", t0, time.Time{}, t0.Add(30*time.Minute)); ok {
+	if ok, _ := db.TakeAccountTry(ctx, octo, t0, time.Time{}, t0.Add(30*time.Minute)); ok {
 		t.Fatal("the same try was taken twice")
 	}
 	// A try whose start wasn't made is given back: none made, and due again.
-	if ok, err := db.TakeAccountTry(ctx, "octo", t0, t0.Add(30*time.Minute), time.Time{}); err != nil || !ok {
+	if ok, err := db.TakeAccountTry(ctx, octo, t0, t0.Add(30*time.Minute), time.Time{}); err != nil || !ok {
 		t.Fatalf("give back: %v, %v", ok, err)
 	}
 	if list, err := db.AccountHolds(ctx, []string{"octo"}, nil); err != nil || len(list) != 1 || !list[0].TriedAt.IsZero() {
 		t.Fatalf("after giving back: %+v, %v", list, err)
 	}
-	if ok, err := db.TakeAccountTry(ctx, "octo", t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+	if ok, err := db.TakeAccountTry(ctx, octo, t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
 		t.Fatalf("try again: %v, %v", ok, err)
 	}
 	resets := t0.Add(5 * time.Hour)
@@ -200,7 +202,7 @@ func TestAccountHolds(t *testing.T) {
 	token := strings.Repeat("x", 40)
 	for i := range interrupted.MaxAnswers + 2 {
 		a := interrupted.Answer{At: t0.Add(time.Duration(i) * time.Minute), Start: "s-9", Result: "failed", Detail: "Answered 402. " + token}
-		if err := db.NoteAccountAnswer(ctx, "octo", t0, a); err != nil {
+		if err := db.NoteAccountAnswer(ctx, octo, t0, a); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -216,10 +218,10 @@ func TestAccountHolds(t *testing.T) {
 		t.Fatalf("answer kept as %q", got.Answers[0].Detail)
 	}
 	freed := t0.Add(6 * time.Hour)
-	if ok, err := db.FreeAccount(ctx, "octo", t0, freed); err != nil || !ok {
+	if ok, err := db.FreeAccount(ctx, octo, t0, freed); err != nil || !ok {
 		t.Fatalf("free: %v, %v", ok, err)
 	}
-	if ok, _ := db.FreeAccount(ctx, "octo", t0, freed.Add(time.Minute)); ok {
+	if ok, _ := db.FreeAccount(ctx, octo, t0, freed.Add(time.Minute)); ok {
 		t.Fatal("freed twice")
 	}
 	// A stop from before the free changes nothing; a newer one holds again.
@@ -230,7 +232,7 @@ func TestAccountHolds(t *testing.T) {
 		t.Fatalf("a new stop: %+v", h)
 	}
 	// Another account's stop much later deletes holds freed long before.
-	if _, err := db.FreeAccount(ctx, "octo", freed.Add(time.Hour), freed.Add(2*time.Hour)); err != nil {
+	if _, err := db.FreeAccount(ctx, octo, freed.Add(time.Hour), freed.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "other", Repo: "acme/app", Since: freed.Add(30 * 24 * time.Hour)}); err != nil {
@@ -238,5 +240,129 @@ func TestAccountHolds(t *testing.T) {
 	}
 	if list, _ := db.AccountHolds(ctx, []string{"octo", "other"}, nil); len(list) != 1 || list[0].Account != "other" {
 		t.Fatalf("after the keep: %+v", list)
+	}
+}
+
+// #1736: a stop's report may name the provider that refused; CreditStops
+// gives it, with the launcher of the stopped start, and leaves out a name
+// not of the fixed form (only ever compared, never shown).
+func TestCreditStopsGiveTheProviderAndTheLauncher(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO launcher_starts (repo, id, launcher_id, role, at, called_in, mcp_login, result)
+		VALUES ('acme/app', 's-1', 'l-one', 'builder', $1, $1, 'octo', 'sent')`, at.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range []string{"acme", ""} {
+		r := usage.Report{Repo: "acme/app", ReportID: fmt.Sprint("r", i), StartID: fmt.Sprint("s-", i+1), Kind: "final", End: usage.EndPlanLimit,
+			Provider: p, Tokens: usage.Tokens{Read: num(1)}}
+		if _, _, err := db.AddUsageReport(ctx, r, UsageMeta{ReceivedAt: at.Add(time.Duration(i) * time.Minute), Login: "octo"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A provider not of the fixed form, saved some other way, names none.
+	if _, err := db.pool.Exec(ctx, `UPDATE usage_reports SET provider = 'Not A Name' WHERE report_id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.CreditStops(ctx, "acme/app", at)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("stops %+v, %v", got, err)
+	}
+	if got[1].Provider != "acme" || !slices.Equal(got[1].Launchers, []string{"l-one"}) {
+		t.Errorf("named stop: %+v", got[1])
+	}
+	if got[0].Provider != "" || len(got[0].Launchers) != 0 {
+		t.Errorf("stop of no kept start, with no valid name: %+v", got[0])
+	}
+	reports, err := db.UsageReports(ctx, "acme/app", at, at.Add(time.Hour))
+	if err != nil || len(reports) != 2 || reports[0].Provider != "acme" {
+		t.Fatalf("reports read back: %+v, %v", reports, err)
+	}
+}
+
+// #1736: holds of one login are kept per provider and per connection: each
+// is taken, freed and noted apart, and a provider not of the fixed form is
+// refused.
+func TestAccountHoldsPerProvider(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Provider: "Not A Name", Repo: "acme/app", Since: t0}); err == nil {
+		t.Fatal("held a provider not of the fixed form")
+	}
+	acme := interrupted.AccountKey{Account: "octo", Provider: "acme"}
+	one := interrupted.AccountKey{Account: "octo", Connection: "l-many"}
+	a, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "Octo", Provider: "ACME", Repo: "acme/app", Start: "s-1", Since: t0, Launchers: []string{"l-one"}})
+	if err != nil || a.Key() != acme || !slices.Equal(a.Launchers, []string{"l-one"}) {
+		t.Fatalf("acme hold: %+v, %v", a, err)
+	}
+	if c, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Connection: "l-many", Repo: "acme/app", Start: "s-2", Since: t0, Launchers: []string{"l-many"}}); err != nil || c.Key() != one {
+		t.Fatalf("connection hold: %+v, %v", c, err)
+	}
+	// A second stop of acme keeps its launcher on acme's hold only.
+	if a, err = db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Provider: "acme", Repo: "acme/app", Start: "s-3", Since: t0.Add(time.Minute), Launchers: []string{"l-two"}}); err != nil ||
+		!slices.Equal(a.Launchers, []string{"l-one", "l-two"}) || !a.Since.Equal(t0) {
+		t.Fatalf("second acme stop: %+v, %v", a, err)
+	}
+	if ok, err := db.TakeAccountTry(ctx, acme, t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+		t.Fatalf("acme try: %v, %v", ok, err)
+	}
+	if ok, err := db.FreeAccount(ctx, acme, t0, t0.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("free acme: %v, %v", ok, err)
+	}
+	if err := db.NoteAccountLaunchers(ctx, one, t0, []string{"l-x"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := db.AccountHolds(ctx, []string{"octo"}, nil)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("holds: %+v, %v", list, err)
+	}
+	for _, h := range list {
+		switch h.Key() {
+		case acme:
+			if !h.Freed() || h.TriedAt.IsZero() {
+				t.Errorf("acme: %+v", h)
+			}
+		case one:
+			if h.Freed() || !h.TriedAt.IsZero() || !slices.Equal(h.Launchers, []string{"l-many", "l-x"}) {
+				t.Errorf("connection: %+v", h)
+			}
+		default:
+			t.Errorf("hold of %+v", h.Key())
+		}
+	}
+}
+
+// #1736: a hold saved before holds were kept per provider keeps holding
+// every connection of its login: the migration gives it no provider and no
+// connection, and it is taken, freed and read as before.
+func TestAccountHoldSavedBeforeKeepsItsLogin(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	// As a server before the migration wrote it: no provider, no connection.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO account_holds (account, repo, start_id, since) VALUES ('octo', 'acme/app', 's-1', $1)`, t0); err != nil {
+		t.Fatal(err)
+	}
+	list, err := db.AccountHolds(ctx, []string{"octo"}, nil)
+	if err != nil || len(list) != 1 || list[0].Key() != (interrupted.AccountKey{Account: "octo"}) {
+		t.Fatalf("old hold: %+v, %v", list, err)
+	}
+	if !list[0].Covers("l-any", "octo", "acme") || !list[0].Covers("l-other", "octo", "") {
+		t.Error("the old hold no longer holds every connection of its login")
+	}
+	// A new stop of one provider is a hold of its own, and the old one stays.
+	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Provider: "acme", Repo: "acme/app", Since: t0.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.FreeAccount(ctx, interrupted.AccountKey{Account: "octo"}, t0, t0.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("free the old hold: %v, %v", ok, err)
+	}
+	if list, _ := db.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 2 {
+		t.Fatalf("holds: %+v", list)
 	}
 }

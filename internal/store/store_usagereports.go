@@ -53,7 +53,7 @@ type UsageReport struct {
 // out, so only IgnoreUsageReport and the export use them.
 const usageCols = `received_at, repo, report_id, start_id, agent, login, run, role, task, pr, kind, started_at, ended_at, end_reason,
 	tokens_read, tokens_written, tokens_cache_read, tokens_cache_write, tokens_reasoning, models, plan,
-	cost_micros, cost_currency, cost_estimate, steps, findings_high, findings_medium, findings_low, source, resets_at`
+	cost_micros, cost_currency, cost_estimate, steps, findings_high, findings_medium, findings_low, source, resets_at, provider`
 
 // ErrReportIDTaken is AddUsageReport's answer when the report's report_id
 // is already stored for its repository from another sender (login, the
@@ -116,7 +116,7 @@ func (db *DB) AddUsageReport(ctx context.Context, r usage.Report, meta UsageMeta
 	t := r.Tokens
 	args := []any{meta.ReceivedAt.UTC(), r.Repo, r.ReportID, r.StartID, agent, meta.Login, run, r.Role, r.Task, r.PR, r.Kind,
 		rfc3339(r.StartedAt), rfc3339(r.EndedAt), r.End, t.Read, t.Written, t.CacheRead, t.CacheWrite, t.Reasoning, models, plan,
-		costMicros, currency, estimate, r.Steps, high, medium, low, r.Source, rfc3339(r.ResetsAt)}
+		costMicros, currency, estimate, r.Steps, high, medium, low, r.Source, rfc3339(r.ResetsAt), r.Provider}
 	for attempt := 0; attempt < 3; attempt++ {
 		err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 			// Counted in budgets: the levels' locks, then the run's, are
@@ -134,7 +134,7 @@ func (db *DB) AddUsageReport(ctx context.Context, r usage.Report, meta UsageMeta
 				}
 			}
 			err := tx.QueryRow(ctx, `INSERT INTO usage_reports (`+usageCols+`)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
 				ON CONFLICT (lower(repo), report_id) DO NOTHING RETURNING id`, args...).Scan(&id)
 			if err == nil {
 				isNew = true
@@ -276,7 +276,7 @@ func scanUsageReport(row pgx.CollectableRow) (UsageReport, error) {
 	var estimate bool
 	err := row.Scan(&u.ID, &u.ReceivedAt, &r.Repo, &r.ReportID, &r.StartID, &r.Agent, &u.Login, &u.RunHash, &r.Role, &r.Task, &r.PR,
 		&r.Kind, &started, &ended, &r.End, &r.Tokens.Read, &r.Tokens.Written, &r.Tokens.CacheRead, &r.Tokens.CacheWrite,
-		&r.Tokens.Reasoning, &models, &plan, &costMicros, &currency, &estimate, &r.Steps, &high, &medium, &low, &r.Source, &resets)
+		&r.Tokens.Reasoning, &models, &plan, &costMicros, &currency, &estimate, &r.Steps, &high, &medium, &low, &r.Source, &resets, &r.Provider)
 	if err != nil {
 		return u, err
 	}

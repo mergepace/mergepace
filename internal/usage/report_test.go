@@ -428,3 +428,44 @@ func TestPlanLimitTakesResetsAt(t *testing.T) {
 		}
 	}
 }
+
+// #1736: a final report with end plan_limit may name the provider whose
+// account refused, as a short fixed-form name; any other end, and any other
+// form, is refused, and the refusal never repeats what was sent.
+func TestProviderOnlyWithPlanLimit(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		end, provider string
+		want          string // "" accepted, else part of the refusal
+	}{
+		{EndPlanLimit, "acme", ""},
+		{EndPlanLimit, "acme-ai_2", ""},
+		{EndPlanLimit, strings.Repeat("a", 40), ""},
+		{EndPlanLimit, "", ""},
+		{EndPlanLimit, strings.Repeat("a", 41), `"provider" must be`},
+		{EndPlanLimit, "Acme", `"provider" must be`},
+		{EndPlanLimit, "-acme", `"provider" must be`},
+		{EndPlanLimit, "acme <b>", `"provider" must be`},
+		{EndPlanLimit, "sk-ant-key.value", `"provider" must be`},
+		{"done", "acme", `"provider" goes only with "end": "plan_limit"`},
+		{EndCodeHostLimit, "acme", `"provider" goes only with "end": "plan_limit"`},
+	} {
+		raw := fmt.Sprintf(`{"repo": "acme/app", "report_id": "r1", "tokens": {"read": 1}, "kind": "final", "end": %q, "provider": %q}`, c.end, c.provider)
+		r, err := Parse([]byte(raw), now)
+		if err != nil {
+			t.Fatalf("%q: %v", c.provider, err)
+		}
+		p := r.Validate(now)
+		switch {
+		case c.want == "" && len(p) != 0:
+			t.Errorf("%s %q refused: %q", c.end, c.provider, p)
+		case c.want != "" && (len(p) != 1 || !strings.Contains(p[0], c.want)):
+			t.Errorf("%s %q: %q, want %q", c.end, c.provider, p, c.want)
+		case c.want != "" && c.provider != "acme" && strings.Contains(p[0], c.provider):
+			t.Errorf("the refusal repeats what was sent: %q", p[0])
+		}
+		if c.want == "" && r.Provider != c.provider {
+			t.Errorf("provider %q read as %q", c.provider, r.Provider)
+		}
+	}
+}

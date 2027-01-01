@@ -253,3 +253,22 @@ func TestValidTargetFile(t *testing.T) {
 		}
 	}
 }
+
+type oneProviderKind struct{ *Fake }
+
+func (oneProviderKind) Provider() string { return "acme" }
+
+// #1736: a kind says the one provider its agent runs only by implementing
+// ProviderKind; any other kind runs none Mergepace can tell.
+func TestProviderOf(t *testing.T) {
+	t.Parallel()
+	if p := ProviderOf(oneProviderKind{&Fake{}}); p != "acme" {
+		t.Fatalf("ProviderOf = %q, want acme", p)
+	}
+	if p := ProviderOf(&Fake{}); p != "" {
+		t.Fatalf("ProviderOf of a kind that names none = %q", p)
+	}
+	if p := ProviderOf(nil); p != "" {
+		t.Fatalf("ProviderOf(nil) = %q", p)
+	}
+}
