@@ -88,7 +88,7 @@ A principle is a rule with a check. Besides its title and text, it says **how it
 - **When it fails**: **Warn** (shown on the merge rules check; the merge goes ahead), **Block merge** (no merge until a newer commit passes) or **Send back** (Block merge, and a builder is sent to fix it). It starts at Warn. When the reviewer checks it, Block merge and Send back start a reviewer agent for each change the rule applies to, whatever your merge rules ask ([more](merge-rules.md#reviewer-answers)). The rule's panel says how many of the last 20 merged pull requests that is, so you know before you turn it on.
 - Under **For engineers**: the folders it **applies to** (every file when none is ticked) and the folders it skips (**Except in**). Tick them from your repository's top folders; for any other path, open **Other folder** and type it, one per line. Ticking a folder saves the same as typing it (`internal/**` for `internal/`). When Mergepace can't read your folders just then, you type the paths instead.
 
-**Edit or remove.** Press its line to change it; **Remove** takes it off. Every save shows what changed ("Saved: … → …") with **Undo**, and adds a line to **Settings › What changed here**.
+**Edit or remove.** Press its line to change it; **Remove** takes it off. Every save shows what changed ("Saved: … → …") with **Undo**, and adds a line to **Setup › What changed here**.
 
 **Looser changes ask first.** An edit that could let a pull request through that failed before (a move down from Send back, removing a check, a bigger number, removing a principle that isn't Advise) lists what gets looser under "Looser:" and saves only when you confirm. It also becomes a Needs-you item for the repository's admins.
 

@@ -156,6 +156,27 @@ type Repo struct {
 	// Needs is how many things need the person, Agents how many work, and
 	// Merged how many changes merged this week (-1: not counted).
 	Needs, Agents, Merged int
+	// Setup is its Setup button: where its page is, where its panel is (it
+	// opens beside the list), and how many steps are left (-1: not known).
+	// Without Setup.Page there is no button.
+	Setup SetupButton
+}
+
+// SetupButton is the Setup button on a repository's row.
+type SetupButton struct {
+	Page, Panel string
+	Left        int
+}
+
+// Label says how many steps are left, or that none is.
+func (b SetupButton) Label() string {
+	switch {
+	case b.Left < 0:
+		return "Setup"
+	case b.Left == 0:
+		return "Setup: done"
+	}
+	return "Setup: " + strconv.Itoa(b.Left) + " left"
 }
 
 // A paused repository's State: everything is paused, or only starting agents.
@@ -181,6 +202,10 @@ func (r Repo) Row() ui.Row {
 		line = append(line, wording.Count(r.Needs, "thing needs", "things need")+" you.")
 	}
 	row.Line = strings.Join(line, " ")
+	if r.Setup.Page != "" {
+		row.Action = &ui.Action{Label: r.Setup.Label(), Href: r.Setup.Page, Get: r.Setup.Panel, Target: "#panel", Swap: "outerHTML",
+			Aria: r.Setup.Label() + ", " + r.Name}
+	}
 	switch {
 	case paused:
 		row.Value, row.Tone = r.State, ui.ToneWarn

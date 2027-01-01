@@ -382,7 +382,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 		return items
 	}
 	got := list(1)
-	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/settings?repo=acme/app&open=changes" ||
+	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/r/acme/app/setup?open=changes" ||
 		got[0].Text != "maker made a rule less strict in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("maker's list: %+v", got)
 	}
@@ -428,7 +428,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 // only a path, one of the code host only a whole https address.
 func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 	t.Parallel()
-	const changes = "/settings?repo=acme/app&open=changes"
+	const changes = "/r/acme/app/setup?open=changes"
 	l := Links{Repo: func(r string) string { return "/r/" + r }}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -438,7 +438,7 @@ func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 		want string
 	}{
 		{"at", SettingsLooserAt, "", changes},
-		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
+		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/r/acme/app/setup?open=setup#setup-admin_bypass"},
 		{"at", SettingsLooserAt, "https://evil.example/", changes},
 		{"to", SettingsLooserTo, "https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
 		{"to", SettingsLooserTo, "javascript:alert(1)", changes},

@@ -39,7 +39,7 @@ Change the rules**).
 When you're signed in, **Today** lists, under **Needs you**, the changes saved at your repository since you last opened Today: who made each one, the value before and after, and when, newest first. The heading says when you were last here, in your time zone.
 
 - The section opens with a line like "3 pull requests merged · 1 stuck · **See them**" (the **See them** link opens the report). It's shown only when something merged since your last visit or something is stuck now.
-- It lists at most 10. If there are more, **And N more on Settings › What changed here** takes you to the full list.
+- It lists at most 10. If there are more, **And N more on the repository's Setup page › What changed here** takes you to the full list.
 - Your own changes are listed too, so you can see everything that changed.
 - Nothing changed since your last visit, or it's your first visit? The section isn't shown.
 - Reloading Today, or coming back within half an hour, keeps the same list. After that, your next visit starts from this one.
@@ -66,4 +66,4 @@ Every task and its pull request have one **task page**. Open it from the task's 
 
 ## Older changes
 
-**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Settings › What changed here. If Mergepace can't read the older ones, the list says so; try again in a minute.
+**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Setup › What changed here. If Mergepace can't read the older ones, the list says so; try again in a minute.

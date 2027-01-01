@@ -1,7 +1,7 @@
 # How to find your settings
 
 **Settings** in the app bar opens one page with what reaches you, how you sign
-in, and the repository you were on. Each row shows what is in force and opens a
+in, and your plan. Each row shows what is in force and opens a
 panel beside the page. Anything that can't be undone still asks first there.
 
 - **You**: **What reaches you** (the email that says something needs you, and
@@ -13,17 +13,20 @@ panel beside the page. Anything that can't be undone still asks first there.
 - **Plan**: only on a server with plans. Each of your workspaces, with its plan
   and its merged agent pull requests this month. Only a workspace's admins can
   change its plan.
-- The repository, under its name: **What changed here** (every setting that
-  changed, who did it, and **Undo**), **Setup**, **Download its data**, and
-  **Stop using Mergepace here** (see [Stop using Mergepace](stop-using.md),
-  admins only).
 - **Help**: **When Mergepace is down** and **Help and what is new** (guides, what
   changed, and **Report a problem**). Where the server keeps reports, each
   report's page lets you write an answer, or press **It's solved** to close it
   (writing again opens it again).
 
 What waits for you is on **Needs you**, in the bar and the account menu, not in
-Settings. Settings opened from a repository's page shows that repository's rows.
+Settings.
+
+What belongs to one repository is on its **Setup** page: **Setup**, **What
+changed here** (every setting that changed, who did it, and **Undo**),
+**Download its data**, and **Stop using Mergepace here** (see
+[Stop using Mergepace](stop-using.md), admins only). Open it from the repository
+menu in the bar, or from the **Setup** button beside the repository on your
+workspace's Home, which also says how many steps are left.
 
 A workspace's own settings are on the workspace: its **Defaults** (what every
 repository starts with), **People** and **Workspace** (name, connected accounts,

@@ -27,6 +27,7 @@
       </ul>
       </div>
       <div class="menu-links">
+        {{with .Repo}}<a id="repo-opt-setup" href="/r/{{.}}/setup">Setup for {{.}}</a>{{end}}
         {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
         {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New group</a>{{end}}
         {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
@@ -48,7 +49,7 @@
   {{$inMenu := .Head.Who}}{{/* signed in, they are in the account menu on every page */}}
   {{if not $inMenu}}<a class="help-link" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
   {{with .Head.Report}}<a class="help-link" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
-  <a class="help-link settings-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
+  <a class="help-link settings-link" href="{{settingsHref .Repo}}"{{if and .SettingsView (not .SettingsView.OfRepo)}} aria-current="page"{{end}}>Settings</a>
   {{if .Head.Who}}
   <div class="menu-wrap">
     <button type="button" class="menu-button account-button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account: {{.Head.Who}}">{{.Head.Initial}}</button>

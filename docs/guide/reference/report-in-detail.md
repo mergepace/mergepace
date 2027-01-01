@@ -109,7 +109,7 @@ What each part says:
     setting or the text since; if someone did, it changes nothing and says so, and you change it on **Merging** or **Agents**.
   - *Dropped* and *Stopped*: why, and "Not tried again before [date]". A
     trial with too little work says how many more days or tasks it needed.
-  - *Undone*: the old value or text is back and isn't tried again for 90 days. **Settings › What changed here** shows the undo.
+  - *Undone*: the old value or text is back and isn't tried again for 90 days. **Setup › What changed here** shows the undo.
 
   **Stop** and **Undo** are for the people who may change the repository's
   settings; others see who can. With nothing learned yet, or *Yes, and try
@@ -341,7 +341,7 @@ The parts, one by one:
   every merge and revert, setting and rule change, mode change, pause,
   access key made or cancelled, and launcher change. If you may change the
   repository's rules, each setting change ends with **Change back**, which
-  opens Settings › What changed here, where **Restore** shows what gets looser
+  opens Setup › What changed here, where **Restore** shows what gets looser
   before it puts the old value back. Press **Show older** for earlier
   entries; they keep the filter. **Changes and actions** ignores the
   period: it goes back 400 days, 50 entries at a time, so a change from

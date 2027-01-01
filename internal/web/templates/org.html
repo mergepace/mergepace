@@ -270,7 +270,7 @@
 {{range $i, $g := .Groups}}<section class="mp-section mp-features" id="ws-group-{{$i}}" aria-labelledby="ws-group-{{$i}}-title">
   <h2 id="ws-group-{{$i}}-title">{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2>
   {{with .Empty}}<p class="hint">{{.}}</p>{{end}}
-  <ul>{{range .Rows}}<li>{{template "mp-feature" .}}</li>{{end}}</ul>
+  <ul>{{range .Rows}}<li{{with .Action}} class="has-act"{{end}}>{{template "mp-feature" .}}{{with .Action}}{{template "ui-action" .}}{{end}}</li>{{end}}</ul>
 </section>
 {{end}}
 {{if .ByRole}}<section class="mp-section" id="by-role" aria-labelledby="by-role-title">

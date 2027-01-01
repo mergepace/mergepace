@@ -34,7 +34,7 @@ merge once tests pass.
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
 should be, and a tour of the app. Then you're on **Today**. The steps left
-are in **Settings › Setup**: press the coloured button on the first one. A
+are in **Setup** (the repository menu, or the Setup button on its row on Home): press the coloured button on the first one. A
 step leaves the list when it's done. This guide has eight parts. Every detail
 is in [Setup in detail](reference/setup-in-detail.md).
 

@@ -19,14 +19,14 @@ var a11yPages = []a11yPage{
 	{"Today", "/r/acme/app/today"},
 	{"Agents", "/r/acme/app/agents"},
 	{"Merging", "/r/acme/app/merging"},
-	{"Set up", "/settings?repo=acme/app&open=setup"},
+	{"Set up", "/r/acme/app/setup?open=setup"},
 	{"Report", "/r/acme/app/report"},
 	{"Tasks", "/r/acme/app/tasks"},
 	{"Needs you", "/needs"},
 	{"Settings", "/settings?repo=acme/app"},
 	{"Sign-ins", "/settings?open=signin"},
 	{"What reaches you", "/settings?open=told"},
-	{"Stop using", "/settings?repo=acme/app&open=leave"},
+	{"Stop using", "/r/acme/app/setup?open=leave"},
 	{"Sign in", "/login"},
 }
 

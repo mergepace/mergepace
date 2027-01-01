@@ -361,13 +361,13 @@ func SettingsLooser(repo, who, setting, change string, at time.Time, l Links) (D
 
 // SettingsLooserAt is SettingsLooser for a change that is undone on
 // another page: undoAt is its path under the repository ("/setup#...").
-// "" leads to Settings › What changed here.
+// "" leads to Setup › What changed here.
 func SettingsLooserAt(repo, who, setting, change, undoAt string, at time.Time, l Links) (Draft, bool) {
 	link := strings.TrimRight(l.repo(repo), "/")
 	if link != "" {
-		// What changed here and Setup are panels of Settings, not pages of
-		// the repository's own.
-		settings := strings.TrimSuffix(link, "/r/"+repo) + "/settings?repo=" + repo + "&open="
+		// What changed here and Setup are panels of the repository's own
+		// Setup page.
+		settings := link + "/setup?open="
 		if row, ok := strings.CutPrefix(undoAt, "/setup"); ok {
 			link = settings + "setup" + row
 		} else if strings.HasPrefix(undoAt, "/") {
@@ -382,7 +382,7 @@ func SettingsLooserAt(repo, who, setting, change, undoAt string, at time.Time, l
 // SettingsLooserTo is SettingsLooser for a change that is undone on a page
 // outside Mergepace (the code host's): link is that page's absolute address,
 // which the caller built itself. Anything but an http(s) address leads to
-// Settings › What changed here instead.
+// Setup › What changed here instead.
 func SettingsLooserTo(repo, who, setting, change, link string, at time.Time, l Links) (Draft, bool) {
 	if !strings.HasPrefix(link, "https://") && !strings.HasPrefix(link, "http://") {
 		return SettingsLooserAt(repo, who, setting, change, "", at, l)
