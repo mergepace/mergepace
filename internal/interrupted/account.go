@@ -154,9 +154,9 @@ func (h AccountHold) Covers(id, login, provider string) bool {
 	return same
 }
 
-// Scoped is stop s (a fresh hold from a final report: Account, Provider
-// as the report named it, Launchers the launcher whose run stopped, when
-// known) with what it holds decided (docs/design/resume/README.md, section
+// Scoped is stop s (a fresh hold from a final report or a last save,
+// HoldFromSave: Account, Provider as the report named it, Launchers the
+// launcher whose run stopped, when known) with what it holds decided (docs/design/resume/README.md, section
 // 5): the provider the report named; else the one the stopped launcher's
 // kind runs (provider: launcher ID to that name, "" for none); else that
 // launcher alone. A stop whose launcher isn't known holds the whole login,

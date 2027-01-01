@@ -828,21 +828,25 @@ func mergedTitle(t string) string {
 	return t
 }
 
-// accountHolder keeps an account out of credits (the launcher store,
-// *store.DB, is one).
+// accountHolder keeps an account out of credits, and reads the holds of
+// accounts (the launcher store, *store.DB, is one).
 type accountHolder interface {
 	HoldAccount(ctx context.Context, h interrupted.AccountHold) (interrupted.AccountHold, error)
+	AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error)
 }
 
 // noteSavedStop reads why a run stopped from its last save
-// (docs/design/resume/README.md, section 2; #1472): the fixed lines of the
-// message of the commit pushed to branch, which the push event itself carries,
-// so nothing is read from the git host. They count only on the saved branch
-// Mergepace named for a claim, pushed by the account that claim's run called
-// in as, and only to hold that account's starts while it is out of credits
-// (interrupted.HoldFromSave). Anything else, and anything that can't be read,
-// changes nothing: the silence rules then decide, as for a run that left no
-// word.
+// (docs/design/resume/README.md, sections 2 and 5; #1472, #1759): the fixed
+// lines of the message of the commit pushed to branch, which the push event
+// itself carries, so nothing is read from the git host. They count only on
+// the saved branch Mergepace named for a claim, pushed by the account that
+// claim's run called in as, and only to hold that account's starts while it
+// is out of credits (interrupted.HoldFromSave): the provider's account of
+// the launcher of the start Mergepace saved for that claim, else that
+// launcher alone, else the whole login. A stop a final report already held
+// makes no second hold (interrupted.AccountHold.HeldElsewhere). Anything
+// else, and anything that can't be read, changes nothing: the silence rules
+// then decide, as for a run that left no word.
 func (s *Server) noteSavedStop(ctx context.Context, repo, branch string, p *webhookPayload) {
 	if !savework.Named(branch) || p.Sender == nil || p.HeadCommit == nil || p.HeadCommit.ID != p.After {
 		return
@@ -852,42 +856,78 @@ func (s *Server) noteSavedStop(ctx context.Context, repo, branch string, p *webh
 	if !ok || said.Reason == "" {
 		return
 	}
-	startID, account, err := s.savedBranchRun(ctx, repo, branch)
+	run, err := s.savedBranchRun(ctx, repo, branch)
 	if err != nil {
 		s.Log.Warn("saved work: couldn't read whose saved branch was pushed to, so why its run stopped isn't used", "repo", repo, "err", err)
 		return
 	}
-	if account == "" || !strings.EqualFold(account, p.Sender.Login) || !strings.EqualFold(startID, said.StartID) {
+	if run.Account == "" || !strings.EqualFold(run.Account, p.Sender.Login) || !strings.EqualFold(run.Start, said.StartID) {
 		return
 	}
-	s.Log.Info("saved work: a run's last save says why it stopped", "repo", repo, "start", startID, "why", said.Reason)
-	h, ok := interrupted.HoldFromSave(said, repo, startID, account, pushTime(p.Repository, s.Now()))
+	s.Log.Info("saved work: a run's last save says why it stopped", "repo", repo, "start", run.Start, "why", said.Reason)
+	provider := func(string) string { return "" }
+	if run.Launcher != "" {
+		run.Launcher, provider = s.savedRunLauncher(ctx, repo, run.Launcher)
+	}
+	h, ok := interrupted.HoldFromSave(said, repo, run, provider, pushTime(p.Repository, s.Now()))
 	if !ok {
 		return
 	}
+	held, err := holder.AccountHolds(ctx, []string{h.Account}, nil)
+	if err != nil {
+		s.Log.Warn("saved work: couldn't read the holds of an account out of credits", "repo", repo, "start", run.Start, "err", err)
+		return
+	}
+	if h.HeldElsewhere(held) {
+		return
+	}
 	if _, err := holder.HoldAccount(ctx, h); err != nil {
-		s.Log.Warn("saved work: couldn't hold the starts of an account out of credits", "repo", repo, "start", startID, "err", err)
+		s.Log.Warn("saved work: couldn't hold the starts of an account out of credits", "repo", repo, "start", run.Start, "err", err)
 		return
 	}
 	s.Launch.kickIfLaunchers(repo) // so the account's next try is planned
 }
 
+// savedRunLauncher is launcher id among repo's launchers (its own and those
+// of its organization or project in force for it, from saved data only) and
+// the provider its kind runs (launcher.ProviderOf), as the dispatcher tells
+// it. id is "" when the launchers can't be read or id is gone: the stop then
+// holds the whole login, the strictest.
+func (s *Server) savedRunLauncher(ctx context.Context, repo, id string) (string, func(string) string) {
+	none := func(string) string { return "" }
+	ls, err := s.launchersOf(ctx, repo, false)
+	if err != nil {
+		s.Log.Warn("saved work: couldn't read the launchers, so a run out of credits holds its whole login", "repo", repo, "err", err)
+		return "", none
+	}
+	i := slices.IndexFunc(ls, func(l launcher.Launcher) bool { return l.ID == id })
+	if i < 0 {
+		return "", none
+	}
+	name := ""
+	if k, ok := s.Launch.kindFor(ls[i].Kind); ok {
+		name = launcher.ProviderOf(k)
+	}
+	return id, func(string) string { return name }
+}
+
 // savedBranchRun is the run whose claim branch was named for
 // (savework.IsFor), among repo's claims now and those that ended lately: its
-// start's ID and the account it called in as. Both are "" when there is none,
-// it wasn't started by Mergepace, or it never called in.
-func (s *Server) savedBranchRun(ctx context.Context, repo, branch string) (startID, account string, err error) {
+// start's ID, the account it called in as and the launcher it went through,
+// as Mergepace saved the start. All are "" when there is none, it wasn't
+// started by Mergepace, or it never called in.
+func (s *Server) savedBranchRun(ctx context.Context, repo, branch string) (interrupted.SavedRun, error) {
 	if s.Router == nil || s.Router.Leases == nil {
-		return "", "", nil
+		return interrupted.SavedRun{}, nil
 	}
 	now := s.Now()
 	claims, err := s.Router.Leases.ReadActive(repo, now)
 	if err != nil {
-		return "", "", err
+		return interrupted.SavedRun{}, err
 	}
 	ends, err := s.Router.Leases.ReadEveryEnd(repo, now)
 	if err != nil {
-		return "", "", err
+		return interrupted.SavedRun{}, err
 	}
 	agent := ""
 	for _, l := range claims {
@@ -902,11 +942,11 @@ func (s *Server) savedBranchRun(ctx context.Context, repo, branch string) (start
 	}
 	_, id, ok := launcher.StartIDFromAgent(agent)
 	if !ok {
-		return "", "", nil
+		return interrupted.SavedRun{}, nil
 	}
 	st, found, err := s.findStart(ctx, repo, id, now)
 	if err != nil || !found {
-		return "", "", err
+		return interrupted.SavedRun{}, err
 	}
-	return st.ID, st.MCPLogin, nil
+	return interrupted.SavedRun{Start: st.ID, Account: st.MCPLogin, Launcher: st.LauncherID}, nil
 }
