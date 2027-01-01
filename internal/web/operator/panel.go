@@ -124,13 +124,19 @@ func (h *handler) sections(ctx context.Context, db Store, v *View) []ui.Features
 	return out
 }
 
-// server is GET /admin/server: the database's connections and the last 24
-// hours of cases.
+// server is GET /admin/server: the agents' switches, the database's
+// connections and the last 24 hours of cases.
 func (h *handler) server(w http.ResponseWriter, r *http.Request) {
 	if h.notFound(w, r) {
 		return
 	}
-	v := &View{Page: PageServer, At: serverAt, Head: ui.PageHead{Title: "This server", Line: "How full its database is, and when cases came."}}
+	h.serverPage(w, r, http.StatusOK, "")
+}
+
+// serverPage draws This server, with problem over it when a press on it
+// didn't go through.
+func (h *handler) serverPage(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	v := &View{Page: PageServer, At: serverAt, Problem: problem, Head: ui.PageHead{Title: "This server", Line: "Which agents it supports, how full its database is, and when cases came."}}
 	db := h.Store()
 	if db == nil {
 		v.NoDB = true
@@ -139,6 +145,9 @@ func (h *handler) server(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := h.ctx(r)
 	defer cancel()
+	if v.Agents = h.agentsView(ctx, r); v.Agents != nil && problem == "" {
+		v.Notice = v.Agents.agentNotice(r.URL.Query().Get("turned"))
+	}
 	v.Conns = h.connsRow(ctx, db)
 	cases, err := db.OperatorCases(ctx, true, 0, 100)
 	if err != nil {
@@ -147,5 +156,5 @@ func (h *handler) server(w http.ResponseWriter, r *http.Request) {
 		own := h.runs(ctx, db, r)
 		v.Day = h.dayLanes(ctx, db, leaveOut(cases, own), own)
 	}
-	h.show(w, r, http.StatusOK, v)
+	h.show(w, r, status, v)
 }

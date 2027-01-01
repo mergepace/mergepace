@@ -339,10 +339,14 @@ func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
 	}
 	// An agent that isn't installed or signed in: Mergepace offers this
 	// wait nothing and the Agents screen says what to run (#1071).
+	// The agent's name goes along always: whoever runs the server may have
+	// turned it off (#1721).
 	notReady := w.ready.current(ctx)
+	if a := w.adapter(); a != nil {
+		q.Set("agent_name", a.Name())
+	}
 	if notReady != "" {
 		q.Set("agent_state", notReady)
-		q.Set("agent_name", w.adapter().Name())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(w.key.Server, "/")+"/api/v1/work/wait?"+q.Encode(), nil)
 	if err != nil {

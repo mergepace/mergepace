@@ -55,7 +55,7 @@ agents:
     enhancement: feat
     "Polish:": style
     security: fix
-  labels: [jules]
+  labels: [my-agent]
 ```
 
 The branch name is only a suggestion. Which pull requests count as agents' is

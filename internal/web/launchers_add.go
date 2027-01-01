@@ -341,6 +341,9 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 		}
 		return refuse(http.StatusUnprocessableEntity, "The URL can't be used: "+err.Error())
 	}
+	if why := agentStopped(ctx, s, kindAgent(s, kind.Name())); why != "" {
+		return refuse(http.StatusConflict, "This connection can't be added now: "+why+". Add another agent, or ask whoever runs this server.")
+	}
 	switch {
 	case onHost && req.Secret != "":
 		return refuse(http.StatusUnprocessableEntity, `Leave "secret" out: this kind needs none. The agent's sign-in stays in your CI's secrets.`)

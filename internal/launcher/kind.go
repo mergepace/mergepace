@@ -74,6 +74,11 @@ type CodeHostKind interface {
 	CheckTarget(ctx context.Context, repo, target string) error
 }
 
+// AgentKind is implemented by kinds that always start the same coding
+// agent: Agent is its name (the agent adapter's, when it has one), which
+// whoever runs the server can turn off (internal/agentswitch).
+type AgentKind interface{ Agent() string }
+
 // MaxTargetFile is the longest file name a start event launcher may name.
 const MaxTargetFile = 100
 

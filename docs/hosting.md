@@ -1560,6 +1560,28 @@ never treats an unknown as "nothing waits" or "all clear".
   change that one in your own **Settings** (**How you sign in**, **Delete your
 account**). Only a person signed in on the
   page can press either: never an access key, the API or an agent.
+- **Turn an agent off or on (`/admin/server`).** **This server**, under
+  **Look up**, lists the agents **Add an agent** names, each **On** or
+  **Off** for every workspace. Use it when a service closes or breaks: no
+  code change and no restart. Press **Turn off** beside the agent, pick why,
+  and press it again. Within a minute:
+  - the agent isn't offered under **Add an agent** any more, and adding it
+    through the API or for your CI is refused with the reason;
+  - Mergepace starts nothing on its connections, and a worker that runs it
+    gets no work. Each one's line on the **Agents** page says so. Work that
+    already started finishes, and other agents take the free tasks.
+
+  Nothing is removed. Press **Turn on** and the connections and workers
+  start again by themselves. Where Mergepace can't tell which agent runs,
+  it goes on while the agent is off: one that signs in to Mergepace by
+  itself (Codex, Cursor or Antigravity where a person works with it, or
+  Copilot once a task is assigned to it), a CI workflow or webhook set up
+  before, and a worker run with `--once`, with `--poll` or with a
+  `mergepace` program from before December 31, 2026. "Another agent" has no
+  switch. Each press writes a line in the log. Only a person signed in on
+  the page can press. The switches are in the database, so every server copy
+  follows them. If they can't be read when a server starts, it starts no
+  agent that has a switch until they can.
 - **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
   workspace's page, and on its case, shows its safe fix, or "None, a person
   there decides". Where the repository chose "Fix what's safe" the button

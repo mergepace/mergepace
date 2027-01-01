@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -571,6 +572,7 @@ func useDatabase(app *web.Server, keeper *persister) {
 	app.SettingsKept = true
 	app.SettingsReady = keeper.ready
 	app.Launch.Store = launcherDB{keeper}
+	app.Launch.Agents = agentswitch.New(switchDB{launcherDB{keeper}}, keeper.now)
 	app.EventOnce = launcherDB{keeper}
 	app.Usage = usageDB{keeper}
 	app.Why = usageDB{keeper}
@@ -1763,6 +1765,23 @@ func (p *persister) writeOne(ctx context.Context, db *store.DB, c settings.Chang
 		return false
 	}
 	return true
+}
+
+// switchDB saves which agents are turned off (agentswitch.Store); while the
+// database isn't connected each call is an error.
+type switchDB struct{ launcherDB }
+
+func (d switchDB) ServerFacts(ctx context.Context, prefix string) (out map[string]store.ServerFact, err error) {
+	err = dbDo(d, func(db *store.DB) error { out, err = db.ServerFacts(ctx, prefix); return err })
+	return out, err
+}
+
+func (d switchDB) SetServerFact(ctx context.Context, name string, f store.ServerFact) error {
+	return dbDo(d, func(db *store.DB) error { return db.SetServerFact(ctx, name, f) })
+}
+
+func (d switchDB) ClearServerFact(ctx context.Context, name string) error {
+	return dbDo(d, func(db *store.DB) error { return db.ClearServerFact(ctx, name) })
 }
 
 // ready reports whether saved state has been read, so changes made now

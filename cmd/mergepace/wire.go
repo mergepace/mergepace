@@ -199,7 +199,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// The merge ceiling of the pace measures the last 7 days' merges from the
 	// stats rows (none without a database: today's pace).
 	app.Router.MergedPulls = web.MergedPulls(func() web.UsageStore { return app.Usage })
-	// A label launcher's label (Jules's) counts as taken while the
+	// A label launcher's label counts as taken while the
 	// launcher exists (#1014).
 	app.Router.LauncherLabels = launcherLabels(storeLaunchers(app), in.Now, log)
 	// Claims taken and ended go to the event log, and kick the dispatcher
