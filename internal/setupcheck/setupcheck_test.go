@@ -80,6 +80,25 @@ func TestOrderAndAllDone(t *testing.T) {
 	}
 }
 
+// No alarm about updates while the code host reaches the server with news of
+// other repositories, nor in a repository's first hour (#1771).
+func TestNoUpdateYetIsNoAlarm(t *testing.T) {
+	t.Parallel()
+	f := healthy()
+	f.LastEvent, f.StartedAt = time.Time{}, now.Add(-firstUpdateWait+time.Minute)
+	if r := row(t, f, KeyEvents); r.State != Unknown || r.Hint != "" || !strings.Contains(r.Detail, "nothing to do here") || !Ticks([]Row{r}, false) {
+		t.Errorf("in the first hour: %+v", r)
+	}
+	f.StartedAt, f.Reached = time.Time{}, now.Add(-time.Minute)
+	if r := row(t, f, KeyEvents); r.State != Done || !strings.Contains(r.Detail, "Nothing has happened in this repository") || Ticks([]Row{r}, false) {
+		t.Errorf("a quiet repository: %+v", r)
+	}
+	f.FailedToday = Count(2)
+	if r := row(t, f, KeyEvents); r.State != Problem {
+		t.Errorf("updates failed today: %+v", r)
+	}
+}
+
 // Every fact left unread gives "unknown" with a hint, never "done".
 func TestNothingReadIsUnknown(t *testing.T) {
 	for _, r := range Rows(Facts{Now: now}) {
@@ -116,9 +135,11 @@ func TestProblems(t *testing.T) {
 			"GitHub can't reach Mergepace",
 			"12 updates from GitHub failed today. Mergepace still re-checks pull requests every 15 minutes, so things are slower but nothing is lost. Whoever runs this server should check that it's online."},
 		{"one update failed", func(f *Facts) { f.FailedToday = Count(1) }, KeyEvents, "github_cant_reach",
-			"GitHub can't reach Mergepace", "1 update from GitHub failed today. " + cantReachNext},
-		{"no update ever", func(f *Facts) { f.LastEvent = time.Time{} }, KeyEvents, "github_cant_reach",
-			"GitHub can't reach Mergepace", "No update from GitHub has arrived yet. " + cantReachNext},
+			"GitHub can't reach Mergepace", "1 update from GitHub failed today. " + cantReachNext + "Whoever runs this server should check that it's online."},
+		{"no update ever", func(f *Facts) { f.LastEvent = time.Time{} }, KeyEvents, waitsFirstUpdate,
+			"GitHub can't reach Mergepace", "No update from GitHub has arrived yet. " + cantReachNext + "Whoever runs this server should check that it's online."},
+		{"no update for an hour, hosted", func(f *Facts) { f.LastEvent, f.StartedAt, f.Hosted = time.Time{}, now.Add(-firstUpdateWait), true }, KeyEvents, waitsFirstUpdate,
+			"GitHub can't reach Mergepace", "No update from GitHub has arrived yet. " + cantReachNext + "There is nothing for you to do."},
 		{"no task label", func(f *Facts) { f.LabelExists, f.Labelled = No, Count(0) }, KeyTaskLabel, "no_task_label",
 			"Give agents something to do",
 			"Agents take open issues labelled agent-ready, and none have it yet. Mergepace can create the label; then add it to the issues agents may work on."},

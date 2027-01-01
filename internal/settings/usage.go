@@ -203,6 +203,14 @@ func WithCarryOver() StartOpt {
 	}
 }
 
+// WithWatchOnly also starts the repository in Watch only, in the same save,
+// so there is no moment in which a new repository hands out work or merges
+// (#1771). The caller checks that it is new, that no level above picked a mode
+// and that the code host doesn't require Mergepace's check.
+func WithWatchOnly() StartOpt {
+	return func(st *Settings, _ config.Config) { st.Mode = ModeWatch }
+}
+
 func boolPtr(b bool) *bool { return &b }
 
 // StartedBy is who StartNew records a new repository's settings as
@@ -267,7 +275,8 @@ func mergeChanged(before, after *mergerule.Policy) bool {
 // preset never gets looser: where it would be looser than the defaults in
 // force (a server whose own defaults are smaller), nothing is saved. The
 // one thing that does get looser, on purpose and only here, is what opts
-// add: a new repository's approval carrying over (WithCarryOver, #1319).
+// add: a new repository's approval carrying over (WithCarryOver, #1319). They
+// can make it stricter too (WithWatchOnly).
 func (s *Store) StartNew(repo, by string, at time.Time, opts ...StartOpt) (bool, error) {
 	p, ok := UsageByKey(NewRepoUsage)
 	if !ok {

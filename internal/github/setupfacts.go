@@ -483,6 +483,13 @@ func (r *SetupReader) readHook(ctx context.Context, repoID int64, f *setupcheck.
 		f.LastEvent = last
 	}
 	f.FailedToday = setupcheck.Count(failed)
+	if f.LastEvent.IsZero() {
+		// Nothing about this repository: whether anything arrives at all,
+		// from the same list. It is kept, so this is no other read.
+		if f.Reached, _, err = r.Hook.Health(ctx, 0, f.Now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

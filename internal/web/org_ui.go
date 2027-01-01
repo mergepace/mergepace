@@ -17,7 +17,7 @@ import (
 type menuLabel struct{ Text, Tone string }
 
 // menuStatus is the label on the right of repo in the repository menu: "Tests
-// failing", "Paused", "N need you" or "All good". The number is needs', the one list of
+// failing", "Paused", "N need you", "Checking setup" or "All good". The number is needs', the one list of
 // what needs the person, less what is about the server and no repository, so
 // it is the number the repository's row on Home has. A menu never reads the
 // code host, so there is no label (the zero menuLabel) for a repository All
@@ -44,6 +44,9 @@ func (s *Server) menuStatus(repo string, needs *needslist.List) menuLabel {
 	}
 	switch n {
 	case 0:
+		if k.row.setupUnread {
+			return menuLabel{goingUnread, toneGrey}
+		}
 		return menuLabel{"All good", toneGreen}
 	case 1:
 		return menuLabel{"1 needs you", toneAmber}

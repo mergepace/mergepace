@@ -287,6 +287,32 @@ func TestSetupReaderAdminBypass(t *testing.T) {
 	}
 }
 
+// With no update about the repository, whether any arrives at all is read from
+// the same list (#1771).
+func TestSetupReaderHookReachesForOthers(t *testing.T) {
+	t.Parallel()
+	c, _ := setupGitHub(t, nil)
+	hook := &othersHook{last: setupNow.Add(-time.Minute)}
+	r := &SetupReader{Client: c, App: listApp{"acme/app"}, Hook: hook, AppID: 99}
+	f := newFacts()
+	if err := r.Read(context.Background(), "acme/app", &f); err != nil {
+		t.Fatal(err)
+	}
+	if !f.LastEvent.IsZero() || !f.Reached.Equal(hook.last) {
+		t.Errorf("last %v, reached %v", f.LastEvent, f.Reached)
+	}
+}
+
+// othersHook delivered updates about other repositories only.
+type othersHook struct{ last time.Time }
+
+func (h *othersHook) Health(_ context.Context, repoID int64, _ time.Time) (time.Time, int, error) {
+	if repoID != 0 {
+		return time.Time{}, 0, nil
+	}
+	return h.last, 0, nil
+}
+
 func TestSetupReaderPlanAndNotInstalled(t *testing.T) {
 	c, count := setupGitHub(t, map[string]http.HandlerFunc{
 		"/repos/acme/app/rules/branches/trunk": func(w http.ResponseWriter, r *http.Request) {

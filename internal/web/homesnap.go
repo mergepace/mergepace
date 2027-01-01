@@ -30,6 +30,7 @@ type homeRowData struct {
 	Name, Link, Going, Tone, Agents, Needs, Setup, SetupLink string
 	Red, HasData                                             bool
 	NeedsN, AgentsN, SetupTodo                               int
+	SetupUnread                                              bool
 	Lines                                                    []homeNeed
 }
 
@@ -61,7 +62,7 @@ var homeSnap = &snapPage[homeRowData]{
 func homeDataOf(row orgRow, needs []orgNeed) homeRowData {
 	d := homeRowData{Name: row.Name, Link: row.Link, Going: row.Going, Tone: row.Tone, Agents: row.Agents,
 		Needs: row.Needs, Setup: row.Setup, SetupLink: row.SetupLink, Red: row.red, HasData: row.hasData,
-		NeedsN: row.needs, AgentsN: row.agents, SetupTodo: row.setupTodo}
+		NeedsN: row.needs, AgentsN: row.agents, SetupTodo: row.setupTodo, SetupUnread: row.setupUnread}
 	for _, n := range needs {
 		d.Lines = append(d.Lines, homeNeed{n.Text, n.Link, n.red})
 	}
@@ -73,6 +74,7 @@ func (d homeRowData) rowAndNeeds(repo string) (orgRow, []orgNeed) {
 	row := orgBlankRow(repo)
 	row.Going, row.Tone, row.Agents, row.Needs, row.Setup, row.SetupLink = d.Going, d.Tone, d.Agents, d.Needs, d.Setup, d.SetupLink
 	row.red, row.hasData, row.needs, row.agents, row.setupTodo = d.Red, d.HasData, d.NeedsN, d.AgentsN, d.SetupTodo
+	row.setupUnread = d.SetupUnread
 	var needs []orgNeed
 	for _, n := range d.Lines {
 		needs = append(needs, orgNeed{Text: n.Text, Link: n.Link, red: n.Red})

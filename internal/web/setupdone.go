@@ -32,6 +32,9 @@ type setupState struct {
 	PutOff bool
 	// Done: every needed step is done.
 	Done bool
+	// Unread: Setup was never checked here yet, so the numbers above say
+	// nothing, not that nothing is left.
+	Unread bool
 	// Need is the Needs-you item for the checks to look at while Done; nil
 	// when there are none (or a step isn't done: "Finish setup" then).
 	Need *setupNeed
@@ -64,6 +67,9 @@ func (n *setupNames) Line() template.HTML {
 func (s *Server) setupStateFor(ctx context.Context, repo string) setupState {
 	d, putOff := s.setupCounted(ctx, repo)
 	st := setupState{Count: d.Count, Todo: d.Count.Left(), Req: d.Count.Req(), Done: d.Count.Done(), PutOff: putOff}
+	// Without rows setupCounted gives nothing at all. Another host's
+	// repositories are never checked.
+	st.Unread = d.Repo == "" && s.Setup != nil && hostInfo(s.Router, repo) == nil
 	for _, step := range d.Flow {
 		if step.Optional && !step.Done && !step.Unread {
 			if st.Optional == nil {

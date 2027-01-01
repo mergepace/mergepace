@@ -101,12 +101,16 @@ var text = map[string]string{
 	"task_label_not_known.detail": "Agents take open issues labelled {label}, and none have it yet. Mergepace couldn't check whether the label exists: " +
 		"add it to the issues agents may work on, creating it on {host} first if it isn't there.",
 
-	"events.title":                 "{host} reaches Mergepace",
-	"events.detail":                "Last update from {host} {ago}. None failed today.",
-	"github_cant_reach.title":      "{host} can't reach Mergepace",
-	"github_cant_reach.detail":     "{n} updates from {host} failed today. " + cantReachNext,
-	"github_cant_reach.detail.one": "1 update from {host} failed today. " + cantReachNext,
-	"github_cant_reach.detail.0":   "No update from {host} has arrived yet. " + cantReachNext,
+	"events.title":                  "{host} reaches Mergepace",
+	"events.detail":                 "Last update from {host} {ago}. None failed today.",
+	"events.detail.quiet":           "It reaches Mergepace. Nothing has happened in this repository since it was added.",
+	"events.detail.first":           "No update from {host} has arrived yet. The first one comes by itself, so there is nothing to do here.",
+	"github_cant_reach.title":       "{host} can't reach Mergepace",
+	"github_cant_reach.detail":      "{n} updates from {host} failed today. {next}",
+	"github_cant_reach.detail.one":  "1 update from {host} failed today. {next}",
+	"github_cant_reach.detail.0":    "No update from {host} has arrived yet. {next}",
+	"github_cant_reach.next":        cantReachNext + "Whoever runs this server should check that it's online.",
+	"github_cant_reach.next.hosted": cantReachNext + "There is nothing for you to do.",
 
 	"agent.title":         "An agent is connected",
 	"agent.detail":        "{agent} asked for work {ago}.",
@@ -240,8 +244,7 @@ const (
 		"Add a step to your test system that runs your tests on every pull request, then push a commit " +
 		"to an open pull request. This turns green by itself once results arrive."
 	templateTaskWhy = "Issues from people without write access don't become tasks this way."
-	cantReachNext   = "Mergepace still re-checks pull requests every 15 minutes, so things are slower but nothing is lost. " +
-		"Whoever runs this server should check that it's online."
+	cantReachNext   = "Mergepace still re-checks pull requests every 15 minutes, so things are slower but nothing is lost. "
 )
 
 // What counted as another reviewer on the done reviewers row (#2122), so

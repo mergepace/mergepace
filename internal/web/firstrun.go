@@ -20,9 +20,10 @@ package web
 // asks how careful to be, turns landing by label on (#1564), sets the mode to
 // Full, all in one save after the "Looser:" lines, and ends on Today.
 //
-// A repository new to Mergepace starts in Watch only: seeing it installed
-// saves that mode when it has no saved settings and no events
-// (startWatching, trust design section 1).
+// A repository new to Mergepace starts in Watch only: its installation event
+// saves that mode (startNewRepos), or seeing it installed here first does
+// (startWatching), when it has no saved settings and no events (trust design,
+// section 1).
 //
 // Steps 1 and 2 come from facts Mergepace already holds (the person's
 // repositories, the events log, the saved access keys), so nothing is
@@ -40,6 +41,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -55,6 +57,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/github"
 	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -1570,6 +1573,15 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 			// what to do.
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
+		}
+	}
+	if s.RepoIDs != nil {
+		for _, repo := range added {
+			// The person is back before the installation event, which drops
+			// it too (forgetRepoIDs).
+			if _, err := s.RepoIDs.Cached(repo); errors.Is(err, github.ErrNoRepo) {
+				s.RepoIDs.Forget(repo)
+			}
 		}
 	}
 	d := s.page(r, pageData{Title: "Get started", Repos: mine})

@@ -892,7 +892,7 @@ func (s *Server) setupWakeStopped(repo string) {
 // setupEvent asks for the Setup rows of the repositories an event changes
 // to be checked again (not for the many events that change nothing Setup
 // shows): the app's installation, a label, a ruleset or branch protection,
-// the app's hook. A burst of them makes one check (Runner.Changed).
+// the app's hook, and the first pull request and tests. A burst of them makes one check (Runner.Changed).
 func (s *Server) setupEvent(event string, p *webhookPayload) {
 	switch event {
 	case "installation", "installation_repositories":
@@ -913,6 +913,19 @@ func (s *Server) setupEvent(event string, p *webhookPayload) {
 				// Which checks the base requires may have changed: the
 				// decisions and facts kept (rulesKeep) are as old.
 				s.dropAnswers(repo)
+			}
+		}
+	case "pull_request", "check_run", "workflow_run":
+		// The first updates of a repository tick rows that wait for them,
+		// so they don't stand until the next round (setupcheck.Ticks).
+		ran := p.WorkflowRun
+		if event == "check_run" {
+			ran = p.CheckRun
+		}
+		tested := ran != nil && p.Action == "completed" && len(ran.PullRequests) > 0 && ran.Name != CheckName
+		if repo := repoName(p.Repository); (event == "pull_request" || tested) && validRepo(repo) && s.Setup != nil {
+			if rows, _, ok := s.Setup.Latest(repo); ok && setupcheck.Ticks(rows, tested) {
+				s.setupChanged(repo)
 			}
 		}
 	}

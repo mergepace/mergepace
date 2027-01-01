@@ -145,8 +145,8 @@ often** (**After main is merged in**).
 
 ## 6. Turn Mergepace on
 
-A new repository only watches: no agent gets a task and nothing merges. An
-admin turns it on in two presses:
+A new repository only watches, each one when you add several: no agent gets a
+task and nothing merges. An admin turns it on in two presses:
 
 1. On **Today**, press **Turn on**. Agents now take tasks, and people merge.
 2. To let Mergepace merge too, open **Merging › Who merges**, pick
