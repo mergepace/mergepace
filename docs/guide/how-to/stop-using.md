@@ -24,8 +24,8 @@ out. Press **Stop using Mergepace** there and confirm. In this order, it:
    label someone made or changed (its description isn't Mergepace's) is
    kept, and so is one still in use: the page says which, and lists it
    below.
-5. **Removes its launchers** and their saved secrets, and drops a waiting
-   request from **Agents › Add an agent › Your CI** to add the launcher once its file is merged.
+5. **Removes its launchers** and their saved secrets, and drops every waiting
+   request from **Agents › Add an agent › Your CI** to add a launcher once its file is merged (one request per file).
 6. **Cancels the access keys** for this repository. Agents still using
    them are refused from their next call.
 
