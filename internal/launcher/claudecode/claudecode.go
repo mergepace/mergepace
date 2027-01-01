@@ -112,10 +112,11 @@ func (k *Kind) Spec() integration.Spec {
 	}
 }
 
-// steps returns the 4 setup steps of "Add an agent" for this kind
+// steps returns the 5 setup steps of "Add an agent" for this kind
 // (docs/design/ui, "Layout (amendment, 2026-11-20)", and the AddAgent
-// mockup): the connector, one routine made with the copied prompt, its Fire
-// URL and token pasted, then Save and test.
+// mockup): the connector, one routine made with the copied prompt, its
+// repository on a line of its own (without it no run can work), its
+// Fire URL and token pasted, then Save and test.
 func steps() []integration.Step {
 	return []integration.Step{
 		{
@@ -126,10 +127,14 @@ func steps() []integration.Step {
 		},
 		{
 			Title:     "Make one routine on claude.ai",
-			Text:      "New routine → paste the prompt → pick this repository → Trigger: API → Generate token. One routine starts every role.",
+			Text:      "New routine → paste the prompt → Trigger: API → Generate token. One routine starts every role.",
 			Copy:      integration.CopyPrompt,
 			CopyLabel: "Copy the prompt",
 			Open:      &integration.Link{Label: "Open claude.ai routines", URL: "https://claude.ai/code/routines"},
+		},
+		{
+			Title: "Pick its repository",
+			Text:  "In the routine, under Repository, pick this repository. Without it, its runs can't open the code.",
 		},
 		{
 			Title: "Paste its Fire URL and token",
@@ -146,6 +151,12 @@ func steps() []integration.Step {
 			},
 		},
 	}
+}
+
+// NoCodeFix says where the routine gets its repository
+// (launcher.NoCodeFixer).
+func (k *Kind) NoCodeFix() string {
+	return "on claude.ai, open the routine, press Edit, pick this repository under Repository and press Save changes."
 }
 
 // StillRuns says what a paused launcher of this kind leaves running: the

@@ -13,19 +13,23 @@ numbered; do them in order.
    (Settings, then Connectors). Skip this if you did it for another
    repository.
 2. **Make one routine on claude.ai.** Press **Copy the prompt**, then
-   **Open claude.ai routines**. Make a new routine, paste the prompt, pick
-   this repository, set the trigger to **API** and press **Generate token**.
+   **Open claude.ai routines**. Make a new routine, paste the prompt, set the
+   trigger to **API** and press **Generate token**.
    It needs no schedule: Mergepace starts it.
-3. **Paste its Fire URL and token.** Claude shows both; the token is shown
+3. **Pick its repository.** In the routine, under **Repository**, pick this
+   repository. Without it, its runs can't open the code.
+4. **Paste its Fire URL and token.** Claude shows both; the token is shown
    only once. Paste them in the two fields (each name sits above its field). You don't type who it runs as,
    which roles it starts or (unless you want another size) the task size:
    they are filled in and shown.
-4. **Save and test.** Mergepace tests the task once. Its row under **Agents › Builders** (or **Reviewers**) shows **Testing…**, then **Connected**,
+5. **Save and test.** Mergepace tests the task once: its run calls Mergepace and opens your code. Its row under **Agents › Builders** (or **Reviewers**) shows **Testing…**, then **Connected**,
    or one of two results (only one of these shows at a time):
    "Test failed: Claude Code refused the Fire URL or token" (copy both
    again and save again) or "No call-back after 5 min: check the prompt and
    the connector" (check that the routine's prompt is the one you copied
-   and that the connector is added).
+   and that the connector is added). If the run can't open your code, the row
+   says **Stopped starting** and where to pick the repository; press **Test**
+   once you did.
 
 The roles come from **A ready-made team** (**Agents › Connections**, under
 **Changed less often**), and the task runs as you (your GitHub

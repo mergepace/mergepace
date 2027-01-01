@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Mergepace merges (config.Config.Merging, on by default; each repository can
@@ -433,7 +434,7 @@ func closedTasks(pd github.PullDetail) []string {
 // task it closes waits for an answer to a question, or whether one does
 // can't be read (fail closed): questionWait, as can_merge reads it
 // (questionHold). A task canceled in its task tool holds it too
-// (canceledTask).
+// (canceledTask), and so does one another pull request did (doneByOther).
 func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 	task, label, unread := s.questionWait(ctx, ans)
 	switch {
@@ -445,6 +446,12 @@ func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 		s.Log.Info(questionWhy(task, label), "repo", ans.Repo, "pr", ans.PR)
 		// Removing the label is an event: no check is queued for it.
 		s.holdMerge(ans, questionWhy(task, label), time.Time{})
+		return true
+	}
+	if issue, by := doneByOther(s, ans); by > 0 {
+		why := stuck.NotNeeded(issue, by) + " " + stuck.NotNeededFix(ans.PR, issue)
+		s.Log.Info("Mergepace merges: another pull request did this one's task", "repo", ans.Repo, "pr", ans.PR, "by", by)
+		s.holdMergeSoon(ans, why)
 		return true
 	}
 	// No event says that a task was opened again in its tool, or that the

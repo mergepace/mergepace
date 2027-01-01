@@ -746,7 +746,7 @@ func TestTeamRowShowsLauncherHeldAfterFailedStart(t *testing.T) {
 	}
 
 	// A passing Test (a sent start after the failure) lifts it.
-	db.starts = append(db.starts, launcher.Start{Repo: repo, ID: "s-t", LauncherID: "l-held", Rule: testRule, At: now, Result: launcher.ResultSent, CalledIn: now.Add(time.Second)})
+	db.starts = append(db.starts, launcher.Start{Repo: repo, ID: "s-t", LauncherID: "l-held", Rule: testRule, At: now, Result: launcher.ResultSent, CalledIn: now.Add(time.Second), Ended: now.Add(time.Minute)})
 	if r := row(); r.Status != statusConnected {
 		t.Errorf("after a passing test: %q, want %q", r.Status, statusConnected)
 	}

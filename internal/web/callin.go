@@ -630,18 +630,30 @@ func (s *Server) launcherHealth(ctx context.Context, repo, calledIn string) erro
 		return err
 	}
 	byLauncher := map[string][]launcher.Start{}
-	fixed := ""
+	fixed, test := "", launcher.Start{}
 	for _, st := range starts {
 		byLauncher[st.LauncherID] = append(byLauncher[st.LauncherID], st)
 		if calledIn != "" && st.ID == calledIn && st.Rule == testRule {
-			fixed = st.LauncherID
+			fixed, test = st.LauncherID, st
+			if test.CalledIn.IsZero() {
+				test.CalledIn = now // the caller just marked it; this read may be older
+			}
 		}
 	}
 	if fixed != "" && !slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return l.ID == fixed }) {
 		// Not one of the repository's own: a launcher set at an
 		// organization or a project, whose broken state is shared by every
 		// repository using it (store.DB.SetSharedBroken).
-		if sb, ok := s.Launch.Store.(sharedBrokenSetter); ok {
+		// Why it stopped says what the test has to show (launcher.TestPassed);
+		// unknown, its call-in is enough, as for any other reason, and the
+		// dispatcher looks again (sharedHealth).
+		why := ""
+		for _, in := range s.inheritedLaunchers(ctx, repo) {
+			if in.l.ID == fixed {
+				why = in.l.Broken
+			}
+		}
+		if sb, ok := s.Launch.Store.(sharedBrokenSetter); ok && launcher.TestPassed(test, why) {
 			changed, err := sb.SetSharedBroken(ctx, fixed, "")
 			if err != nil {
 				return err
@@ -653,7 +665,7 @@ func (s *Server) launcherHealth(ctx context.Context, repo, calledIn string) erro
 	}
 	for _, l := range ls {
 		switch {
-		case l.Broken != "" && l.ID == fixed:
+		case l.Broken != "" && l.ID == fixed && launcher.TestPassed(test, l.Broken):
 			ok, err := s.Launch.Store.SetLauncherBroken(ctx, repo, l.ID, "")
 			if err != nil {
 				return err

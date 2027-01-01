@@ -90,3 +90,23 @@ func TestStartInfoRefusals(t *testing.T) {
 		t.Fatalf("no role text: exit %d, %v", code, err)
 	}
 }
+
+// --end is the run's last call: it posts the end and prints what to do next;
+// an end the server doesn't know costs no call.
+func TestStartInfoEnd(t *testing.T) {
+	calls := startInfoServer(t, http.StatusOK, `{"start_id":"s-7f3c01a9b2","ended":"done","next":"Stop."}`)
+	out := capture(t)
+	t.Setenv("MERGEPACE_REPO", "acme/app")
+	if code, err := runStartInfo([]string{"s-7f3c01a9b2", "--end", "done"}); code != 0 || err != nil {
+		t.Fatalf("exit %d, %v", code, err)
+	}
+	if !strings.Contains(out.String(), "Your place is free. Stop now") {
+		t.Errorf("printed %q, want that the place is free", out.String())
+	}
+	if want := "POST /api/v1/starts/s-7f3c01a9b2/end?repo=acme%2Fapp Bearer mpt_START"; strings.Join(*calls, "|") != want {
+		t.Errorf("calls %q, want %q", *calls, want)
+	}
+	if code, err := runStartInfo([]string{"s-7f3c01a9b2", "--end", "tired"}); code != 2 || err == nil || len(*calls) != 1 {
+		t.Errorf("an unknown end: exit %d, %v after %d calls, want 2 and no call", code, err, len(*calls))
+	}
+}

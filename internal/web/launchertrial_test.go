@@ -244,6 +244,7 @@ func TestLauncherTestRow(t *testing.T) {
 		{"other launcher", []launcher.Start{{LauncherID: "l-2", Rule: testRule, At: now}}, "", statusNotTested, "Press Test"},
 		{"testing", []launcher.Start{test(time.Minute, launcher.ResultSent, false)}, "", statusTesting, "updates"},
 		{"connected", []launcher.Start{test(time.Hour, launcher.ResultSent, true)}, "", statusConnected, "called back at"},
+		{"opening the code", []launcher.Start{test(2*time.Minute, launcher.ResultSent, true)}, "", statusTesting, "opening the code"},
 		{"no call-back", []launcher.Start{test(time.Hour, launcher.ResultSent, false)}, "", statusNoCallBack, "start_info"},
 		{"bad token", []launcher.Start{test(time.Minute, launcher.ResultFailed, false)}, "The token was refused; it may have been regenerated on claude.ai. Paste the new one.", statusTestFailed, "token is wrong"},
 		{"bad address", []launcher.Start{test(time.Minute, launcher.ResultFailed, false)}, "Claude Code answered 404.", statusTestFailed, "address is wrong"},

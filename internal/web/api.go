@@ -134,6 +134,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	s.levelsRoutes(mux) // settings at levels (levels.go)
 	// A run Mergepace started asks what it was started for (start_info).
 	mux.Handle("GET /api/v1/starts/{start_id}", s.auth(apiCaller(s.apiStartInfo)))
+	mux.Handle("POST /api/v1/starts/{start_id}/end", s.auth(apiCaller(s.apiEndStart)))
 	// One reference's pinned text, framed as data (references.go).
 	mux.Handle("GET /api/v1/references/{id}", s.auth(apiCaller(s.apiReference)))
 	// The new improvement proposals, for any key for the repository

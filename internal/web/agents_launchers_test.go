@@ -210,7 +210,7 @@ func TestLauncherRowAsksTestAfterNewAddress(t *testing.T) {
 	}
 	db.mu.Lock()
 	db.starts = append(db.starts, launcher.Start{ID: "s-new", Repo: "acme/app", LauncherID: "l-b", Rule: testRule, Result: launcher.ResultSent,
-		At: now.Add(-2 * time.Minute), CalledIn: now.Add(-time.Minute)})
+		At: now.Add(-2 * time.Minute), CalledIn: now.Add(-time.Minute), Ended: now.Add(-time.Second)})
 	db.mu.Unlock()
 	if got := status(); got != statusConnected {
 		t.Fatalf("after a test: %q, want %q", got, statusConnected)

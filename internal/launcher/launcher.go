@@ -512,11 +512,15 @@ const (
 	// RefusedNoAccess: the account the run signed in as has no write
 	// access to the start's repository.
 	RefusedNoAccess Refusal = "no_access"
+	// RefusedNoCode isn't start_info's refusal but the code host's, as the
+	// run said itself (runend.NoCode): it called Mergepace and couldn't open
+	// the repository's code.
+	RefusedNoCode Refusal = "no_code"
 )
 
 // Known reports whether r is one of the refusals above.
 func (r Refusal) Known() bool {
-	return r == RefusedTaken || r == RefusedClosed || r == RefusedNoAccess
+	return r == RefusedTaken || r == RefusedClosed || r == RefusedNoAccess || r == RefusedNoCode
 }
 
 // MaxKindChars is the most characters of a start's Kind

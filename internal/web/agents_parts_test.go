@@ -106,10 +106,10 @@ func TestAgentsListPart(t *testing.T) {
 		strings.Contains(part, "Are there enough?") || strings.Contains(part, "Add an agent") || strings.Contains(part, "<html") {
 		t.Fatalf("list part: %d\n%s", code, part)
 	}
-	// Once the test run called in, the card asks no more.
+	// Once the test run called in and opened the code, the card asks no more.
 	db.mu.Lock()
 	for i := range db.starts {
-		db.starts[i].CalledIn = time.Now()
+		db.starts[i].CalledIn, db.starts[i].Ended = time.Now(), time.Now()
 	}
 	db.mu.Unlock()
 	if _, part := getHX(t, c, site+"/r/acme/app/agents/list"); strings.Contains(part, poll) || strings.Contains(part, statusTesting) {
