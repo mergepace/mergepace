@@ -61,7 +61,7 @@ func (Webhook) Spec() integration.Spec {
 		Title:   "Signed preview webhook",
 		Tagline: "Any deploy tool that can send a signed request when a preview is ready",
 		Area:    AreaDeployTool,
-		Docs:    "docs/qa.md#previews",
+		Docs:    "docs/qa.md",
 		Secrets: []integration.SecretSpec{{
 			Key:   WebhookSecret,
 			Label: "Signing secret",
@@ -104,12 +104,12 @@ type HookDeps struct {
 	Failed  func(r *http.Request) bool
 	// Saved is told about each preview that changed, to wake the
 	// dispatcher for repo.
-	Saved      func(repo string)
-	ValidRepo  func(repo string) bool
-	Now        func() time.Time
-	Log        func() *slog.Logger
-	WriteErr   func(w http.ResponseWriter, code int, msg string)
-	WriteJSON  func(w http.ResponseWriter, code int, v any)
+	Saved     func(repo string)
+	ValidRepo func(repo string) bool
+	Now       func() time.Time
+	Log       func() *slog.Logger
+	WriteErr  func(w http.ResponseWriter, code int, msg string)
+	WriteJSON func(w http.ResponseWriter, code int, v any)
 }
 
 // The answers.
