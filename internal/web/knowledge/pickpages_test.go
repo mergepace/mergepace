@@ -9,7 +9,29 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 )
 
-// A ticked page is saved by its source and address only: one the source
+// A ticked page keeps the title the list showed, until a longer one or none
+// is sent.
+func TestPickedPageTitle(t *testing.T) {
+	t.Parallel()
+	form := url.Values{PickField: {pageValue("confluence", "ENG:7", " TEST\nBig "), pageValue("confluence", "ENG:8", strings.Repeat("a", 500)), "page confluence ENG:9"}}
+	got := PickedDocs(form)
+	if len(got) != 3 || got[0].Title != "TEST Big" || len([]rune(got[1].Title)) != agentrules.MaxTitleChars || got[2].Title != "9" && got[2].Title != DocTitle("ENG:9") {
+		t.Fatalf("picked %+v", got)
+	}
+	rows := Rows("acme/app", nil, form, nil)
+	if rows[0].Title != "TEST Big" || rows[0].Value != "page confluence ENG:7\tTEST Big" {
+		t.Errorf("row %+v", rows[0])
+	}
+	if had := PageRows("confluence", []sources.Listed{{Title: "TEST Big", Address: "ENG:7"}}, form, nil); len(had) != 0 {
+		t.Errorf("a ticked page is listed twice: %+v", had)
+	}
+	// A title a person typed stays, whatever the page calls itself.
+	if r := Named(agentrules.Reference{Source: "notion", Address: "x", Title: "Ours"}, "Theirs"); r.Title != "Ours" {
+		t.Errorf("renamed: %+v", r)
+	}
+}
+
+// A ticked page is saved by its source and address: one the source
 // can't read, of a source that can't list, or twice, is dropped.
 func TestPickedPages(t *testing.T) {
 	t.Parallel()
@@ -40,7 +62,7 @@ func TestPageRows(t *testing.T) {
 	if _, ok := AppOf("acme/app"); ok {
 		t.Error("a repository is an app")
 	}
-	for n, want := range map[int]string{0: "No page is named like that", 3: "3 found.", 8: "Showing the first 8"} {
+	for n, want := range map[int]string{0: "No page is named like that", 3: "3 found.", 8: "8 found.", 23: "Showing 8 of 23.", sources.MaxListed: "Showing 8 of more than 49."} {
 		if got := PagesCounted(n, 8, "run"); !strings.HasPrefix(got, want) {
 			t.Errorf("%d: %q", n, got)
 		}

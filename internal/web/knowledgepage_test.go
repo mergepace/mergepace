@@ -917,22 +917,23 @@ func pagesSite(t *testing.T) (*panelSite, *integrationtest.Fake, *fakeConnection
 
 // Pages are picked from a connected app: the panel offers it without asking
 // it anything, a search asks once and shows only what the connection may
-// read, and a ticked page is saved by its address, never its title.
+// read, and a ticked page is saved by its address, under the title the list
+// showed.
 func TestPickPages(t *testing.T) {
 	t.Parallel()
 	p, _, _, calls := pagesSite(t)
 	body := p.open("docs2")
 	wantIn(t, "panel", body, "Where is it?", `value="app:confluence"`, `value="app:notion"`)
 	open := p.files(url.Values{"in": {"app:confluence"}})
-	wantIn(t, "list", open, "Runbook", `value="page confluence ENG:7"`, "1 found.")
+	wantIn(t, "list", open, "Runbook", "value=\"page confluence ENG:7\tRunbook\"", "1 found.")
 	wantNotIn(t, "list", open, "Salaries", "HR:9")
 	if n := calls(); n != 1 {
 		t.Fatalf("%d calls for one search, want 1", n)
 	}
-	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"page confluence ENG:7", "page confluence HR:9", "page web https://x.example/"}}
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"page confluence ENG:7\tRunbook", "page confluence HR:9", "page web https://x.example/"}}
 	wantIn(t, "added", p.press("/rules/agent-rules", form), "Saved:")
 	refs := agentSaved(t, p.app).AgentReferences
-	if len(refs) != 2 || refs[0].Source != "confluence" || refs[0].Address != "ENG:7" || strings.Contains(refs[0].Title, "Runbook") {
+	if len(refs) != 2 || refs[0].Source != "confluence" || refs[0].Address != "ENG:7" || refs[0].Title != "Runbook" {
 		t.Fatalf("saved %+v", refs)
 	}
 	// What agents get now says so, and a search keeps what is ticked.

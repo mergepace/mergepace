@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ const notionName = "notion"
 const (
 	// NotionScopePages is the scope option: the pages a connection may read.
 	NotionScopePages = "pages"
-	// NotionSecretToken is the internal integration token.
+	// NotionSecretToken is the key of the connection made in Notion.
 	NotionSecretToken = "token"
 )
 
@@ -162,7 +163,7 @@ func (*Notion) Spec() integration.Spec {
 				}
 				return line // Validate says what is wrong with it
 			},
-			Help: "The pages Mergepace may read, one per line, each as its address or its ID. A reference reads a page's child pages too when its address ends with +.",
+			Help: "The pages Mergepace may read, one address per line. Add + after the address when you give a page to agents, to give its child pages too.",
 			Validate: func(v string) error {
 				for _, line := range strings.Split(v, "\n") {
 					if strings.TrimSpace(line) == "" {
@@ -177,8 +178,8 @@ func (*Notion) Spec() integration.Spec {
 		}},
 		Reaches: notionReaches,
 		Secrets: []integration.SecretSpec{{
-			Key: NotionSecretToken, Label: "Integration token",
-			Help: "In Notion, make an internal integration (notion.so/profile/integrations) with only \"Read content\" and paste its token. Then share each page with it.",
+			Key: NotionSecretToken, Label: "Key", Page: "https://www.notion.so/profile/integrations",
+			Help: "In Notion, press New connection, allow only \"Read content\" and choose the pages it may see. Then paste its key here.",
 		}},
 	}
 }
@@ -348,7 +349,7 @@ func (n *Notion) begin(ctx context.Context, id string) (*notionRead, error) {
 	}
 	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
 	if tok == "" {
-		return nil, errors.New("The connection has no token. Add the integration token to the Notion connection.")
+		return nil, errors.New("The connection has no key. Paste one in the workspace's Knowledge › Documents.")
 	}
 	return &notionRead{n: n, ctx: ctx, token: tok}, nil
 }
@@ -499,7 +500,7 @@ func (r *notionRead) get(path, cursor string, out any) error {
 		var ie *integration.Error
 		if errors.As(err, &ie) && (ie.Status == 404 || ie.Status == 403 || ie.Status == 401) {
 			if ie.Status == 401 {
-				return errors.New("Notion refused the integration token. Paste a new one on the Connections page.")
+				return errors.New("Notion refused the key. Copy it again from the connection's page in Notion, and paste it in the workspace's Knowledge › Documents.")
 			}
 			return notionNotShared
 		}
@@ -508,36 +509,34 @@ func (r *notionRead) get(path, cursor string, out any) error {
 	return nil
 }
 
-// Test reads each of the connection's pages (at most 10) and says how many
+// Test reads each of the connection's pages (at most 10) and says which
 // it could read, for the connection's own test.
 func (n *Notion) Test(ctx context.Context, conn integration.Connection) (string, error) {
 	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
 	if tok == "" {
-		return "", errors.New("The connection has no token. Add the integration token to the Notion connection.")
+		return "", errors.New("The connection has no key. Paste one in the workspace's Knowledge › Documents.")
 	}
-	var pages []string
-	for _, line := range strings.Split(conn.Scope[NotionScopePages], "\n") {
-		if id, err := notionPageID(line); err == nil {
-			pages = append(pages, id)
-		}
-	}
+	pages := notionScopePages(conn)
 	if len(pages) == 0 {
-		return "", errors.New("The connection lists no pages. Add the pages Mergepace may read, then share each with the integration.")
+		return "", errors.New("The connection lists no pages. Pick the pages Mergepace may read; Notion shows only those the connection was given access to.")
 	}
-	if len(pages) > 10 {
-		pages = pages[:10]
-	}
-	for _, id := range pages {
+	left := max(len(pages)-10, 0)
+	var names []string
+	for _, id := range pages[:len(pages)-left] {
 		r := &notionRead{n: n, ctx: ctx, token: tok, root: id}
-		var out struct{}
-		if err := r.get("/v1/pages/"+id, "", &out); err != nil {
+		var page notionPageJSON
+		if err := r.get("/v1/pages/"+id, "", &page); err != nil {
+			if errors.Is(err, notionNotShared) {
+				return "", fmt.Errorf("The page %s: %w", id, err)
+			}
 			return "", err
 		}
+		names = append(names, cmp.Or(page.Properties.title(), "Untitled"))
 	}
-	return fmt.Sprintf("Read %d of the connection's pages.", len(pages)), nil
+	return readWords("page", "pages", names, left), nil
 }
 
-var notionNotShared = errors.New("Notion can't find that page. Share it with the integration (in Notion: the page's \"...\" menu, then Connections), and check its address.")
+var notionNotShared = errors.New("Notion can't find that page. Give the connection access to it (in Notion: the page's \"...\" menu, then Connections), and check its address.")
 
 // notionBlockJSON is one block: its type and the content under that name.
 type notionBlockJSON struct {

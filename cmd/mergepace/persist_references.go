@@ -252,6 +252,14 @@ func (rr *referenceReader) look(ctx context.Context) {
 	}
 }
 
+// again reads one saved reference now, due or not: a person asked.
+func (rr *referenceReader) again(ctx context.Context, id int64) (store.StoredReference, bool, error) {
+	if rr == nil || rr.conn() == nil {
+		return store.StoredReference{}, false, errors.New("the database isn't connected")
+	}
+	return rr.conn().ReadReference(ctx, id, rr.readReference, store.MovedByPush, referenceNext(rr.now()), rr.now(), true)
+}
+
 // kickSoon kicks after a random few seconds, so a backlog drains without a
 // burst and copies don't look together. It never blocks.
 func (rr *referenceReader) kickSoon() {
@@ -298,11 +306,11 @@ func (rr *referenceReader) readReference(ctx context.Context, r store.StoredRefe
 			return agentrules.Read{Err: fmt.Errorf("This server can't read %s pages yet: it has no database or no MERGEPACE_TOKEN_KEY. Whoever runs it can set them.", th.Spec().Title), Stop: true}, store.ReferenceTarget{}
 		}
 		got := rr.docs.Read(ctx, th, r.Level, r.Repo, r.Address)
-		return agentrules.Read{Version: got.Doc.Version, Text: got.Doc.Text, Err: got.Err, Stop: got.Stop}, store.ReferenceTarget{}
+		return agentrules.Read{Title: got.Doc.Title, Version: got.Doc.Version, Text: got.Doc.Text, Err: got.Err, Stop: got.Stop}, store.ReferenceTarget{}
 	}
 	if src.Name() != "git" {
 		doc, err := sources.Fetch(ctx, src, r.Address)
-		return agentrules.Read{Version: doc.Version, Text: doc.Text, Err: err}, store.ReferenceTarget{}
+		return agentrules.Read{Title: doc.Title, Version: doc.Version, Text: doc.Text, Err: err}, store.ReferenceTarget{}
 	}
 	if rr.git == nil {
 		// No code host to ask who owns the repository: send nothing.

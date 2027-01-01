@@ -22,7 +22,7 @@ func TestScopeGroup(t *testing.T) {
 	if here, all := g.Items[0], g.Items[1]; here.Title != "Only acme/api" || !here.On || all.Title != "Everyone in acme" || all.On {
 		t.Fatalf("got %+v", g.Items)
 	}
-	if got := g.Items[1].Line; got != "12 repositories. The 3 public ones don't get a file from a private repository." {
+	if got := g.Items[1].Line; got != "12 repositories. The 3 public ones don't get a file of a private repository, or a page of a connected app." {
 		t.Fatalf("doc line: %q", got)
 	}
 	g, _ = acme.Group(ScopeRule, ScopeAll)
@@ -69,7 +69,7 @@ func TestScopeReaches(t *testing.T) {
 	}{
 		{Scope{Workspace: "acme"}, ScopeRule, "Every repository in acme."},
 		{Scope{Workspace: "acme", Reach: 4}, ScopeDoc, "4 repositories."},
-		{Scope{Workspace: "acme", Reach: 2, Public: 2}, ScopeDoc, "2 repositories. They are public, so a file from a private repository doesn't go there."},
+		{Scope{Workspace: "acme", Reach: 2, Public: 2}, ScopeDoc, "2 repositories. They are public, so they don't get a file of a private repository, or a page of a connected app."},
 		{Scope{Workspace: "acme", Reach: 2, Public: 2}, ScopeDecision, "2 repositories. They are public, so only people and agents with write access get it."},
 	} {
 		if got := c.s.Reaches(c.kind); got != c.want {
