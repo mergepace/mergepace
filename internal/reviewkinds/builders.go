@@ -2,7 +2,9 @@ package reviewkinds
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/match"
@@ -20,6 +22,13 @@ type Builders struct {
 	// Connection is the team's connection to try first. An order, not a
 	// condition; empty means no preference.
 	Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
+	// OnSince is when the kind was last turned on for builders (#1737),
+	// set by Mergepace when a level's kinds are saved (StampOn), never taken
+	// from what was sent: .mergepace.yml can't set it, and a save through
+	// the panels or the API gets it replaced. Zero while it is off, and for
+	// a record saved before it existed until it is next saved while on:
+	// then "since it was on" is unknown.
+	OnSince time.Time `json:"on_since,omitzero" yaml:"-"`
 }
 
 func (b *Builders) validate(name string) error {
@@ -105,4 +114,54 @@ var builderTexts = map[string]string{
 	"API compatibility": "Don't remove or rename a field or route, or change what a value means, without keeping the old way for as long as callers need it. Say in the pull request what breaks for them, and update the docs they read.",
 	"Dependencies":      "Add one only when the standard library or what is already used can't do it. Name why in the pull request, with its licence and whether it is still looked after.",
 	"Speed":             "Don't read another service or the database inside a loop, or do work on a page's way that can be saved. Cap every list and memory that grows. Give a number before and after, and how to get it again.",
+}
+
+// StampOn is now, a level's kinds about to be saved over was (the level's
+// own saved before), with each kind's OnSince set by Mergepace alone
+// (#1737): a kind on for builders keeps the time it had in was when it was
+// on there with one, and gets at otherwise (it was off, new, renamed, or
+// saved before the time existed); a kind off for builders has none. Kinds
+// match by name, as the levels add them up. Whatever OnSince now carries is
+// ignored. now itself is never changed.
+func StampOn(was, now []Kind, at time.Time) []Kind {
+	if now == nil {
+		return nil
+	}
+	at = at.UTC().Truncate(time.Second)
+	before := map[string]time.Time{}
+	for _, k := range was {
+		if k.Builders != nil && k.Builders.On && !k.Builders.OnSince.IsZero() {
+			before[key(k.Name)] = k.Builders.OnSince
+		}
+	}
+	out := make([]Kind, len(now))
+	for i, k := range now {
+		k = clone(k)
+		if k.Builders != nil {
+			k.Builders.OnSince = time.Time{}
+			if k.Builders.On {
+				k.Builders.OnSince = at
+				if t, ok := before[key(k.Name)]; ok {
+					k.Builders.OnSince = t
+				}
+			}
+		}
+		out[i] = k
+	}
+	return out
+}
+
+// Same reports whether a and b say the same, the time they were turned on
+// for builders left out: that time is Mergepace's, so a kind sent back as
+// it was, without it, is not a change.
+func Same(a, b Kind) bool {
+	return reflect.DeepEqual(withoutOnSince(a), withoutOnSince(b))
+}
+
+func withoutOnSince(k Kind) Kind {
+	if k.Builders != nil {
+		k = clone(k)
+		k.Builders.OnSince = time.Time{}
+	}
+	return k
 }
