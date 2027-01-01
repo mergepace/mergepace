@@ -173,7 +173,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("%d tasks, want 2", tp.count())
 	}
 
-	code, loc, body = tp.post("edit", url.Values{"ref": {"LIN-482"}, "title": {"Fix the login page now"}, "paths": {"web/**"}, "what": {"It does too much."}, "done_when": {""}, "priority": {"3"}, "url": {""}}, "")
+	code, loc, body = tp.postEdit(url.Values{"ref": {"LIN-482"}, "title": {"Fix the login page now"}, "paths": {"web/**"}, "what": {"It does too much."}, "done_when": {""}, "priority": {"3"}, "url": {""}})
 	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks?did=updated&task=LIN-482" {
 		t.Fatalf("edit: %d %q\n%s", code, loc, body)
 	}
@@ -302,7 +302,7 @@ func TestTaskListPageErrors(t *testing.T) {
 	if code, _, _ := tp.post("add", url.Values{"title": {"Edit me"}, "ref": {"E-1"}}, ""); code != http.StatusSeeOther {
 		t.Fatal("add")
 	}
-	code, _, body := tp.post("edit", url.Values{"ref": {"E-1"}, "title": {""}}, "")
+	code, _, body := tp.postEdit(url.Values{"ref": {"E-1"}, "title": {""}})
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, `id="edit-E-1-title-err"`) || strings.Contains(body, `id="add-title-err"`) {
 		t.Fatalf("edit refused: %d\n%s", code, body)
 	}
@@ -403,7 +403,7 @@ func TestTaskListPressShowsListAtOnce(t *testing.T) {
 	if b := page(loc); !order(b, "Task mp-b", "Task mp-a") {
 		t.Fatalf("after Move up, mp-b isn't before mp-a:\n%s", b)
 	}
-	_, loc, _ = tp.post("edit", url.Values{"ref": {"mp-a"}, "title": {"Task mp-a renamed"}, "priority": {"0"}}, "")
+	_, loc, _ = tp.postEdit(url.Values{"ref": {"mp-a"}, "title": {"Task mp-a renamed"}, "priority": {"0"}})
 	if b := page(loc); !strings.Contains(b, "Task mp-a renamed") {
 		t.Fatalf("after Save, the new title isn't on the page:\n%s", b)
 	}
