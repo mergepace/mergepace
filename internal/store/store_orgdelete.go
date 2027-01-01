@@ -752,6 +752,9 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "leader_handoffs", key: "repo"},
 	// Pushes to task branches keep their repository in lower case (#4220).
 	{table: "branch_pushes", key: "repo"},
+	// So do the leftover branches' heads and looks (#1647).
+	{table: "leftover_heads", key: "repo"},
+	{table: "leftover_looks", key: "repo"},
 	// So do Mergepace's tries to update pull requests' branches (#4706).
 	{table: "branch_tries", key: "repo"},
 	// So do the heads Mergepace added to the merge queue (#4839).

@@ -3,6 +3,7 @@ package githubhost
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -256,6 +257,11 @@ func (a *Adapter) OpenChanges(ctx context.Context, repoID string) ([]codehost.Ch
 		return nil, err
 	}
 	ps, err := a.api.OpenPulls(ctx, owner, name)
+	if errors.Is(err, github.ErrListCut) {
+		// Keep what was read: a long list is still useful for routing.
+		slog.Warn("open pull requests: the list was cut at its page limit", "repo", owner+"/"+name, "read", len(ps))
+		err = nil
+	}
 	if err != nil {
 		return nil, fail(err)
 	}

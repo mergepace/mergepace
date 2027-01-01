@@ -430,3 +430,39 @@ func TestOpenPullsClosingRefs(t *testing.T) {
 		t.Fatalf("closing refs = %q, %q; want %q, none", changes[0].ClosingRefs, changes[1].ClosingRefs, want)
 	}
 }
+
+// #1712: a list that stops at its page limit with a full last page is cut,
+// and says so; the pull requests read come back with it, and OpenChanges
+// keeps them.
+func TestOpenPullsListCut(t *testing.T) {
+	t.Parallel()
+	page := func(pages int) *Client {
+		var n atomic.Int32
+		srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := int(n.Add(1))
+			if p > pages {
+				fmt.Fprint(w, `[]`)
+				return
+			}
+			var items []string
+			for i := 0; i < 100; i++ {
+				items = append(items, fmt.Sprintf(`{"number":%d,"user":{"login":"octo"},"head":{"ref":"b%d","repo":{"full_name":"o/r"}},"base":{"repo":{"full_name":"o/r"}},"body":null}`, p*1000+i, p*1000+i))
+			}
+			fmt.Fprint(w, "["+strings.Join(items, ",")+"]")
+		}))
+		t.Cleanup(srv.Close)
+		return &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	}
+	got, err := page(10).OpenPulls(context.Background(), "o", "r")
+	if !errors.Is(err, ErrListCut) || len(got) != 1000 {
+		t.Fatalf("10 full pages: %d pulls, err %v; want 1000 and ErrListCut", len(got), err)
+	}
+	changes, err := page(10).OpenChanges(context.Background(), "o", "r")
+	if err != nil || len(changes) != 1000 {
+		t.Fatalf("OpenChanges on a cut list: %d, %v; want 1000 and no error", len(changes), err)
+	}
+	got, err = page(9).OpenPulls(context.Background(), "o", "r")
+	if err != nil || len(got) != 900 {
+		t.Fatalf("9 full pages: %d pulls, err %v; want 900 and none", len(got), err)
+	}
+}

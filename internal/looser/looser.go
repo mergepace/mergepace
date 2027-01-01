@@ -193,6 +193,7 @@ var words = map[string]Question{
 	"conflicts":                        {Says: "Mergepace will start a builder for each conflict.", Do: "Let it start them"},
 	"branch_updates":                   {Says: "Mergepace will bring branches up to date by itself.", Do: "Let it update them"},
 	"handoff.open_pull_request":        {Says: "Mergepace will open pull requests that agents can't open.", Do: "Let it open them"},
+	"leftover_branches":                {Says: "Mergepace will delete agents' branches sooner once their task has ended.", Do: "Let it delete them"},
 	RemoveDocument:                     {Says: "Agents stop getting this document.", Do: "Remove it", Keep: "Keep the document"},
 	ChangeDocument:                     {Says: "Agents will get this document differently than now.", Do: "Change it"},
 	RemoveSkill:                        {Says: "Agents stop getting this skill.", Do: "Remove it", Keep: "Keep the skill"},
