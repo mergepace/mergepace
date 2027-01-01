@@ -307,7 +307,7 @@ func TestSetupIsTheOneChecklist(t *testing.T) {
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents?open=z_team"`, "Nothing else is waiting for you")
+	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-3"`, `href="/r/acme/app/agents?open=z_team"`, "Nothing else is waiting for you")
 	if strings.Contains(body, "Get started, step") {
 		t.Fatalf("the steps are shown twice\n%s", body)
 	}
@@ -653,7 +653,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 		return setup, w.Body.String(), today
 	}
 
-	const optional = `Optional, when you like: <a href="/r/acme/app/setup?open=setup#setup-step-7">Usage reports</a>.`
+	const optional = `Optional, when you like: <a href="/r/acme/app/setup?open=setup#setup-step-8">Usage reports</a>.`
 	setup, team, today := pages(append(requiredDone(), usage))
 	has(t, setup, "One optional step left")
 	has(t, today, optional)

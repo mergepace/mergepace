@@ -20,30 +20,38 @@ careful to be, and a short tour. If your agents already open pull requests, pres
 show on the **Today** and **Agents** pages while they are empty, and go away by
 themselves once an agent's pull request has merged.
 
-The repository's **Setup** (on the repository's Setup page) is one flow of 9 steps:
+The repository's **Setup** (on the repository's Setup page) is one flow of up to 10 steps:
 
-1. Connect a repository
-2. Turn tasks on
-3. Who may merge
+1. Run your tests on pull requests (only while no test has run; it is first, and leaves by itself once one did)
+2. Connect a repository
+3. Turn tasks on
 4. Who works here
 5. Connect your agents
 6. Write a first task
-7. Usage reports (optional)
-8. A second reviewer account (optional)
-9. What Mergepace does
+7. What Mergepace does
+8. Who may merge (last: it makes GitHub require Mergepace's check)
+9. Usage reports (optional)
+10. A second reviewer account (optional)
 
-Each shows ✓ Done or ! To do and one action, or that Mergepace is still reading
+If your agents already open pull requests and you haven't turned tasks on, the
+steps about tasks and agents are **Optional**: they aren't counted and stand
+under the needed ones. Turning tasks on brings them back.
+
+Each shows ✓ Done or ! To do and one action, or that Mergepace is checking
 it. The next step you have to do holds the one filled button. The steps are
 counted once, in one line such as "7 of 7 needed steps done · 1 optional left",
 and Settings, Today and Agents show the same numbers. "Every needed step is done"
 shows only when it is true on every page. Steps that Mergepace can't read yet say
-**Still reading**, never done, and aren't counted as left. A step your GitHub
+**Checking…**, never done, and aren't counted as left. A step your GitHub
 plan doesn't allow says **Blocked by your plan**: it isn't one for you to do, and
 no other number has it.
 
 **Who may merge** is done when GitHub requires Mergepace's check, or when you have
 saved who may merge on **Merging**. Its card still shows the advice to make the
-check required. Open it any time from Setup.
+check required. Open it any time from Setup. It is offered as the next thing to do only after the
+first merge through Mergepace. Where no tests run yet, it says "No tests run here
+yet, so GitHub would refuse every merge, yours too." A step that is being checked
+keeps its place, and no other button is filled meanwhile.
 
 The other checks (tests, alerts and the rest) are below, folded under **Other
 checks**.
