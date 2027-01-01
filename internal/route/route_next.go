@@ -785,32 +785,37 @@ func (r *Router) renewHeld(repo, agent, holder string) (Result, bool, error) {
 	return Result{}, false, nil
 }
 
-// cachedTask is the task ref with its number, title and link filled from
-// the last task list read for repo, when that list has it. It never calls
-// the git host, so a held task is still renewed while the host is down.
-// leaseID is the claim it is renewed under (the fix-main task names its
-// branch, FixMainBranch).
+// cachedTask is the task ref with its text filled from the last task list
+// read for repo, when that list has it: the same fields next_task gives
+// (listedText), for every task source (#1824). It never calls the git
+// host, so a held task is still renewed while the host is down. leaseID is
+// the claim it is renewed under (the fix-main task names its branch,
+// FixMainBranch).
 func (r *Router) cachedTask(repo, ref string, paths []string, leaseID string) *Task {
 	if ref == FixMainRef {
 		snap := r.cachedSnapshot(repo)
 		return r.fixMainTaskFor(repo, snap, r.fixBranch(repo, leaseID))
 	}
 	t := &Task{Ref: ref, Paths: paths}
-	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
-	if !strings.HasPrefix(ref, "#") || err != nil || n <= 0 {
-		return t
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, c := range r.tasks[strings.ToLower(repo)].tasks {
-		if c.Number == n {
-			t.Number, t.Title, t.URL, t.Tier = c.Number, c.Title, c.URL, c.Tier
-			t.DoneWhen, t.SourceName = c.DoneWhen, c.SourceName
-			t.Attached, t.AttachedBy = c.Attached, c.AttachedBy
+		if c.Ref == ref {
+			listedText(t, c)
 			break
 		}
 	}
 	return t
+}
+
+// listedText copies the fields of c, a task of the list, that tell an agent
+// what it is (its number, title, link, text, done-when, attached files,
+// source, order and tier) into t, keeping t's ref and paths.
+func listedText(t *Task, c Task) {
+	t.Number, t.Title, t.URL, t.Tier = c.Number, c.Title, c.URL, c.Tier
+	t.DoneWhen, t.Body, t.CheckText, t.SourceName = c.DoneWhen, c.Body, c.CheckText, c.SourceName
+	t.Attached, t.AttachedBy = c.Attached, c.AttachedBy
+	t.Order, t.Priority = c.Order, c.Priority
 }
 
 // riskyPaths is the risky-files list in force for repo: RiskyPaths, or

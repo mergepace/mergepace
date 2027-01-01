@@ -883,7 +883,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if a.Task == "" || len(a.Task) > 200 || len(a.Paths) > 200 {
 					return nil, &mcp.UserError{Msg: `Send a "task" name and at most 200 "paths".`}
 				}
-				paths, msg := s.claimPaths(repo, a.Task, a.Paths)
+				paths, msg := s.claimPaths(ctx, repo, a.Task, a.Paths)
 				if msg != "" {
 					return nil, &mcp.UserError{Msg: msg}
 				}

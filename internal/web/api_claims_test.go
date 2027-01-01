@@ -684,10 +684,10 @@ func TestAPIClaimWithoutPathsTakesTheListedPaths(t *testing.T) {
 		t.Fatalf("whole repository: %d %v", code, out)
 	}
 	// What a list holds is what counts, never what the caller sent.
-	if got, msg := app.claimPaths("acme/app", "6", []string{"docs/**"}); msg != "" || !slices.Equal(got, []string{"docs/**"}) {
+	if got, msg := app.claimPaths(context.Background(), "acme/app", "6", []string{"docs/**"}); msg != "" || !slices.Equal(got, []string{"docs/**"}) {
 		t.Fatalf("sent paths: %v %q", got, msg)
 	}
-	if got, msg := app.claimPaths("acme/app", "#6", nil); msg != "" || !slices.Equal(got, []string{"web/**"}) {
+	if got, msg := app.claimPaths(context.Background(), "acme/app", "#6", nil); msg != "" || !slices.Equal(got, []string{"web/**"}) {
 		t.Fatalf("listed paths: %v %q", got, msg)
 	}
 }

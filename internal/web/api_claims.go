@@ -275,21 +275,29 @@ func (s *Server) noteClaimAsked(repo, agent string, res route.Result) {
 }
 
 // noPathsRule is the refusal of a claim that sends no paths for a task
-// whose files Mergepace doesn't know.
+// whose files Mergepace doesn't know: said only after a list that was read.
 const noPathsRule = `Send "paths": the task isn't on this repository's list, or its Paths line is empty, so Mergepace can't tell which files it needs.`
+
+// tasksReadingRule is the refusal of a claim that sends no paths while the
+// task list isn't remembered and can't be read (#1824).
+const tasksReadingRule = "Mergepace is reading the tasks again. Try again in a few seconds."
 
 // claimPaths is the files a claim_task of task covers: the ones sent, or,
 // when none were sent, the Paths of the task on the repository's list as it
-// is now (never anything the caller sent). msg is the refusal (a sentence
-// that says why) and paths is nil then.
-func (s *Server) claimPaths(repo, task string, sent []string) (paths []string, msg string) {
+// is now (never anything the caller sent), read again when the list isn't
+// remembered (Router.ListedPaths). msg is the refusal (a sentence that says
+// why) and paths is nil then.
+func (s *Server) claimPaths(ctx context.Context, repo, task string, sent []string) (paths []string, msg string) {
 	if len(sent) == 0 {
-		if s.Router != nil {
-			if listed, ok := s.Router.TaskPaths(repo, settings.TaskRef(task)); ok {
-				sent = listed
-			}
+		if s.Router == nil {
+			return nil, noPathsRule
 		}
-		if len(sent) == 0 {
+		listed, _, err := s.Router.ListedPaths(ctx, repo, settings.TaskRef(task))
+		if err != nil {
+			s.Log.Warn("web: couldn't read the tasks for a claim that sent no paths", "repo", repo, "err", err)
+			return nil, tasksReadingRule
+		}
+		if sent = listed; len(sent) == 0 {
 			return nil, noPathsRule
 		}
 	}
@@ -321,7 +329,7 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	// After the access checks: what the list holds is told only to a key
 	// that may use this repository.
-	paths, msg := s.claimPaths(req.Repo, req.Task, req.Paths)
+	paths, msg := s.claimPaths(r.Context(), req.Repo, req.Task, req.Paths)
 	if msg != "" {
 		writeErr(w, http.StatusUnprocessableEntity, msg)
 		return
