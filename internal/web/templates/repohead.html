@@ -72,7 +72,7 @@
 <div class="ui-notice warn" role="status"><p>Away until {{.Day}}. Only urgent alerts are sent.</p>{{if .CanEdit}}
   <form method="post" action="/r/{{.Repo}}/away/end" class="ui-act" hx-post="/r/{{.Repo}}/away/end" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit">I'm back</button></form>{{end}}</div>
 {{else if .Form}}{{if .Looser}}
-<div class="ui-notice" role="status" id="away-back"><p>You're back. Nothing is looser until you say so.{{range .Looser}}<br>{{.}}{{end}}</p>
+<div class="ui-notice" role="status" id="away-back"><p>You're back. What you ticked before you left is still on:{{range .Looser}}<br>{{.}}{{end}}</p>
   <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Go back to before</button></form></div>
 {{end}}{{if not .NoLink}}<p class="head-panel"><a id="away-open" class="panel-link" href="/r/{{.Repo}}/today?open=away" hx-get="/r/{{.Repo}}/panel/away" hx-target="#panel" hx-swap="outerHTML" aria-haspopup="dialog">Go away</a></p>{{end}}
 {{end}}{{end}}</div>{{end}}
@@ -80,9 +80,10 @@
 {{define "awayfields"}}<form class="mp-panel-form" id="away-form" method="post" action="/r/{{.Repo}}/away" hx-post="/r/{{.Repo}}/away" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" aria-describedby="away-hint"><input type="hidden" name="panel" value="/r/{{.Repo}}/panel/away">
   <label class="mp-panel-field"><span>I'm away until</span><input type="date" name="date" value="{{.Default}}" max="{{.Max}}" required></label>
   <fieldset class="mp-panel-field"><legend>While I'm away</legend>
-  <label class="inline"><input type="checkbox" name="pause" value="1"> Pause new work</label>
+  <label class="inline"><input type="checkbox" name="pause" value="1"> Pause everything while I'm away: nothing starts or merges until you're back.</label>
   <label class="inline"><input type="checkbox" name="merge" value="1"> Only people merge</label></fieldset>
-  <p class="hint" id="away-hint">Ticked choices stay on after you're back, until you undo them.</p>
+  <input type="hidden" name="tz" value="" data-tz>
+  <p class="hint" id="away-hint">These stay on until you press Go back to before.</p>
   <div class="mp-panel-actions"><button type="submit" class="primary">Go away</button></div>
 </form>{{end}}
 {{/* head-behind is the two blocks as they are now, sent beside a panel whose press changed them. */}}

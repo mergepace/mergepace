@@ -111,8 +111,8 @@ func TestSetAwayChangesNothingElse(t *testing.T) {
 	if err := SetAway(&st, "octo", awayT0.Add(14*24*time.Hour), AwayChoices{PauseNewWork: true, OnlyPeopleMerge: true}, awayT0); err != nil {
 		t.Fatal(err)
 	}
-	if st.Paused == nil || !st.Paused.On(awayT0) || !st.Paused.Until.IsZero() || st.Paused.By != "octo" {
-		t.Errorf("pause = %+v, want everything paused until a person resumes", st.Paused)
+	if end := awayT0.Add(14 * 24 * time.Hour); st.Paused == nil || !st.Paused.On(awayT0) || !st.Paused.Until.Equal(end) || st.Paused.By != "octo" {
+		t.Errorf("pause = %+v, want everything paused until %s", st.Paused, end)
 	}
 	if st.ModeNow() != ModeHandOut || !st.Away.Paused || !st.Away.HandOut {
 		t.Errorf("mode %s, away %+v", st.ModeNow(), st.Away)
@@ -130,7 +130,7 @@ func TestSetAwayChangesNothingElse(t *testing.T) {
 	if !EndAway(&ended, awayT0.Add(time.Hour)) || ended.Away.On(awayT0.Add(time.Hour)) {
 		t.Fatalf("EndAway: %+v", ended.Away)
 	}
-	if ended.Paused != st.Paused || ended.Mode != st.Mode || !reflect.DeepEqual(ended.Merge, st.Merge) {
+	if !ended.Paused.Until.IsZero() || ended.Paused.By != st.Paused.By || ended.Mode != st.Mode || !reflect.DeepEqual(ended.Merge, st.Merge) {
 		t.Error("ending away mode loosened something")
 	}
 	if EndAway(&ended, awayT0.Add(2*time.Hour)) {
@@ -143,12 +143,18 @@ func TestSetAwayChangesNothingElse(t *testing.T) {
 	if err := SetAway(&watch, "octo", awayT0.Add(time.Hour), AwayChoices{OnlyPeopleMerge: true}, awayT0); err != nil || watch.ModeNow() != ModeWatch || watch.Away.HandOut {
 		t.Errorf("watch only: %v, mode %s, away %+v", err, watch.ModeNow(), watch.Away)
 	}
-	// A pause with an until is made one until a person resumes; one
-	// already until a person resumes is a person's, not away mode's.
+	// A shorter pause of a person's is replaced by one that lasts to
+	// away mode's day; one already until a person resumes, or lasting
+	// longer, is a person's, not away mode's, and keeps its end.
 	timed := good("acme/app", awayT0)
 	timed.Paused = &Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(time.Hour)}
-	if err := SetAway(&timed, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || !timed.Paused.Until.IsZero() || !timed.Away.Paused {
+	if err := SetAway(&timed, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || !timed.Paused.Until.Equal(awayT0.Add(48*time.Hour)) || !timed.Away.Paused {
 		t.Errorf("timed pause: %v, %+v, %+v", err, timed.Paused, timed.Away)
+	}
+	longer := good("acme/app", awayT0)
+	longer.Paused = &Pause{By: "hubot", Since: awayT0, Until: awayT0.Add(72 * time.Hour)}
+	if err := SetAway(&longer, "octo", awayT0.Add(48*time.Hour), AwayChoices{PauseNewWork: true}, awayT0); err != nil || longer.Paused.By != "hubot" || longer.Away.Paused {
+		t.Errorf("longer pause: %v, %+v, %+v", err, longer.Paused, longer.Away)
 	}
 	held := good("acme/app", awayT0)
 	held.Paused = &Pause{By: "hubot", Since: awayT0}
@@ -169,11 +175,21 @@ func TestAwayLooser(t *testing.T) {
 	if l := st.AwayLooser(until.Add(-time.Second)); l != nil {
 		t.Errorf("while away: %v", l)
 	}
-	if l := st.AwayLooser(until); !slices.Equal(l, []string{AwayLooserResume, AwayLooserMerge}) {
+	// Its pause ends by itself on the day, so only the mode is left.
+	if l := st.AwayLooser(until); !slices.Equal(l, []string{AwayLooserMerge}) {
 		t.Errorf("after: %v", l)
 	}
-	resumed := st
+	// Coming back early keeps the pause until a person resumes.
+	early := st
+	if !EndAway(&early, awayT0.Add(time.Hour)) || !early.Paused.Until.IsZero() {
+		t.Fatalf("early: %+v", early.Paused)
+	}
+	if l := early.AwayLooser(until.Add(24 * time.Hour)); !slices.Equal(l, []string{AwayLooserResume, AwayLooserMerge}) {
+		t.Errorf("early: %v", l)
+	}
+	resumed := early
 	resumed.Paused = nil
+	until = awayT0.Add(time.Hour)
 	if l := resumed.AwayLooser(until); !slices.Equal(l, []string{AwayLooserMerge}) {
 		t.Errorf("resumed: %v", l)
 	}
@@ -226,5 +242,70 @@ func TestAwayKeptBySetAndReset(t *testing.T) {
 	}
 	if got, _ := s.Get("acme/web"); got.Away != nil {
 		t.Errorf("Set added away mode: %+v", got.Away)
+	}
+}
+
+// The pause away mode makes ends on the day picked, by itself; an end a
+// person set for another pause meanwhile is left alone: changing the day
+// doesn't move it, and it is no longer away mode's to list.
+func TestAwayPauseEndsOnItsDay(t *testing.T) {
+	t.Parallel()
+	st := good("acme/app", awayT0)
+	until := awayT0.Add(72 * time.Hour)
+	if err := SetAway(&st, "octo", until, AwayChoices{PauseNewWork: true}, awayT0); err != nil {
+		t.Fatal(err)
+	}
+	if st.PausedAt(until.Add(-time.Second)) == nil {
+		t.Fatal("not paused before the day ends")
+	}
+	if st.PausedAt(until) != nil {
+		t.Fatal("still paused when the day ended")
+	}
+	// Setting a new day moves its pause's end with it.
+	moved := st
+	later := awayT0.Add(96 * time.Hour)
+	if err := SetAway(&moved, "octo", later, AwayChoices{}, awayT0.Add(time.Hour)); err != nil || !moved.Paused.Until.Equal(later) || !moved.Away.Paused {
+		t.Fatalf("moved: %v, %+v", err, moved.Paused)
+	}
+	// A person pauses again with another end: away mode leaves it alone.
+	mine := st
+	mine.Paused = &Pause{By: "hubot", Since: awayT0.Add(time.Hour), Until: awayT0.Add(200 * time.Hour)}
+	if err := SetAway(&mine, "octo", later, AwayChoices{}, awayT0.Add(2*time.Hour)); err != nil || !mine.Paused.Until.Equal(awayT0.Add(200*time.Hour)) || mine.Away.Paused {
+		t.Fatalf("person's pause: %v, %+v, %+v", err, mine.Paused, mine.Away)
+	}
+	if EndAway(&mine, awayT0.Add(3*time.Hour)); !mine.Paused.Until.Equal(awayT0.Add(200 * time.Hour)) {
+		t.Fatalf("I'm back changed a person's pause: %+v", mine.Paused)
+	}
+}
+
+// The zone saved with away mode reads back as the same clock, a named one
+// or a plain offset, and a zone it can't read is UTC.
+func TestAwayZoneRoundTrip(t *testing.T) {
+	t.Parallel()
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Skip("no zone data")
+	}
+	for _, c := range []struct {
+		loc  *time.Location
+		want string
+		off  int
+	}{
+		{toronto, "America/Toronto", -5 * 3600},
+		{time.FixedZone("", 5*3600+1800), "UTC+05:30", 5*3600 + 1800},
+		{time.FixedZone("", -8*3600), "UTC-08:00", -8 * 3600},
+		{time.UTC, "", 0},
+	} {
+		name := ZoneName(c.loc)
+		if name != c.want {
+			t.Errorf("ZoneName = %q, want %q", name, c.want)
+		}
+		_, off := time.Date(2027, 1, 15, 12, 0, 0, 0, time.UTC).In((&Away{Zone: name}).Location()).Zone()
+		if off != c.off {
+			t.Errorf("%q reads back as offset %d, want %d", name, off, c.off)
+		}
+	}
+	if (&Away{Zone: "Nowhere/Land"}).Location() != time.UTC || (&Away{Zone: "UTCjunk"}).Location() != time.UTC {
+		t.Error("an unreadable zone isn't UTC")
 	}
 }
