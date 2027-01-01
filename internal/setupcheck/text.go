@@ -66,14 +66,14 @@ var text = map[string]string{
 	"merge_queue.refused.name":   "\"{name}\" isn't a merge queue Mergepace knows. Pick {names}, or off.",
 	"merge_queue.refused.unread": "Mergepace couldn't check yet whether your CI and its check run on the merge queue's {event} events. Try again in a few minutes.",
 
-	"merge_train.title":            "Ready pull requests are tested together in a train",
-	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so a train can test several pull requests in one run.",
-	"merge_train_ci.title":         "The merge train is off until your CI runs on its branches",
+	"merge_train.title":            "Ready pull requests are tested together",
+	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so several can be tested pull requests in one run.",
+	"merge_train_ci.title":         "Testing pull requests together is off until your CI runs on its branches",
 	"merge_train_ci.detail":        "Until then each pull request merges on its own. To test several together, add {glob} to the push branches of your CI workflow{example}.",
-	"merge_train_paused.title":     "The merge train is paused: a required check never ran on its last one",
-	"merge_train_paused.detail":    "A check {branch} requires never ran on the last train, so pull requests merge one by one for now.",
-	"merge_train_up_to_date.title": "The merge train is off while {host} wants branches up to date",
-	"merge_train_up_to_date.detail": "{host} makes every pull request be up to date with {branch} before it merges, so each merge after the first would need a new run and a train couldn't save any. " +
+	"merge_train_paused.title":     "Testing together is paused: a required check never ran on the last group",
+	"merge_train_paused.detail":    "A check {branch} requires never ran on the last group, so pull requests merge one by one for now.",
+	"merge_train_up_to_date.title": "Testing together is off while {host} wants branches up to date",
+	"merge_train_up_to_date.detail": "{host} makes every pull request be up to date with {branch} before it merges, so each merge after the first would need a new run and testing together couldn't save any. " +
 		"Turn off \"Require branches to be up to date before merging\" for {branch} on {host}, then check again. Until then each pull request merges on its own.",
 
 	"rerun_not_allowed.title": "Re-running main's failed jobs isn't allowed",

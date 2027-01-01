@@ -35,7 +35,7 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 	}
 	ready, err := s.readyMarks(ctx, repo, s.Now())
 	if err != nil {
-		return "None: Mergepace couldn't read which pull requests are ready for a train; it tries again with the next check."
+		return "None: Mergepace couldn't read which pull requests are ready to be tested together; it tries again with the next check."
 	}
 	nums := make([]int, 0, len(ready))
 	for _, r := range ready {
@@ -45,9 +45,9 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 	case 0:
 		return "None: no approved pull request is waiting for its base branch to be brought up to date."
 	case 1:
-		return fmt.Sprintf("None: only one pull request is ready (#%d), and a train needs two. It is brought up to date on its own unless another is ready first.", nums[0])
+		return fmt.Sprintf("None: only one pull request is ready (#%d), and testing together needs two. It is brought up to date on its own unless another is ready first.", nums[0])
 	}
-	line := fmt.Sprintf("None yet: %s are ready, and the next check builds a train with them.", trainRefs(nums))
+	line := fmt.Sprintf("None yet: %s are ready, and the next check tests them together.", trainRefs(nums))
 	return line + s.trainFirstWords(ctx, repo, ready)
 }
 
@@ -57,11 +57,11 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 func trainsRunningLine(trains []trainStacked, now time.Time) string {
 	var line strings.Builder
 	for i, t := range trains {
-		say := " On top of it: merge train #%d with %s, %s"
+		say := " On top of it: %s being tested together, %s"
 		if i == 0 {
-			say = "Running: merge train #%d with %s, %s"
+			say = "Running: %s being tested together, %s"
 		}
-		fmt.Fprintf(&line, say, t.run.Number, trainRefs(t.run.Numbers()), trainStateWord(t.state))
+		fmt.Fprintf(&line, say, trainRefs(t.run.Numbers()), trainStateWord(t.state))
 		if i == 0 && !t.run.Started.IsZero() && now.After(t.run.Started) {
 			line.WriteString(" (" + trainAge(now.Sub(t.run.Started)) + ")")
 		}
@@ -82,21 +82,21 @@ func (s *Server) trainOffWhy(ctx context.Context, repo string) string {
 	case !ok:
 		return "Mergepace hasn't read this repository's settings yet."
 	case !cfg.TrainOn():
-		return "merge trains are off for this repository (merge.train)."
+		return "testing pull requests together is off for this repository (merge.train)."
 	}
 	if possible, _ := s.trainPossible(repo); !possible {
 		return "the code host's merge queue is on (merge.queue), so it tests pull requests together instead."
 	}
 	if s.trainStore() == nil {
-		return "this server keeps no database, so it can't save a train."
+		return "this server keeps no database, so it can't save which pull requests are tested together."
 	}
 	if h := s.trainHost(); h == nil || !h.Caps().Has(codehost.CapTrain) {
-		return "Mergepace can't make a train's branch on this code host."
+		return "Mergepace can't make a branch to test pull requests together on this code host."
 	}
 	f := s.trainFacts(ctx, repo)
 	switch {
 	case f.UpToDate == setupcheck.Yes:
-		return "the code host asks pull requests to be up to date before they merge, so a train couldn't save any test runs. Setup says how to change it."
+		return "the code host asks pull requests to be up to date before they merge, so testing together couldn't save any test runs. Setup says how to change it."
 	case f.CI == setupcheck.No:
 		return fmt.Sprintf("CI doesn't run on pushes to %s branches yet. Setup says how to turn it on.", mergequeue.TrainPrefix)
 	case f.UpToDate != setupcheck.No:
@@ -104,7 +104,7 @@ func (s *Server) trainOffWhy(ctx context.Context, repo string) string {
 	case f.CI != setupcheck.Yes:
 		return fmt.Sprintf("Mergepace hasn't read yet whether CI runs on pushes to %s branches; Setup reads it.", mergequeue.TrainPrefix)
 	}
-	return "Mergepace can't run a train here now."
+	return "Mergepace can't test pull requests together here now."
 }
 
 // mergeLineSince is how far back the trains that landed count for the

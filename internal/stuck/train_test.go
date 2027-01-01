@@ -23,7 +23,7 @@ func TestFindWaitsForTheTrain(t *testing.T) {
 	if len(got) != 1 || got[0].Kind != ApprovedNotMerged {
 		t.Fatalf("a train that runs too long: %+v, want one item", got)
 	}
-	if !strings.Contains(got[0].Why, "merge train #80") || !strings.Contains(got[0].Fix, "mergepace/train/80") || strings.HasPrefix(got[0].Fix, "Merge it") {
+	if !strings.Contains(got[0].Why, "group #80") || !strings.Contains(got[0].Fix, "mergepace/train/80") || strings.HasPrefix(got[0].Fix, "Merge it") {
 		t.Errorf("item %+v: want the train named, and no advice to merge by hand", got[0])
 	}
 	past := pr(TrainStuckAfter - tick)

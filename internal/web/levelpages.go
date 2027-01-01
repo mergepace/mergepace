@@ -97,7 +97,7 @@ var trainChoices = []choice{
 // default first.
 var trainsAtOnceChoices = []choice{
 	{config.TrainsAtOnceAuto, "Automatic: up to 2"},
-	{"1", "1: one train at a time"},
+	{"1", "1: one group at a time"},
 	{"2", "2"},
 	{"3", "3"},
 	{"4", "4"},

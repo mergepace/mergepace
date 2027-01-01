@@ -655,7 +655,7 @@ func TestTrainPullsGetNoCatchUp(t *testing.T) {
 	app, _, _, _ := trainSite(t)
 	ready(app, 1, 2)
 	wants := []catchUpPull{{pr: 1, head: trainSHA("1"), since: app.Now().Add(-time.Hour)}, {pr: 9, head: trainSHA("9"), since: app.Now()}}
-	if ok, why := app.mayCatchUp("acme/app", 1, wants); ok || why != "In merge train #1" {
+	if ok, why := app.mayCatchUp("acme/app", 1, wants); ok || why != "Being tested together with others (group #1)" {
 		t.Fatalf("#1 in the train: %v %q", ok, why)
 	}
 	if ok, why := app.mayCatchUp("acme/app", 9, wants); !ok {

@@ -94,7 +94,7 @@ func TestFlowRulesSentences(t *testing.T) {
 		has    []string
 	}{
 		{"catch_up, train off", flowWith(catchBase), SuggestCatchUp, KindAsk, ActionOpen, AnchorTrain,
-			[]string{"caught up with main 3.1 times each", "(41 h of test machine time)", "merge train"}},
+			[]string{"caught up with main 3.1 times each", "(41 h of test machine time)", "test approved pull requests together"}},
 		{"catch_up, train forming", flowWith(func(f *FlowInput) {
 			catchBase(f)
 			f.TrainOn, f.TrainForming = true, true
@@ -187,13 +187,13 @@ func TestFlowRulesTrainIdleAndRunnerWait(t *testing.T) {
 		action Action
 	}{
 		{"train_idle at threshold", idle(true, false, 3, map[string]int{"host": 4, "ci": 1}), SuggestTrainIdle, true,
-			[]string{"never formed", "can't build a train's branch", "plan may not allow it on private repositories"}, ActionHost},
+			[]string{"never happened", "can't build the branch for testing together", "plan may not allow it on private repositories"}, ActionHost},
 		{"train_idle, ci reason", idle(true, false, 3, map[string]int{"ci": 2}), SuggestTrainIdle, true,
-			[]string{"CI doesn't run on the train's branches"}, ActionDoc},
+			[]string{"tests don't run on the branches for testing together"}, ActionDoc},
 		{"train_idle, setup reason", idle(true, false, 5, map[string]int{"unread": 1}), SuggestTrainIdle, true,
 			[]string{"couldn't read the base branch", "Check Setup"}, ActionOpen},
 		{"train_idle, unknown reason", idle(true, false, 8, nil), SuggestTrainIdle, true,
-			[]string{"never formed while 8 times approved pull requests waited together. Check Setup."}, ActionOpen},
+			[]string{"never happened while 8 times approved pull requests waited together. Check Setup."}, ActionOpen},
 		{"train_idle, 2 times", idle(true, false, 2, nil), SuggestTrainIdle, false, nil, ""},
 		{"train_idle, train off", idle(false, false, 9, nil), SuggestTrainIdle, false, nil, ""},
 		{"train_idle, train formed", idle(true, true, 9, nil), SuggestTrainIdle, false, nil, ""},
