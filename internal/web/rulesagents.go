@@ -1243,6 +1243,17 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 		problem(http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
+	if who := r.PostFormValue(knowledge.ScopeField); who != "" && who != knowledge.ScopeHere {
+		// "Who gets it?" (#1552): everyone in the workspace, only from an
+		// add panel; anything else is refused, so nothing is saved for
+		// the wrong place.
+		if who != knowledge.ScopeAll || (action != agentRulesAdd && action != agentRulesAddDoc && action != agentRulesAddDocs) {
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
+			return
+		}
+		knowledgeForAll(s, w, r, repo, action)
+		return
+	}
 	switch action {
 	case agentRulesAccept:
 		s.acceptReference(w, r, repo, f)

@@ -511,6 +511,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	if d.Posted.Get(undoingField) != "" { // an Undo typed nothing: the rule shows as it is saved
 		d.Posted = nil
 	}
+	if scoped(base) && sp.repo != "" && d.May {
+		scopeDesk(ctx, s, r, sp.repo, &d) // "Who gets it?" (#1552)
+	}
 	if p.Locked == "" && k.view != nil {
 		p.Locked = k.view.Note
 	}
@@ -614,6 +617,17 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	}
 }
 
+// scoped reports whether the panel base asks "Who gets it?" or offers to
+// move one of the repository's own to everyone: the add panels, and those
+// of a told rule and of a document or skill.
+func scoped(base string) bool {
+	switch base {
+	case "addrule", "docs2", "dec", knowledge.AddressID, knowledge.ToldID, knowledge.DocID:
+		return true
+	}
+	return false
+}
+
 // docsPanel lists the documents and skills, over the picker that adds some
 // from a repository's files; address is the panel that takes an address. A
 // server that can't list files has only that one, in the picker's place.
@@ -649,7 +663,7 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, address 
 	case k.s.pickerSource(k.repo) == nil:
 		d.Address(p, from)
 	default:
-		if pick, err := k.s.partial(tabKnowledge, "docpick", docPick(k, d, docs, p)); err == nil {
+		if pick, err := k.s.partial(tabKnowledge, "docpick", d.Scope.AskPick(docPick(k, d, docs, p), d.Posted.Get(knowledge.ScopeField))); err == nil {
 			p.Body = pick
 		}
 	}

@@ -175,6 +175,10 @@ func (s *Server) recordDecisionPage(w http.ResponseWriter, r *http.Request) {
 	issue, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("issue")))
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if who := r.PostFormValue(knowledge.ScopeField); who != "" && who != knowledge.ScopeHere {
+		recordDecisionForAll(s, ctx, w, r, repo, who, issue)
+		return
+	}
 	if issue < 0 || (issue > 0 && !s.decisionIssueOpen(ctx, repo, issue)) {
 		answerDecision(s, w, r, repo, http.StatusUnprocessableEntity, "", "", "That issue isn't waiting for an answer any more. Pick another, or none.")
 		return
@@ -186,6 +190,33 @@ func (s *Server) recordDecisionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.decisionEvent(repo, who.Login, decisionRecordedName+": "+decisionWords(d))
 	answerDecision(s, w, r, repo, http.StatusOK, "recorded", "the decision. Agents read it the next time they start", "")
+}
+
+// recordDecisionForAll is "Record it" on repo's page for everyone in its
+// workspace ("Who gets it?", #1552): only by someone who may change what
+// everyone gets, asked fresh (forAllTarget), and never one that answers
+// one of this repository's questions, which stays with it.
+func recordDecisionForAll(s *Server, ctx context.Context, w http.ResponseWriter, r *http.Request, repo, who string, issue int) {
+	switch {
+	case who != knowledge.ScopeAll:
+		answerDecision(s, w, r, repo, http.StatusUnprocessableEntity, "", "", "Nothing was recorded. Reload the page and try again.")
+		return
+	case issue != 0:
+		answerDecision(s, w, r, repo, http.StatusUnprocessableEntity, "", "", "Nothing was recorded. A decision that answers a question of "+repo+" is for "+repo+" only: pick no question, or only this repository.")
+		return
+	}
+	c, sc, code, why := forAllTarget(ctx, s, r, repo, "Nothing was recorded")
+	if c == nil {
+		answerDecision(s, w, r, repo, code, "", "", why)
+		return
+	}
+	ws, code, problem := workspaceDecisionPlace(ctx, s, r, levelSpot{owner: c.target.Owner}, false)
+	if problem != "" {
+		answerDecision(s, w, r, repo, code, "", "", problem)
+		return
+	}
+	code, res := workspaceDecisionDo(ctx, s, r, ws, false)
+	answerDecision(s, w, r, repo, code, "recorded", "the decision for everyone in "+sc.Workspace+". Their agents read it the next time they start", res.Problem)
 }
 
 // strikeDecisionPage is POST /r/{owner}/{name}/decisions/strike: "Strike".
