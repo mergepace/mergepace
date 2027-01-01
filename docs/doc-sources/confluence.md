@@ -64,8 +64,16 @@ the token. A Confluence you run on your own server isn't offered it.
 
 Use an account that can only **view** the spaces you list, and nothing else:
 Mergepace never writes to Confluence. Mergepace reads only the pages a
-reference names, in the spaces you list; it never searches your Confluence.
-A page in another space is refused, whatever its address says.
+reference names, in the spaces you list. It searches only when a person
+picks pages (below): one search of titles in each listed space (at most
+10), with Confluence's own search, which an account that can view a space
+may use there. A page in another space is refused, whatever its address
+says.
+
+## Pick pages
+
+Pages can be picked by their titles instead of pasting links: see
+[Pick pages](pick-pages.md). Mergepace lists the pages of the connection's spaces: one search of titles in each listed space (at most 10), with Confluence's own search.
 
 ## Address of a reference
 

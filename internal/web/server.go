@@ -112,6 +112,9 @@ type Server struct {
 	// pickerHost, when set (tests), is what the pickers read instead of
 	// the git host client (pickerSource).
 	pickerHost route.Pickers
+	// pageClient, when set (tests), is the client the picker lists a
+	// connected app's pages through; nil keeps each source's own.
+	pageClient *integration.Client
 	// customizeWaitTest, when set (tests), replaces customizeWait
 	// (customizeWaitFor).
 	customizeWaitTest time.Duration

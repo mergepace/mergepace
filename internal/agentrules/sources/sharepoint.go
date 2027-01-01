@@ -287,7 +287,8 @@ func siteOf(u *url.URL) string {
 
 // spReaches places each call in the scope: the sign-in reaches the site it is made for, a call under /shares/<id>/ reaches
 // the site of the address <id> names, a file download reaches the site its
-// address is on. Anything else
+// address is on, a search or list of a site's files (spDriveSite) that
+// site. Anything else
 // is refused.
 func spReaches(r integration.Request) (integration.Reach, bool) {
 	u, err := url.Parse(r.URL)
@@ -308,6 +309,9 @@ func spReaches(r integration.Request) (integration.Reach, bool) {
 		return integration.Reach{}, false
 	case strings.HasSuffix(u.Path, "/_layouts/15/download.aspx"):
 		return integration.Reach{Key: sitesKey, Entry: siteOf(u)}, true
+	}
+	if site, ok := spDriveSite(u); ok {
+		return integration.Reach{Key: sitesKey, Entry: site}, true
 	}
 	_, rest, ok := strings.Cut(u.EscapedPath(), "/shares/")
 	if !ok {
