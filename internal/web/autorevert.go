@@ -155,7 +155,7 @@ func (s *Server) autoRevert(ctx context.Context, repo string, red events.Event) 
 	if !first {
 		return // this or another server copy took it already
 	}
-	v.MergesItself = s.mergesHere(ctx, repo)
+	v.MergesItself = mergesHere(ctx, s, repo)
 	revert, err := s.openRevert(ctx, host, rv, info.ID, repo, n, undoBody(n, v, ""))
 	if err != nil {
 		// The commit stays taken: an answer that was lost may still have

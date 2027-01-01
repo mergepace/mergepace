@@ -584,10 +584,11 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 		default:
 			err = add.AddLauncher(ctx, *l)
 		}
-		if err == nil {
+		if err == nil && !l.Paused && l.ServesRole(launcher.RoleReviewer) {
 			// A reviewer that can start here: the checks that asked a
-			// person to start one say so no longer (#1806).
-			s.reviewerChanged(*l)
+			// person to start one say so no longer (#1806). One queued
+			// check per pull request, however many come.
+			s.queueRepoChecks(l.Repo)
 		}
 		if !ok || !errors.Is(err, store.ErrLauncherIDTaken) {
 			return err

@@ -170,7 +170,7 @@ func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v.MergesItself = s.mergesHere(ctx, repo)
+	v.MergesItself = mergesHere(ctx, s, repo)
 	revert, err := s.openRevert(ctx, host, rv, repoID, repo, n, undoBody(n, v, undoAskedBy(pagePauseBy(who))))
 	if err != nil {
 		code, msg := http.StatusBadGateway, "Couldn't reach "+v.Host+" just now, so nothing was undone. Try again in a minute, or revert "+v.Ref(n)+" on "+v.Host+"."

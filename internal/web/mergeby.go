@@ -510,7 +510,7 @@ func answerLine(msg string) string {
 // Anything it can't read is "no", so nobody is told to wait for a merge
 // that doesn't come (#1622).
 func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
-	if ans.Draft || !ans.testsPass() || ans.Head == "" || !s.mergesHere(ctx, ans.Repo) {
+	if ans.Draft || !ans.testsPass() || ans.Head == "" || !mergesHere(ctx, s, ans.Repo) {
 		return false
 	}
 	claimed, err := s.agentsWork(ctx, ans)
@@ -520,7 +520,7 @@ func (s *Server) mergesItself(ctx context.Context, ans mergeAnswer) bool {
 // mergesHere says whether Mergepace merges the agents' work in repo at
 // all: checks on, merging turned on and the full mode. Anything it can't
 // read says no.
-func (s *Server) mergesHere(ctx context.Context, repo string) bool {
+func mergesHere(ctx context.Context, s *Server, repo string) bool {
 	if !s.checksOn() || !s.mergingOn(ctx, repo) {
 		return false
 	}

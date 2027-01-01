@@ -453,7 +453,7 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 	}
 	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent && !in.ChangesAsked {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
-		in.ReviewerReading = s.reviewerReading(ans.Repo, ans.PR, ans.Head)
+		in.ReviewerReading = reviewerReading(s.Events, s.Now(), ans.Repo, ans.PR, ans.Head)
 	}
 	c := checkmsg.Build(in)
 	kindsCheck(&c, ans)
@@ -538,23 +538,15 @@ func (s *Server) reviewerStarts(repo string) bool {
 }
 
 // reviewerReading says whether a reviewer agent's run holds pull request
-// pr at head: a start made for it, or a run handed it (handout.go), that
-// no verdict, push or end closed yet. It reads the saved events only.
-func (s *Server) reviewerReading(repo string, pr int, head string) bool {
-	if s.Events == nil || head == "" {
+// pr of repo at head: a start made for it, or a run handed it
+// (handout.go), that no verdict, push or end closed yet. It reads the
+// saved events only.
+func reviewerReading(log *events.Log, now time.Time, repo string, pr int, head string) bool {
+	if log == nil || head == "" {
 		return false
 	}
-	_, ok := dispatch.HandoutFor(dispatch.LiveHandouts(s.Events.KeptLonger(repo), s.Now()), pr, head)
+	_, ok := dispatch.HandoutFor(dispatch.LiveHandouts(log.KeptLonger(repo), now), pr, head)
 	return ok
-}
-
-// reviewerChanged writes the checks of repo again after a reviewer that
-// can start there was added: those that asked a person to start one no
-// longer need to. One queued check per pull request, however many come.
-func (s *Server) reviewerChanged(l launcher.Launcher) {
-	if !l.Paused && l.ServesRole(launcher.RoleReviewer) {
-		s.queueRepoChecks(l.Repo)
-	}
 }
 
 // emptySuites names the apps whose check suites on head have no checks
