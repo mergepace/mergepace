@@ -1072,7 +1072,7 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules?mode=saved#mode", http.StatusSeeOther)
 		return
 	case errors.As(err, &need):
-		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Say: looser.Of(string(levels.Mode)), Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Say: looser.Mode(mode), Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
 		return
 	case errors.As(err, &me):
 		answerMerging(s, w, r, repo, "who", me.code, panels.Result{Problem: me.msg})
