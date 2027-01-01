@@ -20,6 +20,12 @@ const PreviewKeep = 30 * 24 * time.Hour
 // MaxPreviewsRead bounds the commits one Previews call reads.
 const MaxPreviewsRead = 200
 
+// An organization's previews go with its data ("Delete this organization's
+// data").
+func init() {
+	orgDeleteStages = append(orgDeleteStages, orgDeleteStage{table: "previews", key: "repo"})
+}
+
 // Preview is repo's saved preview of commit (#1523); found is false when
 // none is saved. Every server copy, and the same one after a restart, reads
 // the same one.
