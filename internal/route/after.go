@@ -91,6 +91,7 @@ const (
 type stateAt struct {
 	at    time.Time
 	state refState
+	tool  string // the task tool that said so, for people; "" for the git host
 }
 
 // openList is every open issue number in a repository, read once a minute

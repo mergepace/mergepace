@@ -389,14 +389,14 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		if h := hc.holdOf(t.Task); h.class != heldNone {
 			t.WaitsFor = h.waits
 			q.Waits.add(h)
-			if h.class == heldAfter && len(h.missing) > 0 {
-				addHeld(heldBy, afterMissingPhrase, afterMissingFirst(ref, h.missing), false)
+			if first := h.missingFirst(ref); first != "" {
+				addHeld(heldBy, afterMissingPhrase, first, false)
 			} else {
 				addHeld(heldBy, heldPhrase(h), ref, h.class == heldAfter || h.class == heldFiles)
 			}
 			if h.skip.pr != 0 {
 				pullBlocks[h.skip.pr] = append(pullBlocks[h.skip.pr], ref)
-			} else if h.class == heldAfter && len(h.missing) == 0 {
+			} else if h.class == heldAfter && len(h.missing)+len(h.notInTool) == 0 {
 				// Waits only for one open pull request's task (#5593).
 				if pr := afterOnlyPR(h.waits, snap.inFlight, aside); pr != 0 {
 					pullBlocks[pr] = append(pullBlocks[pr], ref)

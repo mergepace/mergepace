@@ -386,6 +386,8 @@ func (s *Server) apiRenew(w http.ResponseWriter, r *http.Request) {
 	// Its work stopped being useful though the claim stays (its pull
 	// request was closed, lease.Store.MarkEnded; #2752): not renewed, the
 	// run stops.
+	// Canceled or deleted in its task tool, it ends here (route.EndToolTask).
+	s.Router.EndToolTask(r.Context(), held.Repo, held.Task)
 	if e, ok, err := s.Router.Leases.Ended(held.ID, s.Now()); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, claimsUnreadMsg)
 		return

@@ -484,9 +484,10 @@ func questionUnreadWhy(task string) string {
 // otherwise merge what the question is about. Only an allowed answer is
 // read: one the rules refuse is not allowed anyway. It reports whether it
 // held the answer: the head is approved, so, as for the brake, no reviewer
-// is handed it.
+// is handed it. A task canceled in its task tool holds it the same way
+// (canceledTask).
 func (s *Server) questionHold(ans *mergeAnswer, paused bool) bool {
-	if !ans.Allowed || len(ans.closes) == 0 {
+	if !ans.Allowed {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(integration.WithCaller(context.Background(), "merge check"), brakeReadFor)
@@ -498,10 +499,52 @@ func (s *Server) questionHold(ans *mergeAnswer, paused bool) bool {
 	case task != "":
 		holdAnswerBy(ans, questionWhy(task, label), "An answer to the question on "+task+", and the "+label+" label removed.", paused, s.mergesItselfFor(ans))
 	default:
-		return false
+		t, held := canceledTask(s, *ans)
+		if !held {
+			return false
+		}
+		why, needs := canceledWords(t)
+		holdAnswerBy(ans, why, needs, paused, s.mergesItselfFor(ans))
 	}
 	ans.WaitsForCI = false
 	return true
+}
+
+// canceledTask looks in their task tools, now, at the tasks ans's pull
+// request finishes: the first whose work isn't wanted any more (canceled,
+// deleted, closed there), else the first that can't be read, which holds the
+// merge too (fail closed). The claims on a task that ended end with it, so
+// its agent is told to stop. Nothing is read for a pull request whose tasks
+// are all the code host's.
+func canceledTask(s *Server, ans mergeAnswer) (route.ToolTask, bool) {
+	if s.Router == nil {
+		return route.ToolTask{}, false
+	}
+	ctx, cancel := context.WithTimeout(integration.WithCaller(context.Background(), "merge check"), brakeReadFor)
+	defer cancel()
+	var unread route.ToolTask
+	for _, ref := range ans.tasks {
+		t := s.Router.EndToolTask(ctx, ans.Repo, ref)
+		if t.Ended() {
+			return t, true
+		}
+		if t.State == route.ToolUnread && unread.Ref == "" {
+			unread = t
+		}
+	}
+	return unread, unread.Ref != ""
+}
+
+// canceledWords are what can_merge and Mergepace's merge say while t holds
+// a pull request (why), and what lifts the hold (needs).
+func canceledWords(t route.ToolTask) (why, needs string) {
+	switch {
+	case t.State == route.ToolUnread:
+		return t.Why() + " It isn't merged until " + t.Tool + " answers.", "Nothing to do if " + t.Tool + " answers again soon. If it doesn't, check its key in Work › Tasks come from, or merge it yourself."
+	case t.State == route.ToolGone:
+		return t.Why() + " So this pull request isn't merged.", "Close it, or merge it yourself if the work is still wanted."
+	}
+	return t.Why() + " So this pull request isn't merged.", "Close it. If the work is still wanted, open " + t.Ref + " again in " + t.Tool + ", or merge it yourself."
 }
 
 // askedMax caps Server.asked. When it is reached, the busiest

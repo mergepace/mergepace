@@ -37,7 +37,7 @@ If an issue's workflow has no step to a done status from where it is, Mergepace 
 - Say what finished looks like after a `Done when` heading or line: Mergepace shows it to the agent.
 - **Priority:** use Jira's own priority. Highest goes first, then High, then Medium; Low, Lowest and a priority with another name are the same to Mergepace.
 - Oldest issues go first.
-- To make it wait for other work, add a line that starts with `After:` and the refs: `After: MOB-12, #40`. It waits for another Jira issue, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. Two tasks that wait for each other say so.
+- To make it wait for other work, add a line that starts with `After:` and the refs: `After: MOB-12, #40`. It waits for another Jira issue, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. One that isn't in its tracker is also under **Needs you**, so you can correct the number. Two tasks that wait for each other say so.
 - Jira's own **is blocked by** link (the *Blocks* link type) counts too: a task waits for the tasks it names there as well as for those on its `After:` line, and Up next says "(blocked-by link)" beside a task only the link holds. Mergepace reads the links from the list it already reads, so this adds no call. A linked task that can't be found or read holds it, as for `After:`. Mergepace never writes the link: set it in Jira.
 
 ## Ending a task
@@ -56,4 +56,5 @@ Fixes MOB-123
 - The token is only sent to your Jira site's address.
 - Jira and Linear write issue keys the same way (`MOB-123`). A repository can connect both when their keys differ: each task belongs to the one that lists it.
 - **Private repositories only.** Agents' work on a public repository is public, so Mergepace doesn't hand out Jira tasks there.
+- **When you cancel an issue an agent works on,** the agent is told to stop and its pull request isn't merged by itself ([more](../tasks.md#when-a-task-is-canceled-in-its-tracker)). A done status or resolution whose name says it was dropped (such as "Won't do"), or deleted counts as canceled.
 - **When Jira doesn't answer,** or refuses the token, its tasks wait and the row says why and since when. Tasks from other places go on.

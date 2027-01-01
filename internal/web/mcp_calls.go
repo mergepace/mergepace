@@ -199,7 +199,9 @@ func (s *Server) mcpLeaseOp(ctx context.Context, args json.RawMessage, release b
 	// that run.
 	if own {
 		// Its work stopped being useful though the claim stays
-		// (lease.Store.MarkEnded, #2752): not renewed, the run stops.
+		// (lease.Store.MarkEnded, #2752): not renewed, the run stops. One
+		// canceled or deleted in its task tool ends here.
+		s.Router.EndToolTask(ctx, l.Repo, l.Task)
 		if e, ok, err := s.Router.Leases.Ended(l.ID, s.Now()); err != nil {
 			return nil, &mcp.UserError{Msg: claimsUnreadMsg}
 		} else if ok {

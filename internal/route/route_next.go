@@ -19,6 +19,9 @@ import (
 // the holder in ctx (WithHolder). A task handed out (or renewed) carries
 // its usage estimate (withEstimate).
 func (r *Router) Next(ctx context.Context, repo, agent string) (Result, error) {
+	// A task the agent holds that was canceled in its tool isn't renewed
+	// (tooltask.go): it gets its next one, and is told why.
+	ended := r.endHeld(ctx, repo, agent, HolderFrom(ctx))
 	res, err := r.nextTask(ctx, repo, agent)
 	if err != nil {
 		return res, err
@@ -27,7 +30,11 @@ func (r *Router) Next(ctx context.Context, repo, agent string) (Result, error) {
 		return res, err
 	}
 	r.endReservation(ctx, repo, res)
-	return r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res))), nil
+	res = r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res)))
+	if ended != "" {
+		res.Reason = strings.TrimSpace(ended + " " + res.Reason)
+	}
+	return res, nil
 }
 
 // nextTask is Next without the estimate.
@@ -138,7 +145,8 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	if reader, ok := r.SrcOf(repo).(taskReader); ok {
 		return r.nextChecked(ctx, repo, agent, holder, snap, tasks, waits, reserved, reader, h)
 	}
-	res, recheck, err := r.pick(repo, agent, holder, snap, tasks, waits, reserved, func(int) bool { return read }, false, maxTier, h)
+	tools := r.newToolChecks()
+	res, recheck, err := r.pickChecked(ctx, tools, repo, agent, holder, snap, tasks, waits, reserved, func(int) bool { return read }, false, maxTier, h)
 	if err != nil {
 		return res, err
 	}
@@ -166,7 +174,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	}
 	fresh = markStartHolds(ctx, r.markPathsWait(ctx, repo, markInterrupted(markReserved(markPRWaits(fresh, ws.waits), ws.reserved, ws.since), ws.interrupted)))
 	fresh = r.markAfterRefs(ctx, repo, snap, fresh)
-	res, _, err = r.pick(repo, agent, holder, snap, fresh, r.orderWaits(ctx, repo, snap, fresh), reserved, func(int) bool { return true }, pulled, maxTier, h)
+	res, _, err = r.pickChecked(ctx, tools, repo, agent, holder, snap, fresh, r.orderWaits(ctx, repo, snap, fresh), reserved, func(int) bool { return true }, pulled, maxTier, h)
 	if err != nil {
 		return res, err
 	}
@@ -188,9 +196,9 @@ func (r *Router) nextChecked(ctx context.Context, repo, agent, holder string, sn
 	}
 	tc := cfg.Tasks
 	label := tc.Label
-	verified, pulled := 0, false
+	verified, pulled, tools := 0, false, r.newToolChecks()
 	for checks := 0; ; checks++ {
-		res, recheck, err := r.pick(repo, agent, holder, snap, tasks, waits, reserved, func(n int) bool { return n == verified }, pulled, MaxTierFrom(ctx), h)
+		res, recheck, err := r.pickChecked(ctx, tools, repo, agent, holder, snap, tasks, waits, reserved, func(n int) bool { return n == verified }, pulled, MaxTierFrom(ctx), h)
 		if err != nil {
 			return res, err
 		}
@@ -240,7 +248,10 @@ func (r *Router) nextChecked(ctx context.Context, repo, agent, holder string, sn
 //
 // reserved are the files kept for tasks whose waits ended (reservedBusy):
 // held for every task but their own.
-func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut) (res Result, recheck int, err error) {
+//
+// tools says which tasks of connected task tools were looked at there: one
+// that wasn't is answered as the error toolCheckDue (pickChecked).
+func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut, tools *toolChecks) (res Result, recheck int, err error) {
 	// The settings in force, read once for this decision: none may be used
 	// on an error, so nothing is granted (ConfigFor).
 	cfg, err := r.cfg(repo)
@@ -336,11 +347,9 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 				working++
 			case heldAfter:
 				ordered++
-				if len(h.missing) > 0 {
+				if first := h.missingFirst(ref); first != "" {
 					missingTasks++
-					if missingFirst == "" {
-						missingFirst = afterMissingFirst(ref, h.missing)
-					}
+					missingFirst = cmp.Or(missingFirst, first)
 				}
 			case heldFiles:
 				if h.skip.Kind == SkipFolderBusy {
@@ -364,6 +373,12 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 			if !checked(t.Number) {
 				return Result{}, t.Number, nil
 			}
+		}
+		if ok, due := tools.look(t); due != nil {
+			return Result{}, 0, due
+		} else if !ok {
+			pulled = true
+			continue
 		}
 		var w Reservation
 		if h != nil {
@@ -469,6 +484,9 @@ type hold struct {
 	waits string
 	// missing: for heldAfter, the After: numbers that don't exist.
 	missing []int
+	// notInTool: for heldAfter, the After: refs of a connected task tool
+	// that it doesn't have.
+	notInTool []string
 	// clash: the files of work in progress (firstClash), the only hold the
 	// queue counts in FileWaits.
 	clash bool
@@ -549,7 +567,8 @@ func (c *holdCtx) holdOf(t Task) hold {
 		return hold{class: heldAfter, skip: Skip{Task: ref, With: afterManyReason}, waits: afterManyReason}
 	}
 	if t.afterWait != "" {
-		return hold{class: heldAfter, skip: Skip{Task: ref, With: "waits for " + t.afterWait, Kind: SkipAfter, Blockers: t.afterBlockers}, waits: t.afterWait}
+		return hold{class: heldAfter, skip: Skip{Task: ref, With: "waits for " + t.afterWait, Kind: SkipAfter, Blockers: t.afterBlockers}, waits: t.afterWait,
+			missing: missingWaits(t.afterWait), notInTool: NotInTool(t.afterWait)}
 	}
 	if w, ok := c.waits[t.Number]; ok && t.Number > 0 {
 		return hold{class: heldAfter, skip: Skip{Task: ref, With: "waits for " + w, Kind: SkipAfter, Blockers: afterRefs(w)}, waits: w, missing: missingWaits(w)}

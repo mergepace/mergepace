@@ -171,6 +171,9 @@ var _ route.ConnectedSource = (*Source)(nil)
 // Name is the kind's name.
 func (s *Source) Name() string { return s.kind.Spec.Name }
 
+// Title is the kind's name for people.
+func (s *Source) Title() string { return s.kind.Spec.Title }
+
 // Owns says whether ref is in the kind's form.
 func (s *Source) Owns(ref string) bool { return s.kind.Ref.Owns(ref) }
 
