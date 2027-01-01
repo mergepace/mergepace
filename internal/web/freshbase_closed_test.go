@@ -149,7 +149,7 @@ func TestFreshBaseLaterPassKept(t *testing.T) {
 		t.Fatalf("first: %+v", a)
 	}
 	clock.Add(time.Second)
-	app.freshEnded("acme/app", 41, clock.Now().Add(-2*time.Second))
+	freshEnded(app, "acme/app", 41, clock.Now().Add(-2*time.Second))
 	if b := freshAnswer(43, "bbb", "internal/web"); !app.freshHold(b, false) {
 		t.Fatal("an end from before the pass freed it")
 	}

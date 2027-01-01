@@ -389,7 +389,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	}
 	if !ans.Allowed {
 		// Not "may merge" any more: a pass it held frees its folders (#1804).
-		s.freshEnded(ans.Repo, ans.PR, s.Now())
+		freshEnded(s, ans.Repo, ans.PR, s.Now())
 		return false
 	}
 	if s.trainLandingPull(ans.Repo, ans.PR, ans.Head) {
@@ -413,7 +413,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	if v.wait {
 		// It can't merge on this head now: a pass it held frees its
 		// folders (#1804).
-		s.freshEnded(ans.Repo, ans.PR, s.Now())
+		freshEnded(s, ans.Repo, ans.PR, s.Now())
 		title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 		ans.hold = checkmsg.FreshBase(v.unknown, ans.base, foldersText(v.dirs, v.all), len(v.dirs) == 0 && v.all)
 		moved := !v.unknown
@@ -938,19 +938,19 @@ type FreshPassDropper interface {
 // freshEnded ends pr's pass in repo taken at or before at (#1804): it was
 // closed without merging, got a new commit at at, or its answer isn't
 // "may merge" any more. The pull requests held that may wait for it are
-// checked again right then, once each. A pass taken after at (on the new
-// commit, after a reopen) is kept. A merge never comes here: it frees its
-// folders only as mergedLocked says, so nothing merges on a base without
-// it. When the saved pass can't be ended it holds the others until it
-// expires (fail closed).
-func (s *Server) freshEnded(repo string, pr int, at time.Time) {
+// checked again right then, once each, one a second. A pass taken after
+// at (on the new commit, after a reopen) is kept. A merge never comes
+// here: it frees its folders only as mergedLocked says, so nothing merges
+// on a base without it. When the saved pass can't be ended it holds the
+// others until it expires (fail closed).
+func freshEnded(s *Server, repo string, pr int, at time.Time) {
 	if repo == "" || pr <= 0 {
 		return
 	}
-	ended := false
-	if s.FreshPasses == nil {
-		ended = s.freshEndedLocal(repo, pr, at)
-	}
+	q := s.queue()
+	q.mu.Lock()
+	ended := s.FreshPasses == nil && q.brakeLocked().endFreshLocked(repo, pr, at)
+	q.mu.Unlock()
 	var waiting []int
 	if d, ok := s.FreshPasses.(FreshPassDropper); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), freshSavedFor)
@@ -961,19 +961,27 @@ func (s *Server) freshEnded(repo string, pr int, at time.Time) {
 		}
 		ended, waiting = ended || e, w
 	}
-	if !ended {
+	if !ended || !s.checksOn() || !validRepo(repo) {
 		return
 	}
-	s.freshRecheckWaiting(repo, pr, waiting)
+	q.mu.Lock()
+	waiting = append(waiting, q.brakeLocked().freshWaitingLocked(repo)...)
+	q.mu.Unlock()
+	slices.Sort(waiting)
+	now, i := s.Now(), 0
+	for _, n := range slices.Compact(waiting) {
+		if n == pr || n <= 0 {
+			continue
+		}
+		s.forgetPR(repo, n)
+		s.schedule(checkJob{repo: repo, pr: n, at: now.Add(time.Duration(i) * time.Second)})
+		i++
+	}
 }
 
-// freshEndedLocal is freshEnded on this copy's passes (no database): it
-// reports whether one ended.
-func (s *Server) freshEndedLocal(repo string, pr int, at time.Time) bool {
-	q := s.queue()
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	b := q.brakeLocked()
+// endFreshLocked is freshEnded on this copy's passes (no database): it
+// reports whether one ended. The check queue's lock is held.
+func (b *brakeState) endFreshLocked(repo string, pr int, at time.Time) bool {
 	k := strings.ToLower(repo)
 	list, ended := b.fresh[k], false
 	kept := list[:0:0]
@@ -990,34 +998,17 @@ func (s *Server) freshEndedLocal(repo string, pr int, at time.Time) bool {
 	return ended
 }
 
-// freshRecheckWaiting checks again, once each and one a second, the pull
-// requests of repo that may wait for pr's pass: saved (from the database)
-// and this copy's, held for something other than a moved base branch.
-func (s *Server) freshRecheckWaiting(repo string, pr int, saved []int) {
-	if !s.checksOn() || !validRepo(repo) {
-		return
-	}
-	prs := slices.Clone(saved)
-	q := s.queue()
-	q.mu.Lock()
-	for n, r := range q.brakeLocked().freshHeld[strings.ToLower(repo)] {
+// freshWaitingLocked is the pull requests of repo this copy holds for
+// something other than a moved base branch: they may wait for a pass. The
+// check queue's lock is held.
+func (b *brakeState) freshWaitingLocked(repo string) []int {
+	var prs []int
+	for n, r := range b.freshHeld[strings.ToLower(repo)] {
 		if !r.checked && !r.moved {
 			prs = append(prs, n)
 		}
 	}
-	q.mu.Unlock()
-	slices.Sort(prs)
-	prs = slices.Compact(prs)
-	now := s.Now()
-	i := 0
-	for _, n := range prs {
-		if n == pr || n <= 0 {
-			continue
-		}
-		s.forgetPR(repo, n)
-		s.schedule(checkJob{repo: repo, pr: n, at: now.Add(time.Duration(i) * time.Second)})
-		i++
-	}
+	return prs
 }
 
 // mergedLocked is the pull requests merged in repo in the last
