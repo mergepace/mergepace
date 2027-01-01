@@ -352,3 +352,158 @@ func TestPrinciplesPublicReadOnce(t *testing.T) {
 		t.Fatal("read the repository without an organization principle")
 	}
 }
+
+// visibilityDB is a VisibilityStore in memory, shared by server copies
+// as the database is; saves counts each save.
+type visibilityDB struct {
+	mu    sync.Mutex
+	rows  map[string]store.RepoVisibility
+	saves int
+}
+
+func (d *visibilityDB) SaveRepoVisibility(_ context.Context, repo string, private bool, at time.Time) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.saves++
+	if d.rows == nil {
+		d.rows = map[string]store.RepoVisibility{}
+	}
+	key := strings.ToLower(repo)
+	if old, ok := d.rows[key]; !ok || old.At.Before(at) {
+		d.rows[key] = store.RepoVisibility{Private: private, At: at}
+	}
+	return nil
+}
+
+func (d *visibilityDB) SavedPrivate(_ context.Context, repos []string) (map[string]store.RepoVisibility, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string]store.RepoVisibility{}
+	for _, r := range repos {
+		if v, ok := d.rows[strings.ToLower(r)]; ok {
+			out[strings.ToLower(r)] = v
+		}
+	}
+	return out, nil
+}
+
+func (d *visibilityDB) ForgetRepoVisibility(_ context.Context, repos []string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, r := range repos {
+		delete(d.rows, strings.ToLower(r))
+	}
+	return nil
+}
+
+func (d *visibilityDB) saved(repo string) (store.RepoVisibility, bool, int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	v, ok := d.rows[repo]
+	return v, ok, d.saves
+}
+
+// #1756: whether a repository is private is saved from each read, once
+// while it doesn't change, and a new server copy counts the same public
+// repositories from what was saved; one never learned counts as public. A
+// saved "private" opens nothing: the checks still ask the code host, and
+// one that can't be read isn't private.
+func TestVisibilitySavedForNewCopy(t *testing.T) {
+	t.Parallel()
+	db := &visibilityDB{}
+	newCopy := func() *Server {
+		t.Helper()
+		gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "down", http.StatusInternalServerError)
+		}))
+		t.Cleanup(gh.Close)
+		app, err := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.KeepVisibility(db)
+		return app
+	}
+	repos := []string{"acme/app", "Acme/Site", "acme/new"}
+	first := newCopy()
+	first.keepRepoFacts("acme/app", true, 5)
+	first.keepRepoFacts("acme/app", true, 5) // the same answer: not saved again
+	first.keepVisibility("acme/site", false)
+	settleBackground(t, first)
+	if _, _, saves := db.saved("acme/app"); saves != 2 {
+		t.Fatalf("%d saves for two repositories, want 2", saves)
+	}
+	if n := publicCount(t.Context(), first, repos); n != 2 {
+		t.Fatalf("first copy: %d public, want 2 (acme/site, and acme/new never learned)", n)
+	}
+
+	second := newCopy()
+	if n := publicCount(t.Context(), second, repos); n != 2 {
+		t.Fatalf("new copy: %d public, want 2 as before", n)
+	}
+	// Saved for pages only: the checks know nothing of it and ask.
+	if _, ok := second.knownPrivate("acme/app"); ok {
+		t.Fatal("a saved answer was used as a kept one")
+	}
+	if isPrivate(t.Context(), second, "acme/app") {
+		t.Fatal("a saved private answer counted for a check the code host couldn't answer")
+	}
+
+	// Changed: saved at once, and the newer answer wins on both copies.
+	first.keepRepoFacts("acme/app", false, 5)
+	settleBackground(t, first)
+	if v, _, _ := db.saved("acme/app"); v.Private {
+		t.Fatal("the changed answer wasn't saved")
+	}
+	for name, s := range map[string]*Server{"first": first, "second": second} {
+		if n := publicCount(t.Context(), s, repos); n != 3 {
+			t.Fatalf("%s copy after the change: %d public, want 3", name, n)
+		}
+	}
+}
+
+// #1756: a repository webhook's visibility is saved (the checks still read
+// it again), and a repository deleted, or the app removed from it, loses
+// its saved answer.
+func TestVisibilityWebhookSavesAndForgets(t *testing.T) {
+	t.Parallel()
+	app, srv := tokenServer(t)
+	app.WebhookSecret = "s3cret"
+	app.Launch.Store = newOrgReposDB(5, "acme/zero", "acme/one")
+	db := &visibilityDB{}
+	app.KeepVisibility(db)
+	deliverOK := func(event, body string) {
+		t.Helper()
+		if code := deliver(t, srv.URL, event, body, sign("s3cret", body)); code >= 300 {
+			t.Fatalf("%s delivery got %d", event, code)
+		}
+		settleBackground(t, app)
+	}
+	for _, repo := range []string{"acme/zero", "acme/one"} {
+		deliverOK("repository", `{"action":"privatized","repository":{"full_name":"`+repo+`","private":true}}`)
+		if v, ok, _ := db.saved(repo); !ok || !v.Private {
+			t.Fatalf("%s: the webhook's answer wasn't saved: %+v %v", repo, v, ok)
+		}
+	}
+	if _, ok := app.knownPrivate("acme/zero"); ok {
+		t.Fatal("a webhook's answer was kept for the checks")
+	}
+	deliverOK("repository", `{"action":"publicized","repository":{"full_name":"acme/zero","private":false}}`)
+	if v, _, _ := db.saved("acme/zero"); v.Private {
+		t.Fatal("the newer answer didn't replace the older one")
+	}
+	// A delivery that doesn't say it changes nothing.
+	deliverOK("repository", `{"action":"edited","repository":{"full_name":"acme/zero"}}`)
+	if v, ok, _ := db.saved("acme/zero"); !ok || v.Private {
+		t.Fatalf("a delivery without the visibility changed it: %+v %v", v, ok)
+	}
+
+	deliverOK("repository", `{"action":"deleted","repository":{"full_name":"acme/one","private":true}}`)
+	if v, ok, _ := db.saved("acme/one"); ok {
+		t.Fatalf("a deleted repository's answer is still saved: %+v", v)
+	}
+	deliverOK("installation_repositories", `{"action":"removed","installation":{"id":5},"repositories_removed":[{"full_name":"acme/zero"}]}`)
+	if v, ok, _ := db.saved("acme/zero"); ok {
+		t.Fatalf("a removed repository's answer is still saved: %+v", v)
+	}
+}
