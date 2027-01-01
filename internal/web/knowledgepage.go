@@ -921,7 +921,9 @@ func pagesFor(s *Server, src sources.DocSource, by string) *docconnect.Pages {
 		p.Store = st
 	}
 	if sealer := s.Launch.Sealer; sealer != nil {
-		p.Open = func(ctx context.Context, c store.Connection) (map[string]string, error) { return openSecrets(ctx, sealer, c) }
+		p.Open = func(ctx context.Context, c store.Connection) (map[string]string, error) {
+			return openSecrets(ctx, sealer, c)
+		}
 	}
 	spec := src.Spec()
 	p.Guard = func(c store.Connection, forRepo string) *integration.Guard {

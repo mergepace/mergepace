@@ -16,8 +16,11 @@ the workspace's **Knowledge** page, under **Documents**:
    press **Save**.
 
 Then add a document by its address, under **Knowledge › Documents and skills**
-(or **Knowledge › House rules for everyone**). **Choose documents in Google**
-picks more; coming back with none changes nothing. The row says whose Google
+(or **Knowledge › House rules for everyone**). Google isn't listed in
+**Browse files and pages**: choosing **Google Docs** there opens the same
+**Choose documents in Google** on the workspace's Knowledge page, because
+Mergepace may read only what is picked in Google's own chooser. **Choose
+documents in Google** picks more; coming back with none changes nothing. The row says whose Google
 account Mergepace reads with. If Google refuses that sign-in later (the
 account was removed, or its access to Mergepace taken away in Google), the
 row says so and a workspace admin presses **Choose documents in Google** to
