@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
@@ -188,5 +190,54 @@ func TestMoveDocumentToEveryone(t *testing.T) {
 	}
 	if st := settingsNow(t.Context(), o.app, "acme/app"); len(st.AgentReferences) != 0 || len(ml.moved()) != 1 {
 		t.Fatalf("the repository still has %+v", st.AgentReferences)
+	}
+}
+
+// A decision recorded on a repository's page for everyone is the
+// workspace's own; one that answers this repository's question stays here.
+func TestDecisionForEveryone(t *testing.T) {
+	t.Parallel()
+	o, f := wsDecisionSite(t)
+	o.app.Settings = &settings.Store{Base: config.Default()}
+	o.app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/b"}, nil }
+	mux := o.h.(*http.ServeMux)
+	mux.Handle("GET /r/{owner}/{name}/knowledge", o.app.ui(leanPage(o.app, drawKnowledge)))
+	mux.Handle("POST /r/{owner}/{name}/decisions", o.app.settingsUI(o.app.recordDecisionPage))
+	_, page := o.get("/r/acme/app/knowledge?open=dec")
+	wantIn(t, "decisions panel", page, "Who gets it?", "Only acme/app", "Everyone in FABRIKAM", "2 repositories.")
+
+	code, page := o.post("/r/acme/app/decisions", form("text", "Use Postgres, not MySQL", "issue", "4", knowledge.ScopeField, knowledge.ScopeAll))
+	if code != http.StatusUnprocessableEntity || !strings.Contains(page, "is for acme/app only") {
+		t.Fatalf("with a question: %d\n%s", code, page)
+	}
+	code, page = o.post("/r/acme/app/decisions", form("text", "Use Postgres, not MySQL", knowledge.ScopeField, knowledge.ScopeAll))
+	if code != http.StatusOK && code != http.StatusSeeOther {
+		t.Fatalf("record: %d\n%s", code, page)
+	}
+	list, _ := f.WorkspaceDecisions(context.Background(), fabrikamID, 10)
+	if len(list) != 1 || list[0].Text != "Use Postgres, not MySQL" || list[0].Repo != "" {
+		t.Fatalf("the workspace has %+v", list)
+	}
+}
+
+// Add a document asks who gets it too; for everyone it is the workspace's.
+func TestAddDocumentForEveryone(t *testing.T) {
+	t.Parallel()
+	o, _ := scopeSite(t)
+	_, page := o.get("/r/acme/app/knowledge?open=docs2")
+	wantIn(t, "documents panel", page, "Who gets it?", "Everyone in acme", "4 repositories.")
+	before := settingsNow(t.Context(), o.app, "acme/app")
+	code, page := o.post("/r/acme/app/rules/agent-rules", url.Values{"action": {agentRulesAddDoc}, "v": {agentRulesVersion(before)},
+		knowledge.WhereField: {knowledge.WhereAny}, knowledge.AddressField: {"https://docs.example.com/handbook"}, knowledge.ScopeField: {knowledge.ScopeAll}})
+	if code != http.StatusOK || !strings.Contains(page, "Added for everyone in acme.") {
+		t.Fatalf("got %d\n%s", code, page)
+	}
+	c, _, _ := o.app.readOrgCall(t.Context(), httptestSignedIn(o), "acme")
+	refs, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+	if len(refs) != 1 || refs[0].Address != "https://docs.example.com/handbook" || refs[0].AddedBy == "" {
+		t.Fatalf("the workspace has %+v", refs)
+	}
+	if after := settingsNow(t.Context(), o.app, "acme/app"); len(after.AgentReferences) != 1 {
+		t.Fatalf("the repository's documents changed: %+v", after.AgentReferences)
 	}
 }

@@ -34,7 +34,10 @@ and struck.
 A decision can hold for every repository of a workspace: "Dates are stored in
 UTC", say. Open the workspace's **Knowledge** page and press **Decisions for
 everyone**, under **For everyone**. Write what was decided and press **Record
-it**. It is kept with the workspace, not with one repository.
+it**. It is kept with the workspace, not with one repository. On a repository's **Knowledge** page,
+pick **Everyone in** the workspace under **Who gets it?** to do the same from
+there; a decision that answers one of the repository's questions stays with the
+repository.
 
 - **Who:** only the people who may change the workspace's rules (its admins,
   with the role on the code host) can record or strike one. Everyone else who
