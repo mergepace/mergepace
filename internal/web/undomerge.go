@@ -328,20 +328,21 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 		v.Refused = historyReading
 		return v
 	}
-	merge, yes := s.undoMergeEvents(v, repo, n, since)
+	merge, yes := undoMergeEvents(v, n, since, s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo))
 	if refused := undoRefusal(v, merge, yes); v.Revert == 0 {
 		v.Refused = refused
 	}
 	return v
 }
 
-// undoMergeEvents reads pull request n's saved events since since: the
+// undoMergeEvents reads pull request n's saved events since since (lists,
+// each newest first): the
 // revert a press (or the automatic revert) opened, into v.Revert; its
 // audit entry (merge_recorded, nil without one); and the newest answer an
 // agent got from can_merge on it up to that merge (nil when none is kept).
-func (s *Server) undoMergeEvents(v *undoView, repo string, n int, since time.Time) (merge, answer *events.Event) {
+func undoMergeEvents(v *undoView, n int, since time.Time, lists ...[]events.Event) (merge, answer *events.Event) {
 	var asked []events.Event
-	for _, list := range [][]events.Event{s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)} {
+	for _, list := range lists {
 		for _, e := range list { // newest first
 			if e.PR != n || e.At.Before(since) {
 				continue
