@@ -924,7 +924,16 @@ know who you are:
 - Claude registers itself automatically (dynamic client registration) and
   uses PKCE.
 - You see a page naming the app and where it sends you back (for example
-  `claude.ai`), and click **Allow**.
+  `claude.ai`), and click **Allow**. The page says all the app may do: it
+  acts as you in Mergepace, in every repository you can open there (with
+  their number, once Mergepace has your list): it takes tasks, approves
+  pull requests, adds and edits tasks, and can pause Mergepace. It can
+  suggest a change of settings, never make one.
+- For a program on your own computer (such as Claude Code), the page also
+  says what comes next: after **Allow** the program shows a plain page that
+  says you can close it. Close it, go back to the program and say "Get your
+  next task from Mergepace in owner/name" (your last repository, when
+  Mergepace knows it).
 - If Mergepace can't confirm your sign-in when you click **Allow**, the
   page says what to do: **Sign in again** (you come back to the same page
   to allow the app), try again in a minute (Mergepace's database isn't
