@@ -476,11 +476,11 @@
 {{if .Runs}}<p class="hint">Keep this open until every line has its answer.</p>{{end}}
 {{else if .Did}}{{template "rows" .Did}}
 {{else}}<form class="mp-panel-form" id="several-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
-<div class="mp-panel-ask" id="several-what"><p class="mp-panel-q">{{.Ask.Label}}</p>{{template "choices" .Ask}}</div>
+<div class="mp-panel-ask" id="several-what" hx-get="{{.List.From}}" hx-trigger="change" hx-include="this" hx-target="#several-list" hx-swap="outerHTML" hx-sync="this:replace"><p class="mp-panel-q">{{.Ask.Label}}</p>{{template "choices" .Ask}}</div>
 {{template "several-list" .List}}</form>{{end}}{{end}}
-{{define "several-list"}}<div id="several-list" hx-get="{{.From}}" hx-trigger="{{if .Wait}}load, {{end}}change from:#several-what" hx-include="#several-what" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace"{{if .Wait}} data-load-part{{end}}>
+{{define "several-list"}}<div id="several-list"{{if .Wait}} hx-get="{{.From}}" hx-trigger="load" hx-include="#several-what" hx-target="this" hx-swap="outerHTML" hx-sync="#several-what:replace" data-load-part{{end}}>
 {{if .Wait}}<p class="hint" role="status" data-loading>Reading your repositories…<noscript> <a href="{{.Plain}}">Show them</a></noscript></p><div data-load-failed hidden>{{template "notice" (uiNotice "bad" "Couldn't read your repositories just now. Close this and open it again in a minute." nil)}}</div>
-{{else}}{{template "pick-rows" .Rows}}
+{{else}}<input type="hidden" name="listed" value="{{.Of}}">{{template "pick-rows" .Rows}}
 <p class="hint" role="status">{{.Say}}</p>{{with .Left}}<p class="hint">{{.}}</p>{{end}}
 {{if not .None}}<div class="mp-panel-actions"><button type="submit" class="primary">Turn it on</button></div>{{end}}{{end}}</div>{{end}}
 {{define "several-going"}}{{$v := index . 0}}{{$repo := index . 1}}<li class="ui-row"><form class="ui-row-main" method="post" action="{{$v.Post}}"{{if $v.Runs}} hx-post="{{$v.Post}}" hx-trigger="load, submit" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest ul:queue all" data-load-part{{end}}>

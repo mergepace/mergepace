@@ -125,7 +125,7 @@ func TestSeveralOpensAtOnce(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the panel answers %d", code)
 	}
-	wantIn(t, "panel", panel, "What do you want to turn on?", "Saved work", "Token counts", "Reading your repositories…", `hx-get="/w/acme/several" hx-trigger="load, change`)
+	wantIn(t, "panel", panel, "What do you want to turn on?", "Saved work", "Token counts", "Reading your repositories…", `hx-get="/w/acme/several" hx-trigger="load"`, `hx-get="/w/acme/several" hx-trigger="change" hx-include="this" hx-target="#several-list"`)
 	wantNotIn(t, "panel", panel, `type="checkbox"`)
 
 	one, _ := projectsPageSite(t)
@@ -146,7 +146,7 @@ func TestSeveralLists(t *testing.T) {
 	wantIn(t, "public", site, `value="acme/site">`, "Public, so anyone can read unfinished edits there.")
 	wantIn(t, "not known to be private", pickRow(t, list, "acme/shut"), `value="acme/shut">`, "Public")
 	wantNotIn(t, "list", list, "acme/web", "Reading your")
-	wantIn(t, "list", list, "1 repository isn't listed", "Turn it on")
+	wantIn(t, "list", list, "1 repository isn't listed", "Turn it on", `name="listed" value="save"`)
 
 	_, list = o.getHX("/w/acme/several?what=tokens")
 	wantIn(t, "has it", pickRow(t, list, "acme/done"), "On already")
@@ -166,7 +166,7 @@ func TestSeveralLists(t *testing.T) {
 func TestSeveralPress(t *testing.T) {
 	t.Parallel()
 	o, host := severalSite(t)
-	code, panel := o.postHX("/w/acme/several", url.Values{"what": {"save"}, "pick": {"acme/app", "acme/shut", "other/repo"}})
+	code, panel := o.postHX("/w/acme/several", url.Values{"what": {"save"}, "listed": {"save"}, "pick": {"acme/app", "acme/shut", "other/repo"}})
 	if code != http.StatusOK {
 		t.Fatalf("the press answers %d: %s", code, panel)
 	}
@@ -196,7 +196,7 @@ func TestSeveralPress(t *testing.T) {
 	wantIn(t, "waits for its merge", pickRow(t, list, "acme/app"), "Saving is on, but its pull request isn't merged yet.")
 
 	// Without script the page answers, with a button for each repository.
-	code, page := o.post("/w/acme/several", url.Values{"what": {"tokens"}, "pick": {"acme/app"}})
+	code, page := o.post("/w/acme/several", url.Values{"what": {"tokens"}, "listed": {"tokens"}, "pick": {"acme/app"}})
 	if code != http.StatusOK || !strings.Contains(page, "<body") {
 		t.Fatalf("without script the press answers %d", code)
 	}
@@ -215,10 +215,12 @@ func TestSeveralRefuses(t *testing.T) {
 		code int
 		says string
 	}{
-		"only reads it":     {url.Values{"what": {"save"}, "repo": {"acme/web"}}, asHX, http.StatusOK, "Only the repository's admins can do this."},
-		"another workspace": {url.Values{"what": {"save"}, "repo": {"other/repo"}}, asHX, http.StatusUnprocessableEntity, "isn't in this workspace"},
-		"nothing ticked":    {url.Values{"what": {"save"}}, asHX, http.StatusUnprocessableEntity, "tick at least one repository"},
-		"no such thing":     {url.Values{"what": {"all"}, "repo": {"acme/app"}}, asHX, http.StatusUnprocessableEntity, "pick what to turn on"},
+		"only reads it":            {url.Values{"what": {"save"}, "repo": {"acme/web"}}, asHX, http.StatusOK, "Only the repository's admins can do this."},
+		"another workspace":        {url.Values{"what": {"save"}, "repo": {"other/repo"}}, asHX, http.StatusUnprocessableEntity, "isn't in this workspace"},
+		"nothing ticked":           {url.Values{"what": {"save"}, "listed": {"save"}}, asHX, http.StatusUnprocessableEntity, "tick at least one repository"},
+		"ticked in the other list": {url.Values{"what": {"save"}, "listed": {"tokens"}, "pick": {"acme/site"}}, asHX, http.StatusConflict, "press again"},
+		"the same, no script":      {url.Values{"what": {"save"}, "listed": {"tokens"}, "pick": {"acme/site"}}, func(r *http.Request) *http.Request { return r }, http.StatusSeeOther, ""},
+		"no such thing":            {url.Values{"what": {"all"}, "repo": {"acme/app"}}, asHX, http.StatusUnprocessableEntity, "pick what to turn on"},
 		"an access key": {url.Values{"what": {"save"}, "repo": {"acme/app"}}, func(r *http.Request) *http.Request {
 			r.Header.Set("Authorization", "Bearer key")
 			return r

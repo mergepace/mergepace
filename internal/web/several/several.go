@@ -28,6 +28,8 @@ const (
 	FieldThing = "what"
 	FieldPick  = "pick" // the boxes of pick-rows
 	FieldOne   = "repo" // one repository's own press
+	// FieldListed is the thing the ticked list was read for.
+	FieldListed = "listed"
 )
 
 // Most is the most repositories of one press: each is a pull request with a
@@ -79,6 +81,8 @@ type Repo struct {
 
 // List is the repositories to tick.
 type List struct {
+	// Of is the thing it was read for.
+	Of   Thing
 	Rows []ui.PickRow
 	// Left says which ones aren't listed, and why; "" when all are.
 	Left string
@@ -98,7 +102,7 @@ type List struct {
 // anyone could then read unfinished edits. No more are ticked than one press
 // takes.
 func Rows(t Thing, repos []Repo, all int) List {
-	var l List
+	l := List{Of: t}
 	var have []ui.PickRow
 	hidden, ticked := max(all-len(repos), 0), 0
 	for _, r := range repos {

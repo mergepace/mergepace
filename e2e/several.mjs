@@ -32,9 +32,8 @@ for (const width of [390, 1280]) {
   await page.locator("#feature-several").click();
   const panel = page.locator("#panel:not([hidden])");
   await panel.locator('input[name="pick"]').first().waitFor({ timeout: 15000 });
-  // htmx listens for a new choice on the list it swapped in only once that list
-  // has settled (it drops htmx-added then): a tick before that is not heard.
-  await panel.locator("#several-list:not(.htmx-added)").waitFor({ timeout: 15000 });
+  // At once, before htmx has settled the list it just swapped in: a choice is
+  // heard all the same.
   await panel.locator('input[name="what"][value="tokens"]').check({ force: true });
   await panel.getByText("On already").waitFor({ timeout: 15000 }).catch(() => fail("picking Token counts doesn't read the list again"));
   for (const box of await panel.locator(".docpick-one").all()) {

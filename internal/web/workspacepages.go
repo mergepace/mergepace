@@ -989,6 +989,16 @@ func severalPress(s *Server) http.HandlerFunc {
 			http.Error(w, "Nothing changed: pick what to turn on. Reload the page.", http.StatusUnprocessableEntity)
 			return
 		}
+		if r.PostFormValue(several.FieldOne) == "" && r.PostFormValue(several.FieldListed) != string(thing) {
+			// The ticks were made in the other thing's list, which may not
+			// say what this one does (who can read unfinished edits).
+			if !isHX(r) {
+				http.Redirect(w, r, v.at.sp.base()+"?open=several&list=1&"+several.FieldThing+"="+string(thing), http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "Nothing changed: the list was still being read. Look at the ticks and press again.", http.StatusConflict)
+			return
+		}
 		one, picked := r.PostFormValue(several.FieldOne), r.PostForm[several.FieldPick]
 		if one != "" {
 			picked = []string{one}
