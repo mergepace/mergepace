@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/builderkinds"
+	"github.com/mergepace/mergepace/internal/consent"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
@@ -28,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/ownrepos"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/runend"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -685,6 +687,68 @@ func (s *Server) mcpToolList(r *http.Request) []mcp.Tool {
 	return append(s.mcpToolsMain(r), s.reportFlakyMainTool(), s.recoveryAnswerTool(), s.requestChangesTool())
 }
 
+// consentGroups are the connector's tools (mcpToolList) by what they let
+// an app do, for the consent page's words (#1799). Every tool is in one
+// group: TestConsentWordsCoverEveryTool fails on a tool in none.
+func consentGroups() []consent.Group {
+	return []consent.Group{
+		{Tools: []string{"my_repos", "repo_status", "get_reference", "can_merge"}},
+		{Words: "it takes tasks", Tools: []string{"next_task", "claim_task", "renew_claim", "add_files", "release_claim",
+			"start_info", "report_checks", "report_usage", "mark_follow_ups", "check_done", "report_flaky_main",
+			"recovery_answer", "security_finding", "triage_note", "follow_pr"}},
+		{Words: "approves pull requests", Tools: []string{"approve_pr", "request_changes"}},
+		{Words: "adds and edits tasks", Tools: []string{"add_task", "edit_task", "remove_task", "hand_out_again"}},
+		{Words: "can pause Mergepace", Tools: []string{"pause_everything"}},
+		{Words: "It can suggest a change of settings, never make one.", Own: true, Tools: []string{"propose_change"}},
+	}
+}
+
+// ConsentWords is the connector's oauth.Server.Words for s: what s's
+// connector tools let an app do, in how many repositories, and the one to
+// name next, from the person's list as this copy or the database last
+// kept it. Nothing is read from the code host.
+func ConsentWords(s *Server) func(r *http.Request, u oauth.User) oauth.ConsentWords {
+	return func(r *http.Request, u oauth.User) oauth.ConsentWords {
+		var names []string
+		for _, t := range s.mcpToolList(r) {
+			names = append(names, t.Name)
+		}
+		repos, whole := keptRepoList(r.Context(), s, u.ID)
+		n := len(repos)
+		if !whole {
+			n = 0
+		}
+		return oauth.ConsentWords{Allows: consent.Allows(consentGroups(), names, n), Repo: s.lastRepo(r, repos)}
+	}
+}
+
+// keptRepoList is person's last list of repositories, from this copy's
+// memory or else the database, and whether it is the whole list (a saved
+// one is cut at store.RepoListMost). Nil without sign-in or a list.
+func keptRepoList(ctx context.Context, s *Server, person int64) ([]string, bool) {
+	if person == 0 || s.Auth == nil {
+		return nil, false
+	}
+	key := "u" + strconv.FormatInt(person, 10)
+	s.mu.Lock()
+	if e := s.repoLists[key]; e != nil && e.usable(s.Now()) {
+		repos := slices.Clone(e.repos)
+		s.mu.Unlock()
+		return repos, len(repos) > 0 && (!e.saved || len(repos) < store.RepoListMost)
+	}
+	s.mu.Unlock()
+	if s.orgLast.lists == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapSavedTimeout)
+	defer cancel()
+	repos, at, found, err := s.orgLast.lists.RepoList(ctx, key)
+	if err != nil || !found || at.IsZero() || s.Now().Sub(at) >= repoListSavedFor {
+		return nil, false
+	}
+	return repos, len(repos) > 0 && len(repos) < store.RepoListMost
+}
+
 func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 	return []mcp.Tool{
 		{
@@ -1209,15 +1273,18 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				"The answer is the start's repository, role, tier, why it was started (numbers and refs only) and role_text: " +
 				"your instructions, to follow exactly. Each start answers once, to its first caller; anyone else is told it is taken. " +
 				"If there's no start ID, or start_info refuses, stop. A reviewer run that gets no approval_key is told why in " +
-				"approval_key_missing.",
+				"approval_key_missing. Call it again with end as your run's last call: done when you are finished (your place is free at once), " +
+				"no_code when you can't open the repository's code (your connection stops, and a person is told what to fix).",
 			InputSchema: obj(map[string]any{
 				"start_id": map[string]any{"type": "string", "maxLength": 34, "description": "The start ID at the end of the message that started you, e.g. s-7f3c01a9b2."},
 				"repo":     map[string]any{"type": "string", "maxLength": 201, "description": "Repository as owner/name. Optional: needed only when several of yours have a start with this ID."},
+				"end":      map[string]any{"type": "string", "enum": runend.Ends, "description": "Leave it out to get your instructions. Your run's last call: done when you are finished, no_code when you can't open the repository's code."},
 			}, "start_id"),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var a struct {
 					StartID string `json:"start_id"`
 					Repo    string
+					End     string
 				}
 				if err := decode(args, &a); err != nil {
 					return nil, err
@@ -1241,8 +1308,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 					// stop (#2447); the caller is still told it's missing.
 					s.noteNoAccess(ctx, repo, id)
 				}
-				var ans startInfoAnswer
-				if err == nil {
+				var ans any
+				switch end := strings.TrimSpace(a.End); {
+				case err != nil:
+				case end != "":
+					ans, err = endSaid(ctx, s, st, lease.AccountHolder(u.ID), end)
+				default:
 					ans, err = s.startInfo(ctx, st, lease.AccountHolder(u.ID), u.Login)
 				}
 				var se *startInfoErr

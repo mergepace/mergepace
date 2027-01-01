@@ -124,6 +124,21 @@ func doneElsewhere(inFlight []InFlight) []DoneElsewhere {
 	return out
 }
 
+// DoneElsewhere is repo's open pull requests whose task another merged pull
+// request did (markDoneElsewhere), by number: nobody works on them, and
+// Mergepace doesn't merge them. An error when the code host can't be read.
+func (r *Router) DoneElsewhere(ctx context.Context, repo string) (map[int]DoneElsewhere, error) {
+	snap, err := r.view(ctx, repo)
+	if err != nil {
+		return nil, hostErr(err)
+	}
+	out := map[int]DoneElsewhere{}
+	for _, d := range doneElsewhere(snap.inFlight) {
+		out[d.PR] = d
+	}
+	return out, nil
+}
+
 // mergedFor is how long a merged pull request counts against the issues it
 // closes: the window of the merged list (PullsActiveSince, 24 hours).
 const mergedFor = 24 * time.Hour

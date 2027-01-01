@@ -247,6 +247,12 @@ type Server struct {
 	// (#2102). Nil while a code carries a session: refused (fail closed).
 	// auth.Sessions.ForConnector sets it.
 	SessionLive func(hash string) bool
+	// Words returns what the consent page tells u, on r, that the app may
+	// do, from the connector's real tools and the repositories saved for
+	// u (#1799). The package names no tool itself: the server that has the
+	// tools sets it when it is wired. It must answer from saved data only,
+	// never waiting for the code host. Nil: a sentence that names no tool.
+	Words func(r *http.Request, u User) ConsentWords
 
 	key []byte
 	// old is the key derived from MERGEPACE_TOKEN_KEY_OLD while a rotation
@@ -314,6 +320,32 @@ func NewWithOld(issuer string, root, old []byte) *Server {
 		}
 	}
 	return s
+}
+
+// ConsentWords is what the consent page says the app may do (Server.Words).
+type ConsentWords struct {
+	// Allows is what the app may do, in plain words; "" keeps
+	// allowsUnknown.
+	Allows string
+	// Repo is the repository the next step names (owner/name), "" when
+	// none is known: the step then names none.
+	Repo string
+}
+
+// allowsUnknown is the consent page's sentence without Words.
+const allowsUnknown = "It acts as you in Mergepace, in every repository you can open there."
+
+// consentWords is s.Words for u on r, with allowsUnknown when it gives no
+// sentence.
+func (s *Server) consentWords(r *http.Request, u User) ConsentWords {
+	var w ConsentWords
+	if s.Words != nil {
+		w = s.Words(r, u)
+	}
+	if strings.TrimSpace(w.Allows) == "" {
+		w.Allows = allowsUnknown
+	}
+	return w
 }
 
 // Resource is the MCP endpoint URL tokens are for.
@@ -750,11 +782,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect, _ := url.Parse(a.RedirectURI)
+	words := s.consentWords(r, *u)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = consentPage.Execute(w, map[string]any{
 		"User": u.Login, "App": a.client.Name, "Host": redirect.Host, "Loopback": isLoopback(redirect.Hostname()),
-		"Params": a.fields(),
+		"Params": a.fields(), "Allows": words.Allows, "Repo": words.Repo,
 	})
 }
 
@@ -945,13 +978,14 @@ var consentPage = template.Must(template.New("consent").Parse(`<!doctype html>
 <section class="card">
 <h1>Connect {{if .App}}{{.App}}{{else}}an app{{end}} to Mergepace?</h1>
 <p>Signed in as <strong>{{.User}}</strong>.</p>
-<p>It will be able to ask Mergepace for tasks, claim and release them, and read the live board, in repositories you can open on GitHub where the Mergepace app is installed.</p>
+<p>{{.Allows}}</p>
 <p>It will send you back to <strong>{{.Host}}</strong>.{{if .Loopback}} That is a program on your own computer; allow it only if you just started connecting from there.{{end}}</p>
 <form method="post" action="/oauth/authorize">
 {{range $k, $v := .Params}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
 <button type="submit" name="decision" value="allow">Allow</button>
 <button type="submit" name="decision" value="deny">Cancel</button>
 </form>
+{{if .Loopback}}{{$app := "the app"}}{{if .App}}{{$app = .App}}{{end}}<p>Next, {{$app}} shows a plain page that says you can close it. Close it, go back to {{$app}} and say: Get your next task from Mergepace{{if .Repo}} in {{.Repo}}{{end}}.</p>{{end}}
 </section>
 </main></body></html>`))
 

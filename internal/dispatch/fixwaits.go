@@ -1,5 +1,7 @@
 package dispatch
 
+import "fmt"
+
 // next_task keeps one place of the pace target for a fix for an open pull
 // request (#5720). The dispatcher tells it which fixes (Decision.FixWaits)
 // and counts the same place itself, so it never starts a builder for new
@@ -15,9 +17,13 @@ func (d *decider) fixUnclaimed(s Start) bool {
 
 // fixWaits is Decision.FixWaits: the tasks of the fixes started this run,
 // those running without a claim yet, and those held only because enough
-// agents are working (fixHeld).
+// agents are working (fixHeld) while a connection could start them: with
+// every builder connection paused or stopped, nobody takes the place.
 func (d *decider) fixWaits() []string {
-	tasks := append([]string(nil), d.fixHeld...)
+	var tasks []string
+	if d.f.Launchers[RoleBuilder] > 0 {
+		tasks = append(tasks, d.fixHeld...)
+	}
 	for _, s := range d.f.Starts {
 		if d.fixUnclaimed(s) {
 			tasks = append(tasks, s.Task)
@@ -41,7 +47,7 @@ func (d *decider) placeKeptForFix(working int) bool {
 	}
 	for _, s := range d.f.Starts {
 		if d.fixUnclaimed(s) && !d.pending(s) {
-			d.holdReason(HeldWaiting, 0, "", "The next free place is kept for a fix for an open pull request: new work starts once it has one.")
+			d.holdReason(HeldWaiting, 0, "", fmt.Sprintf("The next free place is kept for the fix of pull request #%d: new work starts once it has one.", s.PR))
 			return true
 		}
 	}

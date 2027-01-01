@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/runend"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -372,6 +373,44 @@ func (s *Server) endReportedRun(ctx context.Context, rep usage.Report, from usag
 		return
 	}
 	endRun(s, ctx, rep.Repo, ownStart, "")
+}
+
+// endSaid ends the run of st because the run itself said so (runend), at
+// once, whatever it was started for: unlike a usage report through the
+// connector, this call is made only as the run's last. Only holder, who took
+// the start (launcher.Start.BoundTo), may say it, since start IDs show on the
+// board. A run that couldn't open the code stops its connection (launcher.
+// NoCodeReason): kept on the start first, so a failure to save it ends
+// nothing and the run is told to try again.
+func endSaid(ctx context.Context, s *Server, st launcher.Start, holder, end string) (runend.Answer, error) {
+	switch {
+	case !runend.Known(end):
+		return runend.Answer{}, &startInfoErr{http.StatusUnprocessableEntity, runend.Unknown}
+	case holder == "" || st.BoundTo != holder:
+		return runend.Answer{}, &startInfoErr{http.StatusForbidden, runend.NotYours}
+	}
+	if st.CalledIn.IsZero() {
+		// Its call-in is saved in the background, and may still be on its way.
+		if _, err := s.markCalledIn(ctx, st.Repo, st.ID, s.Now(), "", 0); err != nil {
+			return runend.Answer{}, errStartsOff
+		}
+	}
+	if end == runend.NoCode {
+		n, ok := s.Launch.Store.(StartRefusalNoter)
+		if !ok {
+			return runend.Answer{}, errStartsOff
+		}
+		if _, err := n.NoteStartRefused(ctx, st.Repo, st.ID, launcher.RefusedNoCode); err != nil {
+			s.Log.Warn("a run can't open the code: saving it", "repo", st.Repo, "start", st.ID, "err", err)
+			return runend.Answer{}, errStartsOff
+		}
+		s.Log.Info("a run can't open the repository's code; its connection stops", "repo", st.Repo, "start", st.ID, "launcher", st.LauncherID)
+	}
+	endRun(s, ctx, st.Repo, st.ID, "")
+	if err := s.launcherHealth(ctx, st.Repo, st.ID); err != nil && !errors.Is(err, ErrNoDatabase) {
+		s.Log.Warn("a run's end: checking launchers", "repo", st.Repo, "err", err)
+	}
+	return runend.Said(st.ID, end), nil
 }
 
 // reportedRun is the run a connector session's final report is about: its

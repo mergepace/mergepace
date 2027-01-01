@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
@@ -32,6 +33,8 @@ type tokenNeed struct {
 	By string
 	// Admin: the viewer may press Apply and Skip.
 	Admin bool
+	// Stopped are the connections Mergepace stopped starting agents with.
+	Stopped []stoppedConn
 	// Silent are the connections whose token reports stopped (#483).
 	Silent []usage.Silent
 	// Empty is set when runs that did nothing are over the limit (#22).
@@ -40,7 +43,7 @@ type tokenNeed struct {
 
 // Items is how many Needs-you items n makes.
 func (n tokenNeed) Items() int {
-	items := len(n.Silent)
+	items := len(n.Stopped) + len(n.Silent)
 	if len(n.List) > 0 {
 		items++
 	}
@@ -54,12 +57,13 @@ func (n tokenNeed) Items() int {
 // name is the one in force now.
 func (s *Server) tokenNeedFor(ctx context.Context, r *http.Request, repo string) *tokenNeed {
 	list := s.tokenWaiting(ctx, repo)
+	stopped := stoppedConns(ctx, s, repo)
 	silent := s.tokenSilent(ctx, repo)
 	empty := s.emptyRunsNeed(ctx, repo)
-	if len(list) == 0 && len(silent) == 0 && empty == nil {
+	if len(list) == 0 && len(stopped) == 0 && len(silent) == 0 && empty == nil {
 		return nil
 	}
-	n := &tokenNeed{List: list, Silent: silent, Empty: empty}
+	n := &tokenNeed{List: list, Stopped: stopped, Silent: silent, Empty: empty}
 	if len(list) > 0 {
 		n.By = s.tokenBy(ctx, repo)
 	}
@@ -119,6 +123,30 @@ func (d liveData) tokenRow(n tokenNeed) uiRow {
 	return r
 }
 
+// stoppedConn is a connection Mergepace starts no agents with any more: its
+// name and why, with the fix.
+type stoppedConn struct{ ID, Name, Why string }
+
+// stoppedConns is repo's own connections that stopped (launcher.Broken), so a
+// person sees it without opening Agents. A paused one isn't listed: a person
+// stopped it. Nothing when they can't be read.
+func stoppedConns(ctx context.Context, s *Server, repo string) []stoppedConn {
+	if s.Launch.Store == nil {
+		return nil
+	}
+	ls, err := s.Launch.Store.RepoLaunchers(ctx, repo)
+	if err != nil {
+		return nil
+	}
+	var out []stoppedConn
+	for _, l := range ls {
+		if l.Broken != "" && !l.Paused && l.Kind != launcher.KindWorker {
+			out = append(out, stoppedConn{ID: l.ID, Name: s.kindTitle(string(l.Kind)), Why: launcher.CleanReason(brokenWhy(s, l))})
+		}
+	}
+	return out
+}
+
 // tokenSilent is repo's connections whose token reports stopped, from the
 // saved starts and reports of the last 7 days (the same read as Setup's
 // usage row, kept a minute). Nothing when they can't be read.
@@ -149,10 +177,16 @@ func finishedRuns(starts []launcher.Start, seen map[string]usageSeen, now time.T
 	return out
 }
 
-// silentRows are the "Token reports stopped" items, one per connection,
-// then the item for runs that did nothing when it applies (#22).
+// silentRows are the items about connections: the ones that stopped, then
+// the "Token reports stopped" ones, one per connection, then the item for runs that did nothing when it applies (#22).
 func (d liveData) silentRows(n tokenNeed) []uiRow {
 	var out []uiRow
+	for _, c := range n.Stopped {
+		out = append(out, uiRow{ID: "stopped-" + c.ID, Title: "Fix a connection that stopped: " + c.Name,
+			Line:   c.Why + " Then press Test on its row.",
+			Pill:   &uiPill{Text: "Stopped", Tone: toneBad},
+			Action: needLink("Open Agents", agentsAt(d.Repo, agentspage.Connections))})
+	}
 	for _, sc := range n.Silent {
 		out = append(out, uiRow{ID: "token-silent-" + sc.Connection, Title: "Get the token reports back",
 			Line:   "Connection " + sc.Connection + " has sent no report for its last " + strconv.Itoa(sc.Runs) + " runs, since " + sc.Since.UTC().Format("2 Jan") + ". The next report closes this.",

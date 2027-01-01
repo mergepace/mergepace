@@ -41,6 +41,7 @@ func docReadSite(t *testing.T) *panelSite {
 	p.app.ReadDoc = docReads{
 		"https://docs.example.com/missing": fails("There is no page at this address."),
 		"https://docs.example.com/private": fails("The page isn't public: it needs a sign-in, so Mergepace can't read it."),
+		"https://docs.example.com/blank":   {Version: "v1", Text: " \n"},
 		"https://docs.example.com/long":    {Text: strings.Repeat("a", 100) + "\n\n" + sources.CutNote + "\n"},
 		oldPage:                            fails(moved),
 	}.read
@@ -57,7 +58,7 @@ func (p *panelSite) addDoc(address string) string {
 // and is added only when the person says so.
 func TestDocumentIsReadBeforeItIsAdded(t *testing.T) {
 	t.Parallel()
-	for name, why := range map[string]string{"missing": "There is no page at this address.", "private": "it needs a sign-in", "long": "It is longer than 200 KB, so agents would get only the start of it."} {
+	for name, why := range map[string]string{"missing": "There is no page at this address.", "private": "it needs a sign-in", "blank": "Mergepace found no text there, so agents would get only its title.", "long": "It is longer than 200 KB, so agents would get only the start of it."} {
 		p := docReadSite(t)
 		body := p.addDoc("https://docs.example.com/" + name)
 		wantIn(t, name, unescaped(body), "Nothing was saved yet. ", why, `value="https://docs.example.com/`+name+`"`, "Add anyway</button>")
@@ -69,6 +70,40 @@ func TestDocumentIsReadBeforeItIsAdded(t *testing.T) {
 	}
 	p := docReadSite(t)
 	wantIn(t, "one that can be read", unescaped(p.addDoc("https://docs.example.com/good")), "Saved: “good” → added")
+}
+
+// A link to a file on the code host is saved as that file, a page of an app as
+// that app's, and a document listed already says so.
+func TestDocumentLinksGoWhereTheyAreRead(t *testing.T) {
+	t.Parallel()
+	p := docReadSite(t)
+	page := "https://app.notion.com/p/Handbook-0123456789abcdef0123456789abcdef"
+	p.addDoc(page)
+	p.addDoc(p.app.webBase() + "/acme/app/blob/main/docs/rules.md")
+	p.addDoc("https://docs.example.com/good")
+	var got []string
+	for _, r := range agentSaved(t, p.app).AgentReferences {
+		got = append(got, r.Ref())
+	}
+	if want := "notion:" + page + " git:acme/app:docs/rules.md@main web:https://docs.example.com/good"; strings.Join(got, " ") != want {
+		t.Fatalf("saved %q, want %q", got, want)
+	}
+	wantIn(t, "twice", unescaped(p.addDoc("https://docs.example.com/good")), "Agents already get good: it is listed at this repository.")
+}
+
+// A document with no text reads "Empty" in the list and says why on its panel.
+func TestEmptyDocumentSaysSo(t *testing.T) {
+	t.Parallel()
+	p := docReadSite(t)
+	ref := agentrules.Reference{Source: "web", Address: newPage, Title: "Guide", AddedBy: "1"}
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{ref} }); err != nil {
+		t.Fatal(err)
+	}
+	p.app.Launch.Store = &fakeRefs{LauncherStore: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, repo: []store.StoredReference{{ID: 7, Reference: ref, Pinned: agentrules.Pinned{Pin: "e3b0c442", State: agentrules.StatePinned}}}}
+	list := p.open("docs2")
+	wantIn(t, "list", unescaped(list), ">Empty<", "Mergepace found no text in it")
+	id := regexp.MustCompile(`/panel/(doc\.[0-9a-f]+)`).FindStringSubmatch(list)[1]
+	wantIn(t, "panel", unescaped(p.open(id)), "Mergepace found no text in it")
 }
 
 // A page that moved offers its new address with one press, and nothing takes

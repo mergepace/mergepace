@@ -46,6 +46,8 @@ type Doc struct {
 	// failed; Moved: where to, when the page moved.
 	Waiting        bool
 	Problem, Moved string
+	// Empty: it was read, and there is no text in it.
+	Empty bool
 	// Pin is the version agents get, short ("4f2a91c"), "" while none is
 	// read; Often says how big it is and how often it was sent in the last
 	// 30 days ("About 2,300 tokens. Sent with 12 tasks in the last 30
@@ -78,6 +80,8 @@ func (d Doc) value() string {
 	switch must, _ := d.Must(); {
 	case d.Problem != "":
 		return "Can't be read"
+	case d.Empty:
+		return "Empty"
 	case d.Waiting:
 		return "New version"
 	case must:
@@ -85,6 +89,9 @@ func (d Doc) value() string {
 	}
 	return "When useful"
 }
+
+// NoText is what an empty document says on its row and its panel.
+const NoText = "Mergepace found no text in it, so agents get only its title. Check its address, or remove it."
 
 // DocTitle is the title of a document nobody named: the last part of its
 // address.
@@ -113,7 +120,9 @@ func Placed(r agentrules.Reference, address, here string) agentrules.Reference {
 	old := DocTitle(r.Address)
 	r.Address = strings.TrimSpace(address)
 	switch meant := Guess(r.Address); {
-	case r.IsSkill() || inApp(r):
+	case r.IsSkill():
+	case meant.Kind == MeantPage && appOf(&r):
+	case inApp(r):
 	case meant.Kind == MeantPage:
 		r.Source, r.Address = "web", meant.Address
 		if page, plain := strings.CutPrefix(meant.Address, "http://"); plain {
@@ -128,6 +137,16 @@ func Placed(r agentrules.Reference, address, here string) agentrules.Reference {
 		r.Title = DocTitle(r.Address)
 	}
 	return r
+}
+
+// appOf gives r to the app its address belongs to, when only that app can
+// read it, and reports whether it did.
+func appOf(r *agentrules.Reference) bool {
+	app, ok := sources.AppOf(r.Address)
+	if ok {
+		r.Source = app.Name()
+	}
+	return ok
 }
 
 // inApp reports whether r is a page of an app the workspace connected.
@@ -158,6 +177,8 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 		row.Line = join(row.Line, x.Sent)
 		if x.Problem != "" {
 			row.Tone, row.Details = ui.ToneWarn, []string{x.Problem}
+		} else if x.Empty {
+			row.Tone, row.Details = ui.ToneWarn, []string{NoText}
 		}
 		if x.ID != "" {
 			row.Action = &ui.Action{Label: "Open", Aria: "Open " + x.Ref.Title, Href: d.At.Open(x.ID), Get: d.At.Panel(x.ID), Target: "#panel"}

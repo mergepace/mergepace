@@ -280,7 +280,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 				Task: &Task{Ref: l.Task, Paths: l.Paths}, Lease: &nl, Own: firstOwn(ownPulls(snap, l.Task, l.Agent))}, 0, nil
 		}
 	}
-	reserve := r.fixSlots(repo, active)
+	reserve, lends := r.slotsFor(repo, agent, active)
 	if res, ok := r.startCheck(repo, snap, active, lim, reserve); !ok {
 		return res, 0, nil
 	}
@@ -404,6 +404,9 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 		}
 		if err != nil {
 			return Result{}, 0, err
+		}
+		if lends {
+			r.lend(repo, l.ID)
 		}
 		reason := "This task's files are free."
 		if len(t.Paths) == 0 {
