@@ -1511,3 +1511,25 @@ document.addEventListener("change", function (e) {
     if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = asked = null; if (openID()) drawn(); else behind(false); }
   });
 })();
+
+// A rule that is only told keeps no files: the add-rule panel hides "Only for
+// these files" (applies_to) while "No, only tell them" (check=no) is picked,
+// and shows it again for "Yes". A hidden field is disabled, so it sends nothing.
+(function () {
+  function sync(root) {
+    (root.querySelectorAll ? root : document).querySelectorAll(".mp-panel-form").forEach(function (f) {
+      var pick = f.querySelector("input[type=radio][name=check]:checked");
+      var box = f.querySelector("input[name=applies_to]:not([type=hidden])");
+      var field = box && box.closest(".mp-panel-field");
+      if (!pick || !field) return;
+      var told = pick.value === "no";
+      field.hidden = told;
+      box.disabled = told;
+    });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("input[type=radio][name=check]")) sync(document);
+  });
+  document.addEventListener("htmx:afterSettle", function () { sync(document); });
+  document.addEventListener("DOMContentLoaded", function () { sync(document); });
+})();
