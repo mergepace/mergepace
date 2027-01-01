@@ -80,7 +80,7 @@ func (c *OpenCodeCollector) openCodeStop(e openCodeEvent) *creditStop {
 // never kept, and the stop then names none, so only this worker's
 // connection waits.
 var openCodeProviders = []string{"anthropic", "openai", "google", "google-vertex", "amazon-bedrock", "azure",
-	"openrouter", "groq", "mistral", "xai", "deepseek", "github-copilot", "opencode", "togetherai", "fireworks-ai", "cerebras"}
+	"openrouter", "groq", "mistral", "xai", "deepseek", "opencode", "togetherai", "fireworks-ai", "cerebras"}
 
 // OpenCodeCollector sums `step_finish` tokens from `opencode run`.
 type OpenCodeCollector struct {

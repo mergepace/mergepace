@@ -159,7 +159,7 @@ Options:
 When a builder's run ends with an error in the middle of a task (its credits ran out, it reached its time limit, it crashed), the worker keeps its folder. When Mergepace hands that task to this worker again and no other agent worked on it since, the worker starts the agent in that folder. An agent that can go on with an earlier session does so (Claude Code: `--continue`), so it still knows what it had read and has the edits that were never saved.
 
 - **When that fails,** or on another computer, the agent starts in a fresh folder with the [resume note](saved-work.md#the-next-run-goes-on-from-it), which names the saved branch.
-- **Another account may be faster:** while this one is out of credits, an agent of [another account](launchers/README.md#when-an-account-runs-out-of-credits) takes the task over. The kept folder is then not used.
+- **Another account may be faster:** while this one is out of credits, an agent of [another account](launchers/README.md#when-an-account-runs-out-of-credits) takes the task over. The kept folder is then not used. The worker tells Mergepace by itself when the agent's provider refused for credits ([Out of credits](usage.md#mergepace-work)), and says on screen when Mergepace tries this account again.
 - **How long:** 7 days at most, and the newest 8 folders. They stay under `--dir`, private to you. Each has a small file beside it, ending in `.kept`, that says whose it is; delete both to drop one.
 - **Not kept:** the folder of a run a person stopped, of one that reached its limit on Mergepace, of an agent that can't go on with a session (Codex, OpenCode, Google Antigravity and your own commands today), and of a worker with a separate agent user.
 
