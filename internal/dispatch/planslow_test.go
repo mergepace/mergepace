@@ -182,3 +182,39 @@ func TestCreditsBackIsNoted(t *testing.T) {
 		}
 	}
 }
+
+// #1736: the slowing down before the limit counts by the account a hold
+// covers: a stop that named its provider learns that provider's limit, and
+// runs whose report named another provider of the same login don't count
+// toward it. A run that named none may be of either, so it counts.
+func TestPlanSlowCountsByProvider(t *testing.T) {
+	t.Parallel()
+	stopped := start0.Add(-48 * time.Hour)
+	named := func(r store.UsageReport, provider string) store.UsageReport {
+		r.Kind, r.End, r.Provider = "final", usage.EndPlanLimit, provider
+		return r
+	}
+	for _, c := range []struct {
+		name  string
+		now   []store.UsageReport
+		want  bool // whether new work waits
+		stopP string
+	}{
+		{"another provider's run", []store.UsageReport{named(tokens("s-b1", start0.Add(-time.Hour), 950), "other"), tokens("s-a1", start0.Add(-time.Hour), 100)}, false, "acme"},
+		{"the same provider's run", []store.UsageReport{named(tokens("s-b1", start0.Add(-time.Hour), 950), "acme")}, true, "acme"},
+		{"a run that named none", []store.UsageReport{tokens("s-b1", start0.Add(-time.Hour), 950)}, true, "acme"},
+		{"a stop that named none counts the whole login", []store.UsageReport{named(tokens("s-b1", start0.Add(-time.Hour), 950), "other")}, true, ""},
+	} {
+		before := []store.UsageReport{tokens("s-old0", stopped.Add(-time.Hour), 400), named(tokens("s-old1", stopped, 600), c.stopP)}
+		if c.stopP != "" {
+			// Another provider's run before the stop: not in its limit.
+			before = append(before, named(tokens("s-old2", stopped.Add(-time.Hour), 5000), "zzz"))
+		}
+		rd := &stopReader{stops: []interrupted.AccountHold{{Account: "octo", Provider: c.stopP, Start: "s-old1", Since: stopped}},
+			reports: append(before, c.now...)}
+		got, err := PlanSlowOf(context.Background(), rd, "acme/app", UsageChain{}, nil, start0)
+		if err != nil || got.New.IsZero() == c.want {
+			t.Errorf("%s: %+v, %v; want waiting %v", c.name, got, err, c.want)
+		}
+	}
+}

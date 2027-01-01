@@ -2402,20 +2402,20 @@ func (l launcherDB) AccountHolds(ctx context.Context, accounts, launchers []stri
 	})
 }
 
-func (l launcherDB) TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error) {
+func (l launcherDB) TakeAccountTry(ctx context.Context, account interrupted.AccountKey, since, prev, now time.Time) (bool, error) {
 	return readOnDB(l.conn.Load, func(db *store.DB) (bool, error) { return db.TakeAccountTry(ctx, account, since, prev, now) })
 }
 
-func (l launcherDB) FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error) {
+func (l launcherDB) FreeAccount(ctx context.Context, account interrupted.AccountKey, since, at time.Time) (bool, error) {
 	return readOnDB(l.conn.Load, func(db *store.DB) (bool, error) { return db.FreeAccount(ctx, account, since, at) })
 }
 
-func (l launcherDB) NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error {
+func (l launcherDB) NoteAccountAnswer(ctx context.Context, account interrupted.AccountKey, since time.Time, a interrupted.Answer) error {
 	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) { return struct{}{}, db.NoteAccountAnswer(ctx, account, since, a) })
 	return err
 }
 
-func (l launcherDB) NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error {
+func (l launcherDB) NoteAccountLaunchers(ctx context.Context, account interrupted.AccountKey, since time.Time, ids []string) error {
 	_, err := readOnDB(l.conn.Load, func(db *store.DB) (struct{}, error) {
 		return struct{}{}, db.NoteAccountLaunchers(ctx, account, since, ids)
 	})

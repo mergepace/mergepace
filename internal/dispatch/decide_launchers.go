@@ -164,28 +164,33 @@ func (s StartRequest) Through(id string) StartRequest {
 	return s
 }
 
-// CreditStore keeps the accounts held for credits (interrupted.AccountHold;
-// docs/design/resume/README.md, section 5; #1468): *store.DB through
+// CreditStore keeps the accounts held for credits (interrupted.AccountHold,
+// each named by its interrupted.AccountKey: a login and a provider, or one
+// connection; docs/design/resume/README.md, section 5; #1468, #1736):
+// *store.DB through
 // cmd/mergepace, interrupted.AccountMemory with the stops in tests. Without
 // it (Runner.Credits nil) no account is held.
 type CreditStore interface {
 	// CreditStops is repo's runs that stopped for credits, received from
-	// since on, the newest first, each as a fresh hold of its account.
+	// since on, the newest first, each as a fresh hold of its login, with
+	// the provider its report named and the launcher of its start.
 	CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error)
-	// HoldAccount keeps a stop for its account (interrupted.MergeStop).
+	// HoldAccount keeps a stop for its account (interrupted.MergeStop),
+	// after what it holds is decided (interrupted.AccountHold.Scoped).
 	HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error)
-	// AccountHolds is the holds of accounts and those that keep one of
-	// launchers (interrupted.AccountHold.Launchers).
+	// AccountHolds is the holds of the logins accounts, every provider's,
+	// and those that keep one of launchers
+	// (interrupted.AccountHold.Launchers).
 	AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error)
 	// TakeAccountTry takes the try at now of account's hold since since
 	// while its latest try is still prev; true when this call took it.
-	TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error)
+	TakeAccountTry(ctx context.Context, account interrupted.AccountKey, since, prev, now time.Time) (bool, error)
 	// FreeAccount frees account's hold since since at at.
-	FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error)
+	FreeAccount(ctx context.Context, account interrupted.AccountKey, since, at time.Time) (bool, error)
 	// NoteAccountAnswer keeps the platform's answer to a try.
-	NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error
+	NoteAccountAnswer(ctx context.Context, account interrupted.AccountKey, since time.Time, a interrupted.Answer) error
 	// NoteAccountLaunchers adds launcher IDs to account's hold since since.
-	NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error
+	NoteAccountLaunchers(ctx context.Context, account interrupted.AccountKey, since time.Time, ids []string) error
 }
 
 // creditStopsRead is how far back each run reads its repository's stops for
@@ -195,10 +200,14 @@ type CreditStore interface {
 // far, so one that called in since frees it.
 const creditStopsRead = BudgetWindow
 
-// creditHolds holds the launchers in p whose runs sign in as an account
-// held for credits (pool.creditsHold), after saving repo's new stops for
-// credits as holds. A hold is freed once a run of its account started
-// after the stop called in (a start among starts). When its try is due
+// creditHolds holds the launchers in p that use an account held for
+// credits (interrupted.AccountHold.Covers: the login their runs sign in as
+// and the provider their kind runs; pool.creditsHold), after saving repo's
+// new stops for credits as holds, each for what it covers
+// (interrupted.AccountHold.Scoped). A hold is freed once a run of its
+// account started after the stop called in (a start among starts through a
+// launcher it covers): a run of the same login and another provider frees
+// nothing. When its try is due
 // for repo (interrupted.AccountHold.TryAt: the repository whose run
 // stopped first, then any other), one of the account's launchers here that
 // could start a builder may make it; the try is taken only when that start
@@ -215,7 +224,8 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 	if err != nil {
 		return err
 	}
-	accounts := launcherAccounts(p, starts)
+	accounts, providers := launcherAccounts(p, starts), p.providers()
+	provider := func(id string) string { return providers[id] }
 	var logins, ids []string
 	for _, s := range p.slots {
 		ids = append(ids, s.l.ID)
@@ -230,12 +240,13 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 	if err != nil {
 		return err
 	}
-	holds := map[string]interrupted.AccountHold{}
+	holds := map[interrupted.AccountKey]interrupted.AccountHold{}
 	for _, h := range list {
-		holds[h.Account] = h
+		holds[h.Key()] = h
 	}
 	for _, s := range slices.Backward(stops) { // the oldest first
-		prev, ok := holds[strings.ToLower(s.Account)]
+		s = s.Scoped(provider)
+		prev, ok := holds[s.Key()]
 		if _, changed := interrupted.MergeStop(ptrIf(prev, ok), s); !changed {
 			continue
 		}
@@ -243,17 +254,17 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 		if err != nil {
 			return err
 		}
-		holds[h.Account] = h
-		r.log().Info("dispatch: a run stopped for credits: its account's connections wait", "repo", repo, "start", s.Start)
+		holds[h.Key()] = h
+		r.log().Info("dispatch: a run stopped for credits: the connections of its account wait", "repo", repo, "start", s.Start)
 	}
-	for _, account := range slices.Sorted(maps.Keys(holds)) {
-		h := holds[account]
-		if err := r.keepHeldLaunchers(ctx, p, &h, accounts); err != nil {
+	for _, key := range slices.SortedFunc(maps.Keys(holds), interrupted.CompareKeys) {
+		h := holds[key]
+		if err := r.keepHeldLaunchers(ctx, p, &h, accounts, providers); err != nil {
 			return err
 		}
 		if !h.Freed() {
-			if at, ok := calledInSince(starts, account, h.Since); ok {
-				freed, err := cs.FreeAccount(ctx, account, h.Since, at)
+			if at, ok := calledInSince(starts, h, providers); ok {
+				freed, err := cs.FreeAccount(ctx, key, h.Since, at)
 				if err != nil {
 					return err
 				}
@@ -266,8 +277,8 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 		if h.Over(now) {
 			continue
 		}
-		p.creditsHold(h, accounts, h.TryDueFor(repo, now), now)
-		r.wakeAt(repo, p.creditsWake(account, repo, now), now)
+		p.creditsHold(h, accounts, providers, h.TryDueFor(repo, now), now)
+		r.wakeAt(repo, p.creditsWake(key, repo, now), now)
 	}
 	return nil
 }
@@ -281,7 +292,7 @@ func (r *Runner) takeCreditsTry(ctx context.Context, h interrupted.AccountHold, 
 	if r.Credits == nil {
 		return false
 	}
-	took, err := r.Credits.TakeAccountTry(ctx, h.Account, h.Since, h.TriedAt, now)
+	took, err := r.Credits.TakeAccountTry(ctx, h.Key(), h.Since, h.TriedAt, now)
 	if err != nil {
 		log.Warn("dispatch: not started: the try of an account out of credits couldn't be taken; the next run tries again", "error", err)
 		return false
@@ -299,28 +310,23 @@ func (r *Runner) takeCreditsTry(ctx context.Context, h interrupted.AccountHold, 
 func (r *Runner) giveBackCreditsTry(ctx context.Context, h interrupted.AccountHold, now time.Time, log *slog.Logger) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
-	if _, err := r.Credits.TakeAccountTry(sctx, h.Account, h.Since, now, h.TriedAt); err != nil {
+	if _, err := r.Credits.TakeAccountTry(sctx, h.Key(), h.Since, now, h.TriedAt); err != nil {
 		log.Warn("dispatch: the try of an account out of credits couldn't be given back; it comes again at its usual time", "error", err)
 	}
 }
 
-// keepHeldLaunchers maps the launchers h keeps (Launchers) to its account
-// in accounts, where no newer start says otherwise, and saves on h the IDs
-// of p's launchers accounts maps to it that h doesn't keep yet: so they
-// stay held once the starts that showed their account are older than a run
-// reads. While h is held only; a save that fails stops the run.
-func (r *Runner) keepHeldLaunchers(ctx context.Context, p *pool, h *interrupted.AccountHold, accounts map[string]string) error {
+// keepHeldLaunchers saves on h the IDs of p's launchers it covers
+// (interrupted.AccountHold.Covers, with accounts and providers: launcher ID
+// to login and to the provider its kind runs) that h doesn't keep yet: so
+// they stay held once the starts that showed their login are older than a
+// run reads. While h is held only; a save that fails stops the run.
+func (r *Runner) keepHeldLaunchers(ctx context.Context, p *pool, h *interrupted.AccountHold, accounts, providers map[string]string) error {
 	if h.Freed() {
 		return nil
 	}
-	for _, id := range h.Launchers {
-		if accounts[id] == "" {
-			accounts[id] = h.Account
-		}
-	}
 	var ids []string
 	for _, s := range p.slots {
-		if accounts[s.l.ID] == h.Account && !slices.Contains(h.Launchers, s.l.ID) {
+		if h.Covers(s.l.ID, accounts[s.l.ID], providers[s.l.ID]) && !slices.Contains(h.Launchers, s.l.ID) {
 			ids = append(ids, s.l.ID)
 		}
 	}
@@ -328,7 +334,7 @@ func (r *Runner) keepHeldLaunchers(ctx context.Context, p *pool, h *interrupted.
 	if !added {
 		return nil
 	}
-	if err := r.Credits.NoteAccountLaunchers(ctx, h.Account, h.Since, ids); err != nil {
+	if err := r.Credits.NoteAccountLaunchers(ctx, h.Key(), h.Since, ids); err != nil {
 		return err
 	}
 	*h = next
@@ -360,12 +366,15 @@ func launcherAccounts(p *pool, starts []launcher.Start) map[string]string {
 	return out
 }
 
-// calledInSince is the first call-in among starts made after since whose
-// run signed in as account: a run of the account working again.
-func calledInSince(starts []launcher.Start, account string, since time.Time) (time.Time, bool) {
+// calledInSince is the first call-in among starts made after h.Since whose
+// run signed in as h's login through a launcher h covers
+// (interrupted.AccountHold.Covers; providers: launcher ID to the provider
+// its kind runs): a run of the account working again. A run of the same
+// login and another provider isn't one.
+func calledInSince(starts []launcher.Start, h interrupted.AccountHold, providers map[string]string) (time.Time, bool) {
 	var first time.Time
 	for _, st := range starts {
-		if st.CalledIn.IsZero() || !st.At.After(since) || !strings.EqualFold(st.MCPLogin, account) {
+		if st.CalledIn.IsZero() || !st.At.After(h.Since) || st.MCPLogin == "" || !h.Covers(st.LauncherID, st.MCPLogin, providers[st.LauncherID]) {
 			continue
 		}
 		if first.IsZero() || st.CalledIn.Before(first) {

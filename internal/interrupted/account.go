@@ -388,7 +388,7 @@ func (m *AccountMemory) AccountHolds(_ context.Context, accounts, launchers []st
 	defer m.mu.Unlock()
 	want := lowered(accounts)
 	var out []AccountHold
-	for _, k := range slices.SortedFunc(maps.Keys(m.rows), compareKeys) {
+	for _, k := range slices.SortedFunc(maps.Keys(m.rows), CompareKeys) {
 		h := m.rows[k]
 		if !slices.Contains(want, k.Account) && !slices.ContainsFunc(h.Launchers, func(id string) bool { return slices.Contains(launchers, id) }) {
 			continue
@@ -475,8 +475,9 @@ func (m *AccountMemory) HoldOf(key AccountKey) (AccountHold, bool) {
 	return h, ok
 }
 
-// compareKeys orders account keys by login, provider and connection.
-func compareKeys(a, b AccountKey) int {
+// CompareKeys orders account keys by login, provider and connection, so
+// every run handles holds in the same order.
+func CompareKeys(a, b AccountKey) int {
 	return cmp.Or(strings.Compare(a.Account, b.Account), strings.Compare(a.Provider, b.Provider), strings.Compare(a.Connection, b.Connection))
 }
 
