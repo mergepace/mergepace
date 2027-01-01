@@ -137,7 +137,7 @@ func (s *Server) notifyAway(repo string) notify.Away {
 		return notify.Away{}
 	}
 	p := st.PausedAt(now)
-	return notify.Away{On: true, Paused: a.Paused && p != nil && p.Until.IsZero()}
+	return notify.Away{On: true, Paused: a.PauseIsMine(p, now)}
 }
 
 // notifyBack gives repo's admins the "You're back" notice once its away

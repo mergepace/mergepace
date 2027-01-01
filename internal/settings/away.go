@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -15,8 +16,9 @@ import (
 //
 // It never makes anything looser: merge rules, budgets and the planner and
 // ideas settings don't change. Its two optional choices are stricter and
-// use the existing settings, so they show and work as those do: "Pause new
-// work" is Pause everything (Paused) with no "until", and "Only people
+// use the existing settings, so they show and work as those do: "Pause
+// everything while I'm away" is Pause everything (Paused) until away mode's
+// day (#1815), and "Only people
 // merge" is the mode Hand out work (ModeHandOut) when the mode was looser
 // (Full). Both stay when away ends: nothing loosens until an admin does it
 // (AwayLooser lists what would).
@@ -36,6 +38,60 @@ type Away struct {
 	// HandOut: away mode set the mode to Hand out work (Only people
 	// merge), where it was Full.
 	HandOut bool `json:"hand_out,omitempty"`
+	// PauseEnd is the "until" of the pause away mode made (Paused): the
+	// day it ends on. The pause is away mode's only while it still has
+	// exactly this end (a person who pauses again, or changes the end,
+	// makes it theirs). Zero once away mode ended: the pause then stays
+	// until a person resumes.
+	PauseEnd time.Time `json:"pause_end,omitempty"`
+	// Zone is the time zone of the person who left (ZoneName), so the day
+	// it ends on is read on their clock.
+	Zone string `json:"zone,omitempty"`
+}
+
+// MaxZoneName is the longest Zone kept.
+const MaxZoneName = 64
+
+// ZoneName is how a time zone is saved with away mode: its IANA name, or
+// its offset ("UTC+02:00") for a zone without a name. "" for UTC.
+func ZoneName(loc *time.Location) string {
+	if loc == nil || loc == time.UTC || loc.String() == "UTC" {
+		return ""
+	}
+	if name := loc.String(); name != "" && name != "Local" {
+		return name
+	}
+	_, off := time.Unix(0, 0).In(loc).Zone()
+	sign := '+'
+	if off < 0 {
+		sign, off = '-', -off
+	}
+	return fmt.Sprintf("UTC%c%02d:%02d", sign, off/3600, off%3600/60)
+}
+
+// Location is the time zone the person who left is in; UTC when none was
+// saved or it can't be read.
+func (a *Away) Location() *time.Location {
+	if a == nil || a.Zone == "" {
+		return time.UTC
+	}
+	if rest, ok := strings.CutPrefix(a.Zone, "UTC"); ok && rest != "" {
+		if t, err := time.Parse("-07:00", rest); err == nil {
+			_, off := t.Zone()
+			return time.FixedZone("", off)
+		}
+		return time.UTC
+	}
+	if loc, err := time.LoadLocation(a.Zone); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// PauseIsMine reports whether p, the pause in force at now, is the one
+// away mode made and nobody changed since: it has the end away mode gave it.
+func (a *Away) PauseIsMine(p *Pause, now time.Time) bool {
+	return a != nil && a.Paused && p.On(now) && p.Until.Equal(a.PauseEnd)
 }
 
 // end is when away mode ends: its Until, never later than MaxAwayFor after
@@ -82,6 +138,9 @@ func (a *Away) clean() *Away {
 	}
 	c := *a
 	c.By = cleanText(c.By, MaxPauseBy)
+	if len(c.Zone) > MaxZoneName {
+		c.Zone = ""
+	}
 	return &c
 }
 
@@ -97,12 +156,14 @@ func (a *Away) tooLong(was *Away) error {
 
 // AwayChoices are the stricter choices made with away mode.
 type AwayChoices struct {
-	// PauseNewWork pauses everything (Paused, no "until"), which stops
-	// merging too.
+	// PauseNewWork pauses everything until away mode's day (Paused), which
+	// stops merging too.
 	PauseNewWork bool
 	// OnlyPeopleMerge sets the mode Hand out work (agents take tasks,
 	// people merge) when the mode is Full; merge rules stay as they are.
 	OnlyPeopleMerge bool
+	// Zone is the person's time zone (ZoneName), saved with away mode.
+	Zone string
 }
 
 // Errors from SetAway.
@@ -131,16 +192,28 @@ func SetAway(st *Settings, by string, until time.Time, c AwayChoices, now time.T
 	if until.After(now.Add(MaxAwayFor)) {
 		return awayTooLong(now)
 	}
-	a := &Away{By: cleanText(by, MaxPauseBy), Since: now.UTC(), Until: until.UTC()}
+	a := &Away{By: cleanText(by, MaxPauseBy), Since: now.UTC(), Until: until.UTC(), Zone: c.Zone}
+	if len(a.Zone) > MaxZoneName {
+		a.Zone = ""
+	}
 	if old := st.Away; old != nil {
 		// The choices it made before still count while what they set is
 		// still in force: ending this one lists them too.
-		a.Paused = old.Paused && awayPauseOn(*st, now)
+		if old.PauseIsMine(st.Paused, now) {
+			a.Paused, a.PauseEnd = true, a.Until
+			p := *st.Paused
+			p.Until = a.Until // its pause ends on the new day
+			st.Paused = &p
+		}
 		a.HandOut = old.HandOut && st.ModeNow() == ModeHandOut
 	}
-	if c.PauseNewWork && !awayPauseOn(*st, now) {
-		st.Paused = StricterPause(st.Paused, &Pause{By: a.By, Since: a.Since}, now)
-		a.Paused = true
+	if c.PauseNewWork && !a.Paused {
+		mine := &Pause{By: a.By, Since: a.Since, Until: a.Until}
+		// A pause a person made that is stricter (no end, or a later one)
+		// stays as it is and isn't away mode's.
+		if st.Paused = StricterPause(st.Paused, mine, now); st.Paused == mine {
+			a.Paused, a.PauseEnd = true, a.Until
+		}
 	}
 	if c.OnlyPeopleMerge && ModeRank(st.Mode) > ModeRank(ModeHandOut) {
 		st.Mode = ModeHandOut
@@ -148,12 +221,6 @@ func SetAway(st *Settings, by string, until time.Time, c AwayChoices, now time.T
 	}
 	st.Away = a
 	return nil
-}
-
-// awayPauseOn reports whether everything is paused until a person resumes:
-// what "Pause new work" sets.
-func awayPauseOn(st Settings, now time.Time) bool {
-	return st.Paused.On(now) && st.Paused.Until.IsZero()
 }
 
 // EndAway ends away mode at now ("I'm back"), keeping the record of what it
@@ -165,6 +232,13 @@ func EndAway(st *Settings, now time.Time) bool {
 	}
 	a := *st.Away
 	a.Until = now.UTC() // not after Since or not, it has ended (end)
+	if a.PauseIsMine(st.Paused, now) {
+		// Coming back early loosens nothing: its pause stays until a
+		// person resumes, and AwayLooser lists it.
+		p := *st.Paused
+		p.Until, a.PauseEnd = time.Time{}, time.Time{}
+		st.Paused = &p
+	}
 	st.Away = &a
 	return true
 }
@@ -185,7 +259,7 @@ func (st Settings) AwayLooser(now time.Time) []string {
 		return nil
 	}
 	var out []string
-	if st.Away.Paused && awayPauseOn(st, now) {
+	if st.Away.PauseIsMine(st.Paused, now) {
 		out = append(out, AwayLooserResume)
 	}
 	if st.Away.HandOut && st.ModeNow() == ModeHandOut {

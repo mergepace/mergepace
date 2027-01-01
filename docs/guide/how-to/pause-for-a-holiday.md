@@ -7,7 +7,10 @@ resumes by itself.
    **A day I pick** under **Until**.
 2. Enter the day you're back, at most 90 days ahead. Press **Pause**.
 
-Nothing merges and no agent starts until then. Today shows who paused
+Nothing merges and no agent starts until then. **Go away** can do the same
+for you: tick **Pause everything while I'm away** and the pause ends on the
+day you pick, at the end of that day on your clock (see
+[How to go away](go-away.md)). Today shows who paused
 and when it ends.
 
 Two things a pause doesn't stop:
