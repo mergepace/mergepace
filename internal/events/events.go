@@ -942,6 +942,8 @@ var keptLonger = map[string]bool{
 	LauncherRemoved: true,
 	// And a new address (#843).
 	LauncherAddressChanged: true,
+	// And the history of deleted leftover branches (#1714).
+	BranchDeleted: true,
 }
 
 // StuckWhat is what a StuckSeen event is about (its Detail's second word).

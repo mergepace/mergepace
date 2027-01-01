@@ -23,13 +23,14 @@ import (
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
-//go:embed builder.txt reviewer.txt kind.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
+//go:embed builder.txt reviewer.txt kind.txt tryit.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
 var files embed.FS
 
 var (
 	builder  = template.Must(template.ParseFS(files, "builder.txt", "shared.txt"))
 	reviewer = template.Must(template.ParseFS(files, "reviewer.txt", "shared.txt"))
 	kind     = template.Must(template.ParseFS(files, "kind.txt", "shared.txt"))
+	tryIt    = template.Must(template.ParseFS(files, "tryit.txt", "shared.txt"))
 	planner  = template.Must(template.ParseFS(files, "planner.txt", "shared.txt"))
 	improver = template.Must(template.ParseFS(files, "improver.txt", "shared.txt"))
 	qa       = template.Must(template.ParseFS(files, "qa.txt", "shared.txt"))
@@ -151,6 +152,15 @@ func ReviewKind(repo string, k Kind) string {
 		files = "`" + strings.Join(k.Files, "`, `") + "`"
 	}
 	return render(kind, "kind.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text), KindFiles: files, KindNeeded: k.Needed})
+}
+
+// TryIt is the task text for the reviewer of kind k that tries the app
+// (docs/design/kinds/tryit.md) in repo: it starts the pull request's exact
+// commit with the "Start it" steps of docs/qa.md read from the default
+// branch, uses the flows the change touches, and writes one comment with
+// what it tried. Advice only for now: it never approves.
+func TryIt(repo string, k Kind) string {
+	return render(tryIt, "tryit.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text)})
 }
 
 // KindsAlsoLook is what start_info adds to the general reviewer's text when
