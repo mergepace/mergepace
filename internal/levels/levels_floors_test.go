@@ -198,6 +198,9 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == SaveWork {
 			l.Settings[d.Setting] = setLock(config.SaveWorkOff, Stricter)
 		}
+		if d.Setting == LeftoverBranches {
+			l.Settings[d.Setting] = setLock(config.LeftoverOff, Stricter)
+		}
 		if d.Setting == AboutCode {
 			l.Settings[d.Setting] = setLock(config.AboutCodeOff, Stricter)
 		}
