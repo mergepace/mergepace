@@ -150,6 +150,8 @@ type overview struct {
 	ForYou []overviewPull
 	// SetupTodo is the number on the Setup tab (0 before the first check).
 	SetupTodo int
+	// SetupUnread: there was no first check yet (setupState.Unread).
+	SetupUnread bool
 	// SetupReq is SetupTodo without the optional steps: only it counts
 	// towards "N things need you".
 	SetupReq int
@@ -321,7 +323,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 	}
 	st := s.setupStateFor(ctx, repo)
-	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional = st.Todo, st.Req, st.Need, st.Optional
+	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional, o.SetupUnread = st.Todo, st.Req, st.Need, st.Optional, st.Unread
 	o.Label = s.howLabel(repo)
 	if red {
 		m := &overviewMainRed{}

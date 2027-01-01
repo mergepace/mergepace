@@ -2985,7 +2985,8 @@ func agentsBeforeLimit(agents string) string {
 // AnswerText is the sentence under Today's answer when it says what runs.
 // After "N things need you" it is "Everything else carries on without you."
 // only while an agent works or a change is worked on now; else, and after "Nothing needs
-// you", it says how main and the agents are (AgentsLine).
+// you", it says how main and the agents are (AgentsLine). It never says that
+// tests pass where none ran, or where their runs can't be read.
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
 	if d.Paused {
@@ -2995,9 +2996,11 @@ func (d liveData) AnswerText() string {
 		if d.Status.Agents > 0 || d.changes(time.Time{}).Active > 0 {
 			return "Everything else carries on without you."
 		}
-		return "Tests pass on main. " + upperFirst(agents) + "."
+	} else {
+		agents = agentsBeforeLimit(agents)
 	}
-	return "Tests pass on main. " + upperFirst(agentsBeforeLimit(agents)) + "."
+	tests := cmp.Or(todayline.MainUnknown(d.Status.MainUnread, d.Status.MainUntested), "Tests pass on main")
+	return tests + ". " + upperFirst(agents) + "."
 }
 
 // stuckNeedsYou counts the "Stuck now" rows that are things for a person

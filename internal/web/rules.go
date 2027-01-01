@@ -304,10 +304,13 @@ func answerPolicy(name string, cur mergerule.Policy, saved *mergerule.Policy, ri
 // settings, under base, the server's: save is what gets saved, cur the rules
 // in force now and next the rules in force once save is saved (the brake
 // inherited as Settings.Apply does). Compare cur with next, never with save.
+// A pick is the repository's own, so next doesn't follow the server's rules
+// any more, as a new repository's do (MergeFollows): Apply would put those
+// back in the pick's place, and every pick would read as no change (#1771).
 func answerRules(name string, st settings.Settings, base config.Config, riskyReviewer bool) (save, cur, next mergerule.Policy, a mergerule.Answers) {
 	cur = st.Apply(base).Merge
 	save, a = answerPolicy(name, cur, st.Merge, riskyReviewer)
-	st.Merge = &save
+	st.Merge, st.MergeFollows = &save, new(bool)
 	return save, cur, st.Apply(base).Merge, a
 }
 

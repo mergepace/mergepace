@@ -91,7 +91,7 @@ func TestHolder(t *testing.T) {
 // A repository's row has a Setup button that says how many steps are left.
 func TestRepoRowSetupButton(t *testing.T) {
 	t.Parallel()
-	for left, want := range map[int]string{-1: "Setup", 0: "Setup: done", 1: "Setup: 1 left", 4: "Setup: 4 left"} {
+	for left, want := range map[int]string{-1: "Setup: checking", 0: "Setup: done", 1: "Setup: 1 left", 4: "Setup: 4 left"} {
 		r := Repo{Name: "acme/app", Known: true, Merged: -1, Setup: SetupButton{Page: "/r/acme/app/setup?open=setup", Panel: "/r/acme/app/panel/setup", Left: left}}
 		a := r.Row().Action
 		if a == nil || a.Label != want || a.Get != "/r/acme/app/panel/setup" || a.Target != "#panel" || a.Href != "/r/acme/app/setup?open=setup" {

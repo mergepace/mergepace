@@ -12,6 +12,9 @@ const eventsRead = evlog.KeepPerRepo
 // LogEvents reads the Events facts from Mergepace's events log.
 type LogEvents struct {
 	Log *evlog.Log
+	// StartedBy is who a repository new to Mergepace is started by: the
+	// newest change of mode it made says since when (StartedAt).
+	StartedBy string
 }
 
 var _ Events = LogEvents{}
@@ -32,6 +35,17 @@ var fromHost = map[string]bool{
 func (e LogEvents) LastEvent(repo string) time.Time {
 	for _, ev := range e.Log.Recent(repo, eventsRead) { // newest first
 		if fromHost[ev.Kind] {
+			return ev.At
+		}
+	}
+	return time.Time{}
+}
+
+// StartedAt is when Mergepace started with repo, zero when the events kept
+// don't say.
+func (e LogEvents) StartedAt(repo string) time.Time {
+	for _, ev := range e.Log.KeptLonger(repo) { // newest first
+		if ev.Kind == evlog.ModeChanged && e.StartedBy != "" && ev.Agent == e.StartedBy {
 			return ev.At
 		}
 	}

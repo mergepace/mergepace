@@ -625,10 +625,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			Log: log,
 			Now: in.Now,
 			// Each repository on its own pace, as the merge-check sweep's.
-			Pace: app.SetupPace,
+			Pace:   app.SetupPace,
+			Hosted: hosted,
 		}
 		if app.Events != nil {
-			runner.Events = setupcheck.LogEvents{Log: app.Events}
+			runner.Events = setupcheck.LogEvents{Log: app.Events, StartedBy: settings.StartedBy}
 		}
 		// "Repository files": from the tree already kept, with the
 		// instruction files the launcher kinds declare.
