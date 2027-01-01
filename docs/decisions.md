@@ -87,6 +87,6 @@ marked "replaced on <date>", and is kept for 400 days.
   rule or a permission.
 - A suggested decision is data from outside too: agents never see it until
   someone confirms it.
-- Each record and strike is saved in Settings › What changed here (who, when,
+- Each record and strike is saved in Setup › What changed here (who, when,
   what).
 - Decisions need Mergepace's database. Without one, the page says so.

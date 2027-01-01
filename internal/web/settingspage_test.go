@@ -76,9 +76,8 @@ func TestSettingsPageSections(t *testing.T) {
 	if n := strings.Count(b, "<h1"); n != 1 {
 		t.Fatalf("%d h1, want one, Settings:\n%s", n, b)
 	}
-	inOrder(t, b, ">Settings</h1>", ">You</h2>", `id="feature-told"`, `id="feature-signin"`, `id="feature-delme"`, ">acme/app</h2>",
-		`id="feature-changes"`, `id="feature-setup"`, `id="feature-data"`, `id="feature-leave"`, ">Help</h2>", `id="feature-down"`, `id="feature-help"`)
-	for _, off := range []string{`id="plan-title"`, "Workspaces on this server"} {
+	inOrder(t, b, ">Settings</h1>", ">You</h2>", `id="feature-told"`, `id="feature-signin"`, `id="feature-delme"`, ">Help</h2>", `id="feature-down"`, `id="feature-help"`)
+	for _, off := range []string{`id="plan-title"`, "Workspaces on this server", `id="feature-setup"`, `id="feature-changes"`, `id="feature-data"`, `id="feature-leave"`} {
 		if strings.Contains(b, off) {
 			t.Errorf("shows %s: no plan provider, not a server admin", off)
 		}
@@ -86,6 +85,15 @@ func TestSettingsPageSections(t *testing.T) {
 	_, page, _ := strings.Cut(b, `<main id="main"`)
 	if filledButton.MatchString(page) {
 		t.Error("Settings has a filled button")
+	}
+	// One line leads to the repository's own page, where its Setup now is.
+	if !strings.Contains(b, `href="/r/acme/app/setup">Open acme/app</a>`) {
+		t.Error("Settings, opened from a repository, doesn't lead to its page")
+	}
+	_, repoPage := get(t, c, site+"/r/acme/app/setup")
+	inOrder(t, repoPage, ">Setup for acme/app</h1>", ">acme/app</h2>", `id="feature-setup"`, `id="feature-changes"`, `id="feature-data"`, `id="feature-leave"`)
+	if strings.Contains(repoPage, `id="feature-told"`) || strings.Contains(repoPage, `id="feature-signin"`) {
+		t.Error("the repository's page holds what is the person's")
 	}
 	// The app bar leads here, naming the repository the person is on.
 	_, today := get(t, c, site+"/r/acme/app/today")
@@ -112,7 +120,11 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		"down":   {`href="/docs/how-to/when-mergepace-is-down"`},
 		"help":   {`href="/docs"`, `href="/docs/whats-new"`, `href="/admin/workspaces"`},
 	} {
-		code, page := get(t, c, site+"/settings?repo=acme/app&open="+id)
+		at := "/settings?repo=acme/app&open=" + id
+		if slices.Contains(repoPanels, id) {
+			at = "/r/acme/app/setup?open=" + id
+		}
+		code, page := get(t, c, site+at)
 		p := panelOf(page)
 		if code != http.StatusOK || !strings.Contains(p, `data-panel="`+id+`"`) {
 			t.Errorf("%s: %d, no panel", id, code)
@@ -144,16 +156,23 @@ func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "write", nil)
 	for id, admin := range map[string]string{"leave": `action="/r/acme/app/stop"`, "told": "/r/acme/app/today?open=away", "changes": ">Undo<"} {
-		_, b := get(t, c, site+"/settings?repo=acme/app&open="+id)
+		at := "/settings?repo=acme/app&open=" + id
+		if slices.Contains(repoPanels, id) {
+			at = "/r/acme/app/setup?open=" + id
+		}
+		_, b := get(t, c, site+at)
 		if p := panelOf(b); p == "" || strings.Contains(p, admin) {
 			t.Errorf("%s: write access is offered %s, or sees no panel:\n%s", id, admin, p)
 		}
 	}
-	_, b := get(t, c, site+"/settings?repo=acme/app&open=leave")
+	_, b := get(t, c, site+"/r/acme/app/setup?open=leave")
 	if !strings.Contains(html.UnescapeString(b), "Only the repository's admins") {
 		t.Error("write access isn't told who can")
 	}
-	for _, at := range []string{"/settings?repo=other/secret", "/settings?repo=other/secret&open=setup", "/settings?repo=other/secret&open=told"} {
+	if code, b := get(t, c, site+"/r/other/secret/setup?open=setup"); code != http.StatusNotFound || strings.Contains(b, `id="feature-setup"`) {
+		t.Errorf("the page of a repository the person can't open: %d, want 404 and no rows", code)
+	}
+	for _, at := range []string{"/settings?repo=other/secret", "/settings?repo=other/secret&open=told", "/settings?repo=other/secret&open=setup"} {
 		_, b = get(t, c, site+at)
 		if strings.Contains(b, "other/secret") || strings.Contains(b, `id="feature-setup"`) {
 			t.Errorf("%s names a repository the person can't open", at)
@@ -179,7 +198,7 @@ func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 	if strings.Contains(b, "/admin/workspaces") {
 		t.Error("the hosted server shows its workspaces here")
 	}
-	inOrder(t, b, `id="feature-delme"`, `id="plan-title"`, `id="feature-changes"`)
+	inOrder(t, b, `id="feature-delme"`, `id="plan-title"`, `id="feature-down"`)
 	for who, want := range map[string]bool{"octo": true, "someone": false} {
 		site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{who} })
 		if _, b = get(t, c, site+"/settings?open=help"); slices.Contains(linksIn(t, b), "/admin/workspaces") != want {

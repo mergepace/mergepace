@@ -884,9 +884,9 @@ func (s *Server) setupTab(ctx context.Context, repo string) (todo int, putOff bo
 	return st.Todo, st.PutOff
 }
 
-// setupPage is GET /r/{owner}/{name}/setup. Setup is a panel of Settings
-// (settingsPanel), so a page's request goes there with its query; the panel
-// asks here for its part again while it is still reading (setup.html).
+// setupPage is GET /r/{owner}/{name}/setup: the repository's own page, where
+// Setup is a panel (settingsPanel) opened by ?open=setup; the panel asks here
+// for its part again while it is still reading (setup.html).
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	// Who may open the repository is always checked live here. The person's
 	// list and role are read beside it, as on the other pages
@@ -908,7 +908,12 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		s.renderHX(w, r, "setup", "setuppart", s.setupView(r, repo, setupProblem{}))
 		return
 	}
-	settingsMovedTo(w, r, setupAt(repo))
+	if q := r.URL.Query(); len(q) > 0 && !q.Has("open") {
+		// Its old address, with what a button left in the query.
+		settingsMovedTo(w, r, setupAt(repo))
+		return
+	}
+	s.repoSetupPage(w, r, repo)
 }
 
 // setupProblem is what went wrong when a Setup button was just pressed:
@@ -926,7 +931,7 @@ type setupProblem struct {
 	Opened *changeOpened
 }
 
-// renderSetupPage shows repo's setup in Settings, with p when a button just
+// renderSetupPage shows repo's setup on its page, with p when a button just
 // failed. A plain view answers at once from what Mergepace last knew
 // (setupAtOnce) and refreshes the part still reading by itself; a view right
 // after a button, a save or a usage test waits for its reads, as it always did.

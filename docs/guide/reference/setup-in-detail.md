@@ -20,7 +20,7 @@ careful to be, and a short tour. If your agents already open pull requests, pres
 show on the **Today** and **Agents** pages while they are empty, and go away by
 themselves once an agent's pull request has merged.
 
-The repository's **Setup** in Settings is one flow of 9 steps:
+The repository's **Setup** (on the repository's Setup page) is one flow of 9 steps:
 
 1. Connect a repository
 2. Turn tasks on
@@ -100,7 +100,7 @@ open and never blocks a task or a merge.
 
 Once every step that isn't optional is done, Setup shows **✓ Setup is done** with
 **Open Today**. An optional step left shows on Today as a quiet suggestion that
-names it. Done steps leave the list and fold together, and **Setup** in Settings
+names it. Done steps leave the list and fold together, and **Setup** (on the repository's Setup page)
 says **Done**: open it again there any time. If a check breaks after that, it shows
 in Today's **Needs you**, saying what broke, with **Fix it** to open it on Setup
 (**Open Setup** when several broke), and the bell counts it.
@@ -147,7 +147,7 @@ Where's the code? Mergepace reads your repository and posts its results
 through an app you install on your code host (today, a GitHub App).
 
 1. Click the install button on **Get started**, or the one on the
-   repository's **Setup** in Settings.
+   repository's **Setup** (on the repository's Setup page).
 2. Choose the organization or account, then pick the repositories.
 3. GitHub brings you back to Mergepace. The repository you just installed
    is picked for you, and the next step opens.
@@ -228,7 +228,7 @@ Next: add an agent.
 
 The short way, for an admin of the repository:
 
-1. In Settings, on **Setup**, press **Pick who works here** (step 4; it opens **Who works here**, on **Agents › Connections › A ready-made team**).
+1. On the repository's Setup page, in **Setup**, press **Pick who works here** (step 4; it opens **Who works here**, on **Agents › Connections › A ready-made team**).
 2. Press **Pick** on the answer that fits your team. Mergepace suggests one.
 3. Press **Save**.
 4. Press **Add an agent**.
@@ -240,7 +240,7 @@ The short way, for an admin of the repository:
 
 
 If you're an admin of the repository, open **Agents › Connections › A ready-made team**
-(**Setup** in Settings links to it). Mergepace suggests the answer that fits
+(**Setup** (on the repository's Setup page) links to it). Mergepace suggests the answer that fits
 what is connected and shows one short list before it saves: what turns on, what it costs (agent starts a day for each role;
 usage is measured after the first week), and anything that gets looser,
 listed first as "Looser:" lines. Press **Save**, or **Change** to pick

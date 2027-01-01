@@ -662,6 +662,10 @@ func workspaceAnswer(o orgData) string {
 // workspaceRepoRow is a repository's row, with its merges from week.
 func workspaceRepoRow(row orgRow, week workspaceWeek) ui.Row {
 	x := wspages.Repo{Name: row.Name, Href: row.Link, Known: row.hasData, Red: row.red, Needs: orgNeedsOf(row), Agents: row.agents, Merged: -1}
+	x.Setup = wspages.SetupButton{Page: setupAt(row.Name), Panel: repoPath(row.Name) + "/panel/setup", Left: -1}
+	if row.hasData {
+		x.Setup.Left = row.setupTodo
+	}
 	switch {
 	case row.red:
 		x.State = goingRed

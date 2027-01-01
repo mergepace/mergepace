@@ -268,7 +268,11 @@ what the builders said when they gave it back (their own words, or "no
 reason given"). Read that and the task's last comments: if it is already done, close the issue; if not,
 make the task clearer if it needs it, then press **Hand it out again** on
 **Today** (changing the task's `Paths:` line hands it out again too; a
-comment or other edit doesn't). See [tasks](../tasks.md#when-builders-give-a-task-back-with-no-pull-request).
+comment or other edit doesn't). A task whose runs stopped three times in a
+row with nothing pushed is set aside the same way, and the line says "its runs
+stopped", not that builders gave it back. A stop (a crash, a time limit, no
+credits) is not counted as a give-back or as a failed review: the next agent
+continues, and a reviewer run that stopped is started again at once. See [tasks](../tasks.md#when-builders-give-a-task-back-with-no-pull-request).
 
 <a id="facts-unread"></a>
 **"Mergepace couldn't read acme/app's pull requests and tasks just now, so no agent started. It tries again on its next run."**
@@ -683,7 +687,7 @@ for your workspace ([`org_limits:`](../hosting.md)).
 The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
 To make room, open a repository you no longer use with Mergepace and
-open **Settings › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
+open **Setup › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 

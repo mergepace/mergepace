@@ -42,6 +42,11 @@ const (
 // repository of the workspace gets.
 const WorkspaceKnowledge Page = "Knowledge for everyone"
 
+// Repository is the light page of one repository, at its /setup: its Setup,
+// what changed in it, its data and Stop using Mergepace there. It is no tab:
+// the repository menu and Home lead to it.
+const Repository Page = "Repository"
+
 // Feature is one feature: a row on its page that opens a side panel.
 type Feature struct {
 	ID, Name, Line string
@@ -161,8 +166,8 @@ func ByID(id string) (Feature, bool) {
 	return all[i], true
 }
 
-// ThisRepository is the section of Settings about the repository the person
-// came from. The page shows the repository's name in its place.
+// ThisRepository is the section of the Repository page: the repository's own
+// setup, history, data and leaving. The page shows its name in its place.
 const ThisRepository = "This repository"
 
 // Sections are page p's sections in page order: its rows, without the rare

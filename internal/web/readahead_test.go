@@ -164,7 +164,7 @@ func TestSetupReadsAhead(t *testing.T) {
 		close(answer)
 		want := http.StatusNotFound
 		if may {
-			want = http.StatusSeeOther
+			want = http.StatusOK
 			starts(t, "the read of the role", roles)
 		}
 		close(held.release)
