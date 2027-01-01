@@ -829,11 +829,11 @@ var fixes = map[string]string{
 	MergeFailed:      "Fix what the code host's answer says (branch protection, conflicts, the app's permissions), or merge it yourself. Mergepace tries again every 10 minutes.",
 }
 
-// trainFix is what to do about a merge train that runs too long: never to
+// trainFix is what to do about a group being tested together that runs too long: never to
 // merge one of its pull requests by hand, which moves the base branch under
 // the train, so its tests count for nothing.
 func trainFix(branch string) string {
-	return "Look at the tests on " + branch + " and run them again if they stopped. Don't merge the pull request by hand: the train's tests would start over."
+	return "Look at the tests on " + branch + " and run them again if they stopped. Don't merge the pull request by hand: the group's tests would start over."
 }
 
 // fixFor is kind's usual fix, with the code host's name (Facts.Host) in the

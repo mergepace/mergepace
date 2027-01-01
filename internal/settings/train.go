@@ -8,7 +8,7 @@ import "github.com/mergepace/mergepace/internal/config"
 // size, are never looser. Nil when nothing gets looser.
 func TrainLooser(was, now config.Config) []string {
 	if now.TrainOn() && !was.TrainOn() {
-		return []string{"Looser: Mergepace's merge train may test ready pull requests together and merge them, instead of each one merging on its own."}
+		return []string{"Looser: Mergepace may test ready pull requests together and merge them, instead of each one merging on its own."}
 	}
 	return nil
 }

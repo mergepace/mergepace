@@ -54,7 +54,10 @@ Owner request (owner, 2026-12-26): when agents run out of credits, or stop for a
 
 ## 5. Start again
 
-- Credits belong to an account. One stop holds every launcher whose runs use that account, and one run that calls in frees them all.
+- Credits belong to an account at one AI provider, not to the login a run signs in to Mergepace with (owner, 2027-01-01). One person often connects agents of several providers with one login, and one provider running out says nothing about the others.
+- One stop holds every connection that uses that provider's account, and one run of that account that calls in frees them all. Connections of the same vendor and login count as one account.
+- An agent that can run several providers' models says which provider refused. When Mergepace can't tell the provider, it holds only the connection whose run stopped.
+- Mergepace never sees or saves a provider's key, also not to tell two accounts apart.
 - At the reset time one interrupted task starts. When its run calls in, the others follow over a few minutes, never all at once.
 - With no reset time known: after 30 minutes, then every hour.
 - **Another connected account, or another agent tool, takes the interrupted tasks over meanwhile, by itself** (owner, 2026-12-26). The usual limits, tiers and roles hold. Mergepace never turns on paid extra usage.

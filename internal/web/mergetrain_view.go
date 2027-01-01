@@ -19,7 +19,7 @@ import (
 // trainView is one running train as Today shows it.
 type trainView struct {
 	Number int
-	// Line is "Train: #1431, #1432, #1433 testing (4 min)".
+	// Line is "Tested together: #1431, #1432, #1433 testing (4 min)".
 	Line string
 	// Href is the train's branch on the code host.
 	Href string
@@ -44,7 +44,7 @@ func trainStateWord(state string) string {
 // trainViewOf is run as Today shows it at now.
 func trainViewOf(run mergequeue.Running, state, web, repo string, now time.Time) trainView {
 	v := trainView{Number: run.Number, PRs: run.Numbers(), State: trainStateWord(state), Started: run.Started}
-	v.Line = fmt.Sprintf("Train: %s %s", trainRefs(v.PRs), trainStateWord(state))
+	v.Line = fmt.Sprintf("Tested together: %s %s", trainRefs(v.PRs), trainStateWord(state))
 	if !run.Started.IsZero() && now.After(run.Started) {
 		v.Line += " (" + trainAge(now.Sub(run.Started)) + ")"
 	}
@@ -85,7 +85,7 @@ func (d liveData) trainRows() []uiRow {
 	return out
 }
 
-// markInTrain says "In train" on pull request pr's row when a running
+// markInTrain says "Tested together" on pull request pr's row when a running
 // train holds it, with the train's link where the row has no other action
 // and a pill where it has none.
 func (d liveData) markInTrain(r *uiRow, pr int) {
@@ -94,12 +94,12 @@ func (d liveData) markInTrain(r *uiRow, pr int) {
 			continue
 		}
 		if r.Pill == nil {
-			r.Pill = &uiPill{Text: "In train"}
+			r.Pill = &uiPill{Text: "Tested together"}
 		} else {
-			r.Line += " · In train"
+			r.Line += " · Tested together"
 		}
 		if r.Action == nil && t.Href != "" {
-			r.Action = &uiAction{Label: fmt.Sprintf("Train #%d", t.Number), Href: t.Href}
+			r.Action = &uiAction{Label: "See the tests", Href: t.Href}
 		}
 		return
 	}

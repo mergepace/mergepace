@@ -238,7 +238,7 @@ func MergeFlowLines(in MergeFlowInput, from, to time.Time) []MoreLine {
 		out = append(out, MoreLine{Key: MoreRunsPerMerged, Label: "Test runs per merged pull request",
 			Value: strconv.FormatFloat(float64(cur.TestRuns)/float64(cur.Merged), 'f', 1, 64),
 			Of:    flowBefore(prev.RunsKnown && prev.Merged > 0, strconv.FormatFloat(float64(prev.TestRuns)/float64(max(prev.Merged, 1)), 'f', 1, 64)),
-			Why:   "Test runs on the heads of the agents' merged pull requests, plus the merge trains that ended, divided by the pull requests merged. Fewer is cheaper."})
+			Why:   "Test runs on the heads of the agents' merged pull requests, plus the groups tested together that ended, divided by the pull requests merged. Fewer is cheaper."})
 	}
 	if cur.FalseStopKnown {
 		out = append(out, MoreLine{Key: MoreFalseStop, Label: "Merging stopped by a failure that wasn't real", Value: flowDur(cur.FalseStop),
@@ -246,9 +246,9 @@ func MergeFlowLines(in MergeFlowInput, from, to time.Time) []MoreLine {
 			Why: "Time from a failure on main to the first merge after it, when the same commit then passed: nothing was wrong, and merging waited anyway."})
 	}
 	if cur.TrainsKnown {
-		out = append(out, MoreLine{Key: MoreEmptyTrains, Label: "Green trains that merged nothing", Value: strconv.Itoa(cur.EmptyGreenTrains),
+		out = append(out, MoreLine{Key: MoreEmptyTrains, Label: "Groups tested together that merged nothing", Value: strconv.Itoa(cur.EmptyGreenTrains),
 			Of:  flowBefore(prev.TrainsKnown, strconv.Itoa(prev.EmptyGreenTrains)),
-			Why: "Merge trains whose tests passed and that ended without merging any of their pull requests. A train that merged some doesn't count."})
+			Why: "Groups tested together whose tests passed and that ended without merging any of their pull requests. A group that merged some doesn't count."})
 	}
 	return out
 }

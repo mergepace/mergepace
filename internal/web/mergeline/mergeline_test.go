@@ -20,7 +20,7 @@ func TestLine(t *testing.T) {
 		{Number: 1438, Since: now.Add(-72 * time.Minute)},
 	}
 	v := Line(trains, next, now, time.Hour)
-	if len(v.Trains) != 1 || v.Trains[0].Title != "Train #3: #1431 and #1432 testing" || v.Trains[0].Line != "about 6 min left" {
+	if len(v.Trains) != 1 || v.Trains[0].Title != "Tested together: #1431 and #1432 testing" || v.Trains[0].Line != "about 6 min left" {
 		t.Fatalf("train row = %+v", v.Trains)
 	}
 	want := []Item{
