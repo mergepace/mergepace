@@ -1564,7 +1564,7 @@ account**). Only a person signed in on the
   **Look up**, lists the agents **Add an agent** names, each **On** or
   **Off** for every workspace. Use it when a service closes or breaks: no
   code change and no restart. Press **Turn off** beside the agent, pick why,
-  and press it again. Within a minute:
+  and press it again. Within two minutes:
   - the agent isn't offered under **Add an agent** any more, and adding it
     through the API or for your CI is refused with the reason;
   - Mergepace starts nothing on its connections, and a worker that runs it

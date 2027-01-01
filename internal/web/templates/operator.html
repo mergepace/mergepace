@@ -39,7 +39,7 @@
     <form method="post" action="/admin/server/agent/{{.Name}}" hx-post="/admin/server/agent/{{.Name}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="to" value="{{if .Off}}on{{else}}off{{end}}">
       {{if .Off}}<p>Turn {{.Title}} on for everyone? It can be added again, and connections and workers that were kept start by themselves.</p>
-      {{else}}<p>Turn {{.Title}} off for everyone? Within a minute, Mergepace starts nothing more on it, in any workspace. Work that already started finishes, and connections and workers stay for when you turn it on again.</p>{{end}}
+      {{else}}<p>Turn {{.Title}} off for everyone? Within two minutes, Mergepace starts nothing more on it, in any workspace. Work that already started finishes, and connections and workers stay for when you turn it on again.</p>{{end}}
       {{template "operator-why" .Reasons}}
       <p><button type="submit" class="{{if .Off}}primary{{else}}danger{{end}}">Turn {{.Title}} {{if .Off}}on{{else}}off{{end}}</button></p>
     </form>
