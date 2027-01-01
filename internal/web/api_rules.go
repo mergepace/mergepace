@@ -349,7 +349,7 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 	if !slices.ContainsFunc(rp.Rules, fromAbove) {
 		return rp
 	}
-	if s.aboveShown(ctx, repo) {
+	if aboveShown(ctx, s, repo) {
 		return rp
 	}
 	rp.Rules = slices.DeleteFunc(slices.Clone(rp.Rules), fromAbove)
@@ -366,7 +366,7 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 // token). One whose visibility can't be read counts as public (fail
 // closed). The workspace's rules and its decisions (#1547) use the same
 // check, so they never disagree.
-func (s *Server) aboveShown(ctx context.Context, repo string) bool {
+func aboveShown(ctx context.Context, s *Server, repo string) bool {
 	if private, known := s.repoPrivate(ctx, repo); known && private {
 		return true
 	}

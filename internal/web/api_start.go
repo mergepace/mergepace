@@ -924,7 +924,7 @@ func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Dat
 		s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
 		return nil
 	}
-	from, ws := s.workspaceDecisionsFor(ctx, repo)
+	from, ws := workspaceDecisionsFor(ctx, s, repo)
 	return decisions.BlockWith(own, ws, from)
 }
 

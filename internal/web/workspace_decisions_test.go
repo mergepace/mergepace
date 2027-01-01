@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,7 +174,7 @@ func wsDecisionSite(t *testing.T) (*levelPageSite, *wsDecisionsFake) {
 	if !ok {
 		t.Fatalf("the site's handler is a %T", o.h)
 	}
-	o.app.workspaceDecisionsRoutes(mux)
+	workspaceDecisionsRoutes(o.app, mux)
 	return o, f
 }
 
@@ -310,5 +312,38 @@ func TestWorkspaceDecisionsPanelMember(t *testing.T) {
 	}
 	if strings.Contains(panel, "Record it") || strings.Contains(panel, "Strike") {
 		t.Errorf("member's panel offers Record it or Strike\n%s", panel)
+	}
+}
+
+// #1547: a sentence typed in the workspace's "What should agents know?" and
+// said to be a decision opens the Decisions panel with the text filled in,
+// with script and without; nothing is saved until Record it.
+func TestWorkspaceKnowledgeBoxOpensDecision(t *testing.T) {
+	t.Parallel()
+	o, f := wsDecisionSite(t)
+	text := "Dates are kept in UTC"
+	for _, hx := range []bool{false, true} {
+		r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/fabrikam/knowledge/add?"+url.Values{"text": {text}, "as": {"decision"}}.Encode(), nil))
+		if hx {
+			r = asHX(r)
+		}
+		r.Host = "localhost"
+		w := httptest.NewRecorder()
+		o.h.ServeHTTP(w, r)
+		to := w.Header().Get("Location")
+		if w.Code != http.StatusSeeOther || !strings.Contains(to, wsDecisionsID) {
+			t.Fatalf("hx %v: %d to %q, want the %s panel", hx, w.Code, to, wsDecisionsID)
+		}
+		get := o.get
+		if hx {
+			get = o.getHX
+		}
+		code, page := get(to)
+		if code != http.StatusOK || !strings.Contains(page, "What was decided?") || !strings.Contains(page, text+"</textarea>") || !strings.Contains(page, "Record it") {
+			t.Errorf("hx %v: %d, the decision panel lacks the typed text\n%s", hx, code, page)
+		}
+		if list, _ := f.WorkspaceDecisions(context.Background(), fabrikamID, 10); len(list) != 0 {
+			t.Fatalf("hx %v: saved before Record it: %+v", hx, list)
+		}
 	}
 }

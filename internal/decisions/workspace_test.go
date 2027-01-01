@@ -1,6 +1,7 @@
 package decisions
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"testing"
@@ -103,5 +104,79 @@ func TestBlockWithEachItsOwnSize(t *testing.T) {
 	}
 	if b.Decisions[0].Text != "r"+strconv.Itoa(BlockSize+4) || b.Decisions[BlockSize].Text != "w"+strconv.Itoa(BlockSize+4) {
 		t.Errorf("not newest first: %q, %q", b.Decisions[0].Text, b.Decisions[BlockSize].Text)
+	}
+}
+
+// fakeWorkspaceStore keeps one workspace's decisions in memory.
+type fakeWorkspaceStore struct {
+	saved   []Decision
+	struck  map[int64]bool
+	failErr error
+}
+
+func (f *fakeWorkspaceStore) SaveDecision(_ context.Context, d Decision) (Decision, error) {
+	if f.failErr != nil {
+		return Decision{}, f.failErr
+	}
+	d.ID = int64(len(f.saved) + 1)
+	f.saved = append(f.saved, d)
+	return d, nil
+}
+
+func (f *fakeWorkspaceStore) StrikeWorkspaceDecision(_ context.Context, ws string, id int64, _ string, _ time.Time) (bool, error) {
+	if f.failErr != nil {
+		return false, f.failErr
+	}
+	for _, d := range f.saved {
+		if d.ID == id && d.Workspace == ws && !f.struck[id] {
+			f.struck[id] = true
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func TestRecordAndStrikeForWorkspace(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := &fakeWorkspaceStore{struck: map[int64]bool{}}
+	d, err := RecordForWorkspace(ctx, f, "ws-1", " Use Postgres ", "alex", t0)
+	if err != nil || d.ID != 1 || d.Workspace != "ws-1" || d.Text != "Use Postgres" {
+		t.Fatalf("record: %+v, %v", d, err)
+	}
+	if _, err := RecordForWorkspace(ctx, f, "ws-1", " ", "alex", t0); !errors.Is(err, ErrEmpty) || len(f.saved) != 1 {
+		t.Errorf("empty: err = %v, saved %d", err, len(f.saved))
+	}
+	for _, bad := range []string{"", "x", "0", "-3"} {
+		if err := StrikeForWorkspace(ctx, f, "ws-1", bad, "alex", t0); !errors.Is(err, ErrUnknownID) {
+			t.Errorf("strike %q: err = %v, want ErrUnknownID", bad, err)
+		}
+	}
+	if err := StrikeForWorkspace(ctx, f, "ws-2", "1", "alex", t0); !errors.Is(err, ErrGone) {
+		t.Errorf("another workspace's: err = %v, want ErrGone", err)
+	}
+	if err := StrikeForWorkspace(ctx, f, "ws-1", " 1 ", "alex", t0); err != nil {
+		t.Errorf("strike: %v", err)
+	}
+	if err := StrikeForWorkspace(ctx, f, "ws-1", "1", "alex", t0); !errors.Is(err, ErrGone) {
+		t.Errorf("strike again: err = %v, want ErrGone", err)
+	}
+	f.failErr = errors.New("down")
+	if err := StrikeForWorkspace(ctx, f, "ws-1", "1", "alex", t0); !errors.Is(err, f.failErr) {
+		t.Errorf("store down: err = %v", err)
+	}
+}
+
+func TestFromAndStanding(t *testing.T) {
+	t.Parallel()
+	if got := From(" Acme "); got != "workspace Acme" {
+		t.Errorf("From = %q", got)
+	}
+	if got := From(" "); got != "your workspace" {
+		t.Errorf("From unnamed = %q", got)
+	}
+	list := []Decision{{ID: 1}, {ID: 2, Struck: &Strike{Who: "a", When: t0}}, {ID: 3}}
+	if n := Standing(list); n != 2 {
+		t.Errorf("Standing = %d, want 2", n)
 	}
 }

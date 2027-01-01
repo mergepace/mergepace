@@ -755,8 +755,9 @@ type workspaceKnowledge struct {
 
 // workspaceKnowledgeAdd is GET /w/{slug}/knowledge/add: where the text of
 // "What should agents know?" goes on, as knowledge.Guess reads it: a link or a
-// file is a document, a sentence is a rule. The workspace has no panel for a
-// decision, so a sentence is a rule here. It saves nothing.
+// file is a document, a sentence is a rule, or a decision for everyone when
+// the person says so (its panel, wsDecisionsID, with the text filled in). It
+// saves nothing.
 func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if noCodeOrgOf(r) == nil && s.ownerSeen(r, r.PathValue("owner")) == "" {
@@ -764,9 +765,12 @@ func workspaceKnowledgeAdd(s *Server) http.HandlerFunc {
 			return
 		}
 		text := strings.TrimSpace(r.URL.Query().Get(knowledge.TextField))
-		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", false)
-		if id == knowledge.AddressID { // a workspace takes an address in its documents panel
+		id, q := knowledge.Open(text, r.URL.Query().Get(knowledge.AsField), "", true)
+		switch id {
+		case knowledge.AddressID: // a workspace takes an address in its documents panel
 			id = "docs2"
+		case "dec": // a decision for everyone: its own panel (#1547)
+			id = wsDecisionsID
 		}
 		if isHX(r) { // the panel itself, in place of the page
 			movedTo(w, r, orgPageAt(r)+"/panel/"+id, q)
