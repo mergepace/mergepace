@@ -251,6 +251,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	s.noteCIEvent(r.Context(), event, repoName(p.Repository), body)
 	s.noteAlertEvent(r.Context(), event, repoName(p.Repository))
 	s.notePush(event, &p)
+	forgetShared(s.GitHub, event, &p) // what pages share of a changed repository (#1832)
 	// A merge keeps its changed files for suggested files (mergedfiles.go).
 	s.noteMerged(event, &p)
 	// Before the check this delivery queues, which then finds a commit
