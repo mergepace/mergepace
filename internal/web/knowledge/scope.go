@@ -229,7 +229,8 @@ func PlanMove(l Lists, kind, key string, back bool, addedBy string, same Same) (
 		if i < 0 {
 			return Moved{}, false
 		}
-		m.Block, *from = (*from)[i], slices.Delete(*from, i, i+1)
+		m.Block = (*from)[i]
+		*from = slices.Delete(*from, i, i+1)
 		if !slices.ContainsFunc(*to, func(b agentrules.Block) bool { return same.Rule(b, m.Block) }) {
 			b := m.Block
 			b.Principle = agentrules.Principle{}
@@ -244,7 +245,8 @@ func PlanMove(l Lists, kind, key string, back bool, addedBy string, same Same) (
 		if i < 0 {
 			return Moved{}, false
 		}
-		m.Ref, *from = (*from)[i], slices.Delete(*from, i, i+1)
+		m.Ref = (*from)[i]
+		*from = slices.Delete(*from, i, i+1)
 		if !slices.ContainsFunc(*to, func(x agentrules.Reference) bool { return same.Ref(x, m.Ref) }) {
 			x := m.Ref
 			x.AddedBy = ""
