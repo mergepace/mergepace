@@ -927,7 +927,7 @@ func (d *decider) ciFailingStart(c CIFailure) StartRequest {
 // request a merge train left out, the check that failed in the train.
 func ciFailingReason(c CIFailure, repo string, flaky []FlakyKnown) string {
 	if c.TrainCheck != "" {
-		return fmt.Sprintf("Mergepace started you: pull request #%d in %s failed in the merge train: %s failed when it was tested alone on the latest base branch. Merge the base branch into its branch (no rebase, no force-push), fix what makes %s fail and push.",
+		return fmt.Sprintf("Mergepace started you: pull request #%d in %s failed when tested together with others: %s failed when it was tested alone on the latest base branch. Merge the base branch into its branch (no rebase, no force-push), fix what makes %s fail and push.",
 			c.PR, repo, c.TrainCheck, c.TrainCheck)
 	}
 	return fmt.Sprintf("Mergepace started you: CI is failing on pull request #%d in %s. Fix it.%s%s", c.PR, repo, failingNote(c.Failed), ciFailingFlakyNote(flaky, c.Failed))
@@ -995,7 +995,7 @@ func conflictStart(c Conflict, repo string) StartRequest {
 		// Only on the code host's own conflict with base (#5983's review):
 		// the pull requests it clashed with in the train are on base by
 		// now, so merging base shows the clash.
-		reason = fmt.Sprintf("Mergepace started you: pull request #%d in %s has a merge conflict with `%s`. The merge train left it out because it %s. Merge `%s` into its branch (no rebase, no force-push), fix the conflicts and push.",
+		reason = fmt.Sprintf("Mergepace started you: pull request #%d in %s has a merge conflict with `%s`. It was left out when pull requests were tested together, because it %s. Merge `%s` into its branch (no rebase, no force-push), fix the conflicts and push.",
 			c.PR, repo, base, c.Train, base)
 	}
 	if c.Abandoned {
