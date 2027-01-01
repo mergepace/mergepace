@@ -705,14 +705,20 @@ func (e approversUnknown) Unwrap() error { return ErrApproversUnknown }
 // BranchHead returns the commit SHA a branch points to now.
 // The answer, protection summary included, is kept a short while for the
 // merge decision's required checks (requiredSummary), so the same
-// decision doesn't read the branch twice.
+// decision doesn't read the branch twice. A caller that marked ctx with
+// ShareRecent shares one read with the others and may get a head up to 15
+// seconds old (sharedrepo.go); such an answer is never kept for the merge
+// decision, which reads the branch itself.
 func (c *Client) BranchHead(ctx context.Context, owner, name, branch string) (string, error) {
-	var b branchAnswer
-	err := c.get(ctx, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), &b)
-	if err == nil {
-		c.kept().branches.put(c.BaseURL+"\x00"+strings.ToLower(owner+"/"+name)+"\x00"+branch, b, c.now())
-	}
-	return b.Commit.SHA, err
+	v, err := c.shared(ctx, c.sharedRepoKey(ctx, owner, name, branch, true), func(ctx context.Context) (sharedValue, error) {
+		var b branchAnswer
+		err := c.get(ctx, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), &b)
+		if err == nil {
+			c.kept().branches.put(c.BaseURL+"\x00"+strings.ToLower(owner+"/"+name)+"\x00"+branch, b, c.now())
+		}
+		return sharedValue{sha: b.Commit.SHA}, err
+	})
+	return v.sha, err
 }
 
 // timelinePages is how many pages of 100 events PullBaseChanges reads at
