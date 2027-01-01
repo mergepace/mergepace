@@ -53,14 +53,18 @@ func httptestSignedIn(o *levelPageSite) *http.Request {
 	return o.signedIn(r)
 }
 
-var knowledgeMoveForm = regexp.MustCompile(`(?s)<form[^>]*action="/r/acme/app/knowledge/move"[^>]*>(.*?)</form>`)
-
 // knowledgeMoveFields is the fields of the first move (or Undo) form on page.
 func knowledgeMoveFields(t *testing.T, page string) url.Values {
 	t.Helper()
-	m := knowledgeMoveForm.FindStringSubmatch(page)
+	return postedFields(t, page, "/r/acme/app/knowledge/move")
+}
+
+// postedFields is the fields of the first form on page that posts to action.
+func postedFields(t *testing.T, page, action string) url.Values {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<form[^>]*action="` + regexp.QuoteMeta(action) + `"[^>]*>(.*?)</form>`).FindStringSubmatch(page)
 	if m == nil {
-		t.Fatalf("no move on the page:\n%s", page)
+		t.Fatalf("no form for %s on the page:\n%s", action, page)
 	}
 	form := url.Values{}
 	for _, f := range regexp.MustCompile(`name="([a-z_.]+)" value="([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
@@ -257,21 +261,11 @@ func TestAddDocumentForEveryone(t *testing.T) {
 	}
 }
 
-var decisionMoveForm = regexp.MustCompile(`(?s)<form[^>]*action="/r/acme/app/decisions/move"[^>]*>(.*?)</form>`)
-
 // decisionMoveFields is the fields of the first decision move (or its
 // Undo) on page.
 func decisionMoveFields(t *testing.T, page string) url.Values {
 	t.Helper()
-	m := decisionMoveForm.FindStringSubmatch(page)
-	if m == nil {
-		t.Fatalf("no move of a decision on the page:\n%s", page)
-	}
-	form := url.Values{}
-	for _, f := range regexp.MustCompile(`name="([a-z_.]+)" value="([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-		form.Add(f[1], f[2])
-	}
-	return form
+	return postedFields(t, page, "/r/acme/app/decisions/move")
 }
 
 // saveRepoDecision records one of acme/app's decisions in f, answering

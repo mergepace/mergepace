@@ -786,10 +786,16 @@ func decisionMove(sc knowledge.Scope, repo string, d decisions.Decision, back bo
 	return sc.Move("this decision", decisionMovePath(repo), fields...)
 }
 
+// decisionMoveStore is the part of the launcher store that moves
+// decisions (store.DB): decisions.Mover's method, spelled out.
+type decisionMoveStore interface {
+	MoveDecision(ctx context.Context, m decisions.Move) (decisions.Decision, error)
+}
+
 // decisionMover is the store that moves decisions (store.DB), or
 // ErrDecisionsNeedDatabase.
 func decisionMover(s *Server) (decisions.Mover, error) {
-	if m, ok := s.Launch.Store.(decisions.Mover); ok {
+	if m, ok := s.Launch.Store.(decisionMoveStore); ok {
 		return m, nil
 	}
 	return nil, ErrDecisionsNeedDatabase
