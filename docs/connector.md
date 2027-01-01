@@ -913,7 +913,7 @@ know who you are:
 - If Mergepace can't confirm your sign-in when you click **Allow**, the
   page says what to do: **Sign in again** (you come back to the same page
   to allow the app), try again in a minute (Mergepace's database isn't
-  answering), or start connecting again (you were signed out). **Deny**
+  answering), or start connecting again (you were signed out). **Cancel**
   always works, signed in or not.
 - Claude gets an access token for 1 hour and a refresh token for 30 days.
   Each refresh token works once (two refreshes racing within 10 seconds get
