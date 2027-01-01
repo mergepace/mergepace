@@ -17,7 +17,10 @@ type antigravityResult struct {
 	ConversationID string `json:"conversation_id"`
 	Status         string `json:"status"`
 	NumTurns       *int64 `json:"num_turns"`
-	Usage          *struct {
+	// Error is why the run failed: read only for antigravityCredits, never
+	// kept.
+	Error json.RawMessage `json:"error"`
+	Usage *struct {
 		Input     int64 `json:"input_tokens"`
 		Output    int64 `json:"output_tokens"`
 		Thinking  int64 `json:"thinking_tokens"`
@@ -26,12 +29,24 @@ type antigravityResult struct {
 	} `json:"usage"`
 }
 
+// antigravityCredits are Antigravity's words for credits or an allowance
+// used up, in lower case. A bare "quota" or "resource exhausted" may be a
+// slow-down (requests a minute), and isn't here.
+var antigravityCredits = []creditPhrase{
+	{"out of credits", "google"},
+	{"insufficient credits", "google"},
+	{"usage limit reached", "google"},
+	{"daily limit", "google"},
+}
+
 // AntigravityCollector reads the `result` event of `agy -p`. The last one
 // counts: its numbers are the whole run's.
 type AntigravityCollector struct {
-	mu   sync.Mutex
-	l    *lines
-	last *antigravityResult
+	mu    sync.Mutex
+	l     *lines
+	last  *antigravityResult
+	stop  *creditStop
+	clock readClock
 }
 
 // NewAntigravityCollector returns an empty collector.
@@ -46,8 +61,15 @@ func NewAntigravityCollector() *AntigravityCollector {
 			return // not ours: skipped
 		}
 		c.mu.Lock()
-		c.last = e.Result
-		c.mu.Unlock()
+		defer c.mu.Unlock()
+		c.last, c.stop = e.Result, nil
+		if e.Result.Status != "SUCCESS" && len(e.Result.Error) > 0 {
+			at, loc := c.clock.at()
+			if st, ok := findCreditStop(string(e.Result.Error), antigravityCredits, at, loc); ok {
+				c.stop = &st
+			}
+		}
+		e.Result.Error = nil
 	}}
 	return c
 }
@@ -64,8 +86,12 @@ func (c *AntigravityCollector) Report(final bool) (Report, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.last == nil || c.last.Usage == nil {
+	if c.last == nil || (c.last.Usage == nil && c.stop == nil) {
 		return Report{}, false
+	}
+	if c.last.Usage == nil {
+		r := Report{Source: AntigravitySpec.Name, Run: c.last.ConversationID, Steps: c.last.NumTurns, Tokens: refusedTokens(), End: "error"}
+		return withCreditStop(r, c.stop), true
 	}
 	u := c.last.Usage
 	in, out, think, cached := nonNeg(u.Input), nonNeg(u.Output), nonNeg(u.Thinking), nonNeg(u.CacheRead)
@@ -83,5 +109,5 @@ func (c *AntigravityCollector) Report(final bool) (Report, bool) {
 	if c.last.Status != "SUCCESS" {
 		r.End = "error"
 	}
-	return r, true
+	return withCreditStop(r, c.stop), true
 }

@@ -134,8 +134,9 @@ func (w *workCmd) collector() mpusage.Collector {
 // Mergepace call, "final" once the agent ended with end). Nothing known,
 // nothing sent. Reports go out one at a time, and nothing follows the final
 // one: the claim's renewal keeps running until the work returns, after the
-// final report. A report that can't be sent never stops the work.
-func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
+// final report. A report that can't be sent never stops the work. It
+// returns the report it made (ok false: none).
+func (w *workCmd) sendUsage(ctx context.Context, kind, end string) (_ mpusage.Report, ok bool) {
 	w.sendMu.Lock()
 	defer w.sendMu.Unlock()
 	w.mu.Lock()
@@ -159,11 +160,11 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 	}
 	w.mu.Unlock()
 	if ru == nil {
-		return
+		return mpusage.Report{}, false
 	}
 	got, ok := ru.col.Report(kind == "final")
 	if !ok {
-		return
+		return mpusage.Report{}, false
 	}
 	r := ru.base
 	r.Tokens, r.Models, r.Cost, r.Steps, r.Run, r.Source = got.Tokens, got.Models, got.Cost, got.Steps, got.Run, got.Source
@@ -173,6 +174,13 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 		r.End = end
 		if got.End != "" {
 			r.End = got.End
+		}
+		if got.End == mpusage.EndPlanLimit {
+			// Its provider refused for credits (#1624): Mergepace holds the
+			// account's starts until the reset, and hands the task to
+			// another connection meanwhile. Only the provider's fixed name
+			// and the reset time go, never its words.
+			r.ResetsAt, r.Provider = got.ResetsAt, got.Provider
 		}
 		r.EndedAt = time.Now().UTC().Format(time.RFC3339)
 	} else {
@@ -206,6 +214,23 @@ func (w *workCmd) sendUsage(ctx context.Context, kind, end string) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mergepace: sending a usage report:", err)
 	}
+	return r, true
+}
+
+// creditLine says on the machine that the agent's provider refused for
+// credits (#1624), what Mergepace does about it, and what the person can
+// do; "" for any other end.
+func creditLine(r mpusage.Report) string {
+	if r.End != mpusage.EndPlanLimit {
+		return ""
+	}
+	when := "tries again in 30 minutes, then every hour"
+	if t, err := time.Parse(time.RFC3339, r.ResetsAt); err == nil {
+		when = "tries again at " + t.Local().Format("Jan 2 15:04")
+	}
+	return "The agent's AI provider refused to run it: this account is out of credits or of its allowance for now. " +
+		"Mergepace starts no more runs of this account and " + when + "; another connected agent can take the task meanwhile. " +
+		"To go on sooner, add credits with the provider.\n"
 }
 
 // errNoWaits: the server has no /api/v1/work/wait (an older server);

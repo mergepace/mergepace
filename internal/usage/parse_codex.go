@@ -19,12 +19,30 @@ var CodexSpec = integration.Spec{Name: "codex-exec", Title: "Codex (codex exec -
 type codexEvent struct {
 	Type     string `json:"type"`
 	ThreadID string `json:"thread_id"`
-	Usage    *struct {
+	// Message (error) and Error.Message (turn.failed) are why the run
+	// failed: read only for codexCredits, never kept.
+	Message string `json:"message"`
+	Error   struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Usage *struct {
 		InputTokens           int64  `json:"input_tokens"`
 		CachedInputTokens     int64  `json:"cached_input_tokens"`
 		OutputTokens          int64  `json:"output_tokens"`
 		ReasoningOutputTokens *int64 `json:"reasoning_output_tokens"`
 	} `json:"usage"`
+}
+
+// codexCredits are Codex's words for a refusal for credits or an
+// allowance used up, in lower case ("You've hit your usage limit. … try
+// again at <time>", and the API's insufficient_quota). "Rate limit
+// reached" and "exceeded retry limit" are a slow-down, and aren't here.
+var codexCredits = []creditPhrase{
+	{"you've hit your usage limit", "openai"},
+	{"you\u2019ve hit your usage limit", "openai"},
+	{"insufficient_quota", "openai"},
+	{"you exceeded your current quota", "openai"},
+	{"out of credits", "openai"},
 }
 
 // CodexCollector sums `turn.completed` usage from `codex exec --json`.
@@ -35,6 +53,8 @@ type CodexCollector struct {
 	read, written, cache, thinking int64
 	thinkingKnown, failed          bool
 	thread                         string
+	stop                           *creditStop
+	clock                          readClock
 }
 
 // NewCodexCollector returns an empty collector.
@@ -56,6 +76,10 @@ func (c *CodexCollector) line(b []byte) {
 		c.thread = e.ThreadID
 	case "turn.failed", "error":
 		c.failed = true
+		at, loc := c.clock.at()
+		if st, ok := findCreditStop(e.Message+"\n"+e.Error.Message, codexCredits, at, loc); ok {
+			c.stop = c.stop.then(&st)
+		}
 	case "turn.completed":
 		if e.Usage == nil {
 			return
@@ -86,16 +110,19 @@ func (c *CodexCollector) Report(final bool) (Report, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.turns == 0 {
+	if c.turns == 0 && c.stop == nil {
 		return Report{}, false
 	}
 	r := Report{Source: CodexSpec.Name, Run: c.thread, Steps: ptr(c.turns),
 		Tokens: Tokens{Read: ptr(c.read), Written: ptr(c.written), CacheRead: ptr(c.cache)}}
+	if c.turns == 0 {
+		r.Tokens = refusedTokens()
+	}
 	if c.thinkingKnown {
 		r.Tokens.Reasoning = ptr(c.thinking)
 	}
 	if c.failed {
 		r.End = "error"
 	}
-	return r, true
+	return withCreditStop(r, c.stop), true
 }

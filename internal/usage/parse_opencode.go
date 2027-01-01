@@ -6,6 +6,8 @@ package usage
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/mergepace/mergepace/internal/integration"
@@ -17,7 +19,17 @@ var OpenCodeSpec = integration.Spec{Name: "opencode-run", Title: "OpenCode (open
 type openCodeEvent struct {
 	Type      string `json:"type"`
 	SessionID string `json:"sessionID"`
-	Part      struct {
+	// Error is why the run failed: read only for a refusal for credits
+	// (openCodeStop), never kept.
+	Error *struct {
+		Name string `json:"name"`
+		Data struct {
+			Message    string `json:"message"`
+			StatusCode int    `json:"statusCode"`
+			ProviderID string `json:"providerID"`
+		} `json:"data"`
+	} `json:"error"`
+	Part struct {
 		Tokens *struct {
 			Input     int64 `json:"input"`
 			Output    int64 `json:"output"`
@@ -30,6 +42,46 @@ type openCodeEvent struct {
 	} `json:"part"`
 }
 
+// openCodeCredits are the words of OpenCode's providers for a refusal for
+// credits, in lower case, with the provider when only one says them. A rate
+// limit ("exceeded your current quota" from a provider counting requests a
+// minute, a 429) is a slow-down OpenCode waits out, and isn't here.
+var openCodeCredits = []creditPhrase{
+	{"credit balance is too low", "anthropic"},
+	{"insufficient_quota", "openai"},
+	{"insufficient credits", ""},
+	{"insufficient balance", ""},
+	{"requires more credits", ""},
+}
+
+// openCodeStop is the refusal for credits an error event says (nil: none):
+// an answer 402 (payment required), or one of openCodeCredits. Its
+// provider is the one OpenCode names (providerID, from openCodeProviders),
+// else the one the words name.
+func (c *OpenCodeCollector) openCodeStop(e openCodeEvent) *creditStop {
+	if e.Error == nil {
+		return nil
+	}
+	d := e.Error.Data
+	at, loc := c.clock.at()
+	s, ok := findCreditStop(d.Message, openCodeCredits, at, loc)
+	if !ok && d.StatusCode != 402 {
+		return nil
+	}
+	if p := strings.ToLower(d.ProviderID); slices.Contains(openCodeProviders, p) {
+		s.provider = p
+	}
+	return &s
+}
+
+// openCodeProviders are the provider IDs of OpenCode's own list that name
+// an account. Only one of these counts as the provider: anything else
+// OpenCode says there (a custom provider, or text that isn't a name) is
+// never kept, and the stop then names none, so only this worker's
+// connection waits.
+var openCodeProviders = []string{"anthropic", "openai", "google", "google-vertex", "amazon-bedrock", "azure",
+	"openrouter", "groq", "mistral", "xai", "deepseek", "github-copilot", "opencode", "togetherai", "fireworks-ai", "cerebras"}
+
 // OpenCodeCollector sums `step_finish` tokens from `opencode run`.
 type OpenCodeCollector struct {
 	mu                                         sync.Mutex
@@ -38,6 +90,8 @@ type OpenCodeCollector struct {
 	read, written, reason, cacheRead, cacheNew int64
 	failed                                     bool
 	session                                    string
+	stop                                       *creditStop
+	clock                                      readClock
 }
 
 // NewOpenCodeCollector returns an empty collector.
@@ -57,6 +111,7 @@ func (c *OpenCodeCollector) line(b []byte) {
 	switch e.Type {
 	case "error":
 		c.failed = true
+		c.stop = c.stop.then(c.openCodeStop(e))
 	case "step_finish":
 		t := e.Part.Tokens
 		if t == nil {
@@ -81,13 +136,16 @@ func (c *OpenCodeCollector) Report(final bool) (Report, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.steps == 0 {
+	if c.steps == 0 && c.stop == nil {
 		return Report{}, false
 	}
 	r := Report{Source: OpenCodeSpec.Name, Run: c.session, Steps: ptr(c.steps), Tokens: Tokens{Read: ptr(c.read), Written: ptr(c.written),
 		Reasoning: ptr(c.reason), CacheRead: ptr(c.cacheRead), CacheWrite: ptr(c.cacheNew)}}
+	if c.steps == 0 {
+		r.Tokens = refusedTokens()
+	}
 	if c.failed {
 		r.End = "error"
 	}
-	return r, true
+	return withCreditStop(r, c.stop), true
 }
