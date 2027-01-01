@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // Decisions recorded on Mergepace's pages (#4937; docs/design/launch/
@@ -25,46 +26,68 @@ const decisionsCleanRepos = 100
 // which PostgreSQL can't keep. Text is never changed to fit.
 var ErrDecisionNUL = errors.New("a decision can't hold a NUL character: remove it and try again")
 
-// ErrDecisionWho refuses a decision without a repository or a person.
-var ErrDecisionWho = errors.New("a decision needs its repository and the person who recorded it")
+// ErrDecisionWho refuses a decision without a person, or without exactly
+// one of a repository and a workspace.
+var ErrDecisionWho = errors.New("a decision needs its repository or its workspace, and the person who recorded it")
 
-// SaveDecision saves d (its Repo, Issue, Text, Who and When) and returns
-// it with its ID. Its text is checked again as decisions.New checks it, so
-// one that is empty or too long is refused, never cut. Past
-// decisions.MaxPerRepo rows for the repository, the ones decisions.Keep
-// picks are deleted in the same transaction, so the cap holds between
-// cleanups.
+// SaveDecision saves d (its Repo or its Workspace, Issue, Text, Who and
+// When) and returns it with its ID. A decision holds for one repository or
+// for one workspace (#1547), never both: a workspace's answers no issue and
+// is refused once its workspace is gone (workspaces.ErrNotFound). Its text
+// is checked again as decisions.New checks it, so one that is empty or too
+// long is refused, never cut. Past decisions.MaxPerRepo rows for its
+// repository or workspace, the ones decisions.Keep picks are deleted in the
+// same transaction, so the cap holds between cleanups.
 func (db *DB) SaveDecision(ctx context.Context, d decisions.Decision) (decisions.Decision, error) {
 	repo := strings.ToLower(strings.TrimSpace(d.Repo))
+	ws := strings.ToLower(strings.TrimSpace(d.Workspace))
 	who := strings.TrimSpace(d.Who)
-	if repo == "" || who == "" || d.Issue < 0 {
+	if (repo == "") == (ws == "") || who == "" || d.Issue < 0 || (ws != "" && d.Issue != 0) {
 		return decisions.Decision{}, ErrDecisionWho
+	}
+	if ws != "" && !isUUID(ws) {
+		return decisions.Decision{}, workspaces.ErrNotFound
 	}
 	if strings.ContainsRune(d.Text, 0) {
 		return decisions.Decision{}, ErrDecisionNUL
 	}
 	nd, err := decisions.New(repo, d.Issue, d.Text, who, d.When.UTC())
+	if ws != "" {
+		nd, err = decisions.NewForWorkspace(ws, d.Text, who, d.When.UTC())
+	}
 	if err != nil {
 		return decisions.Decision{}, err
 	}
+	at := placeOf(nd)
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return decisions.Decision{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockDecisions(ctx, tx, repo); err != nil {
+	if err := lockDecisions(ctx, tx, at); err != nil {
 		return decisions.Decision{}, err
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO decisions (repo, issue, text, who, created)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`, repo, nd.Issue, nd.Text, nd.Who, nd.When).Scan(&nd.ID); err != nil {
+	var wsID *string
+	if ws != "" {
+		// The workspace is held until the end, so a deletion waits for the
+		// save, then takes the decision with it.
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE id = $1::uuid FOR KEY SHARE`, ws).Scan(&ws); errors.Is(err, pgx.ErrNoRows) {
+			return decisions.Decision{}, workspaces.ErrNotFound
+		} else if err != nil {
+			return decisions.Decision{}, err
+		}
+		wsID = &ws
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO decisions (repo, issue, text, who, created, workspace_id)
+		VALUES ($1, $2, $3, $4, $5, $6::uuid) RETURNING id`, repo, nd.Issue, nd.Text, nd.Who, nd.When, wsID).Scan(&nd.ID); err != nil {
 		return decisions.Decision{}, err
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM decisions WHERE repo = $1`, repo).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM decisions WHERE `+at.where, at.key).Scan(&n); err != nil {
 		return decisions.Decision{}, err
 	}
 	if n > decisions.MaxPerRepo {
-		if _, err := keepDecisions(ctx, tx, repo, nd.When); err != nil {
+		if _, err := keepDecisions(ctx, tx, at, nd.When); err != nil {
 			return decisions.Decision{}, err
 		}
 	}
@@ -74,23 +97,56 @@ func (db *DB) SaveDecision(ctx context.Context, d decisions.Decision) (decisions
 	return nd, nil
 }
 
-// lockDecisions takes repo's decisions lock until tx ends: one save or
-// cleanup of a repository's decisions at a time, on any server copy.
-func lockDecisions(ctx context.Context, tx pgx.Tx, repo string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "decisions:"+repo)
+// decisionPlace is where a list of decisions is kept: a repository's
+// (workspace_id NULL) or a workspace's. where selects its rows, with key
+// as $1.
+type decisionPlace struct {
+	key, where string
+	workspace  bool
+}
+
+// repoDecisions and workspaceDecisions are the places of repo's and of
+// the workspace with ID ws's own decisions. A repository's never reaches a
+// workspace's row, whose repo is ”, and a workspace's never a repository's.
+func repoDecisions(repo string) decisionPlace {
+	return decisionPlace{key: strings.ToLower(strings.TrimSpace(repo)), where: `repo = $1 AND workspace_id IS NULL`}
+}
+
+func workspaceDecisions(ws string) decisionPlace {
+	return decisionPlace{key: strings.ToLower(strings.TrimSpace(ws)), where: `workspace_id = $1::uuid`, workspace: true}
+}
+
+// placeOf is d's place.
+func placeOf(d decisions.Decision) decisionPlace {
+	if d.Workspace != "" {
+		return workspaceDecisions(d.Workspace)
+	}
+	return repoDecisions(d.Repo)
+}
+
+// lockDecisions takes at's decisions lock until tx ends: one save or
+// cleanup of a repository's (or a workspace's) decisions at a time, on any
+// server copy. A repository's lock is named as it always was.
+func lockDecisions(ctx context.Context, tx pgx.Tx, at decisionPlace) error {
+	name := "decisions:" + at.key
+	if at.workspace {
+		name = "decisions:workspace:" + at.key
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, name)
 	return err
 }
 
-// keepDecisions deletes repo's rows decisions.Keep picks at now, under
-// the lock tx holds, and returns how many went.
-func keepDecisions(ctx context.Context, tx pgx.Tx, repo string, now time.Time) (int64, error) {
-	rows, err := tx.Query(ctx, `SELECT id, created, struck_at FROM decisions WHERE repo = $1`, repo)
+// keepDecisions deletes at's rows decisions.Keep picks at now, under the
+// lock tx holds, and returns how many went.
+func keepDecisions(ctx context.Context, tx pgx.Tx, at decisionPlace, now time.Time) (int64, error) {
+	rows, err := tx.Query(ctx, `SELECT id, created, struck_at FROM decisions WHERE `+at.where, at.key)
 	if err != nil {
 		return 0, err
 	}
 	var list []decisions.Decision
 	for rows.Next() {
-		d := decisions.Decision{Repo: repo}
+		// One place: Keep counts them together, whatever the key.
+		d := decisions.Decision{Repo: "here"}
 		var struck *time.Time
 		if err := rows.Scan(&d.ID, &d.When, &struck); err != nil {
 			rows.Close()
@@ -109,7 +165,7 @@ func keepDecisions(ctx context.Context, tx pgx.Tx, repo string, now time.Time) (
 	if len(del) == 0 {
 		return 0, nil
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM decisions WHERE repo = $1 AND id = ANY($2)`, repo, del)
+	tag, err := tx.Exec(ctx, `DELETE FROM decisions WHERE `+at.where+` AND id = ANY($2)`, at.key, del)
 	if err != nil {
 		return 0, err
 	}
@@ -118,19 +174,70 @@ func keepDecisions(ctx context.Context, tx pgx.Tx, repo string, now time.Time) (
 
 // StrikeDecision marks repo's decision id replaced by who at when: it is
 // kept, and Decisions shows it struck. It reports whether a standing one
-// was found: one already struck, gone or of another repository is left as
-// it is.
+// was found: one already struck, gone, of another repository or of a
+// workspace is left as it is.
 func (db *DB) StrikeDecision(ctx context.Context, repo string, id int64, who string, when time.Time) (bool, error) {
+	return db.strikeDecision(ctx, repoDecisions(repo), id, who, when)
+}
+
+// StrikeWorkspaceDecision is StrikeDecision for the decisions of the
+// workspace with ID ws: one of a repository or of another workspace is
+// left as it is.
+func (db *DB) StrikeWorkspaceDecision(ctx context.Context, ws string, id int64, who string, when time.Time) (bool, error) {
+	if !isUUID(strings.TrimSpace(ws)) {
+		return false, nil
+	}
+	return db.strikeDecision(ctx, workspaceDecisions(ws), id, who, when)
+}
+
+func (db *DB) strikeDecision(ctx context.Context, at decisionPlace, id int64, who string, when time.Time) (bool, error) {
 	who = strings.TrimSpace(who)
 	if who == "" {
 		return false, ErrDecisionWho
 	}
+	if at.key == "" {
+		return false, nil
+	}
 	tag, err := db.pool.Exec(ctx, `UPDATE decisions SET struck_by = $3, struck_at = $4
-		WHERE repo = $1 AND id = $2 AND struck_at IS NULL`, strings.ToLower(strings.TrimSpace(repo)), id, who, when.UTC())
+		WHERE `+at.where+` AND id = $2 AND struck_at IS NULL`, at.key, id, who, when.UTC())
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// WorkspaceDecisions lists up to limit of the decisions that hold for the
+// whole workspace with ID ws, struck ones included, newest first. A limit
+// past decisions.MaxPerRepo lists that many; an ID that isn't one lists
+// none.
+func (db *DB) WorkspaceDecisions(ctx context.Context, ws string, limit int) ([]decisions.Decision, error) {
+	if limit <= 0 || !isUUID(strings.TrimSpace(ws)) {
+		return nil, nil
+	}
+	return db.decisionsAt(ctx, workspaceDecisions(ws), limit)
+}
+
+// AccountWorkspaceDecisions is WorkspaceDecisions for the workspace the
+// code account ownerID on host is linked to now, with that workspace's
+// name: what a repository of that account's agents get beside its own.
+// name is "" and list empty while the account is linked to no workspace.
+// Each read follows the link as it is now, so after a move the account's
+// repositories get their new workspace's decisions and never the old one's.
+func (db *DB) AccountWorkspaceDecisions(ctx context.Context, host, ownerID string, limit int) (name string, list []decisions.Decision, err error) {
+	if limit <= 0 || host == "" || ownerID == "" {
+		return "", nil, nil
+	}
+	var id string
+	err = db.pool.QueryRow(ctx, `SELECT o.id::text, o.name FROM workspace_sources l JOIN workspaces o ON o.id = l.org_id
+		WHERE l.host = $1 AND l.owner_id = $2`, host, ownerID).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	list, err = db.decisionsAt(ctx, workspaceDecisions(id), limit)
+	return name, list, err
 }
 
 // Decisions lists up to limit of repo's decisions, struck ones included,
@@ -139,9 +246,18 @@ func (db *DB) Decisions(ctx context.Context, repo string, limit int) ([]decision
 	if limit <= 0 {
 		return nil, nil
 	}
+	at := repoDecisions(repo)
+	if at.key == "" {
+		return nil, nil
+	}
+	return db.decisionsAt(ctx, at, limit)
+}
+
+// decisionsAt lists up to limit of at's decisions, newest first.
+func (db *DB) decisionsAt(ctx context.Context, at decisionPlace, limit int) ([]decisions.Decision, error) {
 	limit = min(limit, decisions.MaxPerRepo)
-	rows, err := db.pool.Query(ctx, `SELECT id, repo, issue, text, who, created, struck_by, struck_at FROM decisions
-		WHERE repo = $1 ORDER BY created DESC, id DESC LIMIT $2`, strings.ToLower(strings.TrimSpace(repo)), limit)
+	rows, err := db.pool.Query(ctx, `SELECT id, repo, issue, text, who, created, struck_by, struck_at, coalesce(workspace_id::text, '') FROM decisions
+		WHERE `+at.where+` ORDER BY created DESC, id DESC LIMIT $2`, at.key, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -164,8 +280,8 @@ func (db *DB) DecisionsIn(ctx context.Context, repos []string, limit int) ([]dec
 	for _, r := range repos[:min(len(repos), DecisionsInMaxRepos)] {
 		keys = append(keys, strings.ToLower(strings.TrimSpace(r)))
 	}
-	rows, err := db.pool.Query(ctx, `SELECT id, repo, issue, text, who, created, struck_by, struck_at FROM decisions
-		WHERE repo = ANY($1::text[]) ORDER BY created DESC, id DESC LIMIT $2`, keys, limit)
+	rows, err := db.pool.Query(ctx, `SELECT id, repo, issue, text, who, created, struck_by, struck_at, coalesce(workspace_id::text, '') FROM decisions
+		WHERE repo = ANY($1::text[]) AND workspace_id IS NULL ORDER BY created DESC, id DESC LIMIT $2`, keys, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +296,7 @@ func scanDecisions(rows pgx.Rows) ([]decisions.Decision, error) {
 		var d decisions.Decision
 		var by *string
 		var at *time.Time
-		if err := rows.Scan(&d.ID, &d.Repo, &d.Issue, &d.Text, &d.Who, &d.When, &by, &at); err != nil {
+		if err := rows.Scan(&d.ID, &d.Repo, &d.Issue, &d.Text, &d.Who, &d.When, &by, &at, &d.Workspace); err != nil {
 			return nil, err
 		}
 		d.When = d.When.UTC()
@@ -196,31 +312,39 @@ func scanDecisions(rows pgx.Rows) ([]decisions.Decision, error) {
 	return out, rows.Err()
 }
 
-// CleanDecisions is the daily cleanup: for each repository with a
-// decision struck more than decisions.StruckKeepDays before now, or more
-// than decisions.MaxPerRepo decisions, it deletes the rows decisions.Keep
-// picks, one repository at a time under its lock, so two server copies
-// running it at once delete each row once. It returns how many went.
+// CleanDecisions is the daily cleanup: for each repository (and each
+// workspace) with a decision struck more than decisions.StruckKeepDays
+// before now, or more than decisions.MaxPerRepo decisions, it deletes the
+// rows decisions.Keep picks, one place at a time under its lock, so two
+// server copies running it at once delete each row once. It returns how
+// many went.
 func (db *DB) CleanDecisions(ctx context.Context, now time.Time) (int64, error) {
 	now = now.UTC()
 	cutoff := now.AddDate(0, 0, -decisions.StruckKeepDays)
 	var total int64
 	for {
-		rows, err := db.pool.Query(ctx, `SELECT repo FROM decisions GROUP BY repo
-			HAVING count(*) > $1 OR min(struck_at) < $2 ORDER BY repo LIMIT $3`, decisions.MaxPerRepo, cutoff, decisionsCleanRepos)
+		rows, err := db.pool.Query(ctx, `SELECT coalesce(workspace_id::text, ''), repo FROM decisions GROUP BY workspace_id, repo
+			HAVING count(*) > $1 OR min(struck_at) < $2 ORDER BY workspace_id NULLS FIRST, repo LIMIT $3`, decisions.MaxPerRepo, cutoff, decisionsCleanRepos)
 		if err != nil {
 			return total, err
 		}
-		repos, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		places, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (decisionPlace, error) {
+			var ws, repo string
+			err := r.Scan(&ws, &repo)
+			if ws != "" {
+				return workspaceDecisions(ws), err
+			}
+			return repoDecisions(repo), err
+		})
 		if err != nil {
 			return total, err
 		}
-		if len(repos) == 0 {
+		if len(places) == 0 {
 			return total, nil
 		}
 		var gone int64
-		for _, repo := range repos {
-			n, err := db.cleanRepoDecisions(ctx, repo, now)
+		for _, at := range places {
+			n, err := db.cleanPlaceDecisions(ctx, at, now)
 			total += n
 			gone += n
 			if err != nil {
@@ -228,23 +352,23 @@ func (db *DB) CleanDecisions(ctx context.Context, now time.Time) (int64, error) 
 			}
 		}
 		// Another copy cleaned them meanwhile: they need nothing more now.
-		if gone == 0 || len(repos) < decisionsCleanRepos {
+		if gone == 0 || len(places) < decisionsCleanRepos {
 			return total, nil
 		}
 	}
 }
 
-// cleanRepoDecisions is CleanDecisions for one repository.
-func (db *DB) cleanRepoDecisions(ctx context.Context, repo string, now time.Time) (int64, error) {
+// cleanPlaceDecisions is CleanDecisions for one repository or workspace.
+func (db *DB) cleanPlaceDecisions(ctx context.Context, at decisionPlace, now time.Time) (int64, error) {
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockDecisions(ctx, tx, repo); err != nil {
+	if err := lockDecisions(ctx, tx, at); err != nil {
 		return 0, err
 	}
-	n, err := keepDecisions(ctx, tx, repo, now)
+	n, err := keepDecisions(ctx, tx, at, now)
 	if err != nil {
 		return 0, err
 	}

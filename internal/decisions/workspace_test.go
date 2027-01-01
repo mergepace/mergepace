@@ -1,0 +1,107 @@
+package decisions
+
+import (
+	"errors"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func TestNewForWorkspace(t *testing.T) {
+	t.Parallel()
+	d, err := NewForWorkspace(" ws-1 ", "  Use Postgres  ", "alex", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Workspace != "ws-1" || d.Repo != "" || d.Issue != 0 || d.Text != "Use Postgres" {
+		t.Fatalf("got %+v", d)
+	}
+	if key, ok := d.Place(); !ok || key != "workspace:ws-1" {
+		t.Errorf("Place = %q, %v", key, ok)
+	}
+	if _, err := NewForWorkspace(" ", "Use Postgres", "alex", t0); !errors.Is(err, ErrNoPlace) {
+		t.Errorf("no workspace: err = %v", err)
+	}
+	if _, err := NewForWorkspace("ws-1", " ", "alex", t0); !errors.Is(err, ErrEmpty) {
+		t.Errorf("empty: err = %v", err)
+	}
+	if _, ok := (Decision{Repo: "o/r", Workspace: "ws-1"}).Place(); ok {
+		t.Error("a decision of a repository and a workspace has a place")
+	}
+	if _, ok := (Decision{}).Place(); ok {
+		t.Error("a decision of nowhere has a place")
+	}
+}
+
+// A workspace's decisions are counted on their own: a full repository and
+// a full workspace with the same name each lose only their own oldest.
+func TestKeepCountsWorkspaceApart(t *testing.T) {
+	t.Parallel()
+	var list []Decision
+	id := int64(0)
+	for _, place := range []Decision{{Repo: "o/r"}, {Workspace: "o/r"}} {
+		for i := range MaxPerRepo + 1 {
+			id++
+			d := place
+			d.ID, d.When = id, t0.Add(time.Duration(i)*time.Minute)
+			list = append(list, d)
+		}
+	}
+	got := Keep(list, t0)
+	if len(got) != 2 || got[0] != 1 || got[1] != MaxPerRepo+2 {
+		t.Fatalf("Keep = %v, want the oldest of each", got)
+	}
+}
+
+func TestBlockWithWorkspace(t *testing.T) {
+	t.Parallel()
+	own := []Decision{{ID: 1, Repo: "o/r", Issue: 3, Text: "repo one", Who: "alex", When: t0}}
+	ws := []Decision{
+		{ID: 9, Workspace: "w", Text: "everyone", Who: "sam", When: t0.Add(time.Hour)},
+		{ID: 8, Workspace: "w", Text: "struck", Who: "sam", When: t0, Struck: &Strike{When: t0}},
+		{ID: 1, Workspace: "w", Text: "repo one", Who: "alex", When: t0}, // the same row: given once
+	}
+	b := BlockWith(own, ws, "workspace Acme")
+	if b == nil || b.Note != NoteWithWorkspace || len(b.Decisions) != 2 {
+		t.Fatalf("block = %+v", b)
+	}
+	if d := b.Decisions[0]; d.Text != "repo one" || d.From != "" || d.Issue != 3 {
+		t.Errorf("first = %+v, want the repository's own, unmarked", d)
+	}
+	if d := b.Decisions[1]; d.Text != "everyone" || d.From != "workspace Acme" || d.Issue != 0 {
+		t.Errorf("second = %+v, want the workspace's, marked", d)
+	}
+	// Without workspace decisions the block is Block's, with its note.
+	if b := BlockWith(own, nil, "workspace Acme"); b == nil || b.Note != Note || b.Pin() != Block(own).Pin() {
+		t.Errorf("own only = %+v", b)
+	}
+	// Only the workspace's: it is still given.
+	if b := BlockWith(nil, ws[:1], "workspace Acme"); b == nil || len(b.Decisions) != 1 || b.Decisions[0].From == "" {
+		t.Errorf("workspace only = %+v", b)
+	}
+	if BlockWith(nil, ws[1:2], "x") != nil {
+		t.Error("only struck ones: want no block")
+	}
+	// The pin moves when a workspace decision is added.
+	if BlockWith(own, nil, "").Pin() == BlockWith(own, ws[:1], "workspace Acme").Pin() {
+		t.Error("pin unchanged by a workspace decision")
+	}
+}
+
+// Each list gives its own newest BlockSize, so a busy repository never
+// hides its workspace's decisions.
+func TestBlockWithEachItsOwnSize(t *testing.T) {
+	t.Parallel()
+	var own, ws []Decision
+	for i := range BlockSize + 5 {
+		own = append(own, Decision{ID: int64(i + 1), Repo: "o/r", Text: "r" + strconv.Itoa(i), When: t0.Add(time.Duration(i) * time.Minute)})
+		ws = append(ws, Decision{ID: int64(1000 + i), Workspace: "w", Text: "w" + strconv.Itoa(i), When: t0.Add(time.Duration(i) * time.Minute)})
+	}
+	b := BlockWith(own, ws, "workspace Acme")
+	if len(b.Decisions) != 2*BlockSize {
+		t.Fatalf("got %d, want %d", len(b.Decisions), 2*BlockSize)
+	}
+	if b.Decisions[0].Text != "r"+strconv.Itoa(BlockSize+4) || b.Decisions[BlockSize].Text != "w"+strconv.Itoa(BlockSize+4) {
+		t.Errorf("not newest first: %q, %q", b.Decisions[0].Text, b.Decisions[BlockSize].Text)
+	}
+}
