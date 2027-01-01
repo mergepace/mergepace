@@ -39,6 +39,30 @@ func TestHomeSetupBrowser(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	runE2E(t, "homesetup.mjs", "E2E_BASE="+srv.URL)
+	o.stillReading()
+	runE2E(t, "homesetup.mjs", "E2E_BASE="+srv.URL, "E2E_READING=1")
+}
+
+// stillReading has Home ask for itself again: its one repository's numbers are
+// still being read.
+func (o *levelPageSite) stillReading() {
+	o.app.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", Going: goingOK, setupTodo: 3}, nil, time.Now())
+	o.app.mu.Lock()
+	defer o.app.mu.Unlock()
+	o.app.jobs = map[string]*job{"r": {ID: "r", Repo: "acme/app", Days: 7, Started: time.Now()}}
+}
+
+// While Home asks for itself again, the Setup button takes nothing of how it
+// does: htmx looked for Home in the panel's answer, found none, and left the
+// page frozen with no panel.
+func TestHomeSetupWhileNumbersLoad(t *testing.T) {
+	t.Parallel()
+	o := homeSetupSite(t)
+	o.stillReading()
+	_, page := o.get("/w/acme")
+	wantIn(t, "Home", page, "Still getting the numbers", `class="has-act"`)
+	home := between(page, `<div id="ws-home"`, ">")
+	wantIn(t, "Home's own refresh", home, `hx-select="#ws-home"`, `hx-select-oob="#answer"`, `hx-disinherit="hx-target hx-select hx-select-oob hx-swap"`)
 }
 
 // The press on Home finds the repository's Setup panel, and the script knows
