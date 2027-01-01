@@ -1,13 +1,16 @@
 package web
 
 import (
+	"html"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // newestFirst turns events given oldest first into KeptLonger's order.
@@ -193,6 +196,20 @@ func TestWouldHold(t *testing.T) {
 	}
 }
 
+// setOctoPerm gives octo the permission perm on the code host and forgets the
+// one kept. A visit's background read of it must be done first, or it could
+// fill the cache again after it is cleared here.
+func setOctoPerm(t *testing.T, app *Server, h *prHost, perm string) {
+	t.Helper()
+	settleBackground(t, app)
+	h.mu.Lock()
+	h.octo = perm
+	h.mu.Unlock()
+	app.permMu.Lock()
+	app.perms = nil
+	app.permMu.Unlock()
+}
+
 // The Report shows the section in Watch only, with "Turn on" for admins
 // (filled after a day of watching), a link to the Rules page's mode, which
 // shows "Looser:" first; people without admin access get no link; in
@@ -204,26 +221,20 @@ func TestReportWouldHaveSection(t *testing.T) {
 	// The clock is set before the first visit: a visit's background read
 	// reads app.Now, so the test moves the clock (add) instead of replacing it.
 	clk := newClock(app.Now().UTC()).set(app)
-	setPerm := func(perm string) {
-		// A visit's background read of the permission must be done, or it
-		// could fill the cache again after it is cleared here.
-		settleBackground(t, app)
-		h.mu.Lock()
-		h.octo = perm
-		h.mu.Unlock()
-		app.permMu.Lock()
-		app.perms = nil
-		app.permMu.Unlock()
-	}
 	page := func() string {
 		t.Helper()
+		// A visit whose kept role ran out is drawn before the role is read
+		// (TestReportWouldHaveRoleNotKept), and reads it behind the page: the
+		// next visit has it, whichever came first.
+		get(t, c, srv.URL+"/r/acme/app/report")
+		settleBackground(t, app)
 		_, b := getReport(t, c, srv.URL+"/r/acme/app/report")
 		// The visit's background reads (repository ID, permission) finish
 		// before the next step changes what they read.
 		settleBackground(t, app)
 		return b
 	}
-	setPerm("admin")
+	setOctoPerm(t, app, h, "admin")
 	if b := page(); strings.Contains(b, "What Mergepace would have done") {
 		t.Fatalf("shown in Full:\n%s", b)
 	}
@@ -253,9 +264,61 @@ func TestReportWouldHaveSection(t *testing.T) {
 		t.Errorf("no filled Turn on after a day:\n%s", b)
 	}
 
-	setPerm("write")
+	setOctoPerm(t, app, h, "write")
 	if b := page(); strings.Contains(b, `href="/r/acme/app/merging?open=who">Turn on`) || !strings.Contains(b, "Only the repository's admins can turn Mergepace on.") {
 		t.Errorf("write access sees Turn on:\n%s", b)
+	}
+}
+
+// #1698: a panel opened after the kept role ran out (permTTL) is drawn without
+// it. The section then says nothing about who can turn Mergepace on, never that
+// an admin can't, and the panel asks for itself again: that answer knows.
+func TestReportWouldHaveRoleNotKept(t *testing.T) {
+	t.Parallel()
+
+	const (
+		section = "What Mergepace would have done"
+		turnOn  = `href="/r/acme/app/merging?open=who">Turn on</a>`
+		hint    = "Only the repository's admins can turn Mergepace on."
+		part    = "/r/acme/app/report/part?days=7&full=1&panel=" + weekrows.Merged
+	)
+	for _, tc := range []struct{ perm, want, not string }{
+		{"admin", turnOn, hint},
+		{"write", hint, turnOn},
+	} {
+		t.Run(tc.perm, func(t *testing.T) {
+			t.Parallel()
+			srv, app, h, c := signedInMergeSite(t)
+			clk := newClock(app.Now().UTC()).set(app)
+			setOctoPerm(t, app, h, tc.perm)
+			setModeForTest(t, app, "acme/app", settings.ModeWatch)
+			j := readyJob(&replay.Report{DefaultBranch: "main"}) // read already: nothing else makes the panel ask again
+			j.ID, j.Repo, j.Days, j.Started = "rj", "acme/app", 7, clk.now()
+			app.mu.Lock()
+			app.jobs[j.ID] = j
+			app.mu.Unlock()
+			get(t, c, srv.URL+"/r/acme/app/report")
+			settleBackground(t, app)
+
+			panel := srv.URL + "/r/acme/app/panel/" + weekrows.Merged + "?days=7"
+			if _, b := getHX(t, c, panel); !strings.Contains(b, section) || !strings.Contains(b, tc.want) || strings.Contains(b, tc.not) {
+				t.Fatalf("with the role kept, no %q:\n%s", tc.want, b)
+			}
+			settleBackground(t, app)
+
+			clk.add(permTTL)
+			_, b := getHX(t, c, panel)
+			if !strings.Contains(b, section) || strings.Contains(b, hint) || strings.Contains(b, turnOn) {
+				t.Errorf("with no role kept, the section is missing or says who can turn it on:\n%s", b)
+			}
+			if !strings.Contains(html.UnescapeString(b), `hx-get="`+part+`" hx-trigger="load"`) {
+				t.Errorf("the panel drawn without the role doesn't ask again:\n%s", b)
+			}
+			if _, b := getHX(t, c, srv.URL+part); !strings.Contains(b, tc.want) || strings.Contains(b, tc.not) {
+				t.Errorf("asked again, no %q:\n%s", tc.want, b)
+			}
+			settleBackground(t, app)
+		})
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 // Knowledge (knowledgepage.go): what agents read before every task, as one
@@ -861,5 +863,28 @@ func TestKnowledgeFound(t *testing.T) {
 	wantNotIn(t, "after Not now", knowledgeOf(t, p.c, p.srv.URL), head)
 	if _, _, trees, _ := fake.counts(); trees != 1 {
 		t.Fatalf("read the code host %d times", trees)
+	}
+}
+
+// A rule that is only told keeps no files: the panel opened from repeated
+// review findings carries "Only for these files" beside the choice, and
+// app.js hides it while "No, only tell them" is picked (#1702).
+func TestAddFromReviewsHidesFilesWhenTold(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	q := knowledge.ReviewsQuery(knowledge.FromReviews{Files: "internal/web/*.go", Pulls: []int{12, 9}})
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/panel/addrule?"+q.Encode(), nil)
+	if code != http.StatusOK {
+		t.Fatalf("panel: %d\n%s", code, body)
+	}
+	wantIn(t, "panel", body, `name="check" value="yes" checked`, `name="check" value="no"`, `name="applies_to" value="internal/web/*.go"`, "Only for these files")
+	js, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`input[type=radio][name=check]`, `input[name=applies_to]`, `field.hidden = told`, `box.disabled = told`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("app.js lacks %q: the field would stay on a told rule", want)
+		}
 	}
 }

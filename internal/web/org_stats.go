@@ -423,7 +423,7 @@ func orgWastedLines(w statsWasted) []string {
 		"Runs that did nothing: " + strconv.Itoa(w.RunsIdle) + " of " + strconv.Itoa(w.Runs) + ".",
 		tasks + ".",
 		tests + ".",
-		"Pull requests redone: " + strconv.Itoa(w.PRsRedone) + ".",
+		"Pull requests closed and started again: " + strconv.Itoa(w.PRsRedone) + ".",
 		closedLine(w),
 		w.mainTotals().Sentence(),
 	}

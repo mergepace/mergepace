@@ -262,7 +262,7 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 	}
 	// Each number once: the week's block has the six headline numbers, once,
 	// and a link to the Report.
-	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(page, "Merged a day") != 1 {
+	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(html.UnescapeString(page), "Agents' pull requests merged a day") != 1 {
 		t.Errorf("This week isn't one block with one merged number:\n%s", page)
 	}
 	// What happened keeps a space between the text and its time.
@@ -419,12 +419,12 @@ func TestTodayStates(t *testing.T) {
 		{name: "watch only, nothing yet", in: todayIn{Repo: "acme/app", Watch: true},
 			title: "Watching only: agents get no tasks", text: "Mergepace's check holds nothing."},
 		{name: "no agent", in: todayIn{Repo: "acme/app", NoAgent: true, Tasks: 1},
-			title: "No agent is connected", text: "Connect one, and Mergepace starts it when there is work. 1 task waits.", action: "Connect an agent", href: "/r/acme/app/agents?open=addagent"},
+			title: "No agent is connected", text: "Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task. 1 task waits.", action: "Connect an agent", href: "/r/acme/app/agents?open=addagent"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
-			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
+			title: "No new agents start: a usage budget is used up", text: "Agents at work finish. New ones start when the budget has room again. 3 tasks wait.",
 			action: "Change the budget", href: "/r/acme/app/agents?open=budget"},
 		{name: "quiet hours", in: todayIn{Repo: "acme/app", Quiet: "07:00 UTC", Tasks: 2},
-			title: "Quiet hours until 07:00 UTC", text: "No new starts at night, as set on Agents › How much. 2 tasks wait.",
+			title: "Quiet hours until 07:00 UTC", text: "No agent starts at these hours, as set on Agents. 2 tasks wait.",
 			action: "Change quiet hours", href: "/r/acme/app/agents?open=hours"},
 		{name: "read-only", in: todayIn{Repo: "acme/app", ReadOnly: true, Waiting: 4}, instead: true,
 			title: "4 things need an admin", text: "You can see this repository but not change it. Ask an admin of this repository."},
