@@ -40,7 +40,7 @@ Replace the defaults with `--agent-args "<args>"` (or `"agent-args"` in the sett
 
 ### In CI
 
-Name the secret after your provider's key, e.g. `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. The key of OpenCode's own model service is `OPENCODE_API_KEY`.
+OpenCode has no model of its own in CI, so **Agents › Add an agent › In my CI** asks for one, as `provider/model` (such as `openrouter/anthropic/claude-sonnet-4.5`). The workflow file passes it to `mergepace work` as `--args "--model=…"`, through `env:` only. The key's secret is named after the provider: `OPENROUTER_API_KEY` for `openrouter/…`, `ANTHROPIC_API_KEY` for `anthropic/…`, `GOOGLE_GENERATIVE_AI_API_KEY` for `google/…`, and `OPENCODE_API_KEY` for OpenCode's own model service (`opencode/…`). Change the name on the page if your provider names its key differently; for a provider whose sign-in isn't one key (such as `amazon-bedrock`), type the name yourself.
 
 ### Usage
 

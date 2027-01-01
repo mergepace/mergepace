@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -127,27 +128,13 @@ func (m *mapFiles) set(head string, files map[string]string) {
 func TestCILauncherAddedOnMerge(t *testing.T) {
 	t.Parallel()
 
-	srv, app, h, c := signedInMergeSite(t)
+	srv, app, h, c, db, files := ciOfferSite(t)
 	setPerm := func(p string) {
 		h.mu.Lock()
 		h.perm, h.octo = p, p
 		h.mu.Unlock()
 		forgetPerms(app)
 	}
-	setPerm("admin")
-	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	app.PublicURL = "https://mp.example.com"
-	files := &mapFiles{head: "h1", files: map[string]string{}}
-	app.RepoFiles = files
-	app.Setup = &fakeSetup{ok: true, checked: setupChecked}
-	db := &offerLaunchers{fakeLaunchers: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, offers: map[string]store.CIOffer{}}
-	sealer, err := secret.NewSealer(testKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kinds := new(launcher.Registry)
-	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent}, files: map[string]bool{"mergepace-launcher.yml": true}})
-	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
 	ctx := context.Background()
 
 	// The step says Mergepace adds the launcher, and the button posts.
@@ -358,6 +345,32 @@ func (noBranchFiles) DefaultHead(context.Context, string, string) (string, strin
 
 func (noBranchFiles) ReadFile(context.Context, string, string, string, string) ([]byte, bool, error) {
 	return nil, false, errors.New("down")
+}
+
+// ciOfferSite is a site where an admin is signed in and "In my CI" keeps
+// and checks offers: an https address, repository files (none yet), Setup
+// checks and the start event kind.
+func ciOfferSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.Client, *offerLaunchers, *mapFiles) {
+	t.Helper()
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.perm, h.octo = "admin", "admin"
+	h.mu.Unlock()
+	forgetPerms(app)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	app.PublicURL = "https://mp.example.com"
+	files := &mapFiles{head: "h1", files: map[string]string{}}
+	app.RepoFiles = files
+	app.Setup = &fakeSetup{ok: true, checked: setupChecked}
+	db := &offerLaunchers{fakeLaunchers: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, offers: map[string]store.CIOffer{}}
+	sealer, err := secret.NewSealer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := new(launcher.Registry)
+	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent}, files: map[string]bool{"mergepace-launcher.yml": true}})
+	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
+	return srv, app, h, c, db, files
 }
 
 // offerApp is a server that keeps and checks offers (an admin signed in,

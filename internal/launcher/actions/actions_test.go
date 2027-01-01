@@ -227,3 +227,73 @@ func TestDocsShowTheFile(t *testing.T) {
 		t.Errorf("docs/launchers/github-actions.md doesn't show the file as it is now; paste this in:\n%s", want)
 	}
 }
+
+// An agent that runs any provider's models gets its model through env:
+// only, with its adapter's own option; the run: script names only the
+// variable. Any other agent takes no model.
+func TestWorkflowModel(t *testing.T) {
+	t.Parallel()
+	o := good()
+	o.Agent, o.KeySecret, o.Model = "opencode", "OPENROUTER_API_KEY", " openrouter/acme/big-1.5 "
+	w, text := parse(t, o)
+	last := w.Jobs["agent"].Steps[len(w.Jobs["agent"].Steps)-1]
+	if last.Env["MERGEPACE_MODEL_ARGS"] != "--model=openrouter/acme/big-1.5" || !strings.Contains(last.Run, `--args "$MERGEPACE_MODEL_ARGS"`) {
+		t.Errorf("model not passed: env %v, run %q", last.Env, last.Run)
+	}
+	if strings.Count(text, "openrouter/acme/big-1.5") != 1 || strings.Contains(last.Run, "openrouter") {
+		t.Errorf("the model is pasted outside env:\n%s", text)
+	}
+	if last.Env["OPENROUTER_API_KEY"] != "${{ secrets.OPENROUTER_API_KEY }}" {
+		t.Errorf("key %v", last.Env)
+	}
+
+	// No model: no --args at all.
+	o.Model = ""
+	if _, text := parse(t, o); strings.Contains(text, "MERGEPACE_MODEL_ARGS") {
+		t.Errorf("--args without a model:\n%s", text)
+	}
+
+	// Hostile models are refused, never written.
+	for _, bad := range []string{
+		"x --auto", `x"; rm -rf /; echo "`, "${{ secrets.AGENT_GITHUB_TOKEN }}", "$(id)", "`id`",
+		"a\nb", "x'y", "-x", "a b", strings.Repeat("m", 201),
+	} {
+		o.Model = bad
+		if out, err := Workflow(o); err == nil {
+			t.Errorf("model %q: no error:\n%s", bad, out)
+		}
+	}
+	// A model only for an agent that runs any provider's models.
+	o = good()
+	o.Model = "some/model"
+	if _, err := Workflow(o); err == nil {
+		t.Error("claude given a model")
+	}
+}
+
+// The job serves the task sizes asked for, in the agents' order; every
+// size when none is given; an unknown one is refused.
+func TestWorkflowTiers(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		tiers []string
+		want  string
+	}{
+		{nil, "light,standard,strong"},
+		{[]string{"strong"}, "strong"},
+		{[]string{"strong", "light", "strong"}, "light,strong"},
+	} {
+		o := good()
+		o.Tiers = c.tiers
+		w, _ := parse(t, o)
+		last := w.Jobs["agent"].Steps[len(w.Jobs["agent"].Steps)-1]
+		if last.Env["MERGEPACE_TIERS"] != c.want || !strings.Contains(last.Run, `--tiers "$MERGEPACE_TIERS"`) {
+			t.Errorf("%v: env %q, run %q", c.tiers, last.Env["MERGEPACE_TIERS"], last.Run)
+		}
+	}
+	o := good()
+	o.Tiers = []string{"standard", "huge; rm -rf /"}
+	if _, err := Workflow(o); err == nil {
+		t.Error("an unknown tier is written")
+	}
+}

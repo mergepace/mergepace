@@ -258,15 +258,18 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         </select>
         <label for="ci-command">Command, for Any command</label>
         <input id="ci-command" name="ci_command" value="{{.Command}}">
-        <label for="ci-key">Secret with the API key, for Any command</label>
-        <input id="ci-key" name="ci_key" value="{{if $ci.IsAny}}{{.KeySecret}}{{end}}" pattern="[A-Z][A-Z0-9_]*" aria-describedby="ci-key-hint">
-        <p class="hint" id="ci-key-hint">Only for Any command: the name your agent's docs give its key, in capital letters, digits and _. Named agents need nothing here.</p>
+        {{with .ModelAgents}}<label for="ci-model">Model, for {{.}}</label>
+        <input id="ci-model" name="ci_model" value="{{$ci.Model}}" placeholder="{{$ci.ModelExample}}" aria-describedby="ci-model-hint">
+        <p class="hint" id="ci-model-hint">The model it runs, as provider/model. Mergepace names the key's secret after the provider.</p>{{end}}
+        <label for="ci-key">Secret with the API key, for Any command{{with .ModelAgents}} or {{.}}{{end}}</label>
+        <input id="ci-key" name="ci_key" value="{{if $ci.ShowKey}}{{.KeySecret}}{{end}}" pattern="[A-Z][A-Z0-9_]*" aria-describedby="ci-key-hint">{{if .KeyFrom}}<input type="hidden" name="ci_key_from" value="{{.KeyFrom}}">{{end}}
+        <p class="hint" id="ci-key-hint">For Any command: the name your agent's docs give its key, in capital letters, digits and _.{{with .ModelAgents}} For {{.}}: worked out from the model; change it only if your provider names its key differently.{{end}} Other agents need nothing here.</p>
         <button type="submit"{{if eq .Next "make"}} class="primary"{{end}}>Make the file</button>
       </form>{{end}}
       {{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
       {{if .File}}
       {{if or .FileLink .CanPR}}<form method="post" action="/r/{{$.Repo}}/agents/ci-file" class="inline" hx-post="/r/{{$.Repo}}/agents/ci-file" hx-target="#ci-card" hx-swap="outerHTML" hx-sync="this:drop">
-        <input type="hidden" name="ci_agent" value="{{.Agent}}"><input type="hidden" name="ci_command" value="{{.Command}}"><input type="hidden" name="ci_key" value="{{.KeySecret}}">
+        <input type="hidden" name="ci_agent" value="{{.Agent}}"><input type="hidden" name="ci_command" value="{{.Command}}"><input type="hidden" name="ci_key" value="{{.KeySecret}}">{{if .AnyModel}}<input type="hidden" name="ci_model" value="{{.Model}}">{{end}}
         {{range .Roles}}<input type="hidden" name="ci_role" value="{{.}}">{{end}}{{range .Tiers}}<input type="hidden" name="ci_tier" value="{{.}}">{{end}}
         <button type="submit"{{if eq .Next "file"}} class="primary"{{end}}>{{if .CanPR}}Open the pull request{{else}}Open the file on GitHub ↗{{end}}</button>
       </form>{{if not .CanPR}} Pick "Create a new branch and start a pull request".{{end}}

@@ -114,7 +114,8 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	q := url.Values{"where": {whereCI}, "ci_agent": {r.PostForm.Get("ci_agent")},
-		"ci_command": {r.PostForm.Get("ci_command")}, "ci_key": {r.PostForm.Get("ci_key")}}
+		"ci_command": {r.PostForm.Get("ci_command")}, "ci_key": {r.PostForm.Get("ci_key")},
+		"ci_model": {r.PostForm.Get("ci_model")}, "ci_tier": ciTiers(r.PostForm["ci_tier"])}
 	// The roles and tiers the page had go back as an Add link's role and
 	// tier, which the step reads (one role only: with both, the plan's
 	// defaults stay).
