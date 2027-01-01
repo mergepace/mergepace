@@ -498,10 +498,11 @@ func TestTodaySkillKeepAll(t *testing.T) {
 	for _, n := range []string{"one", "two", "three", "scripty"} {
 		ref := refSkill
 		ref.Address, ref.Name, ref.Title = "acme/skills:"+n, n, n
-		text := "## SKILL.md\n\nHow."
+		files := []sources.SkillFile{{Path: "SKILL.md", Text: "How."}}
 		if n == "scripty" {
-			text += "\n\n## scripts/check.sh\n\necho ok"
+			files = append(files, sources.SkillFile{Path: "scripts/check.sh", Text: "echo ok"})
 		}
+		text := sources.EncodeSkill(files)
 		refs = append(refs, store.StoredReference{ID: int64(len(refs) + 1), Reference: ref, Pinned: agentrules.Pinned{Pin: "pin", PinnedText: text}})
 		if err := db.AskSkillReview(ctx, store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: n, RefKey: ref.Key(), Roles: ref.Roles, Change: store.SkillAdded, By: "octo", Made: made}); err != nil {
 			t.Fatal(err)
