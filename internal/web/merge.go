@@ -2133,6 +2133,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			// which line and whose (projects design, "API and MCP").
 			ans.Why += " " + lineWords(ans.Decision, decidedBy) + ", from " + levels.SetName(rf.ref) + "."
 		}
+		// Why it waits for a review, naming the file or the rule, saved
+		// with the decision so the change's page shows it (#1807).
+		ans.Held = mergerule.HeldWhy(decidedBy, decidedFacts, ans.Decision)
 		if perr != nil { // replaced: say the defaults decided
 			ans.Why = replacedNote(perr) + ans.Why
 		}
