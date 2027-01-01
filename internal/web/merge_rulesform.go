@@ -556,7 +556,7 @@ func (l folderList) viewOf(r *http.Request, h mergeHold, inForce []string) folde
 }
 
 // typed reads the list as typed in the box.
-func (l folderList) typed(s string) []string { return l.clean(words(s, true)) }
+func (l folderList) typed(s string) []string { return l.clean(splitList(s)) }
 
 // folderPick is a list a post of the rules form sent, and the one its page
 // showed.
@@ -894,21 +894,6 @@ var stopChoices = []choice{
 	{mergerule.StopUntilPerson, "Stop until a person resumes it"},
 	{mergerule.StopUntilGreen, "Stop until a person resumes it or main is green for 30 minutes"},
 	{mergerule.StopOff, "Don't stop (red main still stops merging)"},
-}
-
-// words splits a list typed in a box: by commas and new lines, and by spaces
-// too unless spaces belong in the items (labels).
-func words(s string, keepSpaces bool) []string {
-	sep := func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || (!keepSpaces && (r == ' ' || r == '\t'))
-	}
-	var out []string
-	for _, w := range strings.FieldsFunc(s, sep) {
-		if w = strings.TrimSpace(w); w != "" {
-			out = append(out, w)
-		}
-	}
-	return out
 }
 
 // requireTTL is how long this copy keeps an answer of requireState in

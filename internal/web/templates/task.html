@@ -38,6 +38,9 @@
 {{if or .HostLink .Stop}}<div class="task-do">{{with .HostLink}}{{template "ui-action" .}}{{end}}{{with .Stop}}{{template "stop-run" (dict "Repo" $why.Repo "Name" .Name "Start" .Start "Which" "" "Target" (and $why.InPanel "#panel") "Back" $why.Self)}}{{end}}</div>{{end}}
 {{with .Work}}<section class="mp-section" id="task-work" aria-labelledby="task-work-title">
   <h2 id="task-work-title">The work</h2>
+  {{with .What}}<h3>What to do</h3>
+  <p class="hint">The writer's words, shown as text.</p>
+  {{range .}}<p class="task-what">{{.}}</p>{{end}}{{end}}
   {{with .DoneWhen}}<h3>Done when</h3>
   <ul class="task-done">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Value}}</a>{{else}}{{localTimes .Value}}{{end}}</li>{{end}}</ul>

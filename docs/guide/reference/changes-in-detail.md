@@ -12,7 +12,7 @@ Each line reads "who · what: before → after · when". For example: `alice · 
 - **Mergepace** as the person means Mergepace made the change itself, for example when it pauses merging.
 - Limits you change on **Agents** (how many agents, how much they may use) show here too.
 - Every setting has one name: the one on its own panel, here, in the "Saved" line and on a workspace's page.
-- A house rule or a document says which one was added, removed or changed. A decision that was recorded or struck is listed too. These have no **Undo** here: change them on **Knowledge**.
+- A house rule or a document has a line of its own for each one that moved: added, removed, changed, or "renamed “Old” to “New”" when only its title changed (a title and text changed together say "changed"). Each of these has its own **Undo**, which puts back that one rule and leaves every other change as it is, later ones included. If that rule changed again since, it has no **Undo**, and a press that still comes says so and saves nothing. Undo that takes a rule out, or makes anything looser, asks first, with the same words as elsewhere, and only admins see it. A decision that was recorded or struck is listed too, with no **Undo** here: change it on **Knowledge**.
 - Turning **Mergepace's own list** on or off shows too, and so does each pause and its end, of everything or of one agent. Hours show the old and the new ones.
 - A change to how careful it is or to a long text, such as what builders are told, says **changed** instead of the whole value.
 - **No changes yet.** means nothing was saved at this repository. Changes saved before Mergepace kept this history aren't listed.
