@@ -511,6 +511,10 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 			res.Saved, res.Did = f.Name, pauseDid[strings.TrimPrefix(r.URL.Path, base)]
 		default:
 			res.Problem = rec.refusal("Reload the page to see how it is now.")
+			if q, err := url.ParseQuery(rec.header.Get(pauseAskFields)); err == nil && len(q) > 0 {
+				ask := &pauseAsk{Button: rec.header.Get(pauseAskButton), Fields: q}
+				r = r.WithContext(context.WithValue(r.Context(), pauseAskKey{}, ask))
+			}
 		}
 		show(res)
 	})
