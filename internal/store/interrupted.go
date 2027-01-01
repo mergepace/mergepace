@@ -174,10 +174,14 @@ func latestReset(plan []byte) time.Time {
 }
 
 // HoldAccount keeps stop s for its account (its login, provider and
-// connection: interrupted.AccountKey; interrupted.MergeStop, read and
-// written under a row lock, so two server copies merge the same) and
-// returns the hold as kept. In the same write it deletes holds freed more
-// than interrupted.AccountKeep before s.Since.
+// connection: interrupted.AccountKey; interrupted.HoldStop) and returns the
+// hold as kept. The holds it reads are read and written under their row
+// locks, and those of one start under that start's lock too, so two server
+// copies keep the same: a stop whose report names its provider takes in the
+// hold of one connection its last save made for the same start, and a last
+// save after that report makes none (#1763), in one transaction, so no
+// connection either holds is free at any moment. In the same write it
+// deletes holds freed more than interrupted.AccountKeep before s.Since.
 func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error) {
 	if s.Account == "" || s.Repo == "" || s.Since.IsZero() {
 		return s, errors.New("store: an account hold needs an account, a repository and a time")
@@ -186,40 +190,52 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 		return s, errors.New("store: an account hold's provider must be a short fixed-form name")
 	}
 	s.Repo = strings.ToLower(s.Repo)
-	k := s.Key()
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return s, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	h, _ := interrupted.MergeStop(nil, s)
-	tag, err := tx.Exec(ctx, `INSERT INTO account_holds (account, provider, connection, repo, start_id, since, resets_at, launchers)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (account, provider, connection) DO NOTHING`,
-		k.Account, k.Provider, k.Connection, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), notNil(h.Launchers))
+	if s, err = lockStartHolds(ctx, tx, s); err != nil {
+		return s, err
+	}
+	k := s.Key()
+	others, err := sameStartHolds(ctx, tx, k, s.Start)
 	if err != nil {
 		return s, err
 	}
+	fresh, _ := interrupted.MergeStop(nil, s)
+	tag, err := tx.Exec(ctx, `INSERT INTO account_holds (account, provider, connection, repo, start_id, since, resets_at, launchers)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (account, provider, connection) DO NOTHING`,
+		k.Account, k.Provider, k.Connection, fresh.Repo, fresh.Start, fresh.Since.UTC(), nullTime(fresh.ResetsAt), notNil(fresh.Launchers))
+	if err != nil {
+		return s, err
+	}
+	var prev *interrupted.AccountHold
 	if tag.RowsAffected() == 0 {
 		// Held already (or another copy made it just now): merge under the
 		// row's lock.
-		prev, err := scanAccountHold(tx.QueryRow(ctx, `SELECT `+accountHoldCols+` FROM account_holds
+		p, err := scanAccountHold(tx.QueryRow(ctx, `SELECT `+accountHoldCols+` FROM account_holds
 			WHERE account = $1 AND provider = $2 AND connection = $3 FOR UPDATE`, k.Account, k.Provider, k.Connection))
 		if err != nil {
 			return s, err
 		}
-		var changed bool
-		if h, changed = interrupted.MergeStop(&prev, s); !changed {
+		prev = &p
+	}
+	h, drop, changed := interrupted.HoldStop(prev, s, others)
+	if !changed {
+		if prev == nil {
+			// A wider hold of the same start is there: the row just made goes.
+			drop = []interrupted.AccountKey{k}
+		} else {
 			return h, tx.Commit(ctx)
 		}
-		answers, err := json.Marshal(notNilList(h.Answers))
-		if err != nil {
-			return s, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE account_holds SET repo = $4, start_id = $5, since = $6, resets_at = $7,
-				tried_at = $8, freed_at = $9, answers = $10, launchers = $11 WHERE account = $1 AND provider = $2 AND connection = $3`,
-			k.Account, k.Provider, k.Connection, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), nullTime(h.TriedAt), nullTime(h.FreedAt),
-			answers, notNil(h.Launchers)); err != nil {
+	} else if err := writeAccountHold(ctx, tx, h); err != nil {
+		return s, err
+	}
+	for _, d := range drop {
+		if _, err := tx.Exec(ctx, `DELETE FROM account_holds WHERE account = $1 AND provider = $2 AND connection = $3`,
+			d.Account, d.Provider, d.Connection); err != nil {
 			return s, err
 		}
 	}
@@ -227,6 +243,86 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 		return s, err
 	}
 	return h, tx.Commit(ctx)
+}
+
+// accountStartLock takes the lock of one start's account holds, until the
+// transaction ends.
+const accountStartLock = `SELECT pg_advisory_xact_lock(hashtextextended('account_holds:' || $1 || ':' || $2, 0))`
+
+// lockStartHolds takes the lock of s's start's holds (none when s names no
+// start), and gives s, a stop of one connection, the provider a final
+// report of the same start already named (#1763): the report came first
+// and its hold may have been merged into its provider's hold of another
+// start, so the last save read later holds that provider's account too,
+// not a second hold of its own.
+func lockStartHolds(ctx context.Context, tx pgx.Tx, s interrupted.AccountHold) (interrupted.AccountHold, error) {
+	if s.Start == "" {
+		return s, nil
+	}
+	if _, err := tx.Exec(ctx, accountStartLock, strings.ToLower(s.Account), strings.ToLower(s.Start)); err != nil {
+		return s, err
+	}
+	if s.Connection == "" {
+		return s, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT provider FROM usage_reports
+		WHERE lower(repo) = lower($1) AND start_id = $2 AND end_reason = 'plan_limit' AND kind <> 'snapshot'
+			AND ignored_at IS NULL AND provider <> '' ORDER BY received_at, id LIMIT 10`, s.Repo, s.Start)
+	if err != nil {
+		return s, err
+	}
+	providers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return s, err
+	}
+	for _, p := range providers {
+		if p = strings.ToLower(p); usage.ValidProvider(p) {
+			s.Provider, s.Connection = p, ""
+			break
+		}
+	}
+	return s, nil
+}
+
+// sameStartHolds is, under their row locks, the holds of key's login made
+// for start other than key's own (none when start is ""): the ones a stop
+// of start may widen or be left to (interrupted.HoldStop). Taken after
+// start's lock and before key's own row, in every call, so two stops never
+// wait on each other.
+func sameStartHolds(ctx context.Context, tx pgx.Tx, key interrupted.AccountKey, start string) ([]interrupted.AccountHold, error) {
+	if start == "" {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT `+accountHoldCols+` FROM account_holds
+		WHERE account = $1 AND lower(start_id) = lower($2) AND NOT (provider = $3 AND connection = $4)
+		ORDER BY provider, connection FOR UPDATE`, key.Account, start, key.Provider, key.Connection)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []interrupted.AccountHold
+	for rows.Next() {
+		h, err := scanAccountHold(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// writeAccountHold saves h on its row (its AccountKey), which is there.
+func writeAccountHold(ctx context.Context, tx pgx.Tx, h interrupted.AccountHold) error {
+	answers, err := json.Marshal(notNilList(h.Answers))
+	if err != nil {
+		return err
+	}
+	k := h.Key()
+	_, err = tx.Exec(ctx, `UPDATE account_holds SET repo = $4, start_id = $5, since = $6, resets_at = $7,
+			tried_at = $8, freed_at = $9, answers = $10, launchers = $11 WHERE account = $1 AND provider = $2 AND connection = $3`,
+		k.Account, k.Provider, k.Connection, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), nullTime(h.TriedAt), nullTime(h.FreedAt),
+		answers, notNil(h.Launchers))
+	return err
 }
 
 // AccountHolds is the holds of accounts (any case) and those that keep one

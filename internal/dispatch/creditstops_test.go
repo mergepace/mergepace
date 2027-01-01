@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -194,5 +197,97 @@ func TestAnotherProviderTakesOverStoppedWork(t *testing.T) {
 	got := h.sentSince(before)
 	if got[acmeA]+got[acmeB] != 0 || got[other]+got[many] != 1 {
 		t.Fatalf("starts %v, want one through another provider's connection", got)
+	}
+}
+
+// saveThenReport is providerHarness with the hold the last save of the run
+// through many (s-0000000c03) made, of that connection alone, and that
+// run's final report, received later, naming provider other (#1763).
+func saveThenReport(t *testing.T) (*harness, *creditStore, interrupted.AccountKey) {
+	t.Helper()
+	h, cs := providerHarness(t)
+	one := interrupted.AccountKey{Account: "octo", Connection: many}
+	since := h.clock.Now()
+	if _, err := cs.HoldAccount(context.Background(), interrupted.AccountHold{Account: "octo", Connection: many, Repo: "acme/app", Start: "s-0000000c03", Since: since, Launchers: []string{many}}); err != nil {
+		t.Fatal(err)
+	}
+	cs.stop(interrupted.AccountHold{Account: "octo", Provider: "other", Repo: "acme/app", Start: "s-0000000c03", Since: since.Add(time.Minute), Launchers: []string{many}})
+	return h, cs, one
+}
+
+// #1763: the report that names the provider of a stop whose last save held
+// one connection makes that hold the provider's: one hold is left, and it
+// holds the connection and the provider's account.
+func TestCreditsReportWidensTheSavesHold(t *testing.T) {
+	t.Parallel()
+	h, cs, one := saveThenReport(t)
+	if got, want := h.started(), map[string]bool{acmeA: true, acmeB: true}; !maps.Equal(got, want) {
+		t.Fatalf("started through %v, want %v", got, want)
+	}
+	if _, ok := cs.HoldOf(one); ok {
+		t.Fatal("the connection's hold is left: two holds for one stop")
+	}
+	list, _ := cs.AccountHolds(context.Background(), []string{"octo"}, nil)
+	if len(list) != 1 || list[0].Key() != (interrupted.AccountKey{Account: "octo", Provider: "other"}) || !list[0].Since.Equal(h.clock.Now().Add(-20*time.Minute)) {
+		t.Fatalf("holds: %+v", list)
+	}
+}
+
+// failingHolds is a credit store whose HoldAccount fails.
+type failingHolds struct{ *creditStore }
+
+func (failingHolds) HoldAccount(context.Context, interrupted.AccountHold) (interrupted.AccountHold, error) {
+	return interrupted.AccountHold{}, errors.New("the database is away")
+}
+
+// #1763: when keeping the report fails halfway, the run starts nothing and
+// the connection's hold stays as it was.
+func TestCreditsWidenFailingKeepsTheConnectionHeld(t *testing.T) {
+	t.Parallel()
+	h, cs, one := saveThenReport(t)
+	h.runner.Credits = failingHolds{cs}
+	before := len(h.store.made(0))
+	if err := h.runner.Run(context.Background(), "acme/app"); err == nil {
+		t.Fatal("the run went on")
+	}
+	if got := h.sentSince(before); len(got) != 0 {
+		t.Fatalf("started %v", got)
+	}
+	if hold, ok := cs.HoldOf(one); !ok || hold.Freed() {
+		t.Fatalf("the connection's hold: %+v, %v", hold, ok)
+	}
+}
+
+// countingHolds is a credit store that counts its HoldAccount calls.
+type countingHolds struct {
+	*creditStore
+	n *atomic.Int32
+}
+
+func (c countingHolds) HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error) {
+	c.n.Add(1)
+	return c.creditStore.HoldAccount(ctx, s)
+}
+
+// #1763: a stop of one connection whose start already has its provider's
+// hold makes no second hold, and the runs write nothing for it.
+func TestCreditsNarrowerStopOfAHeldStartWritesNothing(t *testing.T) {
+	t.Parallel()
+	h, cs := providerHarness(t)
+	since := h.clock.Now()
+	if _, err := cs.HoldAccount(context.Background(), interrupted.AccountHold{Account: "octo", Provider: "other", Repo: "acme/app", Start: "s-0000000c03", Since: since, Launchers: []string{many}}); err != nil {
+		t.Fatal(err)
+	}
+	cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Start: "s-0000000c03", Since: since.Add(time.Minute), Launchers: []string{many}})
+	n := &atomic.Int32{}
+	h.runner.Credits = countingHolds{cs, n}
+	if got, want := h.started(), map[string]bool{acmeA: true, acmeB: true}; !maps.Equal(got, want) {
+		t.Fatalf("started through %v, want %v", got, want)
+	}
+	if n.Load() != 0 {
+		t.Fatalf("%d writes for a stop held already", n.Load())
+	}
+	if list, _ := cs.AccountHolds(context.Background(), []string{"octo"}, nil); len(list) != 1 {
+		t.Fatalf("holds: %+v", list)
 	}
 }

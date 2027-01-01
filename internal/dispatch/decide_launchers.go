@@ -244,18 +244,8 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 	for _, h := range list {
 		holds[h.Key()] = h
 	}
-	for _, s := range slices.Backward(stops) { // the oldest first
-		s = s.Scoped(provider)
-		prev, ok := holds[s.Key()]
-		if _, changed := interrupted.MergeStop(ptrIf(prev, ok), s); !changed {
-			continue
-		}
-		h, err := cs.HoldAccount(ctx, s)
-		if err != nil {
-			return err
-		}
-		holds[h.Key()] = h
-		r.log().Info("dispatch: a run stopped for credits: the connections of its account wait", "repo", repo, "start", s.Start)
+	if err := r.holdCreditStops(ctx, repo, stops, holds, provider); err != nil {
+		return err
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(holds), interrupted.CompareKeys) {
 		h := holds[key]
@@ -279,6 +269,41 @@ func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts [
 		}
 		p.creditsHold(h, accounts, providers, h.TryDueFor(repo, now), now)
 		r.wakeAt(repo, p.creditsWake(key, repo, now), now)
+	}
+	return nil
+}
+
+// holdCreditStops keeps each of stops (the newest first) that changes
+// anything as a hold (CreditStore.HoldAccount), the oldest first, each for
+// what it covers (provider: launcher ID to the provider its kind runs), and
+// leaves holds (by key) as kept: a stop whose report names its provider
+// takes in the hold of one connection its last save made for the same
+// start, which leaves holds, so one stop leaves one hold
+// (interrupted.HoldStop; #1763). A save that fails stops the run, with
+// every hold as it was.
+func (r *Runner) holdCreditStops(ctx context.Context, repo string, stops []interrupted.AccountHold, holds map[interrupted.AccountKey]interrupted.AccountHold, provider func(string) string) error {
+	for _, s := range slices.Backward(stops) { // the oldest first
+		s = s.Scoped(provider)
+		prev, ok := holds[s.Key()]
+		var others []interrupted.AccountHold
+		for _, k := range slices.SortedFunc(maps.Keys(holds), interrupted.CompareKeys) {
+			if k.Account == s.Key().Account && k != s.Key() {
+				others = append(others, holds[k])
+			}
+		}
+		_, drop, changed := interrupted.HoldStop(ptrIf(prev, ok), s, others)
+		if !changed {
+			continue
+		}
+		h, err := r.Credits.HoldAccount(ctx, s)
+		if err != nil {
+			return err
+		}
+		for _, k := range drop {
+			delete(holds, k)
+		}
+		holds[h.Key()] = h
+		r.log().Info("dispatch: a run stopped for credits: the connections of its account wait", "repo", repo, "start", s.Start)
 	}
 	return nil
 }
