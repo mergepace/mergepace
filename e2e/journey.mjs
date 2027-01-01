@@ -104,6 +104,12 @@ await step("first run: install", async () => {
   await page.reload();
   await page.getByText("Step 2 of 4").waitFor();
 });
+await step("first run: say how the agents work", async () => {
+  await page.getByText("How do your agents work today?").waitFor();
+  await page.getByText("I want Mergepace to give them tasks").click();
+  await page.locator("button", { hasText: "Continue" }).click();
+  if (!page.url().includes("way=tasks")) throw new Error("the pick is not in the address: " + page.url());
+});
 await step("first run: connect an agent", async () => {
   await page.getByText("Waiting for your agent to connect…").waitFor();
   await happens("connect");
