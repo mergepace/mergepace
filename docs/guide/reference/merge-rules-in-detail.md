@@ -76,7 +76,7 @@ from your repository unless someone changed it: **Who merges**, **Risky files**,
 counts** and **Speed**. How many agents may work at once and how many agents
 start a day are set on **Agents**, in **Agents at once**. Open a row to change
 it; a rare value is under **Changed less often** in its panel. If a choice makes
-things looser (more merges, or turning **Mergepace presses the button** on), the
+things looser (more merges, or turning **Who presses merge** to **Mergepace**), the
 panel lists the **Looser:** lines first and waits until you confirm.
 
 ## Customize your rules

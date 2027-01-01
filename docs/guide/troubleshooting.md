@@ -521,7 +521,7 @@ counted as risky for that answer. Ask again shortly, and it clears.
 
 <a id="merging-off"></a>
 **Merging is off.**
-With **Mergepace merges** switched off (**Merging › Who merges**, under **Changed less often**, **Mergepace presses the button**), Mergepace won't
+With **Who presses merge** set to **The agent that built it** (**Merging › Who merges**, under **Changed less often**), Mergepace won't
 merge agents' pull requests. Merge it yourself, or switch it back on.
 
 <a id="waits-for-question"></a>

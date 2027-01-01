@@ -51,9 +51,9 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#panel .ui-looser");
     await settled();
   };
-  await inPanel("who", "Agents take tasks too.");
+  await inPanel("who", "Mergepace merges what your rules allow.");
   await shot("mode");
-  check(await onScreen("#panel button", "Let it do more"), "Who merges: the question isn't on screen");
+  check(await onScreen("#panel button", "Let Mergepace merge"), "Who merges: the question isn't on screen");
   check(await focusIn("#panel"), "Who merges: the question isn't read out (no focus)");
   // Closed at the question: it says that nothing changed.
   await page.keyboard.press("Escape");
@@ -69,16 +69,16 @@ for (const width of [390, 1280]) {
   };
   await open("/r/acme/app/today");
   await turnOn.click();
-  await answered("Mergepace will do more by itself.");
+  await answered("Mergepace will merge what your rules allow, without asking you.");
   await shot("turn-on");
-  check(await onScreen("#said button", "Let it do more"), "Turn on: the question isn't on screen");
+  check(await onScreen("#said button", "Let Mergepace merge"), "Turn on: the question isn't on screen");
   check(await focusIn("#said [data-focus]"), "Turn on: the question isn't read out (no focus)");
   await said.locator("a", { hasText: "Keep it as it is" }).click();
   await settled();
   check((await said.textContent()).trim() === "" && await turnOn.count() === 1, "Turn on: Keep it as it is didn't close the question");
   await turnOn.click();
-  await answered("Mergepace will do more by itself.");
-  await said.locator("button", { hasText: "Let it do more" }).click();
+  await answered("Mergepace will merge what your rules allow, without asking you.");
+  await said.locator("button", { hasText: "Let Mergepace merge" }).click();
   await answered("Saved. Mergepace hands out tasks, starts agents and merges");
   await shot("turned-on");
   check(await turnOn.count() === 0, "Turn on: it is on, and Today still offers it");

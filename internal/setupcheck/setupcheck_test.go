@@ -362,12 +362,12 @@ func TestAdminBypassRowOtherRule(t *testing.T) {
 	rows := Rows(f)
 	r := rows[len(rows)-1]
 	if r.Key != KeyAdminBypass || !strings.Contains(r.Detail, "Another rule on") || !strings.Contains(r.Detail, "Settings, then Rules or Branches") ||
-		strings.Contains(r.Detail, "You can let admins merge") || r.NoteDetail != AdminBypassLooser() {
+		strings.Contains(r.Detail, "You can let admins still merge") || r.NoteDetail != AdminBypassLooser() {
 		t.Errorf("row: %+v", r)
 	}
 	f.OtherRuleRequires = NotRead
 	rows = Rows(f)
-	if d := rows[len(rows)-1].Detail; !strings.Contains(d, "You can let admins merge") {
+	if d := rows[len(rows)-1].Detail; !strings.Contains(d, "You can let admins still merge") {
 		t.Errorf("not read keeps today's text: %q", d)
 	}
 }
