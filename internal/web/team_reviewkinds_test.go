@@ -57,3 +57,23 @@ func TestReviewersPanelShowsWhatKindsFound(t *testing.T) {
 	off.Set("turn", "off")
 	wantIn(t, "turn off", p.raw(http.MethodPost, "/panel/"+reviewkindsui.ID("Database"), url.Values(off)), `class="ui-looser"`)
 }
+
+// The saved counts are read only for the Reviewers panel: opening the
+// Builders panel, or a kind from it, never reads them.
+func TestBuildersPanelDoesNotReadWhatKindsFound(t *testing.T) {
+	t.Parallel()
+	p, _ := kindSite(t)
+	fs := &foundStore{fakeLaunchers: fakeLaunchers{saved: map[string]launcher.Launcher{}}, found: map[string]stats.KindFound{"database": {Read: 12, Asked: 2}}}
+	p.app.Launch.Store = fs
+	p.raw(http.MethodPost, "/panel/"+reviewkindsui.AddID, databaseOn(p))
+
+	p.open("builders")
+	p.hx(http.MethodGet, "/r/acme/app/panel/"+reviewkindsui.ID("Database")+"?from=builders", nil)
+	if fs.calls != 0 {
+		t.Fatalf("the Builders panel read the saved counts %d times", fs.calls)
+	}
+	p.open("reviewers")
+	if fs.calls == 0 {
+		t.Fatal("the Reviewers panel didn't read the saved counts")
+	}
+}

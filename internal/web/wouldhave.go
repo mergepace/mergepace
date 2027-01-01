@@ -62,6 +62,9 @@ type wouldHaveView struct {
 	// CanTurnOn: an admin looks at it while in Watch only; Ready: there
 	// are 24 hours of data, so "Turn on: hand out work" is filled.
 	CanTurnOn, Ready bool
+	// RoleUnread: whether they are an admin isn't known yet, so the section
+	// says nothing about who can turn it on (reportBodyOf asks again).
+	RoleUnread bool
 }
 
 // wouldRow is one decision and what happened.
@@ -94,7 +97,8 @@ func (s *Server) wouldHaveFor(r *http.Request, repo string, days int) *wouldHave
 	}
 	v.Repo = repo
 	if v.Watching {
-		v.CanTurnOn = s.canEdit(r.Context(), r, repo)
+		may, err := s.editAccess(r.Context(), r, repo, false)
+		v.CanTurnOn, v.RoleUnread = may, err != nil
 	}
 	return v
 }
