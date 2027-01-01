@@ -169,7 +169,7 @@ var text = map[string]string{
 	"branch.default": "main",
 
 	"admin_bypass.title":        "If Mergepace is down, nobody can merge here",
-	"admin_bypass.detail":       "Nobody can get around Mergepace's check on {branch}, admins included. You can let admins merge pull requests by hand while Mergepace is down; pushing straight to {branch} stays refused.",
+	"admin_bypass.detail":       "Nobody can get around Mergepace's check on {branch}, admins included. Admins can still merge on {host} when Mergepace is down. They do it through a pull request, never by pushing to {branch}.",
 	"admin_bypass.detail.other": "Another rule on {host} (your organization's rules or branch protection) also requires this check on {branch}, so admins may still be unable to merge while Mergepace is down, even with a bypass on Mergepace's own rule. Change it on {host} (Settings, then Rules or Branches).",
 	"admin_bypass.looser":       "Looser: repository admins can merge without Mergepace's check.",
 

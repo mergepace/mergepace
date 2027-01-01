@@ -183,7 +183,7 @@ func modeNote(repo, was, mode string, err error) *proposalNote {
 	var need *errModeNeedsConfirm
 	switch {
 	case errors.As(err, &need):
-		return &proposalNote{Ask: &proposalAsk{Say: looser.Of(string(levels.Mode)), Post: post, Fields: []levelField{{"mode", mode}},
+		return &proposalNote{Ask: &proposalAsk{Say: looser.Mode(mode), Post: post, Fields: []levelField{{"mode", mode}},
 			Lines: need.lines, Confirm: looserKey(need.lines)}}
 	case err != nil:
 		return &proposalNote{Problem: err.Error()}
@@ -649,7 +649,7 @@ func (v *modeView) LooserUI(held string) *uiLooser {
 	}
 	use := uiPostAction("", repoPath(v.Repo)+"/mode", fields...)
 	use.Plain, use.Primary = true, true
-	return uiLooserAsk("mode-ask", use, &uiAction{Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...).In(looser.Of(string(levels.Mode)))
+	return uiLooserAsk("mode-ask", use, &uiAction{Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...).In(looser.Mode(v.Pick))
 }
 
 // modeChoice is one mode's button.

@@ -51,9 +51,9 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#panel .ui-looser");
     await settled();
   };
-  await inPanel("who", "Agents take tasks too.");
+  await inPanel("who", "Mergepace merges what your rules allow.");
   await shot("mode");
-  check(await onScreen("#panel button", "Let it do more"), "Who merges: the question isn't on screen");
+  check(await onScreen("#panel button", "Let Mergepace merge"), "Who merges: the question isn't on screen");
   check(await focusIn("#panel"), "Who merges: the question isn't read out (no focus)");
   // Closed at the question: it says that nothing changed.
   await page.keyboard.press("Escape");

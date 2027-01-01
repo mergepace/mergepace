@@ -141,7 +141,7 @@ func (s *Server) markReviewersShort(ctx context.Context, repo string, lines []ru
 func ruleOutcomeText(o mergerule.Outcome) string {
 	switch o.Kind {
 	case mergerule.AgentMerges:
-		return "the builder merges it"
+		return "merges by itself once tests pass"
 	case mergerule.ReviewerAgent:
 		if n := o.ReviewersNeeded(); n > 1 {
 			return fmt.Sprintf("%d reviewer agents", n)

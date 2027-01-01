@@ -37,10 +37,10 @@ func TestRuleSentencesOnePerLine(t *testing.T) {
 	}
 	var merges bool
 	for _, s := range got {
-		merges = merges || strings.HasSuffix(s.Text, ": the builder merges it")
+		merges = merges || strings.HasSuffix(s.Text, ": merges by itself once tests pass")
 	}
 	if !merges {
-		t.Errorf("no line says the builder merges it: %+v", got)
+		t.Errorf("no line says it merges by itself: %+v", got)
 	}
 }
 
@@ -65,7 +65,7 @@ func TestRuleSentencesOwnRulesAndCantMeet(t *testing.T) {
 	}
 	want := []ruleSentence{
 		{Text: "Risky files: 2 reviewer agents", Title: "Risky files", Pill: "2 reviewer agents"},
-		{Text: "Up to 50 lines: the builder merges it", Title: "Up to 50 lines", Pill: "The builder merges it"},
+		{Text: "Up to 50 lines: merges by itself once tests pass", Title: "Up to 50 lines", Pill: "The builder merges it"},
 		{Text: "Payments: 2 people approve", Title: "Payments", Pill: "2 people approve", CantMeet: true},
 		{Text: "Everything else: 1 reviewer agent", Title: "Everything else", Pill: "1 reviewer agent"},
 	}
