@@ -5,89 +5,137 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 const deniedResult = `{"type":"result","result":"I can't call it.","permission_denials":[{"tool_name":"mcp__claude_ai_mergepace__can_merge"}]}` + "\n"
 const okResult = `{"type":"result","result":"` + preflightOK + `","permission_denials":[]}` + "\n"
 
-func preflightWith(out io.Writer, tail *string, err *error, runs *int) *preflight {
-	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
-	p := newPreflight(out, func(context.Context) (string, error) { *runs++; return *tail, *err })
-	p.now = func() time.Time { return now }
+var preflightStart = time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+
+// preflightWith is a preflight whose tries answer *said and *err, on a clock
+// the test moves.
+func preflightWith(out io.Writer, said *string, err *error, runs *int) *preflight {
+	p := newPreflight(out, "Codex", func(context.Context) (string, error) { *runs++; return *said, *err })
+	p.now = func() time.Time { return preflightStart }
 	return p
 }
 
-// An agent refused a Mergepace tool: the worker prints what to allow and
-// takes no work, until a later check passes.
-func TestPreflightDeniedToolTakesNoWork(t *testing.T) {
+// An agent that can't work: the worker says what it said and takes no
+// work, until a later try is answered. Each failed one waits longer.
+func TestPreflightFailedTryTakesNoWork(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	tail, err, runs := deniedResult, error(nil), 0
-	p := preflightWith(&out, &tail, &err, &runs)
+	said, err, runs := "Not inside a trusted directory", errors.New("exit status 1"), 0
+	p := preflightWith(&out, &said, &err, &runs)
 	if p.allowed(context.Background()) {
-		t.Fatal("an agent refused Mergepace's tools must take no work")
+		t.Fatal("an agent that can't start must take no work")
 	}
-	for _, want := range []string{"mcp__claude_ai_mergepace", "can_merge", "takes no work", "permission settings"} {
+	for _, want := range []string{"Codex can't work on this computer yet", "Not inside a trusted directory", "takes no work", "Fix that here"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output lacks %q:\n%s", want, &out)
 		}
 	}
-	// Not asked again before the retry time; still no work.
+	// Not tried again before its time; the wait says why and when.
 	if p.allowed(context.Background()) || runs != 1 {
-		t.Fatalf("runs %d: a failed check waits for its retry", runs)
+		t.Fatalf("runs %d: a failed try waits for its next one", runs)
 	}
-	// After the fix and the retry time: passes, says so.
-	tail = okResult
-	now := p.now()
-	p.now = func() time.Time { return now.Add(preflightRetry) }
-	if !p.allowed(context.Background()) || runs != 2 || !strings.Contains(out.String(), "taking work") {
+	want := agentHold{state: workerstate.Failed, why: said, next: failBackoffMin}
+	if got := p.hold(context.Background()); got != want {
+		t.Fatalf("hold %+v, want %+v", got, want)
+	}
+	at := preflightStart.Add(failBackoffMin)
+	p.now = func() time.Time { return at }
+	if p.allowed(context.Background()) || runs != 2 || strings.Count(out.String(), "can't work") != 1 {
+		t.Fatalf("runs %d, output %q: the same cause is said once", runs, &out)
+	}
+	if got := p.hold(context.Background()).next; got != 2*failBackoffMin {
+		t.Fatalf("second wait %s, want %s", got, 2*failBackoffMin)
+	}
+	// After the fix: answered, says so, and not tried again.
+	said, err, at = preflightOK, nil, at.Add(2*failBackoffMin)
+	if !p.allowed(context.Background()) || runs != 3 || !strings.Contains(out.String(), "works now") {
 		t.Fatalf("runs %d, output %q", runs, &out)
+	}
+	at = at.Add(48 * time.Hour)
+	if !p.allowed(context.Background()) || runs != 3 || p.hold(context.Background()) != (agentHold{}) {
+		t.Fatalf("runs %d: an answered try stands, each one costs the person", runs)
 	}
 }
 
-// A working agent passes silently, and is checked again only a day later.
-func TestPreflightWorkingAgentPassesSilently(t *testing.T) {
+// A waiting worker goes on waiting while its agent is tried, and says so.
+func TestPreflightHoldTriesBesideTheWait(t *testing.T) {
 	t.Parallel()
-	var out bytes.Buffer
-	tail, err, runs := okResult, error(nil), 0
-	p := preflightWith(&out, &tail, &err, &runs)
-	first, second := p.allowed(context.Background()), p.allowed(context.Background())
-	if !first || !second || runs != 1 || out.Len() != 0 {
-		t.Fatalf("runs %d, output %q", runs, &out)
+	answer, started, runs := make(chan string), make(chan bool, 1), 0
+	p := newPreflight(io.Discard, "Codex", func(context.Context) (string, error) {
+		runs++
+		started <- true
+		return <-answer, nil
+	})
+	for range 3 {
+		if got := p.hold(context.Background()); got != (agentHold{state: workerstate.Trying}) {
+			t.Fatalf("hold %+v, want trying", got)
+		}
 	}
-	now := p.now()
-	p.now = func() time.Time { return now.Add(preflightEvery) }
-	p.allowed(context.Background())
-	if runs != 2 {
-		t.Fatalf("runs %d, want a new check after a day", runs)
+	<-started
+	answer <- preflightOK
+	p.done()
+	if got := p.hold(context.Background()); got != (agentHold{}) || runs != 1 {
+		t.Fatalf("hold %+v after %d tries, want one that was answered", got, runs)
 	}
 }
 
-// Fail closed: no answer, an error or a reply without the word is no pass.
+// Fail closed: no answer, an error, the failed word or another reply is no
+// pass, and what the agent said of it is kept.
 func TestPreflightFailsClosed(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		tail string
+		said string
 		err  error
+		why  string
 	}{
-		"empty":     {"", nil},
-		"failed":    {`{"result":"PREFLIGHT_FAILED: no connector"}`, nil},
-		"error":     {okResult, errors.New("exit status 1")},
-		"no answer": {`{"result":"I stopped."}`, nil},
+		"nothing":      {"", nil, ""},
+		"failed":       {preflightFailed + ": no shell here", nil, "no shell here"},
+		"both words":   {"Answer " + preflightOK + " or " + preflightFailed + " why", nil, "why"},
+		"an error":     {"", errors.New("exit status 1"), "exit status 1"},
+		"other words":  {"I stopped.", nil, "I stopped."},
+		"a secret out": {"bad token ghp_" + strings.Repeat("a1B2", 9), nil, "bad token [hidden]"},
 	} {
-		if name == "error" {
-			c.tail = ""
-		}
-		if v := preflightVerdict(c.tail, c.err); v == "" {
+		said, err, runs := c.said, c.err, 0
+		p := preflightWith(io.Discard, &said, &err, &runs)
+		if p.allowed(context.Background()) {
 			t.Errorf("%s passed", name)
 		}
+		if got := p.hold(context.Background()); got.state != workerstate.Failed || got.why != c.why {
+			t.Errorf("%s: hold %+v, want why %q", name, got, c.why)
+		}
 	}
-	if v := preflightVerdict(okResult, nil); v != "" {
-		t.Fatalf("a working agent: %q", v)
+}
+
+// A run that ended as soon as it started: no work for its wait, then a try
+// before any.
+func TestPreflightAfterARunThatEndedAtOnce(t *testing.T) {
+	t.Parallel()
+	said, err, runs := preflightOK, error(nil), 0
+	p := preflightWith(io.Discard, &said, &err, &runs)
+	p.allowed(context.Background())
+	p.stopped("model not found", 10*time.Minute)
+	if got, want := p.hold(context.Background()), (agentHold{state: workerstate.Failed, why: "model not found", next: 10 * time.Minute}); got != want || p.allowed(context.Background()) {
+		t.Fatalf("hold %+v, want %+v and no work", got, want)
+	}
+	p.now = func() time.Time { return preflightStart.Add(10 * time.Minute) }
+	if !p.allowed(context.Background()) || runs != 2 {
+		t.Fatalf("runs %d, want a try before the next work", runs)
 	}
 }
 
@@ -101,9 +149,8 @@ func TestRunRefusedMergepaceToolBlocksWork(t *testing.T) {
 		return nil
 	}
 	var runs int
-	tail, err := okResult, error(nil)
-	w.pre = preflightWith(out, &tail, &err, &runs)
-	w.pre.passed, w.pre.at = true, w.pre.now()
+	said, err := preflightOK, error(nil)
+	w.pre = preflightWith(out, &said, &err, &runs)
 	if err := w.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +163,8 @@ func TestRunRefusedMergepaceToolBlocksWork(t *testing.T) {
 	if !strings.Contains(out.String(), "mcp__claude_ai_mergepace") {
 		t.Fatalf("output: %s", out)
 	}
-	// No more work until a check passes: pass takes nothing (it re-checks
-	// only after the retry time, so this asks nothing of the server).
+	// No more work until a try is answered, and none is due yet: pass asks
+	// nothing of the server.
 	f.mu.Lock()
 	before := len(f.calls)
 	f.mu.Unlock()
@@ -136,7 +183,7 @@ func TestMergepaceToolsAndPrefix(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	var none *preflight
-	if !none.allowed(context.Background()) || !none.wait(context.Background()) {
+	if !none.allowed(context.Background()) || none.hold(context.Background()) != (agentHold{}) {
 		t.Fatal("a nil check allows")
 	}
 }
@@ -151,55 +198,57 @@ func probeWork(t *testing.T, run func(context.Context, []string, []string, strin
 	var out bytes.Buffer
 	w := newTestWorker(f, srv, "builder", run)
 	w.agent, w.out, w.dir = "claude", &out, t.TempDir()
-	w.pre = newPreflight(&out, w.probe)
+	w.pre = newPreflight(&out, "Claude Code", w.probe)
 	return f, w, &out
 }
 
-// The worker's own check, with a fake agent whose result lists a refused
-// Mergepace tool: the fix is printed and no work is taken (no start asked
-// for). The check runs in a folder made like a start's, with a run's
-// address, repository and tier but no key.
-func TestWorkerCheckDeniedToolTakesNoWork(t *testing.T) {
+// The worker's own try, with an agent that ends with an error and says why
+// only on its error output: it is printed and no work is taken (no start
+// asked for). The try runs in an empty folder made like a start's, on the
+// smallest task size served, with a run's address, repository and command
+// but no key.
+func TestWorkerTryFailedTakesNoWork(t *testing.T) {
 	t.Parallel()
 	var argv, env []string
 	var dir string
-	f, w, out := probeWork(t, func(ctx context.Context, a []string, e []string, _ string, o io.Writer) error {
+	f, w, out := probeWork(t, func(ctx context.Context, a []string, e []string, _ string, _ io.Writer) error {
 		argv, env = a, e
 		dir, _ = ctx.Value(dirKey{}).(string)
-		io.WriteString(o, deniedResult)
-		return nil
+		io.WriteString(errorOutput(ctx), "starting\n\x1b[31mNot inside a trusted directory\x1b[0m\n")
+		return errors.New("exit status 1")
 	})
+	w.clone = "https://forge.example/{repo}.git" // not cloned for a try
 	if err := w.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "mcp__claude_ai_mergepace") {
+	if !strings.Contains(out.String(), `It said: "Not inside a trusted directory".`) {
 		t.Fatalf("output: %s", out)
 	}
 	f.mu.Lock()
 	calls := strings.Join(f.calls, " ")
 	f.mu.Unlock()
 	if strings.Contains(calls, "/api/v1/next") || strings.Contains(calls, "start-key") {
-		t.Fatalf("calls %s: a refused agent must take no work", calls)
+		t.Fatalf("calls %s: an agent that can't work must take no work", calls)
 	}
-	if !strings.Contains(strings.Join(argv, " "), "repo_status") {
-		t.Fatalf("argv %v: the check calls repo_status", argv)
+	if cmd := strings.Join(argv, " "); !strings.Contains(cmd, "mergepace version") || !strings.Contains(cmd, "--std") {
+		t.Fatalf("argv %v: the try runs one command on the smallest size served", argv)
 	}
-	if dir == "" || !strings.HasPrefix(dir, w.dir) {
+	if dir == "" || !strings.HasPrefix(dir, w.dir) || !isStartDirName(filepath.Base(dir)) {
 		t.Fatalf("dir %q: want a folder made like a start's under %s", dir, w.dir)
 	}
-	has := map[string]bool{}
+	has := map[string]string{}
 	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		has[k] = true
+		k, v, _ := strings.Cut(kv, "=")
+		has[k] = v
 	}
-	for _, k := range []string{"MERGEPACE_URL", "MERGEPACE_REPO", "MERGEPACE_TIER"} {
-		if !has[k] {
-			t.Errorf("env lacks %s", k)
+	for k, want := range map[string]string{"MERGEPACE_URL": w.key.Server, "MERGEPACE_REPO": "acme/app", "MERGEPACE_TIER": "standard"} {
+		if has[k] != want {
+			t.Errorf("env has %s=%q, want %q", k, has[k], want)
 		}
 	}
 	for _, k := range []string{"MERGEPACE_TOKEN", "MERGEPACE_START_ID"} {
-		if has[k] {
-			t.Errorf("env has %s: a check never gets a run's key", k)
+		if _, ok := has[k]; ok {
+			t.Errorf("env has %s: a try never gets a run's key", k)
 		}
 	}
 }
@@ -226,5 +275,119 @@ func TestWorkerCheckSkippedForOwnMCPConfig(t *testing.T) {
 	w.tiers = map[string]string{"standard": "--mcp-config x.json"}
 	if !w.pre.allowed(context.Background()) || ran {
 		t.Fatalf("ran %v: want no check run", ran)
+	}
+}
+
+// The whole way with a stand-in for Codex that refuses a folder that isn't a
+// git repository, as the real one does: the worker starts it once in its own
+// empty folder before it asks for work, in the spelling its help lists.
+func TestWorkTriesCodexOnceBeforeWork(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	noLogin(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "log")
+	script := `#!/bin/sh
+case "$1 $2" in
+"--version "|"login status") exit 0;;
+"exec --help") echo "      --effort <LEVEL>"; exit 0;;
+esac
+echo "$@" >>"` + log + `"
+case " $* " in
+*" --skip-git-repo-check "*) ;;
+*) echo "Not inside a trusted directory and --skip-git-repo-check was not specified." >&2; exit 1;;
+esac
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"` + preflightOK + `"}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f := &fakeWork{auth: map[string]string{}}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	if _, err := saveKey(workerKey{Server: srv.URL, Token: "mpt_W", Role: "reviewer", Repos: []string{"acme/app"}, Expires: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runWork([]string{"--once", "--agent", "codex", "--tiers", "light,strong", "--dir", t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	ran, _ := os.ReadFile(log)
+	if got := string(ran); strings.Count(got, "exec --json") != 1 || !strings.Contains(got, "--effort low -- ") || strings.Contains(got, "model_reasoning_effort") {
+		t.Fatalf("Codex ran as %q, want one try on the light size", got)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Contains(f.calls, "/api/v1/work/peek") {
+		t.Fatalf("calls %v: an agent that answered takes work", f.calls)
+	}
+}
+
+// Each wait says what the worker knows of its agent: that it is being tried,
+// why it can't work and when it is tried again, and nothing once it works.
+func TestWaitSaysHowTheAgentIs(t *testing.T) {
+	t.Parallel()
+	var asked []*http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r)
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	answer := make(chan string)
+	w := newTestWorker(&fakeWork{}, srv, "builder", nil)
+	w.agent, w.slots, w.machine = "codex", newSlots(1), "build-1"
+	w.pre = newPreflight(io.Discard, "Codex", func(context.Context) (string, error) { return <-answer, nil })
+	w.pre.now = func() time.Time { return preflightStart }
+	wait := func(state, why, next string) {
+		t.Helper()
+		if _, err := w.waitOffers(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		r := asked[len(asked)-1]
+		q := r.URL.Query()
+		if q.Get("agent_state") != state || q.Get(workerstate.NextParam) != next || q.Get(workerstate.MachineParam) != "build-1" || q.Get("agent_name") != "codex" {
+			t.Fatalf("wait %s, want state %q next %q", r.URL.RawQuery, state, next)
+		}
+		if got := workerstate.ReadWhy(r.Header.Get(workerstate.WhyHeader)); got != why || why != "" && strings.Contains(r.URL.String(), "model") {
+			t.Fatalf("why %q, address %s: want %q, in a header only", got, r.URL, why)
+		}
+	}
+	wait(workerstate.Trying, "", "")
+	answer <- preflightFailed + ": no model"
+	w.pre.done()
+	wait(workerstate.Failed, "no model", "301")
+	w.pre.now = func() time.Time { return preflightStart.Add(failBackoffMin) }
+	wait(workerstate.Trying, "", "")
+	answer <- preflightOK
+	w.pre.done()
+	wait("", "", "")
+}
+
+// An agent that can't make a branch in the folder it starts in gets its
+// clone in a subfolder, and is told; any other starts in its clone.
+func TestStartDirClonesBelowForCodex(t *testing.T) {
+	t.Parallel()
+	src := t.TempDir()
+	gitRepo(t, filepath.Join(src, "acme", "app"))
+	for _, c := range []struct{ agent, openPR, at, line string }{
+		{"codex", "", "app", "cloned in the subfolder app"},
+		{"codex", "gh pr create", "", ""},
+		{"claude", "", "", ""},
+	} {
+		w := &workCmd{agent: c.agent, openPR: c.openPR, dir: t.TempDir(), clone: filepath.Join(src, "{repo}")}
+		dir, err := w.startDir(context.Background(), "acme/app", "s-0000abcd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, c.at, ".git")); err != nil {
+			t.Errorf("%+v: %v", c, err)
+		}
+		if got := w.folderLine("acme/app"); (got == "") != (c.line == "") || !strings.Contains(got, c.line) {
+			t.Errorf("%+v: line %q", c, got)
+		}
+	}
+	if got := (&workCmd{agent: "codex"}).folderLine("acme/app"); !strings.Contains(got, "Clone the repository into a subfolder") {
+		t.Errorf("an empty folder: %q", got)
 	}
 }

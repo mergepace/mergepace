@@ -39,6 +39,8 @@ import (
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
@@ -219,6 +221,10 @@ type setupCodeRow struct {
 	Steps []string
 	// Index tells the row's boxes apart on the page.
 	Index int
+	// Pulls is what Approve does for the pull requests of a computer that
+	// builds, and Agent the agent it runs ("" for whichever is there).
+	Pulls setupPulls
+	Agent string
 	// Next marks the row whose button is the page's one filled button:
 	// the first that asks "Approve?", else the first line to copy.
 	Next bool
@@ -343,6 +349,12 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 	image := s.workerImage()
 	for i := range rows {
 		rows[i].Index = i
+		if rows[i].State == setupUsed {
+			rows[i].Pulls = s.setupPullsOf(rows[i].Choice, func(repo string) bool { return s.canEdit(r.Context(), r, repo) })
+			if a, ok := agentpkg.For(rows[i].Choice.Agent); ok {
+				rows[i].Agent = a.Spec().Title
+			}
+		}
 		if rows[i].State != setupWaiting {
 			continue
 		}
@@ -696,7 +708,70 @@ func (s *Server) cliSetupDecide(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	problem = setupApprove(c.byCode[code], toks, problem, now)
 	c.mu.Unlock()
-	s.setupApproved(w, r, cs, problem, machine, from, now)
+	s.setupApproved(w, r, ch, cs, problem, machine, from, now)
+}
+
+// setupPulls says, for a computer that builds, in which of its repositories
+// nothing opens its pull requests: a worker's run can push and not open one
+// (api_gitaccess.go), and Mergepace opens it only with
+// handoff.open_pull_request on. Approve turns that on in On, as the page
+// says above the button, and in those of Ask, where somebody turned it off,
+// only when the person ticks it. Admin lists those where the person may not
+// change it.
+type setupPulls struct{ On, Ask, Admin []string }
+
+// setupPullsField is the form's field for the repositories the page said it
+// turns on or that the person ticked.
+const setupPullsField = "open_pulls"
+
+// setupPullsOf is ch's setupPulls. Repositories where the run uses the
+// computer's own git sign-in open theirs themselves, and a setting that
+// can't be read is left alone.
+func (s *Server) setupPullsOf(ch setupChoice, mayEdit func(repo string) bool) (out setupPulls) {
+	if !slices.Contains(ch.Roles, agenttoken.RoleBuilder) || s.Settings == nil || s.App == nil && s.agentTokenMint == nil {
+		return out
+	}
+	for _, repo := range ch.Repos {
+		on, err := s.handoffOpenSetting(repo)
+		switch {
+		case err != nil || on || sourceElsewhere(s.Router, repo) != nil:
+		case !mayEdit(repo):
+			out.Admin = append(out.Admin, repo)
+		case bool(s.Settings.For(repo).OpenPullsOff):
+			out.Ask = append(out.Ask, repo)
+		default:
+			out.On = append(out.On, repo)
+		}
+	}
+	return out
+}
+
+// setupOpensPulls turns on, after an Approve, what the page said it would
+// and the person ticked: nothing the form doesn't name. It returns the
+// repositories where that failed.
+func (s *Server) setupOpensPulls(r *http.Request, ch setupChoice) (failed []string) {
+	named := r.PostForm[setupPullsField]
+	if len(named) == 0 {
+		return nil
+	}
+	plan := s.setupPullsOf(ch, func(repo string) bool {
+		return s.mayEditLevel(r.Context(), r, levelTarget{Kind: levels.Repo, Repo: repo}).OK
+	})
+	for _, repo := range slices.Concat(plan.On, plan.Ask) {
+		if !containsFold(named, repo) {
+			continue
+		}
+		if _, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
+			st.OpenPulls, st.OpenPullsOff = true, false
+			st.UpdatedBy, st.UpdatedAt = s.user(r), s.now().UTC()
+		}); err != nil {
+			s.Log.Warn("setup code: turning on Mergepace's pull requests", "repo", repo, "err", err)
+			failed = append(failed, repo)
+			continue
+		}
+		s.afterSettings(repo)
+	}
+	return failed
 }
 
 // mintSetupKeys makes the keys ch asks for, after checking write access
@@ -742,7 +817,7 @@ func setupApprove(v *setupReq, toks []string, problem string, now time.Time) str
 // setupApproved answers an Approve after setupApprove: the keys made are
 // cancelled when it says a problem (nobody gets them), and logged
 // otherwise.
-func (s *Server) setupApproved(w http.ResponseWriter, r *http.Request, cs []agenttoken.Claims, problem, machine, from string, now time.Time) {
+func (s *Server) setupApproved(w http.ResponseWriter, r *http.Request, ch setupChoice, cs []agenttoken.Claims, problem, machine, from string, now time.Time) {
 	if problem != "" {
 		for _, cl := range cs {
 			s.cancelSignIn(cl.Nonce, now)
@@ -755,6 +830,10 @@ func (s *Server) setupApproved(w http.ResponseWriter, r *http.Request, cs []agen
 			s.Events.Add(events.Event{Repo: repo, Kind: events.WorkerKeyMade, Agent: cl.By,
 				Detail: fmt.Sprintf("%s access key for %s, by setup code (machine %q, from %s)", cl.Role, strings.Join(cl.Repos, ", "), machine, from)})
 		}
+	}
+	if failed := s.setupOpensPulls(r, ch); len(failed) > 0 {
+		s.renderSetup(w, r, http.StatusServiceUnavailable, "The computer is approved, but Mergepace couldn't save that it opens the pull requests in "+strings.Join(failed, ", ")+". Turn it on there: Merging, An agent can't open its pull request.")
+		return
 	}
 	http.Redirect(w, r, setupBackOr(r.PostForm.Get("back")), http.StatusSeeOther)
 }
@@ -808,7 +887,7 @@ func (s *Server) setupDecideSaved(w http.ResponseWriter, r *http.Request, db Sig
 	case !found && problem == "":
 		problem = setupApprove(nil, nil, "", now)
 	}
-	s.setupApproved(w, r, cs, problem, machine, from, now)
+	s.setupApproved(w, r, ch, cs, problem, machine, from, now)
 }
 
 // setupBack is back when it is a repository's Agents screen

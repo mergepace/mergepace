@@ -52,22 +52,22 @@ func TestWorkTiersArgv(t *testing.T) {
 			}},
 		{"codex --args reasoning effort leaves the presets out", "codex",
 			tierChoice{tiers: "light,standard", base: "-c model_reasoning_effort=high"}, map[string]string{
-				"light":    "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
-				"standard": "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
+				"light":    "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
+				"standard": "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
 			}},
 		{"--agent-args replaces the defaults", "claude", tierChoice{agentArgs: str("--allowedTools Read")}, map[string]string{
 			"standard": "claude -p --output-format json --strict-mcp-config --allowedTools Read --model sonnet -- T",
 		}},
 		{"--agent-args \"\" drops them", "codex", tierChoice{agentArgs: str(""), tiers: "strong"}, map[string]string{
-			"strong": "codex exec --json -c model_reasoning_effort=high -- T",
+			"strong": "codex exec --json --skip-git-repo-check -c model_reasoning_effort=high -- T",
 		}},
 		{"codex tiers set reasoning effort only", "codex", tierChoice{tiers: "light,standard,strong"}, map[string]string{
-			"light":    "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=low -- T",
-			"standard": "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium -- T",
-			"strong":   "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
+			"light":    "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=low -- T",
+			"standard": "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium -- T",
+			"strong":   "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -- T",
 		}},
 		{"codex --standard override", "codex", tierChoice{override: map[string]string{"standard": "-m my-model"}}, map[string]string{
-			"standard": "codex exec --json --sandbox workspace-write -c sandbox_workspace_write.network_access=true -m my-model -- T",
+			"standard": "codex exec --json --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true -m my-model -- T",
 		}},
 		{"any command: no defaults, no presets", "./a", tierChoice{base: "--x", override: map[string]string{"light": "--small"}}, map[string]string{
 			"light":    "sh -c ./a --x --small",

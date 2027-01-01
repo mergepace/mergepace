@@ -188,6 +188,9 @@ type preflightResult struct {
 	// Warn are those not checked because asking failed for now (Mergepace
 	// or the git host busy): they are served, as before the check.
 	Warn []string
+	// Notes are what the server says of the access it gives, for one whose
+	// pull requests nobody opens.
+	Notes []string
 }
 
 // gitPreflight checks, before a builder waits for work, that a run could
@@ -217,7 +220,7 @@ func gitPreflight(ctx context.Context, client *http.Client, server, workerKey st
 		addr, vars := a.URL, map[string]string{"GIT_TERMINAL_PROMPT": "0"}
 		how := "check that the GitHub App can read and write its code"
 		if a.Token != "" && !a.OpensPullRequests {
-			res.Warn = append(res.Warn, fmt.Sprintf("%s: %s", serverText(repo), serverText(a.Note)))
+			res.Notes = append(res.Notes, fmt.Sprintf("%s: %s", serverText(repo), serverText(a.Note)))
 		}
 		if a.Token != "" {
 			// The pre-flight's token goes to the helper through the

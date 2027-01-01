@@ -224,7 +224,11 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 	case "flaky.issues":
 		return onlyTrue(&st.FlakyIssues, text)
 	case "handoff.open_pull_request":
-		return onlyTrue(&st.OpenPulls, text)
+		problem := onlyTrue(&st.OpenPulls, text)
+		if problem == "" {
+			st.OpenPullsOff = !st.OpenPulls
+		}
+		return problem
 	default:
 		return pickOne
 	}

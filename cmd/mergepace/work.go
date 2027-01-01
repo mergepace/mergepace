@@ -33,6 +33,7 @@ import (
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/wording"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // workRun is how long one agent run may take: a little under a start
@@ -101,9 +102,12 @@ type workCmd struct {
 	// ff is the backoff after agents that end at once, shared by every
 	// slot of the process (work_failfast.go, #6509); nil: none.
 	ff *failFast
-	// pre is the check that the agent can call Mergepace's tools, shared
-	// by every slot (work_preflight.go, #6579); nil: none.
+	// pre is the check that the agent can work here, shared by every slot
+	// (work_preflight.go, #6579); nil: none.
 	pre *preflight
+	// help is what the agent's own help says (agentHelp), and machine this
+	// computer's name, sent in every wait.
+	help, machine string
 	// fastEnd and fastLease: this run's agent ended at once with its claim
 	// held; its claim is given back as such (releaseFast).
 	fastEnd   bool
@@ -267,6 +271,9 @@ func runWork(args []string) error {
 	}
 	w := &workCmd{agent: strings.TrimSpace(*agent), tiers: tiers, name: n, only: *repo, out: os.Stdout,
 		client: serverClient(), run: runAgent, slots: newSlots(*nslots), dir: *dir, clone: *clone, openPR: *openPRCmd, own: &ownPRs{}, version: version, ff: newFailFast()}
+	if host, err := os.Hostname(); err == nil {
+		w.machine = workerstate.Machine(strings.TrimSuffix(host, ".local"))
+	}
 	var roles []string
 	for _, k := range keys {
 		roles = append(roles, k.Role)
@@ -316,7 +323,13 @@ func runWork(args []string) error {
 		w.ready = newAgentWatch(context.Background(), adapter, check, newAgentFix(agentUserList(au, roles), os.Getenv), w.out)
 	}
 	if adapter != nil && !inCI && au == nil {
-		w.pre = newPreflight(w.out, w.probe)
+		w.pre = newPreflight(w.out, adapter.Spec().Title, nil)
+		defer w.pre.done()
+	}
+	if au == nil {
+		w.help = agentHelp(context.Background(), adapter)
+	} else if w.clone != "" && agentpkg.KeepsTopGit(adapter) {
+		fmt.Fprintf(w.out, "%s can't make a branch in the folder it starts in, so leave --clone out: it clones the repository itself.\n", adapter.Spec().Title)
 	}
 	if k := agentKeyEnv(adapter, os.Getenv); !inCI && k != "" && (au == nil || w.keyEnv != "") {
 		fmt.Fprintln(w.out, keyLine(adapter, k))
@@ -362,6 +375,9 @@ func runWork(args []string) error {
 			for _, line := range pf.Warn {
 				fmt.Fprintf(w.out, "Couldn't check git access just now, so this builder serves it anyway: %s\n", line)
 			}
+			for _, line := range pf.Notes {
+				fmt.Fprintln(w.out, line)
+			}
 			if len(pf.Bad) > 0 {
 				var good []string
 				for _, r := range kw.repos() {
@@ -379,6 +395,11 @@ func runWork(args []string) error {
 			}
 		}
 		fmt.Fprintf(w.out, "Working as a %s on %s (tiers: %s, %s shared by %s). Asking for work every %s.\n", k.Role, strings.Join(kw.repos(), ", "), strings.Join(kw.served(), ", "), wording.Count(*nslots, "slot", "slots"), wording.Count(len(keys), "role", "roles"), *every)
+		if w.pre != nil && w.pre.probe == nil {
+			// The first key that serves tries the agent for all of them. Set
+			// before it starts: w itself has no key.
+			w.pre.probe = kw.probe
+		}
 		kwg.Add(1)
 		go func() {
 			defer kwg.Done()
@@ -759,7 +780,7 @@ func (w *workCmd) pass(ctx context.Context) error {
 		return nil // the agent isn't ready: take nothing (newAgentWatch said why)
 	}
 	if !w.pre.allowed(ctx) {
-		return nil // the agent can't call Mergepace's tools: take nothing (the check said what to allow)
+		return nil // the agent can't work here: take nothing (the check said why)
 	}
 	var errs []error
 	for _, repo := range w.repos() {

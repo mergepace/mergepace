@@ -264,7 +264,7 @@ func TestGitPreflightSaysWhenNothingOpensPullRequests(t *testing.T) {
 		return http.StatusOK, map[string]any{"url": "https://127.0.0.1:1/acme/app.git", "token": "ghs_x", "note": "handoff.open_pull_request is off"}
 	})
 	res := gitPreflight(context.Background(), serverClient(), srv.URL, "worker-key", []string{"acme/app"}, "", false)
-	if len(res.Warn) != 1 || !strings.Contains(res.Warn[0], "handoff.open_pull_request is off") {
+	if len(res.Warn) != 0 || len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "handoff.open_pull_request is off") {
 		t.Fatalf("result %+v", res)
 	}
 }

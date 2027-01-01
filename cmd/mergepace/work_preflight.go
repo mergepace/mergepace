@@ -8,117 +8,190 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
-// A worker whose agent can't call Mergepace's tools (the agent refuses
-// them: not in its allowed tools, an untrusted folder, a connector that
-// isn't there) takes starts it can do nothing with, and each one costs a
-// run (#6579). So before it takes work, and then once a day, the worker
-// starts the agent with a one-line task that calls repo_status (read
-// only). While that fails it takes no work, says what to allow, and tries
-// again. A run's own end is read the same way: a refused Mergepace tool
-// there blocks work until the check passes.
+// An agent that is installed and signed in may still do nothing: it refuses
+// its folder, has no model it can use, may run no command. Such a worker
+// takes starts it can do nothing with, and each one costs a run (#6579). So
+// before it takes work the worker runs its agent once for real, in a folder
+// like a start's, with one short question on the smallest task size it
+// serves. Until that is answered it takes no work and says so with each
+// wait, so the Agents page shows it (internal/workerstate). A run's own end
+// is read the same way: one that ended as soon as it started, or was
+// refused a Mergepace tool, blocks work until a new try is answered. One
+// that was answered stands until then: a try costs the person's own plan.
 const (
-	// preflightEvery is how often a passed check is run again.
-	preflightEvery = 24 * time.Hour
-	// preflightRetry is how often a failed check is run again.
-	preflightRetry = 15 * time.Minute
-	// preflightRun bounds one check run.
+	// preflightRun bounds one try.
 	preflightRun = 3 * time.Minute
 	// preflightOK is the word a working agent answers with.
 	preflightOK = "MERGEPACE_PREFLIGHT_OK"
+	// preflightFailed begins the answer of one that couldn't.
+	preflightFailed = "PREFLIGHT_FAILED"
+	// preflightPrompt asks for the one thing every run needs: the command
+	// it talks to Mergepace with.
+	preflightPrompt = "This is a short check before any work, not a task. Run this one command in your shell: mergepace version. Run nothing else and change no file. If it printed a version, answer with exactly " +
+		preflightOK + ". If you couldn't run it, answer with " + preflightFailed + " and the reason."
 )
 
-// preflight is a worker's view of whether its agent can call Mergepace's
-// tools, shared by its keys. A nil *preflight always allows.
+// preflight is a worker's view of whether its agent can work here, shared
+// by its keys. A nil *preflight always allows.
 type preflight struct {
 	out   io.Writer
 	now   func() time.Time
-	sleep func(context.Context, time.Duration) bool
-	// probe runs the agent on the check's task and returns the end of its
-	// output.
-	probe func(ctx context.Context) (tail string, err error)
+	title string // the agent's name
+	// probe runs the agent on the check's task and returns what it said
+	// last. Set before any key serves.
+	probe func(ctx context.Context) (said string, err error)
+	// back is the wait after a failed try, longer each time in a row.
+	back *failFast
+	wg   sync.WaitGroup // the tries running beside a wait
 
 	mu       sync.Mutex
 	passed   bool
-	at       time.Time
-	blocked  string // what to do, when the last check failed or a run was refused
+	next     time.Time // when a failed one is tried again
+	why      string    // what the agent said of it
+	blocked  string    // the line printed for it
 	checking bool
 }
 
-func newPreflight(out io.Writer, probe func(context.Context) (string, error)) *preflight {
-	return &preflight{out: out, now: time.Now, sleep: sleepCtx, probe: probe}
+func newPreflight(out io.Writer, title string, probe func(context.Context) (string, error)) *preflight {
+	p := &preflight{out: out, now: time.Now, title: title, probe: probe, back: newFailFast()}
+	p.back.now = func() time.Time { return p.now() }
+	return p
 }
 
-// allowed says whether the worker may take work now, running the check
-// when it is due. Others asking while one runs use the last answer (no
-// work until a first check passed).
+// agentHold is why a worker's agent takes no work now, sent with its wait:
+// the state ("" when it does), its words and how long until it is tried
+// again.
+type agentHold struct {
+	state, why string
+	next       time.Duration
+}
+
+// hold is the worker's state now. When a try is due it starts one beside
+// the caller's wait, which goes on saying that the agent is being tried.
+func (p *preflight) hold(ctx context.Context) agentHold {
+	if p == nil {
+		return agentHold{}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.passed {
+		return agentHold{}
+	}
+	if !p.checking {
+		if left := p.next.Sub(p.now()); left > 0 {
+			return agentHold{state: workerstate.Failed, why: p.why, next: left}
+		}
+		p.checking = true
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			p.try(ctx)
+		}()
+	}
+	return agentHold{state: workerstate.Trying}
+}
+
+// allowed says whether the worker may take work now, for one that asks
+// rather than waits: it makes a due try itself. Others asking while one
+// runs get no.
 func (p *preflight) allowed(ctx context.Context) bool {
 	if p == nil {
 		return true
 	}
 	p.mu.Lock()
-	every := preflightEvery
-	if !p.passed {
-		every = preflightRetry
-	}
-	if p.checking || (!p.at.IsZero() && p.now().Sub(p.at) < every) {
-		ok := p.passed && p.blocked == ""
-		p.mu.Unlock()
-		return ok
+	if p.passed || p.checking || p.next.After(p.now()) {
+		defer p.mu.Unlock()
+		return p.passed
 	}
 	p.checking = true
 	p.mu.Unlock()
+	return p.try(ctx)
+}
 
+// done waits for the tries still running (their context ended).
+func (p *preflight) done() {
+	if p != nil {
+		p.wg.Wait()
+	}
+}
+
+// try runs the agent once and keeps the answer (p.checking is set).
+func (p *preflight) try(ctx context.Context) bool {
 	rctx, cancel := context.WithTimeout(ctx, preflightRun)
-	tail, err := p.probe(rctx)
+	said, err := p.probe(rctx)
+	slow := rctx.Err() != nil
 	cancel()
-	why := preflightVerdict(tail, err)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.checking = false
-	if ctx.Err() != nil {
-		return false // stopped mid-check: that says nothing about the agent
-	}
-	p.at = p.now()
-	p.passed = why == ""
-	if why != "" && why != p.blocked {
-		fmt.Fprintln(p.out, why)
-	}
-	if why == "" && p.blocked != "" {
-		fmt.Fprintln(p.out, "The agent can call Mergepace's tools now: taking work.")
-	}
-	p.blocked = why
-	return p.passed
-}
-
-// wait returns when work may be taken (false: ctx ended first).
-func (p *preflight) wait(ctx context.Context) bool {
-	if p == nil {
-		return true
-	}
-	for !p.allowed(ctx) {
-		if ctx.Err() != nil || !p.sleep(ctx, preflightRetry) {
-			return false
+	switch {
+	case ctx.Err() != nil:
+		return false // stopped in the middle: that says nothing about the agent
+	case strings.Contains(said, preflightOK) && !strings.Contains(said, preflightFailed):
+		if p.blocked != "" {
+			fmt.Fprintf(p.out, "%s works now: taking work.\n", p.title)
 		}
+		p.passed, p.why, p.blocked = true, "", ""
+		p.back.worked()
+		return true
+	case slow:
+		said = fmt.Sprintf("no answer within %s", preflightRun)
+	case strings.Contains(said, preflightFailed):
+		_, said, _ = strings.Cut(said, preflightFailed)
+	case said == "" && err != nil:
+		said = err.Error()
 	}
-	return true
+	p.block(strings.TrimLeft(said, " :.-"), p.back.note())
+	return false
 }
 
-// refused records that a run's agent was refused Mergepace's tools: no work
-// until a check passes. It says what to allow, once per cause.
-func (p *preflight) refused(denied []string) {
-	why := allowLine(denied)
+// stopped records that a run ended as soon as it started, having said
+// said: no work for d, then a try first.
+func (p *preflight) stopped(said string, d time.Duration) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.passed, p.why, p.next = false, launcher.LastWords(said), p.now().Add(d)
+}
+
+// refused records that a run's agent was refused Mergepace's tools: no work
+// until a try is answered. It says what to allow, once per cause.
+func (p *preflight) refused(denied []string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	why := allowLine(denied)
 	if p.blocked != why {
 		fmt.Fprintln(p.out, why)
 	}
-	p.passed, p.blocked, p.at = false, why, p.now()
+	p.passed, p.blocked, p.next = false, why, p.now().Add(p.back.note())
+	p.why = "It may not use Mergepace's tools (" + strings.Join(denied, ", ") + ")."
+}
+
+// block keeps why the agent can't work and prints it, once per cause
+// (p.mu held).
+func (p *preflight) block(said string, d time.Duration) {
+	p.passed, p.why, p.next = false, launcher.LastWords(said), p.now().Add(d)
+	line := p.title + " can't work on this computer yet, so this worker takes no work."
+	if p.why != "" {
+		line += fmt.Sprintf(" It said: %q.", p.why)
+	}
+	line += " Fix that here. The worker tries again by itself, and at once when you start it again."
+	if line != p.blocked {
+		fmt.Fprintln(p.out, line)
+	}
+	p.blocked = line
 }
 
 // mergepaceTools is the tools in denied that are Mergepace's (an MCP tool
@@ -145,8 +218,7 @@ func toolPrefix(tool string) string {
 }
 
 // allowLine says, in plain words, what to allow so the agent can call
-// Mergepace's tools. denied are the refused tools it knows of (none: the
-// agent couldn't reach Mergepace at all).
+// Mergepace's tools. denied are the refused ones.
 func allowLine(denied []string) string {
 	var prefixes []string
 	seen := map[string]bool{}
@@ -156,30 +228,8 @@ func allowLine(denied []string) string {
 			prefixes = append(prefixes, p)
 		}
 	}
-	if len(prefixes) == 0 {
-		return "The agent can't call Mergepace's tools, so this worker takes no work. Check that the agent is connected to Mergepace and that its permissions allow Mergepace's tools (its tool names start mcp__ and name mergepace). The worker checks again every " + preflightRetry.String() + "."
-	}
-	return fmt.Sprintf("The agent is refused Mergepace's tools (%s), so this worker takes no work. Allow %s in the agent's permission settings (its allowed tools), and trust the folder it runs in if it asks. The worker checks again every %s.",
-		strings.Join(denied, ", "), strings.Join(prefixes, ", "), preflightRetry)
-}
-
-// preflightVerdict is "" when the check run shows the agent called
-// Mergepace's tool, otherwise what to do.
-func preflightVerdict(tail string, err error) string {
-	last, denied := agentWhy(tail)
-	if m := mergepaceTools(denied); len(m) > 0 {
-		return allowLine(m)
-	}
-	if last == "" {
-		last = tail
-	}
-	if strings.Contains(last, preflightOK) && !strings.Contains(last, "PREFLIGHT_FAILED") {
-		return ""
-	}
-	if err != nil {
-		return fmt.Sprintf("The check that the agent can call Mergepace's tools ended with an error (%s), so this worker takes no work. The worker checks again every %s.", serverText(err.Error()), preflightRetry)
-	}
-	return allowLine(nil)
+	return fmt.Sprintf("The agent is refused Mergepace's tools (%s), so this worker takes no work. Allow %s in the agent's permission settings (its allowed tools), and trust the folder it runs in if it asks. The worker tries again by itself.",
+		strings.Join(denied, ", "), strings.Join(prefixes, ", "))
 }
 
 // needsRunKey says whether the agent's own arguments set up its own way to
@@ -197,35 +247,41 @@ func (w *workCmd) needsRunKey() bool {
 }
 
 // probeEnv is the check's environment: what a run gets (its address,
-// repository, tier and agent name) except the secrets, which belong to a
-// start (MERGEPACE_TOKEN, MERGEPACE_START_ID) and never go to a check.
-func (w *workCmd) probeEnv(repo string) []string {
-	return agentEnv(os.Environ(), map[string]string{
-		"MERGEPACE_URL": w.key.Server, "MERGEPACE_TIER": w.top(), "MERGEPACE_REPO": repo, "MERGEPACE_AGENT": w.name,
-	})
+// repository, tier, agent name, the mergepace command and the adapter's
+// own variables) except the secrets, which belong to a start
+// (MERGEPACE_TOKEN, MERGEPACE_START_ID) and never go to a check.
+func (w *workCmd) probeEnv(repo, tier string) []string {
+	set := map[string]string{
+		"MERGEPACE_URL": w.key.Server, "MERGEPACE_TIER": tier, "MERGEPACE_REPO": repo, "MERGEPACE_AGENT": w.name,
+		"PATH": agentPath(os.Executable, os.Getenv("PATH")),
+	}
+	for k, v := range agentpkg.RunEnv(w.adapter()) {
+		set[k] = v
+	}
+	return agentEnv(os.Environ(), set)
 }
 
-// probe runs the agent once on the check's task and returns the end of its
-// output. It runs in a folder made as a start's is (startDir), with a
-// run's environment but no run key (probeEnv). So a pass shows that the
-// agent's permissions, folder trust and connector let it call Mergepace's
-// tools from a start's folder; it doesn't show what a start's own key
-// allows (needsRunKey setups skip the check).
+// probe runs the agent once on the check's task and returns what it said
+// last. It runs in an empty folder made as a start's is (startDir), with a
+// run's environment but no run key (probeEnv), on the smallest task size
+// served. So an answer shows that the agent starts in such a folder, has a
+// model it can use and may run Mergepace's command; it doesn't show what a
+// start's own key allows (needsRunKey setups skip the check).
 func (w *workCmd) probe(ctx context.Context) (string, error) {
 	repo := w.repos()
 	if len(repo) == 0 || w.adapter() == nil || w.needsRunKey() {
 		return preflightOK, nil // nothing to ask about, an agent whose output we can't read, or one that needs a run's key
 	}
-	dir, err := w.startDir(ctx, repo[0], "preflight")
+	dir, err := (&workCmd{dir: w.dir}).startDir(ctx, repo[0], "s-0")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	prompt := fmt.Sprintf("Call the Mergepace tool repo_status once for %s. It only reads. Do nothing else: change no files and call no other tool. If the call worked, reply with exactly %s. If you can't call it, reply with PREFLIGHT_FAILED and the reason.", repo[0], preflightOK)
-	argv, stdin := w.argv(w.top(), prompt)
-	tail := &tailBuf{max: failTailMax}
-	err = w.run(withDir(ctx, dir), argv, w.probeEnv(repo[0]), stdin, tail)
-	return tail.String(), err
+	tier := w.served()[0]
+	argv, stdin := w.argv(tier, preflightPrompt)
+	tail, errs := &tailBuf{max: failTailMax}, &tailBuf{max: failTailMax}
+	err = w.run(withErrors(withDir(ctx, dir), errs), argv, w.probeEnv(repo[0], tier), stdin, tail)
+	return w.said(tail.String(), errs.String(), err), err
 }
 
 // refusedTools handles a finished run's output: when the agent was refused

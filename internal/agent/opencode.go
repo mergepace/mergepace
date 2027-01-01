@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -156,3 +158,29 @@ func openCodeSignedIn(out string) bool {
 
 // Collector reads the events `opencode run --format json` prints.
 func (OpenCode) Collector() usage.Collector { return usage.NewOpenCodeCollector() }
+
+// Said reads the text of OpenCode's messages and why a run failed.
+func (OpenCode) Said(line []byte) string {
+	var e struct {
+		Type string `json:"type"`
+		Part struct {
+			Text string `json:"text"`
+		} `json:"part"`
+		Error struct {
+			Name string `json:"name"`
+			Data struct {
+				Message string `json:"message"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(line, &e) != nil {
+		return ""
+	}
+	switch e.Type {
+	case "text":
+		return e.Part.Text
+	case "error":
+		return cmp.Or(e.Error.Data.Message, e.Error.Name)
+	}
+	return ""
+}

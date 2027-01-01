@@ -64,7 +64,7 @@ func (w *workCmd) argvSkills(ctx context.Context, role, tier, prompt string) (ar
 		argv, stdin = w.argv(tier, prompt)
 		return argv, stdin, cantLimitSkillsLine
 	}
-	return a.Command(append(splitArgs(w.tierArgs(tier)), limit...), prompt), "", ""
+	return a.Command(append(agentpkg.ForHelp(a, w.help, splitArgs(w.tierArgs(tier))), limit...), prompt), "", ""
 }
 
 // withSkills carries a start's skills to the run.

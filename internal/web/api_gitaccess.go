@@ -57,7 +57,7 @@ const (
 	// gitAccessNoHandoff: the token can't open a pull request, and nothing
 	// opens the one a builder hands back.
 	gitAccessNoRead    = "Mergepace couldn't read this repository's handoff.open_pull_request setting just now, so it can't say whether it opens a builder's pull request. Push the branch and give the claim back: if the setting is on, the pull request is opened once Mergepace can read it."
-	gitAccessNoHandoff = "This access can push but not open pull requests, and handoff.open_pull_request is off, so a person opens each builder's pull request. Turn it on in .mergepace.yml to have Mergepace open them."
+	gitAccessNoHandoff = "It can push but not open pull requests, and nothing opens them for it, so each one waits for a person. An admin can let Mergepace open them: Merging, An agent can't open its pull request."
 )
 
 func (s *Server) apiWorkGit(w http.ResponseWriter, r *http.Request) {
