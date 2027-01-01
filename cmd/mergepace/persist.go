@@ -750,6 +750,10 @@ func useDatabase(app *web.Server, keeper *persister) {
 	// a new sign-in, a deploy or another server copy shows All
 	// repositories from it at once (#6276).
 	app.KeepRepoLists(repoListsDB{keeper.conn.Load})
+	// Whether each repository is private is saved, for what pages say
+	// only, so "Who gets it?" counts the same after a restart and on every
+	// server copy (#1756).
+	app.KeepVisibility(followingDB(keeper.conn.Load, errNoDB))
 	// The last push to each branch is kept in the database, so a restart
 	// or another server copy still passes over a branch a run left behind
 	// (#4220).

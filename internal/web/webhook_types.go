@@ -443,6 +443,9 @@ type webhookRepo struct {
 	// PushedAt is, on push events, when the push was made (Unix seconds);
 	// other events send a time in words, which pushTime ignores.
 	PushedAt json.RawMessage `json:"pushed_at"`
+	// Private is whether the repository is private, as the delivery says
+	// it (nil: it doesn't). Saved for what pages say only (#1756).
+	Private *bool `json:"private"`
 	// Owner is the account the repository belongs to (#2052).
 	Owner *struct {
 		Login string `json:"login"`
