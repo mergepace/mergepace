@@ -134,7 +134,7 @@ train batches them instead:
   requests, in the merge line's order (see "Who goes first"). It merges the exact commit each
   decision is about, never a newer one.
 - A pull request that conflicts with the train is left out. Its line says
-  "Left out of the merge train: it conflicts with #12 in the train." No agent
+  "Left out of the group tested together: it conflicts with #12 in the group." No agent
   is started for it while #12 is still in the train: the conflict isn't on the
   default branch yet, so there is nothing to fix. Once the train lands and the
   conflict is on the default branch, Mergepace starts an agent to fix it, as
@@ -300,8 +300,8 @@ minutes: what it hadn't merged yet goes into a new train.
 ### Where you see trains
 
 - **Today:** one line for the running train in "Pull requests on their way",
-  such as "Train: #1431, #1432 and #1433 testing (4 min)", linking to the
-  train's branch. Each pull request in it says "In train" and links to the
+  such as "Tested together: #1431, #1432 and #1433 testing (4 min)", linking to the
+  train's branch. Each pull request in it says "Tested together" and links to the
   train.
 - **Merging:** in **Speed**, under **Changed less often**, **Merge changes
   together** has the switch and **Most changes together** the most pull requests

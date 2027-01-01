@@ -22,7 +22,7 @@ func TestWorkBoardMergeLineOnlyWhenReady(t *testing.T) {
 	}
 	line := mergeline.Line([]mergeline.Train{{Number: 2, Refs: "#7 and #8", State: "testing", Started: now.Add(-3 * time.Minute), Typical: 9 * time.Minute}}, nil, now, time.Hour)
 	b := buildWorkBoard(workIn{d: d, now: now, line: line})
-	if len(b.MergeLine) != 1 || b.MergeLine[0].Title != "Train #2: #7 and #8 testing" || b.MergeLine[0].Line != "about 6 min left" {
+	if len(b.MergeLine) != 1 || b.MergeLine[0].Title != "Tested together: #7 and #8 testing" || b.MergeLine[0].Line != "about 6 min left" {
 		t.Fatalf("rows = %+v", b.MergeLine)
 	}
 }
@@ -58,7 +58,7 @@ func TestWorkMergeLinePhone(t *testing.T) {
 		t.Fatalf("answered %d", code)
 	}
 	at, board := strings.Index(body, `class="mp-section work-mergeline"`), strings.Index(body, `class="mp-board"`)
-	if at < 0 || board < at || !strings.Contains(body[at:board], "Train #4: #31 and #32 testing") || !strings.Contains(body[at:board], `class="ui-rows"`) {
+	if at < 0 || board < at || !strings.Contains(body[at:board], "Tested together: #31 and #32 testing") || !strings.Contains(body[at:board], `class="ui-rows"`) {
 		t.Fatalf("no merge line block before the board:\n%s", body)
 	}
 	b, err := os.ReadFile("static/app.css")

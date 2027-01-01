@@ -162,3 +162,91 @@ func TestAgentsScreenCIFile(t *testing.T) {
 		t.Error("a non-admin is offered the file")
 	}
 }
+
+// #1622: an agent that runs any provider's models is asked for the model,
+// and its key's secret is named after the model's provider, which the
+// person may change. Other named agents are asked nothing more, and the
+// file serves the task sizes picked.
+func TestAgentsScreenCIModel(t *testing.T) {
+	t.Parallel()
+
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.perm = "admin"
+	h.mu.Unlock()
+	forgetPerms(app)
+	app.Tokens, _ = agenttoken.NewSigner(testKey)
+	app.PublicURL = "https://mp.example.com"
+	app.RepoFiles = fakeRepoFiles{}
+	page := func(q string) string {
+		t.Helper()
+		code, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"+q)
+		if code != http.StatusOK {
+			t.Fatalf("agents page: %d", code)
+		}
+		return html.UnescapeString(b)
+	}
+	keyField := regexp.MustCompile(`id="ci-key" name="ci_key" value="([^"]*)"`)
+	key := func(b string) string {
+		t.Helper()
+		m := keyField.FindStringSubmatch(b)
+		if m == nil {
+			t.Fatalf("no key field:\n%s", b)
+		}
+		return m[1]
+	}
+
+	// The field is there, labelled for the agents it is for.
+	b := page("")
+	if !strings.Contains(b, `<label for="ci-model">Model, for OpenCode</label>`) || !strings.Contains(b, "Secret with the API key, for Any command or OpenCode") {
+		t.Errorf("no model field for OpenCode:\n%s", b)
+	}
+
+	// No model: it says what to type, and makes no file.
+	if b = page("&ci_agent=opencode"); !strings.Contains(b, "Say which model the agent runs, such as ") || strings.Contains(b, `id="ci-file"`) {
+		t.Errorf("no model asked for:\n%s", b)
+	}
+
+	// The key follows the provider; the model reaches the file through env.
+	b = page("&ci_agent=opencode&ci_model=openrouter/acme/big")
+	if !strings.Contains(b, "OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}") || !strings.Contains(b, `MERGEPACE_MODEL_ARGS: "--model=openrouter/acme/big"`) ||
+		key(b) != "OPENROUTER_API_KEY" || !strings.Contains(b, `name="ci_key_from" value="openrouter/acme/big"`) || !strings.Contains(b, "OPENROUTER_API_KEY, and AGENT_GITHUB_TOKEN") {
+		t.Errorf("model file:\n%s", b)
+	}
+	// A new model works the key out again while it is the worked-out one.
+	b = page("&ci_agent=opencode&ci_model=anthropic/x&ci_key=OPENROUTER_API_KEY&ci_key_from=openrouter/acme/big")
+	if key(b) != "ANTHROPIC_API_KEY" || !strings.Contains(b, "secrets.ANTHROPIC_API_KEY") || strings.Contains(b, "secrets.OPENROUTER_API_KEY") {
+		t.Errorf("key not worked out again: %q", key(b))
+	}
+	// A name the person typed stays.
+	b = page("&ci_agent=opencode&ci_model=openrouter/acme/big&ci_key=MY_ROUTER_KEY")
+	if key(b) != "MY_ROUTER_KEY" || !strings.Contains(b, "MY_ROUTER_KEY: ${{ secrets.MY_ROUTER_KEY }}") || strings.Contains(b, "ci_key_from") {
+		t.Errorf("typed key lost: %q", key(b))
+	}
+	// A provider without one key: the person names it.
+	if b = page("&ci_agent=opencode&ci_model=amazon-bedrock/x"); !strings.Contains(b, "Name the secret with your model provider") || strings.Contains(b, `id="ci-file"`) {
+		t.Errorf("no key asked for:\n%s", b)
+	}
+	// A hostile model makes no file.
+	for _, bad := range []string{"x --auto", "${{ secrets.AGENT_GITHUB_TOKEN }}", `a"; id; "`} {
+		b = page("&ci_agent=opencode&ci_key=K&ci_model=" + url.QueryEscape(bad))
+		if !strings.Contains(b, "A model's name is letters") || strings.Contains(b, `id="ci-file"`) {
+			t.Errorf("model %q: no refusal", bad)
+		}
+	}
+	// Other named agents: no model in the file, whatever was typed.
+	b = page("&ci_agent=claude&ci_model=some/model")
+	if !strings.Contains(b, `id="ci-file"`) || strings.Contains(b, "MERGEPACE_MODEL_ARGS") || key(b) != "" {
+		t.Errorf("claude given a model:\n%s", b)
+	}
+
+	// The task sizes picked under Add agents, not always all three.
+	for q, want := range map[string]string{
+		"&role=builder&tier=strong&ci_agent=claude":            `MERGEPACE_TIERS: "strong"`,
+		"&role=builder&tier=strong&tier=light&ci_agent=claude": `MERGEPACE_TIERS: "light,strong"`,
+	} {
+		if b = page(q); !strings.Contains(b, want) {
+			t.Errorf("%s: file lacks %s", q, want)
+		}
+	}
+}

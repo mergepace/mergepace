@@ -846,7 +846,7 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("%s could be merged %s ago, but everything is paused, so nothing merges it.", ref, ago(p.AllowedSince)), ResumeFix)
 		case p.MergeAllowed && p.Train > 0:
 			add(ApprovedNotMerged, ref, p.TrainSince, TrainStuckAfter,
-				fmt.Sprintf("%s waits for merge train #%d, which has run for %s.", ref, p.Train, ago(p.TrainSince)), trainFix(p.TrainBranch))
+				fmt.Sprintf("%s waits for the group it is tested with (group #%d), which has run for %s.", ref, p.Train, ago(p.TrainSince)), trainFix(p.TrainBranch))
 		case p.BehindMain && p.MergeAllowed && !p.Draft:
 			add(BehindMain, ref, p.BehindMainSince, ApprovedNotMergedAfter,
 				fmt.Sprintf("%s is approved and held for %s only because %s moved under it, and nothing will update its branch.", ref, ago(p.BehindMainSince), cmp.Or(p.Base, "main")), p.BehindMainFix)

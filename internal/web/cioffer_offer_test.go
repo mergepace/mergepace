@@ -372,3 +372,41 @@ func TestCIOfferCountedInBadgeAndStatusIssue(t *testing.T) {
 		t.Fatalf("status issue still has the row: %+v", lines)
 	}
 }
+
+// #1622: a file made with a model, a changed key name and one task size,
+// merged unchanged, adds the connection by itself, for that size.
+func TestCIOfferWithModelAddedOnMerge(t *testing.T) {
+	t.Parallel()
+
+	srv, app, _, c, db, files := ciOfferSite(t)
+	form := url.Values{"ci_agent": {"opencode"}, "ci_model": {"openrouter/acme/big"}, "ci_key": {"MY_ROUTER_KEY"},
+		"ci_role": {"builder"}, "ci_tier": {"light"}}
+	code, loc, body := postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/ci-file", "", form)
+	if code != http.StatusSeeOther {
+		t.Fatalf("open: %d %s", code, body)
+	}
+	u, _ := url.Parse(loc)
+	file := u.Query().Get("value")
+	for _, w := range []string{`MERGEPACE_MODEL_ARGS: "--model=openrouter/acme/big"`, "MY_ROUTER_KEY: ${{ secrets.MY_ROUTER_KEY }}", `MERGEPACE_TIERS: "light"`} {
+		if !strings.Contains(file, w) {
+			t.Errorf("file lacks %q:\n%s", w, file)
+		}
+	}
+	o, ok := db.offer()
+	if !ok || o.FileSHA != fileSHA([]byte(file)) || !slices.Equal(o.Tiers, []string{"light"}) {
+		t.Fatalf("offer %+v", o)
+	}
+
+	// The page offers the same file, so pressing again saves the same one.
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&role=builder&tier=light&ci_agent=opencode&ci_model=openrouter/acme/big&ci_key=MY_ROUTER_KEY")
+	if !strings.Contains(b, `name="ci_model" value="openrouter/acme/big"`) || !strings.Contains(b, `name="ci_tier" value="light"`) {
+		t.Errorf("the button doesn't send the model and size:\n%s", b)
+	}
+
+	files.set("h2", map[string]string{".mergepace.yml": "launch:\n  start_event: true\n", workflowPath: file})
+	app.checkCIOffer(context.Background(), "acme/app")
+	got := db.snapshot()
+	if len(got) != 1 || got[0].Kind != launcher.KindStartEvent || got[0].Role != launcher.RoleBuilder || got[0].Tier != "light" {
+		t.Fatalf("launchers %+v", got)
+	}
+}

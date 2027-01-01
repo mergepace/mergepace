@@ -550,13 +550,13 @@ func trainRefs(prs []int) string {
 // The words a train puts on its pull requests (repo_status's held lines).
 func inTrainWhy(r mergequeue.Running) string {
 	if r.SplitOf > 0 {
-		return fmt.Sprintf("In merge train #%d (%s), a part of merge train #%d, which failed its tests: Mergepace merges them once their tests pass on %s.", r.Number, trainRefs(r.Numbers()), r.SplitOf, r.Branch)
+		return fmt.Sprintf("Being tested again in a smaller group (%s), because the bigger group failed its tests: Mergepace merges them once their tests pass on %s.", trainRefs(r.Numbers()), r.Branch)
 	}
-	return fmt.Sprintf("In merge train #%d (%s): Mergepace merges them once their tests pass together on %s.", r.Number, trainRefs(r.Numbers()), r.Branch)
+	return fmt.Sprintf("Being tested together (%s): Mergepace merges them once their tests pass together on %s.", trainRefs(r.Numbers()), r.Branch)
 }
 
 func waitsTrainWhy(r mergequeue.Running) string {
-	return fmt.Sprintf("Waits for merge train #%d (%s) to finish: it goes in the next train.", r.Number, trainRefs(r.Numbers()))
+	return fmt.Sprintf("Waits for the tests of %s to finish: it is tested with the next group.", trainRefs(r.Numbers()))
 }
 
 // trainMoves says whether run takes ans's pull request further: it is in
@@ -567,18 +567,18 @@ func trainMoves(run mergequeue.Running, ans mergeAnswer) bool {
 }
 
 func readyTrainWhy() string {
-	return "Ready for a merge train: Mergepace tests it with the next pull request that is ready to merge, or brings it up to date on its own."
+	return "Ready to be tested together: Mergepace tests it with the next pull request that is ready to merge, or brings it up to date on its own."
 }
 
 func trainFailedWhy(n int) string {
 	if n <= 0 {
-		return "A merge train with this commit failed its tests, so this pull request merges on its own, as before trains."
+		return "The group this pull request was tested in failed its tests, so it is merged on its own."
 	}
-	return fmt.Sprintf("Merge train #%d failed its tests, so this pull request merges on its own again, as before trains.", n)
+	return fmt.Sprintf("The group this pull request was tested in failed its tests (group #%d), so it is merged on its own again.", n)
 }
 
 func trainLeftWhy(why string) string {
-	return fmt.Sprintf("Left out of the merge train: it %s. It merges on its own once that is fixed.", why)
+	return fmt.Sprintf("Left out of the group tested together: it %s. It merges on its own once that is fixed.", why)
 }
 
 // trainJoin adds ans's pull request, which passed every hold of
@@ -633,14 +633,14 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		return m, store.TrainMarkSave
 	}); err != nil {
 		s.trainMarksWarn(ans.Repo, "merge train: couldn't save that a pull request is ready for a train; trying again with the next check", err)
-		s.holdMergeSoon(ans, "Mergepace couldn't save that this pull request is ready for a merge train, so it doesn't merge until it can.")
+		s.holdMergeSoon(ans, "Mergepace couldn't save that this pull request is ready to be tested together, so it doesn't merge until it can.")
 		return
 	}
 
 	run, state, running, err := s.trainRunning(ctx, ans.Repo)
 	if err != nil {
 		s.Log.Warn("merge train: couldn't read the running train; trying again with the next check", "repo", ans.Repo, "pr", ans.PR, "err", err)
-		s.holdMergeSoon(ans, "Mergepace couldn't read this repository's merge train, so it doesn't merge until it can.")
+		s.holdMergeSoon(ans, "Mergepace couldn't read which pull requests are tested together here, so it doesn't merge until it can.")
 		return
 	}
 	if running {
@@ -1302,7 +1302,7 @@ func (l trainLander) Merge(ctx context.Context, p mergequeue.TrainPull) error {
 
 // Why a pull request in a green train didn't merge.
 var (
-	errTrainMoved   = errors.New("it moved on since it joined the train")
+	errTrainMoved   = errors.New("it moved on since it joined the group")
 	errTrainRules   = errors.New("the merge rules don't allow it now")
 	errTrainMainRed = errors.New("the base branch's tests are failing")
 	errTrainQueueOn = errors.New("the code host's merge queue is on now")
@@ -1402,8 +1402,8 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 		if t, p, in := trainInAbove(trainKnownAbove(s, ans.Repo), ans.PR); in && p.Head == ans.Head {
 			// On top of the running train: it waits for that one first.
 			ans.hold = checkmsg.Train(len(t.run.Numbers())-1, t.run.Branch, true)
-			return fmt.Sprintf("Waiting: in merge train #%d", t.run.Number), stackedTrainWhy(t.run),
-				"Nothing to do: Mergepace merges it once the train under it merged and this train's tests pass.", false
+			return "Waiting: " + ans.hold.What, stackedTrainWhy(t.run),
+				"Nothing to do: Mergepace merges it once the group under it merged and this group's tests pass.", false
 		}
 	}
 	if !in || p.Head != ans.Head {
@@ -1415,8 +1415,8 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 	if !now {
 		words = halfWaitsWhy(run)
 	}
-	return fmt.Sprintf("Waiting: in merge train #%d", run.Number), words,
-		"Nothing to do: Mergepace merges it once the train's tests pass.", false
+	return "Waiting: " + ans.hold.What, words,
+		"Nothing to do: Mergepace merges it once the group's tests pass.", false
 }
 
 // TrainPauseStore keeps why a repository's trains are paused (store.DB's,
@@ -1676,7 +1676,7 @@ func trainInAbove(above []trainStacked, pr int) (t trainStacked, p mergequeue.Tr
 // stackedTrainWhy is the words a train on top of another puts on its pull
 // requests.
 func stackedTrainWhy(r mergequeue.Running) string {
-	return fmt.Sprintf("In merge train #%d (%s), tested on top of merge train #%d: Mergepace merges them once that train merged and their tests pass on %s.", r.Number, trainRefs(r.Numbers()), r.On, r.Branch)
+	return fmt.Sprintf("Being tested together (%s), on top of the group being tested now: Mergepace merges them once that group merged and their tests pass on %s.", trainRefs(r.Numbers()), r.Branch)
 }
 
 // trainsAtOnce is merge.trains_at_once in force for repo; 1 when it can't

@@ -85,3 +85,16 @@ func TestCINotStartedNamesNoRepositoryPath(t *testing.T) {
 		}
 	}
 }
+
+// The tested-together row reads right and never says "train" to a person.
+func TestTestedTogetherRowWords(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"merge_train.title", "merge_train.detail", "merge_train_ci.title", "merge_train_ci.detail", "merge_train_paused.title", "merge_train_paused.detail", "merge_train_up_to_date.title", "merge_train_up_to_date.detail"} {
+		if strings.Contains(strings.ToLower(text[key]), "train") {
+			t.Errorf("%s says train: %q", key, text[key])
+		}
+	}
+	if got := text["merge_train.detail"]; !strings.Contains(got, "so several pull requests can be tested together in one run.") {
+		t.Errorf("detail: %q", got)
+	}
+}

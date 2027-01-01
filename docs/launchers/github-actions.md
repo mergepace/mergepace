@@ -20,8 +20,12 @@ through every step below, one at a time:
    `launch.start_event` in `.mergepace.yml`. Merge it. If Mergepace couldn't
    open it, **Open the settings change** opens the file on GitHub instead, and
    the screen gives the lines to copy when the file already exists.
-3. Press **Make the file** (for a command of your own, also type the name of
-   its key secret). **Open the file on GitHub** opens
+3. Press **Make the file**. For a command of your own, also type the name of
+   its key secret. For an agent that runs any provider's models (OpenCode),
+   type the model as `provider/model`, such as
+   `openrouter/anthropic/claude-sonnet-4.5`: Mergepace names the key secret
+   after the provider (`OPENROUTER_API_KEY`), and you can change that name.
+   The file serves the task sizes picked under **Add an agent**. **Open the file on GitHub** opens
    `.github/workflows/mergepace-launcher.yml` on GitHub's new-file page,
    filled in with this server's address and your choices. Pick "Create a
    new branch and start a pull request". The file is also there to copy.
@@ -86,8 +90,11 @@ default branch, through a pull request ("Create a new branch and start a
 pull request" on GitHub). Change three things in it: your Mergepace
 address (`MERGEPACE_URL`), your agent (`MERGEPACE_AGENT`: an agent's name
 such as `claude`, `codex` or `opencode`, or your own command, with its install line in
-`MERGEPACE_AGENT_INSTALL`), and the name of its key secret (the example's
-`ANTHROPIC_API_KEY`, everywhere it appears). The Agents page fills these in
+`MERGEPACE_AGENT_INSTALL`), the name of its key secret (the example's
+`ANTHROPIC_API_KEY`, everywhere it appears), and the task sizes it serves
+(`MERGEPACE_TIERS`). For OpenCode, also add the model under `env:` as
+`MERGEPACE_MODEL_ARGS: "--model=<provider>/<model>"`, with
+`--args "$MERGEPACE_MODEL_ARGS"` on the `mergepace work` line. The Agents page fills these in
 for you (the key secret too, for a named agent) and opens GitHub with the file ready (see "The quick way" above).
 
 ```yaml
@@ -148,11 +155,12 @@ jobs:
           MERGEPACE_AGENT: "claude"
           MERGEPACE_CLONE: ${{ github.server_url }}/{repo}.git
           MERGEPACE_MAX_MINUTES: "170"
+          MERGEPACE_TIERS: "light,standard,strong"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
         run: |
           mergepace work --once --role "$MERGEPACE_ROLE" --agent "$MERGEPACE_AGENT" \
-            --tiers light,standard,strong --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"
+            --tiers "$MERGEPACE_TIERS" --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"
 ```
 
 A workflow file is a risky file (it changes what runs in your CI), so your
@@ -161,8 +169,8 @@ file:
 
 - runs on `workflow_dispatch` only, with the three inputs Mergepace sends
   (`role`, `start_id`, `reason`);
-- passes those inputs, and the values you set, to its steps
-  only through `env:`, never inside a `run:` script;
+- passes those inputs, and the values you set (the model too), to its
+  steps only through `env:`, never inside a `run:` script;
 - installs a pinned `mergepace` (`v0.1.0`) and your agent, then runs
   `mergepace work --once`. That signs in with the job's identity token
   (`permissions: id-token: write`), takes the task, runs the agent, and
