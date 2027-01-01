@@ -153,6 +153,7 @@ func TestAgentSwitchesOnThisServer(t *testing.T) {
 	turnOff(t, app)
 	_, page := get(t, c, site.URL+"/admin/server")
 	inOrder(t, page, "Agents</h3>", "Claude Code", `action="/admin/server/agent/claude"`, `name="to" value="off"`, `name="why"`, "Turn Claude Code off</button>", "Google Antigravity")
+	wantIn(t, "the first agent's row", between(page, `<div class="agent-row">`, `<div class="agent-row">`), `id="agent-claude"`, `action="/admin/server/agent/claude"`)
 	res, err := c.PostForm(site.URL+"/admin/server/agent/antigravity", url.Values{"to": {"off"}, "why": {"closed"}})
 	if err != nil {
 		t.Fatal(err)

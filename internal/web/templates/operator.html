@@ -32,8 +32,8 @@
   <p class="hint">For every workspace on this server. An agent that is off can't be added, and Mergepace starts nothing on it. One that signs in to Mergepace by itself, or that runs in a CI workflow set up before, can still take tasks.</p>
   {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read which agents are on just now. Reload in a minute.</p>{{end}}
   {{if not .Press}}<p class="hint">Turning one on or off needs you signed in on this page.</p>{{end}}
-  {{range .Rows}}
-  {{template "rows" .Row}}
+  {{range .Rows}}<div class="agent-row">
+  {{range .Row}}<div class="agent-main" id="{{.ID}}"><span class="agent-name">{{.Title}}</span> {{template "pill" .Pill}}{{with .Line}}<br><span class="hint">{{.}}</span>{{end}}</div>{{end}}
   {{if $.Press}}<details class="ask-first">
     <summary class="button secondary" aria-label="Turn {{.Title}} {{if .Off}}on{{else}}off{{end}}"><span class="ask-go">Turn {{if .Off}}on{{else}}off{{end}}</span><span class="ask-back">Keep it {{if .Off}}off{{else}}on{{end}}</span></summary>
     <form method="post" action="/admin/server/agent/{{.Name}}" hx-post="/admin/server/agent/{{.Name}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
@@ -44,7 +44,7 @@
       <p><button type="submit" class="{{if .Off}}primary{{else}}danger{{end}}">Turn {{.Title}} {{if .Off}}on{{else}}off{{end}}</button></p>
     </form>
   </details>{{end}}
-  {{end}}
+  </div>{{end}}
 </section>
 {{end}}{{end}}
 

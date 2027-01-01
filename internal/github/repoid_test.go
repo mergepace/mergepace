@@ -32,6 +32,30 @@ func TestHostOf(t *testing.T) {
 	}
 }
 
+// With a GitHub App a repository is read by its ID with its own token: a
+// private one isn't there without it.
+func TestRepoByIDAsUsesTheRepositorysToken(t *testing.T) {
+	t.Parallel()
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repositories/42" || r.Header.Get("Authorization") != "Bearer for-acme-app" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"id": 42, "full_name": "acme/app", "private": true}`))
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), RepoToken: func(_ context.Context, owner, name string) (string, error) {
+		return "for-" + owner + "-" + name, nil
+	}}
+	got, err := c.RepoByIDAs(context.Background(), "acme", "app", "42")
+	if err != nil || !got.Private || got.FullName != "acme/app" {
+		t.Fatalf("RepoByIDAs = %+v, %v", got, err)
+	}
+	if _, err := c.RepoByIDAs(context.Background(), "acme", "other", "42"); !errors.Is(err, ErrNoRepo) {
+		t.Fatalf("another repository's token: %v, want ErrNoRepo", err)
+	}
+}
+
 // RepoByID reads by ID: a missing repository is ErrNoRepo, an answer for
 // another ID or without one is refused, and an id that isn't one is never
 // sent.

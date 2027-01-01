@@ -3,12 +3,25 @@
 // README.md).
 //
 // Input (environment): E2E_BASE, a site where acme/app is in workspace acme;
-// E2E_BROWSER and E2E_CHANNEL as in README.md.
+// E2E_BROWSER and E2E_CHANNEL as in README.md. E2E_READING=1: its numbers are
+// still being read, so Home asks for itself again, and only the press and what
+// closing leaves behind are checked.
 import * as playwright from "playwright";
 
 const home = process.env.E2E_BASE + "/w/acme", failures = [];
 const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
-for (const width of [390, 1280]) {
+if (process.env.E2E_READING) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+  await page.goto(home, { waitUntil: "load" });
+  if (!(await page.locator("#ws-home[hx-select]").count())) failures.push("reading: Home doesn't ask for itself again");
+  await page.locator('.has-act > a[href="/r/acme/app/setup?open=setup"]').click();
+  const open = await page.waitForSelector("#panel:not([hidden]):not([data-panel-loading])", { timeout: 15000 }).catch(() => null);
+  if (!open) failures.push("reading: the press opens no panel");
+  await page.keyboard.press("Escape");
+  if (await page.waitForFunction(() => !document.querySelector("[data-behind]"), null, { timeout: 5000 }).catch(() => null) === null) failures.push("reading: the page stays frozen");
+  await page.close();
+}
+for (const width of process.env.E2E_READING ? [] : [390, 1280]) {
   const fail = (what) => failures.push(`${width} px: ${what}`);
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.on("pageerror", (e) => fail("script error: " + e.message));
