@@ -81,10 +81,14 @@ var (
 	_ launcher.Kind        = (*Kind)(nil)
 	_ launcher.StillRunner = (*Kind)(nil)
 	_ launcher.HowItRunner = (*Kind)(nil)
+	_ launcher.AgentKind   = (*Kind)(nil)
 )
 
 // Name returns "claude_code_task".
 func (k *Kind) Name() string { return Name }
+
+// Agent is the one agent this kind starts (launcher.AgentKind).
+func (k *Kind) Agent() string { return "claude" }
 
 // Spec describes the kind on the integrations base: the task's Fire URL
 // and the token the person pastes.

@@ -62,14 +62,7 @@ type PickList struct {
 }
 
 // PickRow is one document, folder or skill.
-type PickRow struct {
-	Value, Title, Line string
-	On                 bool
-	// Have says agents already get it ("Added", "From acme"): no box.
-	Have string
-	// WhenName is the field that asks when agents use it, for a skill.
-	WhenName, When string
-}
+type PickRow = ui.PickRow
 
 // PickFrom is whose files a search or a sent form asks for: here when it
 // doesn't say.

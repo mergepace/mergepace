@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -148,6 +149,10 @@ type launchDeps struct {
 	// Kinds are the launcher kinds that can be added; nil means the
 	// package's registry (launcher.Register).
 	Kinds *launcher.Registry
+
+	// Agents is which agents whoever runs the server turned off for everyone
+	// (#1721); nil (no database): none.
+	Agents *agentswitch.Switches
 
 	// Kick, when set, asks the dispatcher to run repo soon: called when a
 	// launcher is added, resumed or tested, so new launchers are used at

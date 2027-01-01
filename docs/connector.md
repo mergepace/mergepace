@@ -522,7 +522,7 @@ assigning them an issue or adding a label. So an issue assigned to anyone,
 or carrying one of the labels in `.mergepace.yml` `agents.labels` (none by
 default), counts as taken, the way a claim does: `next_task` doesn't hand it
 out, `claim_task` answers `conflict` saying who has it ("held by octocat", or
-"held by the "jules" label"), and `repo_status` lists it under `taken` as
+"held by the "my-agent" label"), and `repo_status` lists it under `taken` as
 `{task, title, held_by, label}` (`label` is true when `held_by` is a label).
 The repository's **Today** page shows them too, under Working now, as "Taken by
 someone".

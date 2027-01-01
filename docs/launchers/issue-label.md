@@ -1,15 +1,15 @@
-# Start by a label (Jules)
+# Start by a label
 
-Some agents start by themselves when an issue gets a label. Jules is one:
-it starts on the label `jules`. With this kind, Mergepace adds the label for
-you when a task is free, so you paste no key and no address.
+Some agents start by themselves when an issue gets a label: a workflow of your
+own, for example. With this kind, Mergepace adds the label for you when a task
+is free, so you paste no key and no address.
 
 ## What Mergepace does
 
 When it needs a builder and a task is free, Mergepace:
 
 1. picks the task it would hand to any connected agent;
-2. claims it under the agent's name (the label, e.g. `jules`);
+2. claims it under the agent's name (the label, e.g. `my-agent`);
 3. adds the label to the task's issue.
 
 The agent starts on the code host's side. While the launcher exists, its label
@@ -38,19 +38,26 @@ words, and gives the claim back, so the task isn't held.
 
 ## Add it
 
-On the Agents page, open **Add an agent** and pick **Jules**. The label is
-filled in (`jules`): change it only if your agent starts on another one,
-then press **Save and test**. Leave the label alone otherwise: the label
-must already exist on the repository (1 to 50 characters, no commas).
+On the Agents page, open **Add an agent**, pick **Another agent**, then
+**Start by a label**. Type the label your agent starts on and press **Save and
+test**. The label must already exist on the repository (1 to 50 characters, no
+commas).
 
 To add it from a script instead, use the API (`POST /api/v1/launchers`):
 `kind` is `issue_label` and `url` holds the label. Leave `secret` and `roles`
 out: Mergepace keeps no secret for it, and it starts builders only.
 
 ```json
-{"repo": "acme/app", "kind": "issue_label", "url": "jules"}
+{"repo": "acme/app", "kind": "issue_label", "url": "my-agent"}
 ```
 
 Mergepace then makes a first start, as for any new launcher: it labels the
 first free task. A new or removed launcher's label counts as taken (or stops
 counting) within a minute.
+
+## Jules has closed
+
+Google closed Jules on December 31, 2026. Mergepace no longer adds the label
+`jules`: a connection that names it stops and says so, its label no longer
+counts as taken, and its tasks go to your other agents. Remove the connection,
+and add [Google Antigravity](antigravity.md) or another agent.

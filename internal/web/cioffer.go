@@ -135,9 +135,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	back := repoPath(repo) + "/agents?" + q.Encode() + "#ci-steps"
 	a := &addAgentsData{}
-	for _, ad := range agentpkg.All() {
-		a.Agents = append(a.Agents, agentChoice{ad.Name(), ad.Spec().Title})
-	}
+	_, a.CIAgents = agentChoices(agentsOff(r.Context(), s))
 	s.ciFile(r.Context(), repo, q, a)
 	v := a.CI
 	if v.NoServer || v.Err != "" || v.File == "" || v.FileLink == "" && !v.CanPR {
@@ -234,10 +232,7 @@ func (s *Server) ciCardHX(w http.ResponseWriter, r *http.Request, repo string, q
 	d := pageData{Repo: repo, Tab: tabAgents, HXProblem: problem}
 	if admin {
 		a := &d.Add
-		for _, ad := range agentpkg.All() {
-			a.Agents = append(a.Agents, agentChoice{ad.Name(), ad.Spec().Title})
-		}
-		a.Agents = append(a.Agents, agentChoice{agentAnyCommand, "Any command"})
+		a.Agents, a.CIAgents = agentChoices(agentsOff(r.Context(), s))
 		roles := ciRoles(r.PostForm["ci_role"])
 		a.Where, a.Tiers = whereCI, ciTiers(r.PostForm["ci_tier"])
 		a.Builder, a.Reviewer = slices.Contains(roles, string(launcher.RoleBuilder)), slices.Contains(roles, string(launcher.RoleReviewer))

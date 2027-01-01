@@ -251,7 +251,7 @@ func (l Launcher) Validate() error {
 	} else if l.Kind == KindIssueLabel {
 		// The label that starts the agent, not an address.
 		if !ValidLabel(l.URL) {
-			problems = append(problems, fmt.Sprintf("a label launcher names its label, e.g. jules: 1 to %d characters, no commas or control characters", MaxLabel))
+			problems = append(problems, fmt.Sprintf("a label launcher names its label, e.g. my-agent: 1 to %d characters, no commas or control characters", MaxLabel))
 		}
 	} else if !plaintext.Plain(l.URL) {
 		problems = append(problems, "the URL contains a line break, tab or other invisible or control character; type it again, e.g. https://example.com/start")

@@ -33,6 +33,10 @@ func agentLine(l *workerLine, w *waiter) {
 	if w.ready() {
 		return
 	}
+	if w.agentState == agentTurnedOff {
+		l.Agent = "Stopped: " + w.agentOff + "."
+		return
+	}
 	l.Agent = "Agent not signed in: it gets no work until it is."
 	if w.agentState == agentNotInstalled {
 		l.Agent = "Agent not installed: it gets no work until it is."

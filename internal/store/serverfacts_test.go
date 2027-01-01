@@ -36,6 +36,12 @@ func TestServerFacts(t *testing.T) {
 	if f, ok, err := db.ServerFact(ctx, "other"); err != nil || ok {
 		t.Fatalf("another fact: %+v %v %v", f, ok, err)
 	}
+	if err := db.SetServerFact(ctx, "agent_off:one", ServerFact{Value: "It closed", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := db.ServerFacts(ctx, "agent_off:"); err != nil || len(all) != 1 || all["agent_off:one"].Value != "It closed" {
+		t.Fatalf("the facts that start with agent_off: %+v %v", all, err)
+	}
 	for range 2 { // clearing twice is fine
 		if err := db.ClearServerFact(ctx, FactRotationFinished); err != nil {
 			t.Fatal(err)

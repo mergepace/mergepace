@@ -130,7 +130,7 @@ func agentWhy(tail string) (last string, denied []string) {
 			continue
 		}
 		var m struct {
-			Result  string `json:"result"`
+			Result  json.RawMessage `json:"result"`
 			Denials []struct {
 				Tool string `json:"tool_name"`
 			} `json:"permission_denials"`
@@ -141,8 +141,16 @@ func agentWhy(tail string) (last string, denied []string) {
 		if json.Unmarshal([]byte(line), &m) != nil {
 			continue
 		}
-		if m.Result != "" {
-			last = m.Result
+		// The last message itself, or an object that holds it.
+		var said string
+		var in struct {
+			Response string `json:"response"`
+		}
+		if json.Unmarshal(m.Result, &said) != nil && json.Unmarshal(m.Result, &in) == nil {
+			said = in.Response
+		}
+		if said != "" {
+			last = said
 		}
 		for _, d := range m.Denials {
 			if n := plainToolName(d.Tool); n != "" && !seen[n] && len(denied) < failToolsMax {

@@ -388,7 +388,7 @@ func TestWorkWaitsUntilAgentSignedIn(t *testing.T) {
 	if err != nil || len(offers) != 1 || acks != 1 {
 		t.Fatalf("signed in: offers %v err %v acks %d", offers, err, acks)
 	}
-	if strings.Join(states, ",") != "not_signed_in,not_signed_in," || strings.Join(names, ",") != "claude,claude," {
+	if strings.Join(states, ",") != "not_signed_in,not_signed_in," || strings.Join(names, ",") != "claude,claude,claude" {
 		t.Fatalf("states %q names %q", states, names)
 	}
 	if !strings.Contains(out.String(), "Claude Code is ready now: taking work.") {

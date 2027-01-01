@@ -286,9 +286,9 @@ func TestFormKindOfTextOption(t *testing.T) {
 	k := &label.Kind{}
 	fk, ok := formKindOf(k)
 	if !ok {
-		t.Fatal("Jules has no form")
+		t.Fatal("a label has no form")
 	}
-	if d := fk.Spec().Options[0].Default; d != label.JulesLabel {
-		t.Errorf("label not filled in: %q", d)
+	if d := fk.Spec().Options[0].Default; d != "" {
+		t.Errorf("a label filled in, which no agent starts on: %q", d)
 	}
 }

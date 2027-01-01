@@ -48,7 +48,7 @@ const KindWorker = "worker"
 const KindStartEvent = "code_host_event"
 
 // KindIssueLabel is the kind of the launchers that start an agent by adding
-// a label to a free task on the code host (Jules starts that way): the
+// a label to a free task on the code host (some agents start that way): the
 // launcher's URL holds the label, not an address, and it keeps no agent
 // secret. Mergepace counts the label as taken while the launcher exists
 // (agents.labels) and the agent's pull requests as agent work.
@@ -73,6 +73,11 @@ type CodeHostKind interface {
 	// exists on its default branch. Its error says what to fix.
 	CheckTarget(ctx context.Context, repo, target string) error
 }
+
+// AgentKind is implemented by kinds that always start the same coding
+// agent: Agent is its name (the agent adapter's, when it has one), which
+// whoever runs the server can turn off (internal/agentswitch).
+type AgentKind interface{ Agent() string }
 
 // MaxTargetFile is the longest file name a start event launcher may name.
 const MaxTargetFile = 100
