@@ -290,11 +290,11 @@ func TestRulesPageShowsTrainPause(t *testing.T) {
 		_, _, b := panelHX(t, noFollow(), srv.URL, http.MethodGet, "/r/acme/app/panel/speed", nil)
 		return html.UnescapeString(b)
 	}
-	if strings.Contains(panel(), "never ran on merge train") {
+	if strings.Contains(panel(), "never ran when changes were tested together") {
 		t.Fatal("a pause shown with none saved")
 	}
 	mem.mu.Lock()
 	mem.pause = &store.MergeTrainPause{Number: 1, Checks: []string{"cla"}, BaseBranch: "main", Base: "c1"}
 	mem.mu.Unlock()
-	has(t, panel(), "Testing changes together is paused. The required check “cla” never ran on merge train #1")
+	has(t, panel(), "Testing changes together is paused. The required check “cla” never ran when changes were tested together (group #1)")
 }
