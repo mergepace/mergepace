@@ -1,12 +1,10 @@
 package scim
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 )
 
 type memberBody struct {
@@ -70,6 +68,9 @@ func (h *Handler) group(r *http.Request, workspace string) (int, any, error) {
 	return http.StatusOK, h.groupOut(g, members), err
 }
 
+// saveGroup saves g and changes its members by m. Those m may take out
+// (its Remove, and with Replace the members before) and who aren't members
+// once saved are told to Left.
 func (h *Handler) saveGroup(r *http.Request, workspace string, g Group, m Members, code int) (int, any, error) {
 	if strings.TrimSpace(g.Name) == "" {
 		return 0, nil, bad("invalidValue", "A group needs a displayName.")
@@ -77,8 +78,37 @@ func (h *Handler) saveGroup(r *http.Request, workspace string, g Group, m Member
 	if err := shortEnough(g.Name, g.ExternalID); err != nil {
 		return 0, nil, err
 	}
+	out := slices.Clone(m.Remove)
+	if m.Replace && g.ID != "" && h.Left != nil {
+		before, err := h.Store.SyncGroup(r.Context(), workspace, g.ID, true)
+		if err != nil {
+			return 0, nil, err
+		}
+		out = append(out, before.Members...)
+	}
 	saved, err := h.Store.SaveSyncGroup(r.Context(), workspace, g, m, h.Now())
+	if err == nil {
+		h.left(workspace, slices.DeleteFunc(out, func(id string) bool { return slices.Contains(saved.Members, id) })...)
+	}
 	return code, h.groupOut(saved, true), err
+}
+
+// removeGroup answers a DELETE of a group: its members are told to Left.
+func (h *Handler) removeGroup(r *http.Request, workspace string) (int, any, error) {
+	id := r.PathValue("id")
+	var members []string
+	if h.Left != nil {
+		g, err := h.Store.SyncGroup(r.Context(), workspace, id, true)
+		if err != nil {
+			return 0, nil, err
+		}
+		members = g.Members
+	}
+	if err := h.Store.RemoveSyncGroup(r.Context(), workspace, id, h.Now()); err != nil {
+		return 0, nil, err
+	}
+	h.left(workspace, members...)
+	return http.StatusNoContent, nil, nil
 }
 
 func (h *Handler) addGroup(r *http.Request, workspace string) (int, any, error) {
@@ -197,12 +227,5 @@ func (m *Members) change(op string, ids []string) {
 	case "remove":
 		m.Add = slices.DeleteFunc(m.Add, named)
 		m.Remove = append(m.Remove, ids...)
-	}
-}
-
-// remover answers a DELETE with what remove does.
-func (h *Handler) remover(remove func(ctx context.Context, workspace, id string, now time.Time) error) func(*http.Request, string) (int, any, error) {
-	return func(r *http.Request, workspace string) (int, any, error) {
-		return http.StatusNoContent, nil, remove(r.Context(), workspace, r.PathValue("id"), h.Now())
 	}
 }

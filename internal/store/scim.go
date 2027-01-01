@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,6 +216,61 @@ func (db *DB) LeftCompany(ctx context.Context, workspace string) (map[string]boo
 		out[id] = true
 	}
 	return out, nil
+}
+
+// SyncLeaving is what company sync's changes about some of a workspace's
+// people reach (#1681): the code host accounts known to be theirs, and the
+// workspace's code accounts, where their document sign-ins are kept.
+type SyncLeaving struct {
+	// Accounts are code host account IDs: each sign-in with the code host
+	// of a Mergepace account that also signed in as one of the people with
+	// the company's sign-in.
+	Accounts []int64
+	// Sources are the workspace's code accounts: their level keys (OrgKey)
+	// and logins ("" when none is saved).
+	Sources []CodeAccount
+}
+
+// CodeAccount is a code account of a workspace: its level key and login.
+type CodeAccount struct{ Key, Login string }
+
+// SyncLeaving reads, from what is saved only, whom changes about people
+// (their company sync IDs) of workspace reach. Someone removed keeps their
+// company ID, so they are found too. With no account known for them, the
+// answer has no Sources either: there is nothing to check.
+func (db *DB) SyncLeaving(ctx context.Context, workspace string, people []string) (SyncLeaving, error) {
+	var out SyncLeaving
+	ids := slices.DeleteFunc(slices.Clone(people), func(id string) bool { return !isUUID(id) })
+	if !isUUID(workspace) || len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT g.subject FROM company_people p JOIN company_signins c ON c.org_id = p.org_id
+		JOIN identities i ON i.provider_config = c.provider_config AND i.subject = p.external_id
+		JOIN identities g ON g.account_id = i.account_id AND g.provider_config = $3
+		WHERE p.org_id = $1 AND p.id = ANY($2::uuid[]) ORDER BY 1`, workspace, ids, codeHostIdentity)
+	if err != nil {
+		return out, err
+	}
+	subjects, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return out, err
+	}
+	for _, subject := range subjects {
+		if id, err := strconv.ParseInt(subject, 10, 64); err == nil && id > 0 {
+			out.Accounts = append(out.Accounts, id)
+		}
+	}
+	if len(out.Accounts) == 0 {
+		return out, nil
+	}
+	rows, err = db.pool.Query(ctx, `SELECT s.host || ':' || s.owner_id, lower(coalesce(h.owner_login, '')) FROM workspace_sources s
+		LEFT JOIN host_owners h ON h.host = s.host AND h.owner_id = s.owner_id
+		WHERE s.org_id = $1 ORDER BY 1`, workspace)
+	if err != nil {
+		return out, err
+	}
+	out.Sources, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (c CodeAccount, err error) { return c, r.Scan(&c.Key, &c.Login) })
+	return out, err
 }
 
 // SyncWorkspace implements scim.Store.
