@@ -214,6 +214,7 @@ func (d Desk) Address(p *ui.Panel, from []Source) {
 	p.Fields = append(p.Fields, ui.PanelField{Name: AddressField, Label: "Its address", Value: d.was(AddressField, ""), Placeholder: "https://docs.example.com/handbook",
 		Hint: "In a repository: acme/handbook:docs/rules.md, one you can read yourself.", Wrong: p.Problem != ""},
 		ui.PanelField{Name: WhenField, Label: "For a skill: when do agents use it?", Value: d.was(WhenField, ""), Placeholder: "Before fixing any failing test"})
+	d.Scope.Ask(p, ScopeDoc, d.was(ScopeField, ""))
 	p.Save = &ui.Action{Label: "Add it", Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Told)}
 }
 
@@ -271,6 +272,9 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + x.Ref.Title, Post: d.Base + toldPath, Target: "#panel",
 		Fields: hidden("action", "save", "v", d.Told, "ref_remove"+at, "1")}
+	if mv := d.Scope.Move(x.Ref.Title, d.Base+MovePath, MoveFields(ScopeDoc, Print(x.Ref.Key()), d.MovePrint, d.MoveLevel)...); mv != nil {
+		p.Ways = append(p.Ways, mv)
+	}
 }
 
 // version is the choice of which version agents get: "Follow the source"
@@ -332,6 +336,7 @@ func (d Desk) Decisions(p *ui.Panel, waiting, recorded []ui.Row, ask []Question,
 		}
 		p.Fields = append(p.Fields, f)
 	}
+	d.Scope.Ask(p, ScopeDecision, d.was(ScopeField, ""))
 	p.Save = &ui.Action{Label: "Record it", Post: d.Base + "/decisions"}
 }
 

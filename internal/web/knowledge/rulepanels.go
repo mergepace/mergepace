@@ -42,6 +42,11 @@ type Desk struct {
 	// each at Pull's address. nil: opened as usual.
 	Reviews *FromReviews
 	Pull    func(n int) string
+	// Scope is "Who gets it?" (scope.go): the zero one asks nothing.
+	// MoveLevel is the version of the workspace's list a move compares with,
+	// and MovePrint the fingerprint of the repository's own lists.
+	Scope                Scope
+	MoveLevel, MovePrint string
 }
 
 // TestsKnown is which of a repository's files Mergepace counts as tests.
@@ -199,6 +204,7 @@ func (d Desk) Add(p *ui.Panel) {
 	p.Groups = []ui.Choices{readers(RoleField, role), {Name: CheckField, Label: "Should Mergepace check it?", Items: []ui.Choice{
 		{Value: "yes", Title: "Yes", Line: "Next, you pick what happens when a change breaks it.", On: check == "yes"},
 		{Value: "no", Title: "No, only tell them", On: check != "yes"}}}}
+	d.Scope.Ask(p, ScopeRule, d.was(ScopeField, ""))
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Told)}
 	d.fromReviews(p)
 }
@@ -247,6 +253,10 @@ const agentrulesSecret = "Never put a password or a key in a rule: every agent r
 
 // addChecked is the second step of Add: the check that fits the words.
 func (d Desk) addChecked(p *ui.Panel, words, role string) {
+	if all, _ := d.Scope.ForAll(d.Posted); all {
+		d.addForAll(p, words, role)
+		return
+	}
 	offer, ok := Match(words)
 	c, fails := offer.Check, offer.Fails
 	if only := strings.TrimSpace(d.was(AppliesField, "")); only != "" && len(offer.AppliesTo) == 0 {
@@ -267,6 +277,18 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + checkedPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Only tell agents", Post: d.Base + toldPath, Target: "#panel",
 		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "no")}
+}
+
+// addForAll is the second step of Add for everyone in the workspace: the
+// workspace's own rules are told, and Mergepace checks a rule for one
+// repository at a time, so it says so and offers both.
+func (d Desk) addForAll(p *ui.Panel, words, role string) {
+	p.About = "“" + strings.TrimSpace(words) + "” Every agent of " + d.Scope.Workspace + " it is for will be told it. " +
+		"Mergepace checks a rule in one repository at a time, so to have it checked, add it for " + d.Scope.Repo + " only."
+	p.Save = &ui.Action{Label: "Tell everyone in " + d.Scope.Workspace, Post: d.Base + toldPath,
+		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "no", ScopeField, ScopeAll)}
+	p.Second = &ui.Action{Label: "Check it in " + d.Scope.Repo + " only", Post: d.Base + toldPath, Target: "#panel",
+		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "yes", ScopeField, ScopeHere)}
 }
 
 // checkFields are how a rule is checked, as today's form sends it: a panel
@@ -334,6 +356,9 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	p.Groups = []ui.Choices{readers("rule_role"+at, d.was("rule_role"+at, strings.Join(r.Roles, ",")))}
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Told, "rule_roles"+at, "1")}
 	p.Second = remove
+	if mv := d.Scope.Move(r.Title, d.Base+MovePath, MoveFields(ScopeRule, Print(r.Block), d.MovePrint, d.MoveLevel)...); mv != nil {
+		p.Ways = append(p.Ways, mv)
+	}
 }
 
 func (d Desk) checked(p *ui.Panel, r Rule) {
