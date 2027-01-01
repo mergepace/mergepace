@@ -180,3 +180,43 @@ func TestFromAndStanding(t *testing.T) {
 		t.Errorf("Standing = %d, want 2", n)
 	}
 }
+
+// moverFunc is a Mover from a function.
+type moverFunc func(context.Context, Move) (Decision, error)
+
+func (f moverFunc) MoveDecision(ctx context.Context, m Move) (Decision, error) { return f(ctx, m) }
+
+// #1752: MoveForWorkspace moves the decision the press names, between the
+// two places it is given, at now; an ID that isn't one, or a place missing,
+// reaches no store.
+func TestMoveForWorkspace(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	var got []Move
+	st := moverFunc(func(_ context.Context, m Move) (Decision, error) {
+		got = append(got, m)
+		return Decision{ID: m.ID}, nil
+	})
+	if _, err := MoveForWorkspace(context.Background(), st, " acme/app ", " ws-1 ", " 7 ", true, now); err != nil {
+		t.Fatal(err)
+	}
+	if want := (Move{ID: 7, Repo: "acme/app", Workspace: "ws-1", Back: true, When: now}); len(got) != 1 || got[0] != want {
+		t.Fatalf("moved %+v, want %+v", got, want)
+	}
+	for name, c := range map[string]struct {
+		repo, ws, id string
+		want         error
+	}{
+		"no id":        {"acme/app", "ws-1", "x", ErrUnknownID},
+		"zero id":      {"acme/app", "ws-1", "0", ErrUnknownID},
+		"no repo":      {" ", "ws-1", "7", ErrNoPlace},
+		"no workspace": {"acme/app", "", "7", ErrNoPlace},
+	} {
+		if _, err := MoveForWorkspace(context.Background(), st, c.repo, c.ws, c.id, false, now); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("a refused move reached the store: %+v", got)
+	}
+}

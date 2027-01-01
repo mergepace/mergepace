@@ -121,11 +121,11 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 // SettingChanged events rather than the settings history: waivers given
 // with Let it merge (#3741: which principle and which commit,
 // letMergeChange), security findings dismissed (#5352: the finding's
-// severity and ID, never its text), and decisions recorded and struck
-// (#1586), and the repository's own rules, documents and list, which its row
+// severity and ID, never its text), and decisions recorded, struck
+// (#1586) and moved (#1752), and the repository's own rules, documents and list, which its row
 // keeps without a history. None has Restore: a newer commit is checked again
 // by itself, a dismissed finding is gone, and the others change on their page.
-var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName}
+var eventChanges = []string{letMergeName, securityDismissedName, decisionRecordedName, decisionStruckName, decisionMovedName}
 
 // rowOnlyChanges are those that come joined, after others (settingMoves).
 var rowOnlyChanges = []string{houseRulesName, documentsName, ownListName}

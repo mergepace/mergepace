@@ -341,7 +341,7 @@ var knowledgeFeatures = []Feature{
 	rare("docs2", "z_skills", "Only these skills", "Agents start with no others.", "skill limit skills only",
 		onOff("skills_only", "Only these?")),
 	{ID: "dec", Name: "Decisions", Line: "What was settled, so agents never ask twice.", Page: Knowledge, Section: "Decisions",
-		Words: w("decided question answer record strike agreed settled chosen remember choice why past"), Routes: r("decisions", "decisions/confirm", "decisions/dismiss", "decisions/strike")},
+		Words: w("decided question answer record strike agreed settled chosen remember choice why past"), Routes: r("decisions", "decisions/confirm", "decisions/dismiss", "decisions/strike", "decisions/move")},
 	{ID: "code", Name: "What Mergepace worked out", Line: "What your code is made of, and how it is tested.", Page: Knowledge, Section: "Your code",
 		Words: w("about code prompts know language framework technology stack understand"), Settings: one(levels.AboutCode),
 		Asks: []Ask{onOff("prompts.about_code", "Send it to agents?")}},

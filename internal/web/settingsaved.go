@@ -50,6 +50,7 @@ var unsavedMoves = map[string]string{
 	testFilesName:        "/merging?open=notests",
 	decisionRecordedName: "/knowledge?open=dec",
 	decisionStruckName:   "/knowledge?open=dec",
+	decisionMovedName:    "/knowledge?open=dec",
 	// A waiver covers one head and isn't undone: the principle is
 	// one of Knowledge's house rules (#3741).
 	letMergeName: "/knowledge#section-house-rules",

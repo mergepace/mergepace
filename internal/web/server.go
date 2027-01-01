@@ -1387,6 +1387,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/knowledge/move", s.settingsUI(knowledgeMove(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
+	mux.Handle("POST /r/{owner}/{name}/decisions/move", s.ui(s.moveDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/dismiss", s.ui(s.dismissSuggestionPage))
 	workspaceDecisionsRoutes(s, mux)
