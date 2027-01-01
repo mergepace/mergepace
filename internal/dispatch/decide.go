@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/pace"
@@ -302,6 +303,11 @@ type RepoFacts struct {
 	// Changes call one gets a reviewer of that kind too. None: no kind
 	// reviewer is started.
 	Kinds []reviewkinds.Kind
+	// Previews are, by pull request, the saved preview of the head it
+	// waits with (deploy.Preview, #1523), filled only while Try the app is
+	// in force: its reviewer waits while one of that exact commit is still
+	// being made (deploy.Preview.Waits). None: it starts at once.
+	Previews map[int]deploy.Preview
 	// UnreadTask lists pull requests that would wait for a reviewer but
 	// whose task couldn't be read this run, so they are left out of
 	// WaitingReview (no reviewer starts for them); each gets a hold line

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/mergequeue"
@@ -379,6 +380,10 @@ func (d *decider) reviewKinds() {
 				tier = TierStrong
 			}
 			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name, Reason: kindReason(f.Repo, w, k)}
+			if reviewkinds.IsTryIt(k.Name) && d.previewWaits(w) {
+				d.holdReason(HeldWaiting, w.PR, "", PreviewWaitWhy(w.PR, f.Previews[w.PR].At.Add(deploy.PreviewWait), f.Now))
+				continue
+			}
 			if tier == TierStrong && !d.strongReviewer() {
 				d.holdCode(HoldNoLauncher, d.about(req, Hold{Why: KindNoStrongWhy(k.Name, w.PR)}))
 				continue
@@ -391,6 +396,23 @@ func (d *decider) reviewKinds() {
 			d.start(req)
 		}
 	}
+}
+
+// previewWaits says whether Try the app's reviewer for head w waits for
+// its preview (docs/design/kinds/tryit.md, "How it gets a running app"): a
+// deploy of that exact commit is still being made. It waits for the deploy's
+// event, which wakes the dispatcher, never for a timer of its own; a preview
+// that failed, never started, or didn't come within deploy.PreviewWait
+// starts it at once, and its run starts the app itself.
+func (d *decider) previewWaits(w PRHead) bool {
+	p, ok := d.f.Previews[w.PR]
+	return ok && strings.EqualFold(p.Commit, w.Head) && p.Waits(d.f.Now)
+}
+
+// PreviewWaitWhy is the hold's line for pull request pr's Try the app
+// review while its preview is being made, until at.
+func PreviewWaitWhy(pr int, at, now time.Time) string {
+	return fmt.Sprintf("Try the app waits for the preview of #%d that is being made: it starts once the preview is ready, and starts the app itself if the preview fails or isn't ready by %s.", pr, wording.ResetAt(at, now))
 }
 
 // kindReason is the start text of kind k's reviewer for head w. Try the app
