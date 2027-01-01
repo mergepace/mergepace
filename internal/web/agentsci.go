@@ -121,8 +121,8 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 		v.KeySecret = ad.Setup().KeyEnv // the adapter says; nothing to ask
 	}
 	a.CI = v
-	if v.Agent == "" && len(a.Agents) > 0 {
-		v.Agent = a.Agents[0].Value
+	if v.Agent == "" && len(a.CIAgents) > 0 {
+		v.Agent = a.CIAgents[0].Value
 	}
 	server := strings.TrimSpace(s.PublicURL)
 	if !strings.HasPrefix(strings.ToLower(server), "https://") {

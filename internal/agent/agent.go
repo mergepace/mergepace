@@ -25,7 +25,9 @@ type Adapter interface {
 	// Command is the command for one run: the agent's headless command,
 	// then extra (the person's own arguments, passed on as they are), then
 	// "--" and task as the last argument, so an option that takes a list
-	// can't swallow the task. It never changes extra.
+	// can't swallow the task (an agent that takes the task as an option's
+	// value has that option there instead: TaskOptioner). It never changes
+	// extra.
 	Command(extra []string, task string) []string
 	// Defaults are the headless defaults that come first in extra: the
 	// narrowest tool and sandbox options the agent offers that still let it
@@ -77,6 +79,13 @@ type Adapter interface {
 type Enver interface {
 	// Env is the variables every run gets. Every call returns a new map.
 	Env() map[string]string
+}
+
+// TaskOptioner is an adapter whose agent takes the task as the value of an
+// option rather than after "--".
+type TaskOptioner interface {
+	// TaskOption is that option, e.g. "-p": Command's last argument but one.
+	TaskOption() string
 }
 
 // RunEnv is a's Env when it is an Enver; nil when it isn't, or a is nil.
@@ -207,8 +216,24 @@ func For(name string) (Adapter, bool) { return registry.Lookup(name) }
 // Names returns the registered names, sorted.
 func Names() []string { return registry.Names() }
 
-// All returns the registered adapters in name order.
-func All() []Adapter { return registry.All() }
+// first are the adapters All starts with. A worker nobody told which agent to
+// run takes the first one it finds, so a machine keeps the agent it ran when
+// another adapter is added: a new one goes after these, whatever its name.
+var first = []string{"claude", "codex", "opencode"}
+
+// All returns the registered adapters: those of first, then the others in
+// name order.
+func All() []Adapter {
+	all := registry.All()
+	rank := func(a Adapter) int {
+		if i := slices.Index(first, a.Name()); i >= 0 {
+			return i
+		}
+		return len(first)
+	}
+	slices.SortStableFunc(all, func(a, b Adapter) int { return rank(a) - rank(b) })
+	return all
+}
 
 // withTask is argv, extra, "--", task: the shape every adapter's headless
 // command has.
@@ -268,6 +293,18 @@ type looserOpt struct {
 // always is a looserOpt.looser that always says line.
 func always(line string) func([]string) string {
 	return func([]string) string { return line }
+}
+
+// looserWithout is looserArgs, and a line for each option in needed (its name,
+// then the line) that args leave out.
+func looserWithout(args []string, known map[string]looserOpt, needed ...[2]string) []string {
+	out := looserArgs(args, known)
+	for _, n := range needed {
+		if len(optionsNamed(args, n[0])) == 0 {
+			out = append(out, n[1])
+		}
+	}
+	return out
 }
 
 // optionsNamed returns the arguments in args that are one of names, given

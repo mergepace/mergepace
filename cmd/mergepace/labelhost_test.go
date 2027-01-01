@@ -51,11 +51,11 @@ func TestLabelHostAddLabel(t *testing.T) {
 		"server error":  {err: &github.Error{Status: http.StatusBadGateway}, fails: true},
 	} {
 		f := &fakeLabeler{err: c.err}
-		err := labelHost{gh: f}.AddLabel(context.Background(), "acme/app", 7, "jules")
+		err := labelHost{gh: f}.AddLabel(context.Background(), "acme/app", 7, "my-agent")
 		if (err != nil) != c.fails || errors.Is(err, label.ErrNoAccess) != c.noAccess {
 			t.Errorf("%s: got %v", name, err)
 		}
-		if f.issue != 7 || f.label_ != "jules" {
+		if f.issue != 7 || f.label_ != "my-agent" {
 			t.Errorf("%s: labelled %d with %q", name, f.issue, f.label_)
 		}
 	}
@@ -77,12 +77,13 @@ func TestLauncherLabels(t *testing.T) {
 		}
 		return []launcher.Launcher{
 			{Kind: "webhook", URL: "https://hooks.example.com/start"},
-			{Kind: launcher.KindIssueLabel, URL: "jules"},
+			{Kind: launcher.KindIssueLabel, URL: "my-agent"},
 			{Kind: launcher.KindIssueLabel, URL: "other", Paused: true},
+			{Kind: launcher.KindIssueLabel, URL: "Jules"}, // closed: nobody works on its issues
 		}, nil
 	}
 	labels := launcherLabels(read, func() time.Time { return now }, nil)
-	if got := labels("acme/app"); !reflect.DeepEqual(got, []string{"jules", "other"}) {
+	if got := labels("acme/app"); !reflect.DeepEqual(got, []string{"my-agent", "other"}) {
 		t.Fatalf("labels = %v", got)
 	}
 	now = now.Add(labelsKeep - time.Second)
@@ -181,7 +182,7 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 		newDispatcher(app, db, log)
 		srv := httptest.NewServer(app.Handler())
 		t.Cleanup(srv.Close)
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/launchers", strings.NewReader(`{"repo":"acme/app","kind":"issue_label","url":"jules"}`))
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/launchers", strings.NewReader(`{"repo":"acme/app","kind":"issue_label","url":"my-agent"}`))
 		req.Header.Set("Authorization", "Bearer test-key")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -198,19 +199,19 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 	}
 	select {
 	case got := <-host.added:
-		if got != `/repos/acme/app/issues/1/labels {"labels":["jules"]}` {
+		if got != `/repos/acme/app/issues/1/labels {"labels":["my-agent"]}` {
 			t.Fatalf("labelled %s", got)
 		}
 	case <-time.After(time.Minute): // a safety net, far longer than the test needs
 		t.Fatal("no label was added")
 	}
 	held := leases.Active("acme/app", time.Now())
-	if len(held) != 1 || held[0].Agent != "jules" || held[0].Task != "#1" {
-		t.Fatalf("claims %+v, want #1 for jules", held)
+	if len(held) != 1 || held[0].Agent != "my-agent" || held[0].Task != "#1" {
+		t.Fatalf("claims %+v, want #1 for my-agent", held)
 	}
 	// Within labelsKeep of the add, the labels read before it may stay.
 	clock.Advance(labelsKeep)
-	if got := app.Router.LauncherLabels("acme/app"); !reflect.DeepEqual(got, []string{"jules"}) {
+	if got := app.Router.LauncherLabels("acme/app"); !reflect.DeepEqual(got, []string{"my-agent"}) {
 		t.Fatalf("taken labels %v", got)
 	}
 
