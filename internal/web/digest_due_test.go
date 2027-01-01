@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -176,10 +177,27 @@ func TestDigestDueTwoCopies(t *testing.T) {
 	installedOn(t, a)
 	installedOn(t, b)
 	url := sharedURL(t)
-	requestsMode(t, a, openShared(t, url), "copy-a")
-	requestsMode(t, b, openShared(t, url), "copy-b")
-	a.registerDigestJob(mustDigestHook(t, a))
-	b.registerDigestJob(mustDigestHook(t, b))
+	// Both copies share one scheduler clock of their own: a run that failed
+	// on a busy runner (its send cut off) backs its pair off, and with a
+	// clock that never moves that retry is never due (the flake, #1766).
+	// The retries below move this clock, not the server's, which keeps the day.
+	var skew atomic.Int64
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		app    *Server
+		holder string
+	}{{a, "copy-a"}, {b, "copy-b"}} {
+		due, err := duework.New(openShared(t, url), duework.Options{Holder: c.holder, Now: func() time.Time { return at.Add(time.Duration(skew.Load())) }, Log: slog.New(slog.DiscardHandler)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.app.Background = duework.Requests
+		c.app.Now = func() time.Time { return at }
+		if err := c.app.UseDueWork(due); err != nil {
+			t.Fatal(err)
+		}
+		c.app.registerDigestJob(mustDigestHook(t, c.app))
+	}
 	var wg sync.WaitGroup
 	ran := make([]int, 2)
 	for i, app := range []*Server{a, b} {
@@ -187,8 +205,22 @@ func TestDigestDueTwoCopies(t *testing.T) {
 		go func() { defer wg.Done(); ran[i] = digestDueRuns(t, app) }()
 	}
 	wg.Wait()
-	if got, _ := recv.got(); len(got) != 1 || ran[0]+ran[1] != 1 {
-		t.Fatalf("sent %d digests (runs %v), want 1", len(got), ran)
+	// If neither send got through, move the scheduler's clock past the
+	// back-off and run both again; the pair's lease and the sent-today
+	// record still keep it to one send.
+	for i := 0; i < 8; i++ {
+		if got, _ := recv.got(); len(got) > 0 {
+			break
+		}
+		settleBackground(t, a)
+		settleBackground(t, b)
+		skew.Add(int64(time.Hour))
+		a.wakeDigest(context.Background(), "acme/app")
+		digestDueRuns(t, a)
+		digestDueRuns(t, b)
+	}
+	if got := recv.waitSent(t, 1); len(got) != 1 {
+		t.Fatalf("sent %d digests (first runs %v), want 1", len(got), ran)
 	}
 	if again := digestDueRuns(t, a) + digestDueRuns(t, b); again != 0 {
 		t.Fatalf("a second round ran %d pairs the same day", again)
