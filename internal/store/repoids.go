@@ -453,10 +453,11 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 		}
 		n += tag.RowsAffected()
 		// A missed rename can leave this repository's offers under more
-		// than one name. Only the newest is kept, so moving it can't clash
-		// with another under the new name and roll the whole rename back.
+		// than one name. Only the newest for each file is kept (#1623), so
+		// moving it can't clash with another under the new name and roll
+		// the whole rename back.
 		tag, err = tx.Exec(ctx, `DELETE FROM ci_launcher_offers o WHERE o.repo_host = $1 AND o.repo_id = $2
-			AND EXISTS (SELECT 1 FROM ci_launcher_offers k WHERE k.repo_host = $1 AND k.repo_id = $2
+			AND EXISTS (SELECT 1 FROM ci_launcher_offers k WHERE k.repo_host = $1 AND k.repo_id = $2 AND k.workflow = o.workflow
 				AND (k.created_at, lower(k.repo)) > (o.created_at, lower(o.repo)))`, host, id)
 		if err != nil {
 			return err
@@ -472,7 +473,7 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 				RETURNING repo_host, repo_id, login, account_id, workflow, file_sha, roles, tiers, created_at, failed, base_sha)
 			INSERT INTO ci_launcher_offers (repo, repo_host, repo_id, login, account_id, workflow, file_sha, roles, tiers, created_at, failed, base_sha)
 			SELECT $3, repo_host, repo_id, login, account_id, workflow, file_sha, roles, tiers, created_at, failed, base_sha FROM moved
-			ON CONFLICT ((lower(repo))) DO UPDATE SET repo = EXCLUDED.repo, repo_host = EXCLUDED.repo_host, repo_id = EXCLUDED.repo_id,
+			ON CONFLICT ((lower(repo)), workflow) DO UPDATE SET repo = EXCLUDED.repo, repo_host = EXCLUDED.repo_host, repo_id = EXCLUDED.repo_id,
 				login = EXCLUDED.login, account_id = EXCLUDED.account_id, workflow = EXCLUDED.workflow, file_sha = EXCLUDED.file_sha,
 				roles = EXCLUDED.roles, tiers = EXCLUDED.tiers, created_at = EXCLUDED.created_at, failed = EXCLUDED.failed,
 				base_sha = EXCLUDED.base_sha

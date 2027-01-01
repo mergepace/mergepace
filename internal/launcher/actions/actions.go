@@ -43,8 +43,9 @@ import (
 const (
 	// WorkflowName is the workflow's name on the Actions tab.
 	WorkflowName = "Mergepace launcher"
-	// FileName is the file's suggested name in .github/workflows/: the
-	// name the launcher is added with.
+	// FileName is the first file's name in .github/workflows/: the name
+	// its launcher is added with. A repository's later files are
+	// FileNameN's (#1623).
 	FileName = "mergepace-launcher.yml"
 	// GitHubTokenSecret is the secret with the GitHub token the agent
 	// pushes and opens pull requests with.
@@ -94,6 +95,65 @@ type Options struct {
 	// Tiers are the task sizes the job serves (mergepace work --tiers),
 	// known ones only; none: every size.
 	Tiers []string
+	// File is the file's name, one of FileNameN's; "" is FileName. The
+	// workflow's name on the Actions tab follows its number, so two files
+	// can be told apart there.
+	File string
+}
+
+// MaxFiles is the most launcher files Mergepace names in one repository.
+const MaxFiles = 50
+
+// FileNameN is the name of a repository's n-th launcher file:
+// mergepace-launcher.yml for the first, mergepace-launcher-2.yml for the
+// second, and so on. Mergepace picks it, so nobody is asked for one.
+func FileNameN(n int) string {
+	if n <= 1 {
+		return FileName
+	}
+	return fmt.Sprintf("mergepace-launcher-%d.yml", n)
+}
+
+// FileNumber is the number of a launcher file FileNameN names (1 for
+// FileName); ok is false for any other name.
+func FileNumber(name string) (n int, ok bool) {
+	if name == FileName {
+		return 1, true
+	}
+	rest, found := strings.CutPrefix(name, "mergepace-launcher-")
+	if !found {
+		return 0, false
+	}
+	digits, found := strings.CutSuffix(rest, ".yml")
+	if !found || digits == "" || len(digits) > 2 || digits[0] == '0' {
+		return 0, false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	fmt.Sscan(digits, &n)
+	if n < 2 || n > MaxFiles {
+		return 0, false
+	}
+	return n, true
+}
+
+// workflowName is the name on the Actions tab of the file named file:
+// WorkflowName, with the file's number after the first.
+func workflowName(file string) (string, error) {
+	if file == "" {
+		file = FileName
+	}
+	n, ok := FileNumber(file)
+	if !ok {
+		return "", fmt.Errorf("The workflow file's name must be %s, or %s and so on.", FileName, FileNameN(2))
+	}
+	if n == 1 {
+		return WorkflowName, nil
+	}
+	return fmt.Sprintf("%s %d", WorkflowName, n), nil
 }
 
 var (
@@ -151,13 +211,17 @@ func Workflow(o Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	title, err := workflowName(o.File)
+	if err != nil {
+		return nil, err
+	}
 
 	var b strings.Builder
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	w("# %s: runs one agent when Mergepace starts it (docs/launchers/github-actions.md).", WorkflowName)
+	w("# %s: runs one agent when Mergepace starts it (docs/launchers/github-actions.md).", title)
 	w("# Secrets: %s (the agent's own API key) and %s (a GitHub token that can push", o.KeySecret, GitHubTokenSecret)
 	w("# branches and open pull requests). Mergepace never sees them.")
-	w("name: %s", WorkflowName)
+	w("name: %s", title)
 	w("")
 	w("on:")
 	w("  workflow_dispatch:")
