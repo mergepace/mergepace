@@ -660,12 +660,24 @@ anything.
 
 ## When an account runs out of credits
 
-Credits belong to the account an agent signs in as, so when one run says it
+Credits belong to an account at one AI provider, so when one run says it
 stopped because that account's plan is used up (its final usage report ends
-with `plan_limit`), Mergepace holds **every** launcher whose runs sign in as
-that account, in every repository and every workspace, for builders and
+with `plan_limit`), Mergepace holds **every** launcher that uses that
+provider's account, in every repository and every workspace, for builders and
 reviewers alike: a stop in one workspace also holds the same account's
-launchers in another. A stop reported while Mergepace was down counts too, for
+launchers in another. Launchers that sign in as the same login but run
+another provider's agent keep starting:
+
+- Launchers of the same agent and login count as one account: one of them
+  out of credits holds them all.
+- An agent that can run several providers' models says which provider
+  refused (`provider` on its final usage report, see
+  [Usage](../usage.md)). Its launchers and those of that provider's agent,
+  with the same login, are then held together.
+- When Mergepace can't tell the provider, it holds only the launcher whose
+  run stopped.
+- Mergepace never sees or saves a provider's key, also not to tell two
+  accounts apart. A stop reported while Mergepace was down counts too, for
 up to a day. You don't have to press anything, and none of them is marked broken:
 
 - **One start checks whether the credits are back.** It comes at the reset
@@ -679,9 +691,11 @@ up to a day. You don't have to press anything, and none of them is marked broken
   comes when that repository can't start a builder.
 - **One run that calls in frees them all.** Once a run of that account,
   started after the stop, calls Mergepace, its launchers start again over
-  the next few minutes, each at its own time, never all at once.
+  the next few minutes, each at its own time, never all at once. A run of
+  the same login and another provider frees nothing.
 - **Another account takes the work over meanwhile.** When a launcher of
-  another account, or of another agent tool, can build for the repository,
+  another account (another login, or the same login at another provider),
+  or of another agent tool, can build for the repository,
   Mergepace starts it for the interrupted task at once: it doesn't wait for
   the next merge because of the run that stopped. The agent gets a
   [resume note](../saved-work.md#the-next-run-goes-on-from-it) and goes on
@@ -706,7 +720,9 @@ up to a day. You don't have to press anything, and none of them is marked broken
   what a service says when credits are out can be learned.
 
 A launcher's account is the connector account of its newest start that
-called in, or its **runs as** account. While it waits, the reason on the
+called in, or its **runs as** account, at the provider its agent runs.
+A hold made before holds were kept by provider still holds every launcher of
+its login until it is freed. While it waits, the reason on the
 Agents page and in repo_status says when Mergepace checks next. On your own
 computer, [`mergepace work`](../worker.md#several-roles-several-slots-a-folder-per-start)
 keeps the stopped run's folder and goes on in it when its task comes back. Waiting
