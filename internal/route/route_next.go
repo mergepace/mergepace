@@ -556,7 +556,7 @@ func (c *holdCtx) holdOf(t Task) hold {
 		return hold{class: heldDone, skip: Skip{Task: ref, With: reason, Kind: SkipDone}, waits: reason}
 	}
 	if t.PathsUnread != "" && !t.PathsUnread.Dropped() {
-		return hold{class: heldUnread, skip: Skip{Task: ref, With: "Paths line can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's Paths line to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
+		return hold{class: heldUnread, skip: Skip{Task: ref, With: unreadHead(t.PathsUnread) + " can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's " + t.PathsUnread.Line() + " to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
 	}
 	if tierAbove(t.Tier, c.maxTier) {
 		w := "needs a " + cmp.Or(t.Tier, TierStandard) + " agent"

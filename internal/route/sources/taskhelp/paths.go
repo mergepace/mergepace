@@ -110,6 +110,15 @@ func AfterUnread(line string) PathsUnread {
 // IsAfter reports whether the unread line is an After: line, not a Paths one.
 func (u PathsUnread) IsAfter() bool { return strings.HasPrefix(string(u), AfterMark) }
 
+// Line names the line that can't be read, for a message: "Paths line" or
+// "After: line".
+func (u PathsUnread) Line() string {
+	if u.IsAfter() {
+		return "After: line"
+	}
+	return "Paths line"
+}
+
 // Fix says in plain words how to write the entry so it can be read, to
 // follow "correct the Paths line: ". It names what the parser refused, so
 // a person (or the planner) needn't guess: a note in "[ ]" or after a ":"
