@@ -260,6 +260,16 @@ type KindsFoundReader interface {
 
 var _ KindsFoundReader = (*store.DB)(nil)
 
+// BuilderKindResultsReader is a LauncherStore that counts, for each kind of
+// work, the tasks a review sent back before and since it was on for
+// builders (store.DB.BuilderKindResults, #1737), from saved rows only. The
+// Builders panel shows them (#1252).
+type BuilderKindResultsReader interface {
+	BuilderKindResults(ctx context.Context, repo string, kinds []stats.BuilderKind, now time.Time) (map[string]stats.BuilderKindResult, error)
+}
+
+var _ BuilderKindResultsReader = (*store.DB)(nil)
+
 // kindsFoundWait bounds the read of the saved counts.
 const kindsFoundWait = 2 * time.Second
 
