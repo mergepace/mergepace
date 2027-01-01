@@ -73,7 +73,7 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 			}
 			continue
 		}
-		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`) != 3 /* the card, step 5 and "Other ways" */ {
+		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`)+strings.Count(body, `href="/r/acme/app/agents?open=addagent&amp;from=start"`) != 3 /* the card, step 5 and "Other ways" */ {
 			t.Fatalf("want the message and the note once with one link to Add an agent\n%s", body)
 		}
 		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer connections", "Open Agents"} {

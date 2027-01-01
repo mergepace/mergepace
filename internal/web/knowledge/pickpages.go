@@ -92,12 +92,19 @@ func PagesOnly(form url.Values) url.Values {
 	return out
 }
 
-// pageValue is a page's value in the picker.
-func pageValue(source, address string) string { return PageKind + " " + source + " " + address }
+// pageValue is a page's value in the picker: its title comes along, so a
+// ticked page is listed by its name.
+func pageValue(source, address, title string) string {
+	if title != "" {
+		title = "\t" + title
+	}
+	return PageKind + " " + source + " " + address + title
+}
 
 // pickedPage is the page a ticked value names: a registered source that
 // lists, and an address it reads. ok is false for anything else.
 func pickedPage(rest string) (pageRef, bool) {
+	rest, named, _ := strings.Cut(strings.TrimSpace(rest), "\t")
 	name, address, _ := strings.Cut(strings.TrimSpace(rest), " ")
 	src, found := sources.Default.Lookup(name)
 	if !found {
@@ -106,11 +113,12 @@ func pickedPage(rest string) (pageRef, bool) {
 	if _, lists := sources.ListerOf(src); !lists || src.Check(address) != nil {
 		return pageRef{}, false
 	}
-	return pageRef{source: name, title: src.Spec().Title, address: strings.TrimSpace(address)}, true
+	return pageRef{source: name, app: src.Spec().Title, address: strings.TrimSpace(address), title: shortTitle(named)}, true
 }
 
-// pageRef is one ticked page.
-type pageRef struct{ source, title, address string }
+// pageRef is one ticked page of app, the source's title; title is its own,
+// "" when the form doesn't say.
+type pageRef struct{ source, app, address, title string }
 
 // pageKey is how Had names a page agents get: its source and address, in
 // lower case.
@@ -122,30 +130,32 @@ func pageKey(source, address string) string {
 // name), after what is ticked (Rows); had says what agents already get.
 func PageRows(source string, found []sources.Listed, form url.Values, had map[string]string) []PickRow {
 	ticked := map[string]bool{}
-	for _, v := range form[PickField] {
-		ticked[strings.TrimSpace(v)] = true
+	for _, r := range PickedDocs(form) {
+		ticked[pageKey(r.Source, r.Address)] = true
 	}
 	var out []PickRow
 	for _, p := range found {
-		v := pageValue(source, p.Address)
-		if ticked[v] {
+		if ticked[pageKey(source, p.Address)] {
 			continue
 		}
-		out = append(out, PickRow{Value: v, Title: p.Title, Line: p.Address, Have: had[pageKey(source, p.Address)]})
+		out = append(out, PickRow{Value: pageValue(source, p.Address, p.Title), Title: p.Title, Line: p.Address, Have: had[pageKey(source, p.Address)]})
 	}
 	return out
 }
 
-// PagesCounted says how many pages a search found, and what to do when the
-// one looked for isn't among them.
+// PagesCounted says how many of the n pages a search found are shown (at most
+// most), and what to do when the one looked for isn't among them. An app is
+// asked for sources.MaxListed at a time, so as many as that may be more.
 func PagesCounted(n, most int, find string) string {
 	switch {
 	case n == 0 && find != "":
 		return "No page is named like that. Search other words, or paste its link."
 	case n == 0:
 		return "This connection can read no page yet. Paste a link, or ask a workspace admin to widen it."
-	case n >= most:
-		return "Showing the first " + strconv.Itoa(n) + ". Search to find the others."
+	case n >= sources.MaxListed:
+		return "Showing " + strconv.Itoa(most) + " of more than " + strconv.Itoa(n-1) + ". Search to find the others."
+	case n > most:
+		return Counted(most, n, find)
 	}
 	return wording.Count(n, "found", "found") + "."
 }

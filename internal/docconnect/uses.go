@@ -42,8 +42,9 @@ type Uses struct {
 // in use from then on and ends a refused sign-in, and a call whose answer
 // says the sign-in was refused (integration.SignInRefusedStatus) marks
 // conn refused, when the store keeps that (RefusedStore); a test by a
-// person does neither, as it may try a secret not saved yet. Saved even
-// when the call's own context has ended.
+// person does neither, as it may try a secret not saved yet. A list a person
+// picks from (by, with inUse) is no use: no agent got anything of it. Saved
+// even when the call's own context has ended.
 func (u Uses) Log(conn store.Connection, org, repo, by string, inUse bool) func(context.Context, integration.Use) {
 	return func(ctx context.Context, use integration.Use) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -60,7 +61,7 @@ func (u Uses) Log(conn store.Connection, org, repo, by string, inUse bool) func(
 		if !inUse {
 			return
 		}
-		if use.Outcome == integration.UseOK {
+		if use.Outcome == integration.UseOK && by == "" {
 			if err := u.Store.MarkConnectionUsed(ctx, conn.ID, use.Caller, use.At.UTC()); err != nil && u.Warn != nil {
 				u.Warn("integrations: mark in use", err)
 			}

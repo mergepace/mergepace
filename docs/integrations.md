@@ -157,8 +157,8 @@ organization's own key on a hosted server) and bound to the connection.
 A repository has at most 50, a scope at most 200 entries.
 
 **Secrets are never shown again.** Answers, pages, the event log and the
-server's logs say only when and by whom each was set ("Set at 14:02 UTC on
-Nov 16 by alex"). A secret Mergepace makes (a signing secret) is answered
+server's logs say only when and by whom each was set ("Saved by alex, Mon
+Nov 16, 14:02 UTC"). A secret Mergepace makes (a signing secret) is answered
 once, when it is made. Removing an integration deletes its secrets with it,
 and so does deleting the organization's data. They are never in
 `.mergepace.yml`.

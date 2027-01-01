@@ -78,7 +78,9 @@ The button shows only once the server has a sign-in with Google:
        secret_env: GOOGLE_DOCS_SECRET
    ```
 
-Without it, **Connect** asks for a service account's key instead (below).
+Without it, Google Docs reads **Coming** in the list of documents, and a
+service account's key can still be used (below). A connection made before keeps
+working.
 
 ## With a service account's key
 
@@ -91,7 +93,9 @@ Google Cloud project, which most admins don't have.
 2. **Share each document** with the service account's email address, as a
    **viewer**. Nobody else needs to be given anything.
 3. In Mergepace, press **Connect** on Google Docs, paste the key and list the
-   documents (see below).
+   documents (see below). Where the row reads **Coming**, open
+   `/w/your-workspace/knowledge?open=d6&connect=googledocs` on your Mergepace
+   address instead.
 
 The key is kept sealed and is never shown again.
 

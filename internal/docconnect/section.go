@@ -185,6 +185,8 @@ func ReadThrough(integ string, lists ...[]store.StoredReference) int {
 // someone who may connect it, or Ask.
 type NotConnected struct {
 	Text, Href, Ask string
+	// Source is the source's name.
+	Source string
 }
 
 // NotConnectedLines are the NotConnected lines for a Rules page at place
@@ -202,7 +204,7 @@ func NotConnectedLines(all []sources.DocSource, offered func(sources.DocSource) 
 		if !slices.Contains(listed, src.Name()) {
 			continue
 		}
-		l := NotConnected{Text: fmt.Sprintf("%s isn't connected for this %s.", src.Spec().Title, place), Href: href}
+		l := NotConnected{Text: fmt.Sprintf("%s isn't connected for this %s.", src.Spec().Title, place), Href: href, Source: src.Name()}
 		if href == "" {
 			l.Ask = AskAdmin
 		}

@@ -42,6 +42,9 @@ type Desk struct {
 	// each at Pull's address. nil: opened as usual.
 	Reviews *FromReviews
 	Pull    func(n int) string
+	// Connect is the app the address typed in "Paste an address" is in, when
+	// it has to be connected first; nil otherwise.
+	Connect *ConnectApp
 	// Scope is "Who gets it?" (scope.go): the zero one asks nothing.
 	// MoveLevel is the version of the workspace's list a move compares with,
 	// and MovePrint the fingerprint of the repository's own lists.

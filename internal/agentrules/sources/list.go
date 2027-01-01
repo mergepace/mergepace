@@ -1,11 +1,13 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"unicode"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Picking pages (docs/design/knowledge/README.md, "The picker"): a person
@@ -80,13 +82,7 @@ func ListWithin(ctx context.Context, l Lister, conn integration.Connection, find
 			continue
 		}
 		seen[strings.ToLower(p.Address)] = true
-		p.Title = oneLine(p.Title)
-		if r := []rune(p.Title); len(r) > maxListTitle {
-			p.Title = string(r[:maxListTitle-1]) + "…"
-		}
-		if p.Title == "" {
-			p.Title = "Untitled"
-		}
+		p.Title = listTitle(p.Title)
 		out = append(out, p)
 		if len(out) == most {
 			break
@@ -94,6 +90,9 @@ func ListWithin(ctx context.Context, l Lister, conn integration.Connection, find
 	}
 	return out, nil
 }
+
+// listTitle is a title as a list shows it: one line, never empty.
+func listTitle(t string) string { return cmp.Or(wording.AtWord(t, maxListTitle), "Untitled") }
 
 // titleHas is whether title holds find, in any case ("" holds anything):
 // for a source whose service can't search, so it filters what it read.

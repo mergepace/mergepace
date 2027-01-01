@@ -2165,6 +2165,7 @@ type docsView struct {
 // docsForm is the open Connect or Change form of one source.
 type docsForm struct {
 	ID, Name, Title, Post, Back string
+	Connected                   bool
 	Fields                      integrationFieldsView
 	// Account is "Use the same account as …" (docconnect.AccountOffers)
 	// and "Use another account", picked from; nil when nothing is offered.
@@ -2277,11 +2278,12 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 		posted, v.Ask = res.docs, res.docsAsk
 		if posted != nil {
 			v.Done, v.Fails = posted.done, cmp.Or(posted.failed, v.Fails)
-			if posted.failed != "" {
+			if posted.failed != "" && posted.scop != nil {
 				open = posted.name
 			}
 		}
 	}
+	var own uiRow // the open form's, without its Change
 	for _, spec := range docsSources(s) {
 		conn := byName[spec.Name]
 		line := docconnect.State(spec, conn, whenText)
@@ -2292,6 +2294,8 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 		if app, ok := s.DocSignIns.App(spec.Name); ok {
 			// Connect with Google and its like: a button, no key.
 			docsSignInRow(&row, app, conn, post, admin)
+		} else if docsComing(s, spec, conn != nil) {
+			row.Line, row.Pill = docsComingLine(spec), &uiPill{Text: "Coming"}
 		} else if admin {
 			label := "Connect"
 			if conn != nil {
@@ -2301,10 +2305,19 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 		}
 		v.Rows = append(v.Rows, row)
 		if admin && open == spec.Name {
+			if row.Also = nil; row.Action != nil && row.Action.Href != "" {
+				row.Action = nil // it is open
+			}
+			own = row
 			v.Form = docsFormOf(s, r, c, spec, conn, post, posted)
 			if conn == nil {
 				v.Form.Account = docsAccountChoices(spec, docsSources(s), byName, posted)
 			}
+		}
+	}
+	if v.Form != nil { // it takes the list's place, so it is where the press was
+		if v.Rows = nil; v.Form.Connected {
+			v.Rows = []uiRow{own}
 		}
 	}
 	return v
@@ -2313,7 +2326,7 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 // docsFormOf is the Connect or Change form of spec, filled with what is
 // saved (conn, nil when not connected) or what was posted when refused.
 func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec, conn *store.Connection, post string, posted *docsPosted) *docsForm {
-	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Post: post, Back: docsSettingsLink(strings.TrimSuffix(post, "/settings")), NoRepo: docsNoRepo}
+	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Connected: conn != nil, Post: post, Back: docsSettingsLink(strings.TrimSuffix(post, "/settings")), NoRepo: docsNoRepo}
 	shown := conn
 	var saved []string
 	if conn != nil {
@@ -2330,6 +2343,11 @@ func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec,
 		shown = &typed
 	}
 	f.Fields = s.integrationFields(spec, shown)
+	// The key first, then what it can see, to pick from.
+	f.Fields.Late, f.Fields.Scope = f.Fields.Scope, nil
+	if len(f.Fields.Late) > 0 {
+		f.Fields.Late[0].Box = f.Fields.ID + "-place"
+	}
 	if _, ok := s.DocSignIns.App(spec.Name); ok {
 		f.Fields.Secrets = nil // signed in with the button: no key to paste
 	}
@@ -2338,6 +2356,8 @@ func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec,
 		for i := range f.Repos {
 			f.Repos[i].Ticked = slices.ContainsFunc(posted.repos, func(x string) bool { return strings.EqualFold(x, f.Repos[i].Name) })
 		}
+	} else if conn == nil {
+		docconnect.TickOnly(f.Repos)
 	}
 	return f
 }
@@ -2368,13 +2388,17 @@ func docsAccountChoices(spec integration.Spec, specs []integration.Spec, saved m
 }
 
 // workspaceDocsPost is Documents' presses on POST /w/{slug}/settings:
-// docs-save (Connect or Change: options, scope, the repositories that may
-// use it, then a new secret when one was typed) and docs-remove
+// docs-look (what the key in the form can see), docs-save (Connect or
+// Change: tried first, docsSave) and docs-remove
 // (Disconnect: asked first with how many documents on Rules stop being
 // read, then removed with confirm=yes). Each is one call of the
 // workspace's integrations API, which checks who may.
 func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, act string) {
-	show := func(code int, res orgResult) { s.renderOrgOwn(w, r, mo, sp, code, &res) }
+	show := func(code int, res orgResult) {
+		if c == nil || res.docs == nil || !docsAnswer(s, w, r, c, mo, sp, &res) {
+			s.renderOrgOwn(w, r, mo, sp, code, &res)
+		}
+	}
 	name := r.PostFormValue("integration")
 	i := slices.IndexFunc(docsSources(s), func(x integration.Spec) bool { return x.Name == name })
 	if c == nil || i < 0 {
@@ -2390,36 +2414,11 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 			return
 		}
 		docsSignInStart(s, w, r, c, mo.org.Slug, spec, docsSignInConn{conn: conn, found: found, post: sp.base() + "/" + workspaceTabPath(orgTabLinked)}, show)
+	case docsLookAct:
+		docsLook(s, w, r, c, mo.org.Slug, spec, conn, found)
 	case "docs-save":
-		p := &docsPosted{name: name, options: docconnect.FormValues(r.PostFormValue, "option", spec.Options),
-			scop: docconnect.FormValues(r.PostFormValue, "scope", spec.Scope)}
-		var kept []string
-		if found {
-			kept = conn.MayServe
-		}
-		p.repos = docconnect.Picked(r.PostForm["repo"], r.PostFormValue("all") == "1", docsRepoChoices(s, r, c.target.Owner, kept))
-		body := map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}
-		if p.account = strings.TrimSpace(r.PostFormValue(docsAccount)); p.account != "" {
-			// The account is taken over on the server: what was typed
-			// of it (a browser that shows the hidden fields) is dropped.
-			p.options = nil
-			body = map[string]any{"scope": p.scop, "may_serve": p.repos, docsAccount: p.account}
-		}
-		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, body, access.Connect, s.putIntegration)
-		if ans.Code >= 300 {
-			p.failed = "Nothing was saved. " + ans.Error
-			show(ans.Code, orgResult{docs: p})
-			return
-		}
-		secrets := docconnect.FormValues(r.PostFormValue, "secret", secretOptions(spec))
-		if len(secrets) > 0 && p.account == "" {
-			if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut+" /secret", map[string]any{"secrets": secrets}, access.Connect, s.putIntegrationSecret); ans.Code >= 300 {
-				p.failed = "The settings are saved, but the secret isn't. " + ans.Error
-				show(ans.Code, orgResult{docs: p})
-				return
-			}
-		}
-		show(http.StatusOK, orgResult{docs: &docsPosted{name: name, done: "Saved " + spec.Title + " for " + mo.org.Name + "."}})
+		code, p := docsSave(s, r, c, mo, spec, conn, found)
+		show(code, orgResult{docs: p})
 	case docsUnreadAct:
 		docsUnread(s, w, r, mo.org.Slug, mo.org.Name, spec, conn, found, show)
 	case "docs-remove":
@@ -2494,7 +2493,7 @@ func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorksp
 		Lines: []string{line, "Its secret is deleted. To connect it again, paste a new one."},
 		Use: &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true,
 			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
-		Keep: &uiAction{Label: "Keep it connected", Href: post + "#documents"}}
+		Keep: &uiAction{Label: "Keep it connected", Href: docsSettingsLink(strings.TrimSuffix(post, "/settings"))}}
 }
 
 // Connect with Google and its like (#1256; internal/docsignin): the press
@@ -2571,7 +2570,7 @@ func docsSignInAsk(spec integration.Spec, conn store.Connection, post string) *u
 			"The key is deleted only once the new sign-in is saved. If you stop on the way, nothing changes."},
 		Use: &uiAction{Label: spec.SignIn.Label, Post: post, Plain: true,
 			Fields: []uiField{{Name: "act", Value: docsSignInAct}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
-		Keep: &uiAction{Label: "Keep it as it is", Href: post + "#documents"}}
+		Keep: &uiAction{Label: "Keep it as it is", Href: docsSettingsLink(strings.TrimSuffix(post, "/settings"))}}
 }
 
 // docsSignInRow makes row the row of a source this server signs in to:

@@ -39,3 +39,6 @@
 {{/* knowledge-first are the ready-made sets while there is no rule yet (knowledge.First). */}}
 {{define "knowledge-first"}}<div id="knowledge-first"{{if .Swap}} hx-swap-oob="true"{{end}}>{{with .Rows}}<section class="mp-section" aria-labelledby="knowledge-first-title"><h2 id="knowledge-first-title">Start with ready-made rules</h2><p class="hint">Add any of them. You can change each rule after.</p>{{template "rows" .}}</section>{{end}}</div>{{end}}
 {{define "knowledge-behind"}}<template>{{template "knowledge-first" .First}}</template><template>{{template "knowledge-found" .Found}}</template>{{end}}
+{{/* connect-app is an app's key, asked in "Paste an address" for a page of an app that isn't connected (docwiden.go connectPanel); connect-said is why it couldn't be, over the button, so the key typed stays. */}}
+{{define "connect-app"}}<div class="connect-app">{{template "integration-fields" .}}<div id="connect-said" data-asks></div></div>{{end}}
+{{define "connect-said"}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "bad" . nil)}}</div>{{end}}
