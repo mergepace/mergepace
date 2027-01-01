@@ -74,7 +74,7 @@ open **Merging › For engineers**. It shows the settings file's path, when the
 server read it (or that no settings file was read and the built-in defaults
 are used), and the rules in use, with where they come from.
 
-**What's on now.** The **Merging** page's rows say what is in force, and
+**What is in force now.** The **Merging** page's rows say what is in force, and
 **Folders with their own rule** opens the rule lines, with **Change the rules**
 to edit them on their own page (`/r/owner/name/merging/rules`). Rules are named
 in plain words, like "Changes to deploy/, internal/access/ and 4 more". The
@@ -299,7 +299,7 @@ out.
 
 ## The custom way: rules
 
-Press **Advanced rules (edit each line)** under What's on now, then change, add, move or
+On **Merging**, open **Folders with their own rule** and press **Change the rules**, then change, add, move or
 remove rules there. **The first rule
 that matches decides**; if none matches, the last line ("Everything else")
 applies.
@@ -712,7 +712,7 @@ Then one outcome:
   counted: a second reviewer account, or a trusted reviewer account
   (so an old account you no longer use is easy to spot).
   Repositories whose rules need 1 reviewer agent don't see it. The rule lines editor
-  shows the same as a hint while you edit a line, see "What's on now".
+  shows the same as a hint while you edit a line, see "What is in force now".
 
   **Approvals through an access key** (the API or `mergepace approve`):
   - Making an access key needs write access to the repository, and the key

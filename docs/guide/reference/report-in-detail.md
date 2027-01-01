@@ -176,7 +176,7 @@ What each part says:
   agents. Under 5, it says "Shows after 5 finished pull requests from agents (N
   so far)". Without saved days
   (no database, or nothing counted yet) the tiles wait and the page says so.
-  - **Merged a day**: pull requests from agents merged in the period,
+  - **Agents' pull requests merged a day**: how many merged in the period,
     divided by its days, with the count under it, and how many closed
     without merging. It counts every change an agent worked on, whoever
     opened it. Opens the numbers.
