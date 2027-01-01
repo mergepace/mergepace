@@ -131,9 +131,10 @@ type refRow struct {
 	Changes     []diffLine
 	ChangesCut  bool // more changed lines than are shown, or too long to compare
 	ChangesNote string
-	NotRead     bool // nothing read yet
-	Size        int  // characters of the pinned text, 0 while none is saved
-	Removed     bool // Remove this document was ticked in a form shown again
+	NotRead     bool      // nothing read yet
+	Size        int       // characters of the pinned text, 0 while none is saved
+	Added       time.Time // when it was listed; zero when not known
+	Removed     bool      // Remove this document was ticked in a form shown again
 	// Skill is set for a skill (skills.go): its name, when, the roles it
 	// is for in words, and its files that aren't SKILL.md or Markdown, in
 	// the pinned version (Scripts) and in the held one (HeldScripts):
@@ -375,7 +376,7 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 			row.SourceTitle = r.Source
 		}
 		if st, ok := byKey[r.Key()]; ok {
-			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastGood
+			row.ID, row.Pin, row.PinShown, row.LastRead, row.Added = st.ID, st.Pin, shortPin(st.Pin), st.LastGood, st.AddedAt
 			row.NotRead = st.Pin == ""
 			row.Size = len([]rune(st.PinnedText))
 			row.Problem = st.Problem

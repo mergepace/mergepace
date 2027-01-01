@@ -220,8 +220,12 @@ func TestReferenceReceiptsOncePerRunAndVersion(t *testing.T) {
 	if err != nil || len(got) != 2 || !got[0].At.Equal(now) || got[0].How != ReadByCall || got[1].Version != "v2" || got[1].How != ReadInPlace {
 		t.Fatalf("receipts of s-1: %+v, %v; want v1 once (the first) and v2 in place", got, err)
 	}
-	if n, err := db.ReferenceReceiptCounts(c, "acme/app", now); err != nil || n[7] != 2 {
-		t.Fatalf("counts: %v, %v; want 2 runs", n, err)
+	got2, err := db.ReferenceUses(c, []string{"Acme/App", "acme/quiet"}, now)
+	if u := got2["acme/app"]; err != nil || u.Sent[7] != 2 || u.Runs != 2 {
+		t.Fatalf("uses: %+v, %v; want 2 runs that got reference 7", got2, err)
+	}
+	if _, ok := got2["acme/quiet"]; ok {
+		t.Fatalf("a repository with no receipt has a use: %+v", got2)
 	}
 	if err := db.SaveReferenceReceipt(c, ReferenceReceipt{Repo: "acme/app", ReferenceID: 7, Version: "v1"}); err == nil {
 		t.Fatal("a receipt with no run was saved")

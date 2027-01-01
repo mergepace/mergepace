@@ -25,6 +25,9 @@ type Added struct {
 	Name        string
 	Rules, Docs int
 	Href        string
+	// Sent is how many tasks got a document or skill in the last 30 days;
+	// 0 when none did or it isn't known, and then nothing is said of it.
+	Sent int
 }
 
 // Total is how many things the repository added.
@@ -39,10 +42,14 @@ func (a Added) Line() string {
 	if a.Docs > 0 {
 		parts = append(parts, plural(a.Docs, "document or skill", "documents and skills"))
 	}
-	if len(parts) == 0 {
-		return "Nothing added of its own."
+	line := "Nothing added of its own."
+	if len(parts) > 0 {
+		line = wording.AndList(parts) + "."
 	}
-	return wording.AndList(parts) + "."
+	if a.Sent > 0 {
+		line += " Documents and skills went with " + plural(a.Sent, "task", "tasks") + " in the last 30 days."
+	}
+	return line
 }
 
 func plural(n int, one, many string) string {

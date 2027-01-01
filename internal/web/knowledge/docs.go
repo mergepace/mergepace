@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
@@ -50,6 +51,15 @@ type Doc struct {
 	// 30 days ("About 2,300 tokens. Sent with 12 tasks in the last 30
 	// days."), "" when not known.
 	Pin, Often string
+	// SavedID is its saved row, which the receipts are counted by (0: none
+	// yet), and Added when it was listed (zero when not known).
+	SavedID int64
+	// Sent is "Sent with 12 tasks in the last 30 days." on its row, "" when
+	// not known.
+	Sent  string
+	Added time.Time
+	// Stale: not sent in the last 30 days, and listed that long (NotUsed).
+	Stale bool
 	// Rows and Texts are the version agents get, one that waits, and what
 	// it changes, as the page draws them.
 	Rows  []ui.Row
@@ -145,6 +155,7 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 		if x.From != "" {
 			row.Line = "From " + x.From + ". " + x.Place
 		}
+		row.Line = join(row.Line, x.Sent)
 		if x.Problem != "" {
 			row.Tone, row.Details = ui.ToneWarn, []string{x.Problem}
 		}
@@ -152,6 +163,13 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int) {
 			row.Action = &ui.Action{Label: "Open", Aria: "Open " + x.Ref.Title, Href: d.At.Open(x.ID), Get: d.At.Panel(x.ID), Target: "#panel"}
 		}
 		p.Rows = append(p.Rows, row)
+	}
+	if stale := slices.DeleteFunc(slices.Clone(docs), func(x Doc) bool { return !x.Stale }); len(stale) > 0 {
+		titles := make([]string, len(stale))
+		for i, x := range stale {
+			titles[i] = x.Ref.Title
+		}
+		p.Rows = append(p.Rows, ui.Row{Title: "Not used lately", Line: "Not sent to any task in 30 days: " + wording.AndList(titles) + ".", Value: wording.Count(len(stale), "document", "documents")})
 	}
 	if unused > 0 {
 		p.Rows = append(p.Rows, ui.Row{Title: wording.Count(unused, "document from above isn't", "documents from above aren't") + " for this repository", Line: "Agents don't get them here.", Value: "Not used"})
