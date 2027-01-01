@@ -393,3 +393,32 @@ func TestSyncLeaving(t *testing.T) {
 	}
 	check("ana removed", s.ws, []string{ana.ID}, want)
 }
+
+// A person given another externalId lost what the old one gave (#1749):
+// the accounts that signed in with the old one are found by its FormerID,
+// in this workspace only, and not by the person, whose new ID has none.
+func TestSyncLeavingFormerID(t *testing.T) {
+	t.Parallel()
+	s, ctx := newSyncSite(t), context.Background()
+	ana := s.person("ana")
+	codeHostAndCompany(t, s.db, "s-ana", 501, "p1", "ana")
+	if err := s.db.LinkWorkspaceSource(ctx, s.ws, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{ID: "7", Login: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	ana.ExternalID = "ana-2"
+	if _, err := s.db.SaveSyncPerson(ctx, s.ws, ana, s.now); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what, workspace string, people []string, want ...int64) {
+		t.Helper()
+		got, err := s.db.SyncLeaving(ctx, workspace, people)
+		if err != nil || !slices.Equal(got.Accounts, want) || (len(want) > 0) != (len(got.Sources) > 0) {
+			t.Errorf("%s: %+v %v, want accounts %v", what, got, err, want)
+		}
+	}
+	check("the person, by their new ID", s.ws, []string{ana.ID})
+	check("the old ID", s.ws, []string{scim.FormerID("ana")}, 501)
+	check("both", s.ws, []string{ana.ID, scim.FormerID("ana")}, 501)
+	check("an ID nobody signed in with", s.ws, []string{scim.FormerID("nobody")})
+	check("the old ID, in another workspace", s.other, []string{scim.FormerID("ana")})
+}

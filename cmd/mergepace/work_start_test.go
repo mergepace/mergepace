@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
+	mpusage "github.com/mergepace/mergepace/internal/usage"
 )
 
 // #6199: an improver start with rule setup that start_info can't tell about
@@ -259,5 +261,39 @@ func TestNextAnswerCarriesTheResumeNote(t *testing.T) {
 	}
 	if m := prompts.StartMessage(prompts.Start{Repo: "a/b", StartID: "s-1", Given: givenTask(res)}); strings.Count(m, "Start from its saved branch x.") != 1 {
 		t.Errorf("the message lacks the note:\n%s", m)
+	}
+}
+
+// #1624: an agent whose provider refused for credits ends its run with a
+// final report of end plan_limit, naming the provider and the reset, and
+// the worker says on the machine what happens next. The provider's words
+// are never sent.
+func TestWorkReportsAStopForCredits(t *testing.T) {
+	t.Parallel()
+	f := &fakeWork{auth: map[string]string{}, work: true,
+		next: `{"status":"assigned","task":{"ref":"#7","title":"t"},"lease":{"id":"L1","expires":"` + time.Now().Add(time.Hour).Format(time.RFC3339Nano) + `"}}`}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	var sent []mpusage.Report
+	w := newTestWorker(f, srv, "builder", func(_ context.Context, _, _ []string, _ string, out io.Writer) error {
+		io.WriteString(out, `{"type":"result","is_error":true,"num_turns":1,"session_id":"s","result":"Claude AI usage limit reached|4102444800 key sk-secret-1"}`+"\n")
+		return errors.New("exit status 1")
+	})
+	var screen strings.Builder
+	w.agent, w.out = "claude", &screen
+	w.report = func(_ context.Context, _ string, r mpusage.Report) error { sent = append(sent, r); return nil }
+	w.pass(context.Background())
+	if len(sent) != 1 {
+		t.Fatalf("reports: %+v", sent)
+	}
+	r := sent[0]
+	if r.Kind != "final" || r.End != mpusage.EndPlanLimit || r.Provider != "anthropic" || r.ResetsAt != "2100-01-01T00:00:00Z" || *r.Tokens.Read != 0 {
+		t.Fatalf("report: %+v", r)
+	}
+	if b, _ := json.Marshal(r); strings.Contains(string(b), "sk-secret") || strings.Contains(string(b), "usage limit") {
+		t.Fatalf("the provider's words were sent: %s", b)
+	}
+	if !strings.Contains(screen.String(), "out of credits or of its allowance") || !strings.Contains(screen.String(), "tries again at") {
+		t.Fatalf("the machine wasn't told: %q", screen.String())
 	}
 }

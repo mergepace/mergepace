@@ -20,8 +20,10 @@ type Handler struct {
 	Base string
 	// Left, when set, is told after a change is saved that it may have
 	// taken the role of people (their IDs) in workspace: turned off,
-	// removed, or taken out of a group (#1681). It must not block: the
-	// company's answer waits for it.
+	// removed, or taken out of a group (#1681). A person given another
+	// externalId is told as FormerID of the old one: what was linked to it
+	// lost its role (#1749). It must not block: the company's answer waits
+	// for it.
 	Left func(workspace string, people []string)
 }
 

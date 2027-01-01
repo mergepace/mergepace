@@ -90,6 +90,11 @@ func (k *Kind) Name() string { return Name }
 // Agent is the one agent this kind starts (launcher.AgentKind).
 func (k *Kind) Agent() string { return "claude" }
 
+// Provider is the one AI provider whose models this kind's agent runs
+// (launcher.ProviderKind): its connections of one login share that
+// account's credits.
+func (k *Kind) Provider() string { return "anthropic" }
+
 // Spec describes the kind on the integrations base: the task's Fire URL
 // and the token the person pastes.
 func (k *Kind) Spec() integration.Spec {

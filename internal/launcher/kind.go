@@ -79,6 +79,25 @@ type CodeHostKind interface {
 // whoever runs the server can turn off (internal/agentswitch).
 type AgentKind interface{ Agent() string }
 
+// ProviderKind is implemented by kinds whose agent only ever runs one AI
+// provider's models: Provider is that provider's short fixed-form name
+// (the form usage.ValidProvider checks). Connections of such a kind that
+// sign in as one login share that provider's account, so one of them out of
+// credits holds them all (docs/design/resume/README.md, section 5; #1736).
+// A kind whose agent may run several providers' models doesn't implement
+// it: its run says which provider refused, or only its own connection is
+// held.
+type ProviderKind interface{ Provider() string }
+
+// ProviderOf is the one AI provider k's agent runs (ProviderKind), "" when
+// k says none or may run several.
+func ProviderOf(k Kind) string {
+	if p, ok := k.(ProviderKind); ok {
+		return p.Provider()
+	}
+	return ""
+}
+
 // MaxTargetFile is the longest file name a start event launcher may name.
 const MaxTargetFile = 100
 

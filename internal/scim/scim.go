@@ -12,6 +12,7 @@ package scim
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,22 @@ type Person struct {
 	Active     bool
 	Created    time.Time
 	Updated    time.Time
+}
+
+// formerPrefix starts a FormerID. Our IDs of people are UUIDs, which
+// never hold a colon, so the two never mix.
+const formerPrefix = "externalId:"
+
+// FormerID is how Handler.Left is told of an externalId a person had
+// before the company gave them another: whoever signed in with it lost
+// what it gave them (#1749).
+func FormerID(externalID string) string { return formerPrefix + externalID }
+
+// ParseFormerID is the externalId in a FormerID; false for anything else,
+// such as a person's ID.
+func ParseFormerID(s string) (string, bool) {
+	id, ok := strings.CutPrefix(s, formerPrefix)
+	return id, ok && id != ""
 }
 
 // Group is a group of the company. Members are people's IDs.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/scim"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -182,5 +183,41 @@ func TestLeaverAccounts(t *testing.T) {
 	}
 	if n, err := leaver(r, ls).Accounts(ctx, ls, sources.Default.All(), ws, "acme", nil); n != 0 || err != nil {
 		t.Errorf("nobody: %d %v", n, err)
+	}
+}
+
+// A person the company gave another externalId is told as FormerID of the
+// old one (#1749): the connection its account signed in for stops, unless
+// the signer still has a role another way; one that can't be read stops
+// nothing. The log names neither ID.
+func TestSyncedFormerID(t *testing.T) {
+	t.Parallel()
+	old := scim.FormerID("old-ana")
+	for _, c := range []struct {
+		name   string
+		r      *roles
+		people *leaving
+		left   bool
+	}{
+		{name: "left", r: &roles{}, people: &leaving{accounts: map[string][]int64{old: {ana}}}, left: true},
+		{name: "role stays", r: &roles{granted: map[int64]bool{ana: true}}, people: &leaving{accounts: map[string][]int64{old: {ana}}}},
+		{name: "can't be read", r: &roles{}, people: &leaving{err: errors.New("down")}},
+	} {
+		s := newSyncedSite(c.r, c.people)
+		s.synced.Left("w-1", []string{"p-ana", old})
+		for s.q.next() {
+		}
+		if !slices.EqualFunc(c.people.asked, [][]string{{old, "p-ana"}}, slices.Equal) {
+			t.Errorf("%s: read %v, want the old ID and the person", c.name, c.people.asked)
+		}
+		now, _, _ := s.st.LevelConnection(context.Background(), docconnect.Level, ws, "googledocs")
+		if now.Left() != c.left {
+			t.Errorf("%s: left %v, want %v", c.name, now.Left(), c.left)
+		}
+		for _, secret := range []string{"old-ana", "p-ana", "ana@example.com"} {
+			if got := s.logged.String(); strings.Contains(got, secret) {
+				t.Errorf("%s: the log names %q: %s", c.name, secret, got)
+			}
+		}
 	}
 }

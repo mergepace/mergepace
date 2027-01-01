@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 const (
@@ -90,6 +91,16 @@ func TestKindBasics(t *testing.T) {
 	}
 	var r launcher.Registry
 	r.Register(k) // the name is a valid kind name
+}
+
+// #1736: the kind's agent runs one provider's models, so its connections of
+// one login share that provider's account for credits; the name has the
+// fixed form a usage report's provider has.
+func TestKindRunsOneProvider(t *testing.T) {
+	t.Parallel()
+	if p := launcher.ProviderOf(&Kind{}); !usage.ValidProvider(p) {
+		t.Fatalf("provider %q", p)
+	}
 }
 
 // #1537: the Agents page leads a run's line with "Claude Code, cloud", as

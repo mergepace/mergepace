@@ -18,14 +18,20 @@ func TestTrainsAtOnceSetting(t *testing.T) {
 	if got := (Settings{TrainsAtOnce: "1"}).Apply(base).TrainsAtOnce(); got != 1 {
 		t.Errorf("1: %d", got)
 	}
-	if err := (Settings{TrainsAtOnce: "9"}).validateTrain(); err == nil || !strings.Contains(err.Error(), "Trains at once") {
+	if err := (Settings{TrainsAtOnce: "9"}).validateTrain(); err == nil || !strings.Contains(err.Error(), "Groups tested at once") {
 		t.Errorf("9: %v, want it refused", err)
+	}
+	if err := (Settings{Train: "maybe"}).validateTrain(); err == nil || !strings.Contains(err.Error(), "Merge changes together") || strings.Contains(err.Error(), "train") {
+		t.Errorf("bad mode: %v, want the page's words", err)
+	}
+	if err := (Settings{TrainSize: 99}).validateTrain(); err == nil || !strings.Contains(err.Error(), "Most changes together") {
+		t.Errorf("bad size: %v, want the page's words", err)
 	}
 	if err := (Settings{TrainsAtOnce: "4"}).validateTrain(); err != nil {
 		t.Errorf("4: %v", err)
 	}
 	one, three := (Settings{TrainsAtOnce: "1"}).Apply(base), (Settings{TrainsAtOnce: "3"}).Apply(base)
-	if got := TrainsAtOnceLooser(one, three); len(got) != 1 || !strings.HasPrefix(got[0], "Looser: up to 3 merge trains") {
+	if got := TrainsAtOnceLooser(one, three); len(got) != 1 || !strings.HasPrefix(got[0], "Looser: up to 3 groups of pull requests") {
 		t.Errorf("1 to 3: %v", got)
 	}
 	if got := TrainsAtOnceLooser(three, one); got != nil {

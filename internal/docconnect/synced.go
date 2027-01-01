@@ -17,7 +17,8 @@ import (
 // signed in for are checked at once, as when a role is removed in
 // Mergepace (Leaver.Account), not only before the next read. Who is
 // checked comes from what is saved: the code host accounts linked to the
-// person's company sign-in, in each code account of the workspace. A
+// person's company sign-in (or to the ID they had before the company gave
+// them another), in each code account of the workspace. A
 // person with none starts nothing. The check runs in the background after
 // the change is saved, so the company's call is answered as before
 // whatever it finds; a check that fails stops nothing, and the one before
@@ -59,8 +60,9 @@ type Synced struct {
 }
 
 // Left says company sync may have taken their role from people (the
-// company's IDs of them, scim.Person.ID) in workspace (its ID): a check
-// starts, or joins the one waiting. It never blocks on the check.
+// company's IDs of them, scim.Person.ID, or scim.FormerID of an externalId
+// a person had before, #1749) in workspace (its ID): a check starts, or
+// joins the one waiting. It never blocks on the check.
 func (s *Synced) Left(workspace string, people []string) {
 	if s == nil || s.Leaver == nil || s.Store == nil || s.Conns == nil || s.Go == nil || workspace == "" || len(people) == 0 {
 		return

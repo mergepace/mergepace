@@ -710,7 +710,9 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		end = endFast // refused Mergepace's tools: no try for the task
 	}
 	// The final report goes out even when --max-minutes stopped the agent.
-	w.sendUsage(context.WithoutCancel(ctx), "final", end)
+	if r, ok := w.sendUsage(context.WithoutCancel(ctx), "final", end); ok {
+		fmt.Fprint(w.out, creditLine(r))
+	}
 	if err != nil {
 		return fmt.Errorf("the agent ended with an error: %w", err)
 	}

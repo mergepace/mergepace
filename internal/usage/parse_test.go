@@ -1,8 +1,11 @@
 package usage
 
 import (
+	"encoding/json"
+	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClaudeCollector(t *testing.T) {
@@ -97,5 +100,117 @@ func TestSnapshotKeepsAHalfWrittenLine(t *testing.T) {
 	c.Write([]byte(line[30:]))
 	if r, ok := c.Report(true); !ok || *r.Tokens.Read != 10 {
 		t.Fatalf("the line was lost: %+v %v", r, ok)
+	}
+}
+
+// #1624: each reader says a run stopped because its provider refused for
+// credits or an allowance (end plan_limit, with the provider and, when the
+// words say it, the reset time), also when no step ended first. A slow-down
+// the agent waits out stays "error". The output is as each agent prints it
+// (Claude Code's errors reference; Codex and OpenCode as their users
+// recorded it; Antigravity's result).
+func TestCollectorsSeeARefusalForCredits(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
+	fixed := readClock{now: func() time.Time { return at }, loc: time.UTC}
+	claude := func() Collector { c := NewClaudeCollector(); c.clock = fixed; return c }
+	codex := func() Collector { c := NewCodexCollector(); c.clock = fixed; return c }
+	openCode := func() Collector { c := NewOpenCodeCollector(); c.clock = fixed; return c }
+	agy := func() Collector { c := NewAntigravityCollector(); c.clock = fixed; return c }
+	const zero = `"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}`
+	for name, c := range map[string]struct {
+		col                   func() Collector
+		out                   string
+		end, provider, resets string
+		read                  int64
+	}{
+		"claude: API credits": {claude, `{"type":"result","subtype":"success","is_error":true,"num_turns":1,"session_id":"s","result":"Credit balance is too low",` + zero + `}`,
+			EndPlanLimit, "anthropic", "", 0},
+		"claude: plan limit with its reset": {claude, `{"type":"result","subtype":"success","is_error":true,"num_turns":1,"session_id":"s","result":"Claude AI usage limit reached|1798795200"}`,
+			EndPlanLimit, "anthropic", "2027-01-01T09:20:00Z", 0},
+		"claude: weekly limit": {claude, `{"type":"result","is_error":true,"result":"You've hit your weekly limit · resets Jan 3 at 9am",` + zero + `}`,
+			EndPlanLimit, "anthropic", "", 0},
+		"claude: a slow-down": {claude, `{"type":"result","is_error":true,"result":"Request rejected (429) · Server is temporarily limiting requests",` + zero + `}`,
+			"error", "", "", 0},
+		"claude: words in a run that went well": {claude, `{"type":"result","is_error":false,"result":"Fixed: the credit balance is too low message",` + zero + `}`,
+			"", "", "", 0},
+		"codex: usage limit with a time": {codex, `{"type":"thread.started","thread_id":"th"}` + "\n" +
+			`{"type":"error","message":"You've hit your usage limit. Upgrade to Pro to continue using Codex, or try again at Jan 3rd, 2027 12:35 AM."}` + "\n" +
+			`{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}`,
+			EndPlanLimit, "openai", "2027-01-03T00:35:00Z", 0},
+		"codex: usage limit in a while": {codex, `{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":1}}` + "\n" +
+			`{"type":"turn.failed","error":{"message":"You've hit your usage limit. Try again in 2 days 3 hours 5 minutes."}}`,
+			EndPlanLimit, "openai", "2027-01-03T11:05:00Z", 10},
+		"codex: API quota": {codex, `{"type":"error","message":"stream error: insufficient_quota: You exceeded your current quota, please check your plan and billing details."}`,
+			EndPlanLimit, "openai", "", 0},
+		"codex: a slow-down": {codex, `{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":1}}` + "\n" +
+			`{"type":"error","message":"Rate limit reached for gpt-x in organization org-1 on tokens per min. Please try again in 20s."}` + "\n" +
+			`{"type":"turn.failed","error":{"message":"exceeded retry limit, last status: 429 Too Many Requests"}}`,
+			"error", "", "", 10},
+		"opencode: payment required, its provider named": {openCode, `{"type":"error","sessionID":"ses_1","error":{"name":"APIError","data":{"message":"Insufficient credits","statusCode":402,"isRetryable":false,"providerID":"openrouter"}}}`,
+			EndPlanLimit, "openrouter", "", 0},
+		"opencode: the words name the provider": {openCode, `{"type":"step_finish","sessionID":"ses_1","part":{"tokens":{"input":7,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}` + "\n" +
+			`{"type":"error","sessionID":"ses_1","error":{"name":"APIError","data":{"message":"Your credit balance is too low to access the Anthropic API.","statusCode":400}}}`,
+			EndPlanLimit, "anthropic", "", 7},
+		"opencode: a provider name that isn't one": {openCode, `{"type":"error","error":{"name":"APIError","data":{"message":"Insufficient Balance","statusCode":402,"providerID":"Bad Name!"}}}`,
+			EndPlanLimit, "", "", 0},
+		"opencode: a slow-down": {openCode, `{"type":"step_finish","sessionID":"ses_1","part":{"tokens":{"input":7,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}` + "\n" +
+			`{"type":"error","error":{"name":"APIError","data":{"message":"You exceeded your current quota: requests per minute","statusCode":429,"providerID":"google"}}}`,
+			"error", "", "", 7},
+		"antigravity: out of credits": {agy, `{"event":"result","result":{"conversation_id":"c-1","status":"ERROR","num_turns":0,"error":"Out of credits for this account"}}`,
+			EndPlanLimit, "google", "", 0},
+		"antigravity: a bare quota": {agy, `{"event":"result","result":{"conversation_id":"c-1","status":"ERROR","num_turns":1,"error":"quota","usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3}}}`,
+			"error", "", "", 3},
+	} {
+		col := c.col()
+		io.WriteString(col, c.out)
+		r, ok := col.Report(true)
+		if !ok {
+			t.Errorf("%s: no report", name)
+			continue
+		}
+		if r.End != c.end || r.Provider != c.provider || r.ResetsAt != c.resets || r.Tokens.Read == nil || *r.Tokens.Read != c.read {
+			t.Errorf("%s: end %q, provider %q, resets %q, tokens %+v", name, r.End, r.Provider, r.ResetsAt, r.Tokens)
+		}
+		r.Repo, r.ReportID, r.Kind = "acme/app", "r-1", "final"
+		if p := r.Validate(at); len(p) != 0 {
+			t.Errorf("%s: the report would be refused: %q", name, p)
+		}
+	}
+}
+
+// #1624: nothing of the provider's words is kept, so a key in them never
+// reaches a report.
+func TestARefusalForCreditsKeepsNoKey(t *testing.T) {
+	t.Parallel()
+	const key = "sk-prov-0123456789abcdefSECRET"
+	for name, c := range map[string]struct {
+		col Collector
+		out string
+	}{
+		"claude":      {NewClaudeCollector(), `{"type":"result","is_error":true,"result":"Credit balance is too low for key ` + key + `|1798795200"}`},
+		"codex":       {NewCodexCollector(), `{"type":"error","message":"insufficient_quota for ` + key + `"}`},
+		"opencode":    {NewOpenCodeCollector(), `{"type":"error","error":{"name":"APIError","data":{"message":"Insufficient credits for ` + key + `","statusCode":402,"providerID":"` + key + `"}}}`},
+		"antigravity": {NewAntigravityCollector(), `{"event":"result","result":{"status":"ERROR","error":"Out of credits: ` + key + `"}}`},
+	} {
+		io.WriteString(c.col, c.out+"\n")
+		for _, final := range []bool{false, true} {
+			r, ok := c.col.Report(final)
+			b, _ := json.Marshal(r)
+			if !ok || r.End != EndPlanLimit || strings.Contains(strings.ToLower(string(b)), strings.ToLower(key)) {
+				t.Errorf("%s: %v %s", name, ok, b)
+			}
+		}
+	}
+}
+
+// A reset time the words give that isn't ahead says none.
+func TestResetsInIgnoresThePast(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
+	for _, low := range []string{"usage limit reached|1700000000", "try again at jan 1st, 2026 1:00 am", "try again in 0 minutes", "no time here"} {
+		if got := resetsIn(low, at, time.UTC); !got.IsZero() {
+			t.Errorf("%q: %v", low, got)
+		}
 	}
 }

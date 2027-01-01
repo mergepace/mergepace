@@ -95,7 +95,7 @@ var whats = map[Kind]map[string]string{
 		MergeUndone:    "People undo merges Mergepace made",
 	},
 	NeverActs: {
-		FeatureTrains:    "Merge trains are on and never form",
+		FeatureTrains:    "Merging changes together is on and never happens",
 		FeatureReviewers: "Reviewer agents start and never review",
 		FeaturePlanner:   "Planner agents start and never write a task",
 		FeatureRecovery:  "Recovery looks at stuck work and never answers",
