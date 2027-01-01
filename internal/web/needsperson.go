@@ -147,7 +147,7 @@ func (d liveData) FirstNeed() *needLine {
 		// names the connection and links to its sign-in form.
 		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
 	case len(d.Unread) > 0:
-		r := unreadRow(d.Unread[0], d.Repo)
+		r := unreadRows(d.Unread, d.Repo)[0]
 		return &needLine{Text: r.Title, Action: r.Action.Label, Href: r.Action.Href}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
@@ -889,8 +889,8 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Refused {
 		add(n.row())
 	}
-	for _, u := range d.Unread {
-		add(unreadRow(u, d.Repo))
+	for _, row := range unreadRows(d.Unread, d.Repo) {
+		add(row)
 	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
@@ -1157,7 +1157,7 @@ func ownUnread(ctx context.Context, s *Server, repo string) (out []unreadRef) {
 	}
 	for i, row := range refRows(refs, saved, 0) {
 		if row.Problem != "" {
-			out = append(out, unreadRef{Title: refs[i].Title, From: agentrules.Repository(repo, nil).From, Own: true, NoText: row.NotRead, Must: refs[i].MustRead,
+			out = append(out, unreadRef{Title: refs[i].Title, From: agentrules.Repository(repo, nil).From, Own: true, Source: refs[i].Source, NoText: row.NotRead, Must: refs[i].MustRead,
 				Why: refs[i].Why(row.Problem), Open: knowledgeAt(repo, knowledge.DocKey(refs[i]))})
 		}
 	}

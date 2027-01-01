@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -238,5 +239,41 @@ func TestReadADocumentAgainNow(t *testing.T) {
 	p.raw(http.MethodPost, "/rules/agent-rules", again)
 	if len(asked) != 2 {
 		t.Errorf("read %v", asked)
+	}
+}
+
+// Pages of one connected app that can't be read are one item in Needs you
+// (#1857): one page alone and a page read with no app stay as they are.
+func TestUnreadPagesOfOneAppAreOneItem(t *testing.T) {
+	t.Parallel()
+	page := func(title, source, why string, must bool) unreadRef {
+		return unreadRef{Title: title, Own: true, Source: source, Why: why, Must: must}
+	}
+	const gone = "The sign-in was taken away."
+	one := []unreadRef{page("A", "confluence", gone, false), page("B", "confluence", gone, true), page("C", "web", "No page here.", false)}
+	rows := unreadRows(one, "acme/app")
+	if len(rows) != 2 {
+		t.Fatalf("%d rows, want the app's pages as one plus the web page: %+v", len(rows), rows)
+	}
+	g := rows[0]
+	if g.Title != "Fix Confluence: 2 pages can't be read" || g.Line != gone || g.Pill.Text != "Must read" || len(g.Details) != 2 || !strings.Contains(g.Action.Href, "docs2") {
+		t.Errorf("group row %+v", g)
+	}
+	if !strings.HasPrefix(rows[1].Title, "Fix “C”") {
+		t.Errorf("the page with no app changed: %+v", rows[1])
+	}
+	if got := unreadRows(one[:1], "acme/app"); len(got) != 1 || !strings.HasPrefix(got[0].Title, "Fix “A”") {
+		t.Errorf("one page alone changed: %+v", got)
+	}
+	mixed := unreadRows([]unreadRef{page("A", "confluence", "x", false), page("B", "confluence", "y", false)}, "acme/app")
+	if len(mixed) != 1 || mixed[0].Line != "They fail for different reasons." || mixed[0].Details[1] != "“B”: y" || mixed[0].Pill.Text != "Document" {
+		t.Errorf("different reasons: %+v", mixed)
+	}
+	var many []unreadRef
+	for i := range 12 {
+		many = append(many, page(fmt.Sprint("P", i), "confluence", gone, false))
+	}
+	if r := unreadRows(many, "acme/app")[0]; len(r.Details) != unreadGroupMax+1 || r.Details[unreadGroupMax] != "And 2 more." {
+		t.Errorf("cap: %+v", r.Details)
 	}
 }
