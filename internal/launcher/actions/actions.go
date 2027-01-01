@@ -16,8 +16,8 @@
 // Mergepace started, so a scheduled or relayed run could never sign in
 // (owner's answer on #259, 2026-11-10). The three inputs Mergepace sends
 // (role, start_id, reason) reach the steps only through env:, and so does
-// every value the caller gives (the agent command, its install line,
-// Mergepace's address): nothing is pasted into a run: script.
+// every value the caller gives (the agent command, its install line, the
+// model, the task sizes, Mergepace's address): nothing is pasted into a run: script.
 //
 // The package names no agent vendor: the agent is a registered agent
 // adapter (internal/agent), whose install line the file uses, or any
@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agent"
@@ -85,11 +86,23 @@ type Options struct {
 	Version string
 	// MaxMinutes is --max-minutes (default DefaultMaxMinutes).
 	MaxMinutes int
+	// Model is the model the agent runs, for an agent adapter that runs
+	// any provider's models (agent.AnyModel): passed with the adapter's
+	// own option. "" keeps the agent's own default; refused for any other
+	// agent.
+	Model string
+	// Tiers are the task sizes the job serves (mergepace work --tiers),
+	// known ones only; none: every size.
+	Tiers []string
 }
 
 var (
 	secretName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,99}$`)
 	versionRe  = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	// modelRe is a model's name: letters, digits and . _ : @ / + -, with
+	// no space, quote, $ or brace, so it can't become a second argument
+	// or a GitHub expression.
+	modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$`)
 )
 
 // Workflow returns the workflow file for o. The error says in plain words
@@ -128,6 +141,15 @@ func Workflow(o Options) ([]byte, error) {
 	}
 	if minutes < 1 || minutes > MaxMaxMinutes {
 		return nil, fmt.Errorf("The time limit must be from 1 to %d minutes.", MaxMaxMinutes)
+	}
+
+	args, err := modelArgs(o.Agent, strings.TrimSpace(o.Model))
+	if err != nil {
+		return nil, err
+	}
+	tiers, err := fileTiers(o.Tiers)
+	if err != nil {
+		return nil, err
 	}
 
 	var b strings.Builder
@@ -191,12 +213,57 @@ func Workflow(o Options) ([]byte, error) {
 	w("          MERGEPACE_AGENT: %s", q(o.Agent))
 	w("          MERGEPACE_CLONE: ${{ github.server_url }}/{repo}.git")
 	w("          MERGEPACE_MAX_MINUTES: %s", q(fmt.Sprint(minutes)))
+	w("          MERGEPACE_TIERS: %s", q(tiers))
+	if args != "" {
+		w("          MERGEPACE_MODEL_ARGS: %s", q(args))
+	}
 	w("          %s: ${{ secrets.%s }}", o.KeySecret, o.KeySecret)
 	w("          GH_TOKEN: ${{ secrets.%s }}", GitHubTokenSecret)
 	w("        run: |")
 	w(`          mergepace work --once --role "$MERGEPACE_ROLE" --agent "$MERGEPACE_AGENT" \`)
-	w(`            --tiers light,standard,strong --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"`)
+	if args != "" {
+		w(`            --args "$MERGEPACE_MODEL_ARGS" \`)
+	}
+	w(`            --tiers "$MERGEPACE_TIERS" --clone "$MERGEPACE_CLONE" --max-minutes "$MERGEPACE_MAX_MINUTES"`)
 	return []byte(b.String()), nil
+}
+
+// modelArgs is the --args value that runs model with agentName's adapter
+// (its model option, then =model): "" without a model. A model is only for
+// an adapter that runs any provider's models, and only a plain name.
+func modelArgs(agentName, model string) (string, error) {
+	if model == "" {
+		return "", nil
+	}
+	ad, _ := agent.For(agentName)
+	m, ok := agent.AnyModelOf(ad)
+	if !ok {
+		return "", errors.New("Only an agent that runs any provider's models takes a model here: leave the model empty.")
+	}
+	if !modelRe.MatchString(model) {
+		return "", errors.New("A model's name is letters, digits and . _ : @ / + -, with no spaces, at most 200 characters.")
+	}
+	return m.ModelOption() + "=" + model, nil
+}
+
+// fileTiers is --tiers for tiers: the known ones in the agents' order,
+// each once; every tier when none is given.
+func fileTiers(tiers []string) (string, error) {
+	if len(tiers) == 0 {
+		return strings.Join(agent.Tiers, ","), nil
+	}
+	var out []string
+	for _, t := range tiers {
+		if !slices.Contains(agent.Tiers, t) {
+			return "", fmt.Errorf("Pick the task sizes from %s.", strings.Join(agent.Tiers, ", "))
+		}
+	}
+	for _, t := range agent.Tiers {
+		if slices.Contains(tiers, t) {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, ","), nil
 }
 
 // checkServer is Mergepace's address as the file names it: https, no

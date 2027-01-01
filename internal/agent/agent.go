@@ -137,6 +137,53 @@ type Setup struct {
 	KeyEnv string
 }
 
+// AnyModel is an adapter whose agent runs any provider's models and has no
+// model of its own to fall back on where nobody signed in (in CI): there
+// the person names the model, and the variable that holds the key follows
+// from the model's provider (docs/launchers/github-actions.md).
+type AnyModel interface {
+	// ModelOption is the option that picks the model, e.g. "--model". It
+	// takes the model as its value, written option=model.
+	ModelOption() string
+	// ModelKeyEnv is the variable that holds the API key of model's
+	// provider, e.g. for "acme/big" ACME_API_KEY. "" when model names no
+	// provider, or one whose sign-in isn't one key: then a person names it.
+	ModelKeyEnv(model string) string
+	// ModelExample is a model as the agent names them, shown as an
+	// example of what to type.
+	ModelExample() string
+}
+
+// AnyModelOf is a as an AnyModel; false when it isn't one, or a is nil.
+func AnyModelOf(a Adapter) (AnyModel, bool) {
+	m, ok := a.(AnyModel)
+	return m, ok
+}
+
+// providerKeyEnv is the usual name of a provider's key variable: the
+// provider's name in capitals, anything but letters and digits as _, then
+// _API_KEY ("open-router" is OPEN_ROUTER_API_KEY). "" for a name that
+// isn't letters, digits, -, _ and . starting with a letter or digit.
+func providerKeyEnv(provider string) string {
+	if provider == "" || len(provider) > 60 {
+		return ""
+	}
+	var b strings.Builder
+	for i, r := range strings.ToLower(provider) {
+		switch {
+		case r >= 'a' && r <= 'z':
+			b.WriteRune(r - 'a' + 'A')
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case i > 0 && (r == '-' || r == '_' || r == '.'):
+			b.WriteByte('_')
+		default:
+			return ""
+		}
+	}
+	return b.String() + "_API_KEY"
+}
+
 // ModelTierer is an adapter that can tell a tier from the name of the
 // model a run used (a usage report's model, usage design): the same
 // mapping its tier presets use, read the other way. Mergepace reads a

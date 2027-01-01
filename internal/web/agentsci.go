@@ -29,14 +29,26 @@ const startEventLines = "launch:\n  start_event: true\n"
 // workflowPath is where the launcher's file goes.
 const workflowPath = ".github/workflows/" + actions.FileName
 
-// IsAny reports whether the choice is any command, the one case where a
-// person names the key secret.
+// IsAny reports whether the choice is any command, where a person names
+// the key secret.
 func (v ciFileView) IsAny() bool { return v.Agent == agentAnyCommand }
+
+// ShowKey reports whether the key field shows the name in use: for any
+// command, and for an agent that runs any provider's models, whose key
+// name follows from the model and may be changed.
+func (v ciFileView) ShowKey() bool { return v.IsAny() || v.AnyModel }
 
 // ciFileView is what "Add agents › CI" shows to an admin.
 type ciFileView struct {
-	// Agent, Command and KeySecret are the choices, kept in the form.
-	Agent, Command, KeySecret string
+	// Agent, Command, Model and KeySecret are the choices, kept in the
+	// form. KeyFrom is the model KeySecret was worked out from ("" when the
+	// person named it), so a new model works it out again.
+	Agent, Command, Model, KeySecret, KeyFrom string
+	// AnyModel: the agent runs any provider's models (agent.AnyModel), so
+	// it is asked for a model. ModelAgents names the agents that are, for
+	// the model field's label, and ModelExample is one such model.
+	AnyModel                  bool
+	ModelAgents, ModelExample string
 	// NoServer: this server has no https address, which the job's
 	// identity token needs (MERGEPACE_PUBLIC_URL).
 	NoServer bool
@@ -116,14 +128,14 @@ func (v *ciFileView) next() {
 
 // ciFile fills a's CI part for an admin from the form's choices (q).
 func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAgentsData) {
-	v := &ciFileView{Agent: q.Get("ci_agent"), Command: strings.TrimSpace(q.Get("ci_command")), KeySecret: strings.TrimSpace(q.Get("ci_key"))}
-	if ad, ok := agentpkg.For(v.Agent); ok && ad.Setup().KeyEnv != "" {
-		v.KeySecret = ad.Setup().KeyEnv // the adapter says; nothing to ask
-	}
+	v := &ciFileView{Agent: q.Get("ci_agent"), Command: strings.TrimSpace(q.Get("ci_command")),
+		Model: strings.TrimSpace(q.Get("ci_model")), KeySecret: strings.TrimSpace(q.Get("ci_key"))}
 	a.CI = v
 	if v.Agent == "" && len(a.CIAgents) > 0 {
 		v.Agent = a.CIAgents[0].Value
 	}
+	v.ModelAgents, v.ModelExample = ciModelAgents(a.CIAgents)
+	ciKey(v, strings.TrimSpace(q.Get("ci_key_from")))
 	server := strings.TrimSpace(s.PublicURL)
 	if !strings.HasPrefix(strings.ToLower(server), "https://") {
 		v.NoServer = true
@@ -146,6 +158,9 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 		v.Roles = append(v.Roles, string(launcher.RoleReviewer))
 	}
 	v.Tiers = a.Tiers
+	if q.Has("ci_tier") { // Open the file sends the tiers the page had
+		v.Tiers = ciTiers(q["ci_tier"])
+	}
 	if role := q.Get("role"); role == string(launcher.RoleBuilder) || role == string(launcher.RoleReviewer) {
 		v.LinkRole = role
 		for _, t := range q["tier"] {
@@ -205,7 +220,15 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 		v.Err = "Pick another agent: " + why + "."
 		return
 	}
-	b, err := actions.Workflow(actions.Options{Server: server, Agent: agentName, KeySecret: v.KeySecret})
+	if v.AnyModel && v.Model == "" {
+		v.Err = "Say which model the agent runs, such as " + v.ModelExample + "."
+		return
+	}
+	if v.AnyModel && v.KeySecret == "" {
+		v.Err = "Name the secret with your model provider's API key, as the provider's docs name it (capital letters, digits and _)."
+		return
+	}
+	b, err := actions.Workflow(actions.Options{Server: server, Agent: agentName, KeySecret: v.KeySecret, Model: v.Model, Tiers: v.Tiers})
 	if err != nil {
 		v.Err = err.Error()
 		return
@@ -214,6 +237,52 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 	if file.Branch != "" {
 		v.FileLink = newFileLink(s.webBase(), repo, file.Branch, workflowPath, v.File)
 	}
+}
+
+// ciKey sets v's key secret for its agent. An agent that runs any
+// provider's models takes the name typed, unless it is empty or still the
+// one worked out from the model before (from): then it is worked out from
+// v's model, and may be changed. Any other adapter that names its key
+// gets that, whatever was typed; any command keeps the name typed.
+func ciKey(v *ciFileView, from string) {
+	ad, ok := agentpkg.For(v.Agent)
+	if !ok {
+		return
+	}
+	if m, isAny := agentpkg.AnyModelOf(ad); isAny {
+		v.AnyModel = true
+		if v.KeySecret == "" || v.KeySecret == m.ModelKeyEnv(from) {
+			v.KeySecret = m.ModelKeyEnv(v.Model)
+		}
+		if v.KeySecret != "" && v.KeySecret == m.ModelKeyEnv(v.Model) {
+			v.KeyFrom = v.Model
+		}
+		return
+	}
+	v.Model = "" // asked of no other agent
+	if k := ad.Setup().KeyEnv; k != "" {
+		v.KeySecret = k // the adapter says; nothing to ask
+	}
+}
+
+// ciModelAgents are the titles of the agents among choices that run any
+// provider's models, joined for the model field's label, and an example
+// model of the first.
+func ciModelAgents(choices []agentChoice) (titles, example string) {
+	var names []string
+	for _, c := range choices {
+		ad, ok := agentpkg.For(c.Value)
+		if !ok {
+			continue
+		}
+		if m, isAny := agentpkg.AnyModelOf(ad); isAny {
+			names = append(names, c.Title)
+			if example == "" {
+				example = m.ModelExample()
+			}
+		}
+	}
+	return strings.Join(names, " or "), example
 }
 
 // ciWorkflowChange is the pull request that adds the launcher's workflow
