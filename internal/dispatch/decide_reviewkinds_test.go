@@ -277,3 +277,30 @@ func TestReviewKindsWaitingKindsOnly(t *testing.T) {
 		t.Fatalf("started while changes are asked: %v", kindsOf(d))
 	}
 }
+
+// Try the app (docs/design/kinds/tryit.md) starts only for a head whose
+// tests passed (WaitingReview, WaitingKinds), once per commit, and is told
+// to try that commit with the guide's steps. A head whose CI fails, or that
+// isn't in those lists (a fork's pull request never is), gets none.
+func TestReviewKindTryItOnlyAfterTests(t *testing.T) {
+	t.Parallel()
+	f := kindsFacts("README.md")
+	f.Kinds = append(f.Kinds, reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "use it", Size: reviewkinds.SizeStandard, Advice: true})
+	d := Decide(f)
+	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Try the app" {
+		t.Fatalf("starts: %s (held %+v)", got, d.Held)
+	}
+	if r := d.Starts[1].Reason; !strings.Contains(r, "pull request #7 in acme/app passed its tests at aaa") || !strings.Contains(r, "docs/qa.md on the default branch") {
+		t.Errorf("Try the app's start text: %q", r)
+	}
+
+	// Its tests failed on the head: not waiting for review, so nothing
+	// tries it.
+	f.WaitingReview = nil
+	f.CIFailing = []CIFailure{{PR: 7, Head: "aaa", Task: "#1"}}
+	for _, s := range Decide(f).Starts {
+		if s.Kind != "" {
+			t.Fatalf("a kind started for a head whose tests failed: %+v", s)
+		}
+	}
+}

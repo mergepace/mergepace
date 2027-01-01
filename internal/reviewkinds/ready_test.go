@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 )
 
-func TestReadyMadeHasTheSevenWithinLimits(t *testing.T) {
+func TestReadyMadeHasTheEightWithinLimits(t *testing.T) {
 	t.Parallel()
-	want := []string{"Security", "Database", "Design", "Tests", "API compatibility", "Dependencies", "Speed"}
+	want := []string{"Security", "Database", "Design", "Tests", "API compatibility", "Dependencies", "Speed", TryItName}
 	var got []string
 	for _, k := range ReadyMade() {
 		got = append(got, k.Name)
@@ -24,8 +24,13 @@ func TestReadyMadeHasTheSevenWithinLimits(t *testing.T) {
 		if k.Size != SizeStandard && k.Size != SizeStrong {
 			t.Errorf("%s: bad size %q", k.Name, k.Size)
 		}
-		if !k.Needed() || len(k.Files) != 0 {
-			t.Errorf("%s: ready-made starts needed, with no files until the repository gives them", k.Name)
+		if len(k.Files) != 0 || len(k.Labels) != 0 {
+			t.Errorf("%s: ready-made starts with no files until the repository gives them", k.Name)
+		}
+		// Try the app is advice only at first (docs/design/kinds/tryit.md,
+		// "Build order"); the rest start needed.
+		if k.Needed() == IsTryIt(k.Name) {
+			t.Errorf("%s: needed is %v", k.Name, k.Needed())
 		}
 	}
 	if !slices.Equal(got, want) {

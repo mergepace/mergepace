@@ -44,6 +44,7 @@ func TestKindsFound(t *testing.T) {
 		{ID: "c1", Repo: "acme/app", PR: 1, SHA: "a", Kind: "Database", Findings: "x", At: now},
 		{ID: "c2", Repo: "acme/app", PR: 2, SHA: "b", Kind: "database", Findings: "x", Advice: true, At: now},
 		{ID: "c3", Repo: "acme/app", PR: 2, SHA: "b", Kind: "Database", Findings: "x", At: now.AddDate(0, 0, -40)},
+		{ID: "c5", Repo: "acme/app", PR: 2, SHA: "b", Kind: "", Findings: "x", At: now}, // the general reviewer's
 		{ID: "c4", Repo: "other/app", PR: 2, SHA: "b", Kind: "Database", Findings: "x", At: now},
 	} {
 		if err := db.Approvals().AddChangeRequest(ctx, c); err != nil {

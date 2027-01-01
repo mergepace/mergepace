@@ -34,7 +34,7 @@ func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 		"Runs that did nothing: 0 of 0.",
 		"Tasks taken that ended without a pull request: 2 (1 given back, 1 ran out of time).",
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
-		"Pull requests redone: 1.", "Pull requests closed without merging: 1. They were open or in work for 8 min in all, waiting included.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
+		"Pull requests closed and started again: 1.", "Pull requests closed without merging: 1. They were open or in work for 8 min in all, waiting included.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
 		"Some events from Thu 12 Nov were lost, so that day's numbers may be low.",
 	} {
 		if !strings.Contains(body, want) {
@@ -276,7 +276,7 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	body := html.UnescapeString(raw)
 	for _, want := range []string{
 		// Merged a day: the agents' pull requests of 7-13 Nov.
-		`data-number="merged"><span class="lbl">Merged a day</span>`,
+		`data-number="merged"><span class="lbl">Agents' pull requests merged a day</span>`,
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
 		// Runs that did nothing: Wasted work, the week's row and the Agents table.
 		"Runs that did nothing: 3 of 4.",
@@ -426,7 +426,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	merged := func(app *Server) string {
 		t.Helper()
 		for _, tl := range app.weekFor(context.Background(), "acme/app").Tiles {
-			if tl.Label == "Merged a day" { // N merged, under the rate
+			if tl.Label == "Agents' pull requests merged a day" { // N merged, under the rate
 				n, _, _ := strings.Cut(tl.Hint, " ")
 				return n
 			}
@@ -437,7 +437,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	tile := func(base string) string {
 		t.Helper()
 		_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
-		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Merged a day</span>`)
+		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Agents' pull requests merged a day</span>`)
 		if !ok {
 			t.Fatalf("no Merged tile in:\n%s", raw)
 		}

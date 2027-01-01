@@ -77,7 +77,7 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 		}
 		return HeadlineRow{Key: key, Label: label, Value: v, Sub: sub, Last: l, Change: headlineChange(c)}
 	}
-	merged := HeadlineRow{Key: HeadlineMerged, Label: "Merged a day", Value: perDay(h.This), Last: perDay(h.Before), Change: headlineChange(h.Merged)}
+	merged := HeadlineRow{Key: HeadlineMerged, Label: "Agents' pull requests merged a day", Value: perDay(h.This), Last: perDay(h.Before), Change: headlineChange(h.Merged)}
 	merged.Sub = strconv.Itoa(h.This.Merged) + " merged"
 	if n := h.This.Closed; n > 0 {
 		merged.Sub += ", " + strconv.Itoa(n) + " closed without merging"

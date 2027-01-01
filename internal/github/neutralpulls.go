@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -14,7 +15,13 @@ import (
 
 // OpenChanges is OpenPulls in neutral words.
 func (c *Client) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
-	return NeutralPulls(c.OpenPulls(ctx, owner, name))
+	pulls, err := c.OpenPulls(ctx, owner, name)
+	if errors.Is(err, ErrListCut) {
+		// Keep what was read: a long list is still useful for routing.
+		c.log().Warn("open pull requests: the list was cut at its page limit", "repo", owner+"/"+name, "read", len(pulls))
+		err = nil
+	}
+	return NeutralPulls(pulls, err)
 }
 
 // ChangesActiveSince is PullsActiveSince in neutral words.

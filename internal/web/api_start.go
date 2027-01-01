@@ -1552,7 +1552,7 @@ func kindsAlsoLook(ctx context.Context, db LauncherStore, log *slog.Logger, st l
 }
 
 // kindText is the text of st, a reviewer start made for one kind
-// (prompts.ReviewKind), with the kind as it is in force now (read with
+// (prompts.ReviewKind, or prompts.TryIt for Try the app), with the kind as it is in force now (read with
 // reads): its name, what it looks for and its files. A kind no longer
 // in force, or kinds that can't be read, refuse the start: its run stops,
 // and reviews nothing with a text Mergepace can't check. needed says the
@@ -1564,7 +1564,13 @@ func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (text string
 		log.Warn("start_info: couldn't read the kinds of reviewers", "repo", st.Repo, "start", st.ID, "err", err)
 		return "", false, &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
 	}
-	if k, ok := kindNamed(kinds, st.Kind); ok {
+	if k, ok := kindNamed(kinds, st.Kind); ok && reviewkinds.IsTryIt(k.Name) {
+		// Try the app is advice only for now (docs/design/kinds/tryit.md,
+		// "Build order"): its run never approves, so it gets no key. Saved
+		// as needed anyway, its approval never comes and a person approves
+		// instead: stricter, never looser.
+		return prompts.TryIt(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text}), false, nil
+	} else if ok {
 		return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files, Needed: k.Needed()}), k.Needed(), nil
 	}
 	return "", false, &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
