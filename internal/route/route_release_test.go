@@ -89,7 +89,7 @@ func TestDropAfterReadSkipsGrant(t *testing.T) {
 		t.Fatalf("read: %v %v", read, err)
 	}
 	r.DropTask("acme/app", 10) // lands between the read and the grant
-	res, _, err := r.pick("acme/app", "builder-1", "", snap, issues, nil, nil, func(int) bool { return true }, false, "", nil)
+	res, _, err := r.pick("acme/app", "builder-1", "", snap, issues, nil, nil, func(int) bool { return true }, false, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestDropAfterReadSkipsGrant(t *testing.T) {
 	}
 	r.DropTask("acme/app", 11)
 	r.DropTask("acme/app", 12)
-	res, _, _ = r.pick("acme/app", "builder-2", "", snap, issues, nil, nil, func(int) bool { return true }, false, "", nil)
+	res, _, _ = r.pick("acme/app", "builder-2", "", snap, issues, nil, nil, func(int) bool { return true }, false, "", nil, nil)
 	if res.Status != Empty || !strings.Contains(res.Reason, "agent-ready") {
 		t.Fatalf("got %s %q, want empty naming the label", res.Status, res.Reason)
 	}

@@ -120,6 +120,8 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 			}
 		case q.WaitsFor == route.NeedsFixWaits:
 			row.Why, row.Fix = heldWhyFix, true
+		case waitsForNothing(q) != "":
+			row.Why, row.Fix = waitsForNothing(q), true
 		case q.WaitsFor != route.NeedsPersonWaits:
 			continue
 		case len(q.Paths) == 0:
@@ -135,6 +137,19 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 		out = append(out, row)
 	}
 	return out
+}
+
+// waitsForNothing says that q waits for a task that doesn't exist, so it
+// waits for good until a person corrects its After: line; "" when it doesn't.
+func waitsForNothing(q route.Queued) string {
+	said := route.NotInTool(q.WaitsFor)
+	for _, n := range q.AfterMissing {
+		said = append(said, "#"+strconv.Itoa(n)+" doesn't exist")
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return "It waits for a task that isn't there: " + strings.Join(said, ", ") + ". Correct its After: line."
 }
 
 // heldRowsFor is heldRows for repo with each hold's file named, read from

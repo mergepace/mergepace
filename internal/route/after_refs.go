@@ -72,7 +72,37 @@ func (t Task) AfterRefs() []string { return slices.Clone(t.after) }
 const (
 	extNoSource = " (no connected tracker has it)"
 	extCantRead = " (can't read it)"
+	// extNotIn, the tool's name and extCheck follow a ref its task tool
+	// doesn't have.
+	extNotIn = " (isn't in "
+	extCheck = ": check the number)"
 )
+
+// NotInTool is the refs a wait text says their task tool doesn't have, each
+// as "TES-999 isn't in Linear".
+func NotInTool(w string) []string {
+	var out []string
+	for _, part := range strings.Split(w, ", ") {
+		if said, ok := strings.CutSuffix(strings.TrimSuffix(part, linkNote), extCheck); ok {
+			out = append(out, strings.Replace(said, extNotIn, " isn't in ", 1))
+		}
+	}
+	return out
+}
+
+// missingFirst names h's task and the refs it waits for that don't exist
+// ("TES-5 (After TES-999 isn't in Linear)"); "" when it waits for none.
+func (h hold) missingFirst(ref string) string {
+	switch {
+	case h.class != heldAfter:
+		return ""
+	case len(h.missing) > 0:
+		return afterMissingFirst(ref, h.missing)
+	case len(h.notInTool) > 0:
+		return ref + " (After: " + strings.Join(h.notInTool, ", ") + ")"
+	}
+	return ""
+}
 
 // maxExtReads caps the reads one decision makes of other trackers.
 const maxExtReads = 20
@@ -165,11 +195,14 @@ func (w *refWaiter) wait(t Task) (string, []string) {
 		low := strings.ToLower(ref)
 		note := ""
 		if !w.ready[low] && !w.taken[low] {
-			switch w.state(ref) {
+			state, tool := w.state(ref)
+			switch state {
 			case refClosed:
 				continue
 			case refMissing:
-				note = missingNote
+				if note = missingNote; tool != "" {
+					note = extNotIn + tool + extCheck
+				}
 			case refUnreadable:
 				note = extCantRead
 			case refNoSource:
@@ -188,16 +221,18 @@ func (w *refWaiter) wait(t Task) (string, []string) {
 // refNoSource: no connected tracker holds the ref. It counts as waiting.
 const refNoSource refState = refMissing + 1
 
-func (w *refWaiter) state(ref string) refState {
+// state is ref's, and the name of the task tool that said so ("" for the git
+// host's).
+func (w *refWaiter) state(ref string) (refState, string) {
 	if n := issueNumber(ref); n > 0 {
-		return w.look.state(n)
+		return w.look.state(n), ""
 	}
 	return w.extState(ref)
 }
 
 // extState asks the sources that Own ref whether it is done, and keeps a
 // closed or open answer for as long as a GitHub issue's.
-func (w *refWaiter) extState(ref string) refState {
+func (w *refWaiter) extState(ref string) (refState, string) {
 	r := w.r
 	key := stateKey{repo: "ext\x00" + strings.ToLower(w.repo) + "\x00" + ref}
 	now := r.now()
@@ -205,19 +240,19 @@ func (w *refWaiter) extState(ref string) refState {
 	if r.states != nil {
 		if s, ok := r.states.Get(key); ok && now.Sub(s.at) < r.stateTTL(s.state) {
 			r.mu.Unlock()
-			return s.state
+			return s.state, s.tool
 		}
 	}
 	gen := r.gen[strings.ToLower(w.repo)]
 	r.mu.Unlock()
-	answer, asked := refNoSource, false
+	answer, asked, tool := refNoSource, false, ""
 	for _, s := range r.TaskSources {
 		rs, ok := s.(RefStater)
 		if !ok || !s.Owns(ref) {
 			continue
 		}
 		if w.budget <= 0 {
-			return refUnreadable
+			return refUnreadable, ""
 		}
 		w.budget--
 		st, err := rs.RefState(w.ctx, w.repo, ref)
@@ -228,24 +263,28 @@ func (w *refWaiter) extState(ref string) refState {
 			answer, asked = refMissing, true
 		case err != nil:
 			answer, asked = refUnreadable, true
-		case strings.EqualFold(st, "closed"):
+		case st == RefClosed, st == RefCanceled, st == RefClosedUnsaid:
 			answer, asked = refClosed, true
-		case strings.EqualFold(st, "open"):
+		case st == RefOpen:
 			answer, asked = refOpen, true
 		default:
 			answer, asked = refUnreadable, true
+		}
+		tool = ""
+		if t, ok := s.(titled); ok {
+			tool = t.Title()
 		}
 		if asked && answer != refUnreadable {
 			break
 		}
 	}
 	if !asked {
-		return refNoSource // nothing was read; asked again at no cost
+		return refNoSource, "" // nothing was read; asked again at no cost
 	}
 	r.mu.Lock()
 	if r.gen[strings.ToLower(w.repo)] == gen {
-		r.remember(key.repo, 0, stateAt{at: now, state: answer})
+		r.remember(key.repo, 0, stateAt{at: now, state: answer, tool: tool})
 	}
 	r.mu.Unlock()
-	return answer
+	return answer, tool
 }

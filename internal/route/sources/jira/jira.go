@@ -15,7 +15,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -361,8 +360,7 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 		} `json:"fields"`
 	}
 	if _, err := t.client.JSON(ctx, integration.Request{URL: base + "?fields=project,status", Header: t.header()}, nil, &is); err != nil {
-		var ie *integration.Error
-		if errors.As(err, &ie) && ie.Status == http.StatusNotFound {
+		if taskhelp.NotFound(err) {
 			return nil
 		}
 		return err
@@ -385,8 +383,12 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 	return err
 }
 
-// RefState says whether the issue ref names is in a status of Jira's "done"
-// category. A ref of another project than the one set is not this source's.
+// RefState says whether the issue ref names is open, done, or ended without
+// the work being done: a status of Jira's "done" category whose name, or
+// whose resolution, says it was dropped ("Won't Do"). Jira answers 404 both
+// for an issue that isn't there and for one the account may not see, so it
+// is missing only while the account sees the project. A ref of another
+// project than the one set is not this source's.
 func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
 	proj, ok := splitRef(ref)
 	if !ok || proj != t.project {
@@ -398,26 +400,45 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 				Key string `json:"key"`
 			} `json:"project"`
 			Status struct {
+				Name     string `json:"name"`
 				Category struct {
 					Key string `json:"key"`
 				} `json:"statusCategory"`
 			} `json:"status"`
+			Resolution *struct {
+				Name string `json:"name"`
+			} `json:"resolution"`
 		} `json:"fields"`
 	}
-	if _, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/issue/" + ref + "?fields=project,status", Header: t.header()}, nil, &is); err != nil {
-		var ie *integration.Error
-		if errors.As(err, &ie) && ie.Status == http.StatusNotFound {
-			return "", route.ErrRefMissing
+	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/issue/" + ref + "?fields=project,status,resolution", Header: t.header()}, nil, &is)
+	if taskhelp.NotFound(err) {
+		if err := t.seesProject(ctx); err != nil {
+			return "", err
 		}
+		return "", route.ErrRefMissing
+	}
+	if err != nil {
 		return "", err
 	}
 	if !strings.EqualFold(is.Fields.Project.Key, t.project) {
 		return "", route.ErrRefNotHere
 	}
-	if is.Fields.Status.Category.Key == "done" {
-		return "closed", nil
+	switch {
+	case is.Fields.Status.Category.Key != "done":
+		return route.RefOpen, nil
+	case taskhelp.Dropped(is.Fields.Status.Name), is.Fields.Resolution != nil && taskhelp.Dropped(is.Fields.Resolution.Name):
+		return route.RefCanceled, nil
 	}
-	return "open", nil
+	return route.RefClosed, nil
+}
+
+// seesProject is nil when the account can see the project set.
+func (t *Tracker) seesProject(ctx context.Context) error {
+	_, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/project/" + t.project, Header: t.header()}, nil, nil)
+	if taskhelp.NotFound(err) {
+		return fmt.Errorf("this token can't see a Jira project with the key %s. Give its account access to the project in Jira, or use another account's token", t.project)
+	}
+	return err
 }
 
 // transition is one step an issue's workflow offers.

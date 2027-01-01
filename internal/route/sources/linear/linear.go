@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -198,7 +199,7 @@ const listQuery = `query($team: String!, $label: String!, $after: String, $first
   issues(first: $first, after: $after, orderBy: createdAt, filter: {
     team: {key: {eq: $team}}
     labels: {name: {eq: $label}}
-    state: {type: {nin: ["completed", "canceled"]}}
+    state: {type: {nin: ["completed", "canceled", "duplicate"]}}
   }) {
     nodes { identifier title description url createdAt priority inverseRelations { nodes { type issue { identifier } } } }
     pageInfo { hasNextPage endCursor }
@@ -313,38 +314,67 @@ const lookupQuery = `query($id: String!) {
   }
 }`
 
-// RefState says whether the issue ref names is done: completed or canceled.
-// A ref of another team than the one set is not this source's.
+// stateQuery reads the state of one issue of a team by its number, the
+// archived ones too, and whether the key sees the team at all. It asks by
+// team and number, not by ID: for an ID it doesn't have Linear refuses the
+// whole query, which reads the same as a key that is no good.
+const stateQuery = `query($team: String!, $number: Float!) {
+  issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
+    nodes { identifier trashed state { type } }
+  }
+  teams(first: 1, filter: {key: {eq: $team}}) { nodes { key } }
+}`
+
+// RefState says whether the issue ref names is open, completed or canceled
+// (a duplicate counts as canceled). One in Linear's trash, or not there, is
+// missing, but only while the key sees the team: an issue of a team it can't
+// see looks the same. A ref of another team than the one set is not this
+// source's.
 func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
 	team, ok := splitRef(ref)
 	if !ok || team != t.team {
 		return "", route.ErrRefNotHere
 	}
-	var data struct {
-		Issue *struct {
-			ID    string `json:"id"`
-			State struct {
-				Type string `json:"type"`
-			} `json:"state"`
-			Team struct {
-				Key string `json:"key"`
-			} `json:"team"`
-		} `json:"issue"`
-	}
-	if err := t.graphql(ctx, lookupQuery, map[string]any{"id": ref}, &data); err != nil {
-		return "", err
-	}
-	is := data.Issue
-	if is == nil || is.ID == "" {
-		return "", route.ErrRefMissing
-	}
-	if !strings.EqualFold(is.Team.Key, t.team) {
+	number, err := strconv.Atoi(strings.TrimPrefix(ref, team+"-"))
+	if err != nil {
 		return "", route.ErrRefNotHere
 	}
-	if is.State.Type == "completed" || is.State.Type == "canceled" {
-		return "closed", nil
+	var data struct {
+		Issues *struct {
+			Nodes []struct {
+				Identifier string `json:"identifier"`
+				Trashed    bool   `json:"trashed"`
+				State      struct {
+					Type string `json:"type"`
+				} `json:"state"`
+			} `json:"nodes"`
+		} `json:"issues"`
+		Teams struct {
+			Nodes []struct {
+				Key string `json:"key"`
+			} `json:"nodes"`
+		} `json:"teams"`
 	}
-	return "open", nil
+	if err := t.graphql(ctx, stateQuery, map[string]any{"team": t.team, "number": number}, &data); err != nil {
+		return "", err
+	}
+	if len(data.Teams.Nodes) == 0 || !strings.EqualFold(data.Teams.Nodes[0].Key, t.team) || data.Issues == nil {
+		return "", fmt.Errorf("this key can't see a Linear team with the key %s. Give it access to the team in Linear, or paste another key", t.team)
+	}
+	if len(data.Issues.Nodes) == 0 || data.Issues.Nodes[0].Trashed {
+		return "", route.ErrRefMissing
+	}
+	is := data.Issues.Nodes[0]
+	if is.Identifier != ref {
+		return "", fmt.Errorf("Linear answered with something Mergepace can't read. Try again later.")
+	}
+	switch is.State.Type {
+	case "completed":
+		return route.RefClosed, nil
+	case "canceled", "duplicate":
+		return route.RefCanceled, nil
+	}
+	return route.RefOpen, nil
 }
 
 const moveMutation = `mutation($id: String!, $state: String!) {

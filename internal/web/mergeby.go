@@ -432,7 +432,8 @@ func closedTasks(pd github.PullDetail) []string {
 // questionHeld says whether Mergepace's own merge of ans waits because a
 // task it closes waits for an answer to a question, or whether one does
 // can't be read (fail closed): questionWait, as can_merge reads it
-// (questionHold).
+// (questionHold). A task canceled in its task tool holds it too
+// (canceledTask).
 func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 	task, label, unread := s.questionWait(ctx, ans)
 	switch {
@@ -446,7 +447,15 @@ func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 		s.holdMerge(ans, questionWhy(task, label), time.Time{})
 		return true
 	}
-	return false
+	// No event says that a task was opened again in its tool, or that the
+	// tool answers again, so both are checked again by themselves.
+	t, held := canceledTask(s, ans)
+	if held {
+		why, needs := canceledWords(t)
+		s.Log.Info("Mergepace merges: a task it finishes was canceled in its task tool, or can't be read there", "repo", ans.Repo, "pr", ans.PR, "task", t.Ref, "state", t.State)
+		s.holdMergeSoon(ans, why+" "+needs)
+	}
+	return held
 }
 
 // mergeAnswerMax bounds the code host's answer kept in a merge_failed
