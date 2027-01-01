@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	mpusage "github.com/mergepace/mergepace/internal/usage"
 )
 
 // serveAnswering runs serve against a server whose wait answers are given
@@ -115,4 +118,35 @@ func max2(a, b time.Duration) time.Duration {
 		return a
 	}
 	return b
+}
+
+// #1624: the final report of a run its provider refused carries the
+// provider and the reset; a snapshot before it carries neither, nor an end.
+func TestSendUsageCarriesAStopForCredits(t *testing.T) {
+	t.Parallel()
+	col := mpusage.NewCodexCollector()
+	io.WriteString(col, `{"type":"error","message":"stream error: insufficient_quota"}`+"\n")
+	var sent []mpusage.Report
+	w := &workCmd{report: func(_ context.Context, _ string, r mpusage.Report) error { sent = append(sent, r); return nil }}
+	w.cur = &runUsage{col: col, token: "mpt_START", base: mpusage.Report{Repo: "acme/app", StartID: "s-1"}}
+	w.sendUsage(context.Background(), "snapshot", "")
+	r, ok := w.sendUsage(context.Background(), "final", "error")
+	if !ok || len(sent) != 2 || sent[1].ReportID != r.ReportID {
+		t.Fatalf("sent %+v, returned %+v %v", sent, r, ok)
+	}
+	if s := sent[0]; s.End != "" || s.Provider != "" || s.ResetsAt != "" {
+		t.Fatalf("snapshot: %+v", s)
+	}
+	if r.End != mpusage.EndPlanLimit || r.Provider != "openai" || r.ResetsAt != "" {
+		t.Fatalf("final: %+v", r)
+	}
+	if p := r.Validate(time.Now()); len(p) != 0 {
+		t.Fatalf("the report would be refused: %q", p)
+	}
+	if line := creditLine(r); !strings.Contains(line, "tries again in 30 minutes") {
+		t.Fatalf("line: %q", line)
+	}
+	if line := creditLine(mpusage.Report{End: "error"}); line != "" {
+		t.Fatalf("another end: %q", line)
+	}
 }

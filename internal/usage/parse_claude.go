@@ -38,14 +38,35 @@ type claudeResult struct {
 	TotalCostUSD *float64               `json:"total_cost_usd"`
 	Usage        *claudeUsage           `json:"usage"`
 	ModelUsage   map[string]claudeModel `json:"modelUsage"`
+	// Result is the run's last words: read only for claudeCredits, never
+	// kept.
+	Result string `json:"result"`
+}
+
+// claudeCredits are Claude Code's words for a refusal for credits or an
+// allowance used up (its errors reference, "Usage limits"), in lower case.
+// "Server is temporarily limiting requests" and "Request rejected (429)"
+// are a slow-down it waits out, and aren't here.
+var claudeCredits = []creditPhrase{
+	{"credit balance is too low", "anthropic"},
+	{"usage limit reached", "anthropic"}, // "Claude AI usage limit reached|<Unix time>"
+	{"you've hit your", "anthropic"},     // session, weekly, model, spend and usage limits, a shared budget
+	{"you’ve hit your", "anthropic"},
+	{"out of usage credits", "anthropic"},
+	{"usage credits ran out", "anthropic"},
+	{"usage is paused for your organization", "anthropic"},
+	{"spend limit reached", "anthropic"},
+	{"exceeds your group's budget", "anthropic"},
 }
 
 // ClaudeCollector reads `claude -p --output-format json` output: the last
 // result object seen counts.
 type ClaudeCollector struct {
-	mu   sync.Mutex
-	l    *lines
-	last *claudeResult
+	mu    sync.Mutex
+	l     *lines
+	last  *claudeResult
+	stop  *creditStop
+	clock readClock
 }
 
 // NewClaudeCollector returns an empty collector.
@@ -53,10 +74,24 @@ func NewClaudeCollector() *ClaudeCollector {
 	c := &ClaudeCollector{}
 	c.l = &lines{each: func(line []byte) {
 		var r claudeResult
-		if json.Unmarshal(line, &r) == nil && r.Type == "result" && r.Usage != nil {
-			c.mu.Lock()
+		if json.Unmarshal(line, &r) != nil || r.Type != "result" {
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.stop = nil // the last result counts
+		if r.IsError {
+			at, loc := c.clock.at()
+			if s, ok := findCreditStop(r.Result, claudeCredits, at, loc); ok {
+				c.stop = &s
+			}
+		}
+		r.Result = ""
+		if r.Usage == nil && c.stop != nil {
+			r.Usage = &claudeUsage{} // refused before any step: it used none
+		}
+		if r.Usage != nil {
 			c.last = &r
-			c.mu.Unlock()
 		}
 	}}
 	return c
@@ -97,5 +132,5 @@ func (c *ClaudeCollector) Report(final bool) (Report, bool) {
 	if r.IsError {
 		out.End = "error"
 	}
-	return out, true
+	return withCreditStop(out, c.stop), true
 }
