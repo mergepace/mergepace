@@ -589,7 +589,7 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 			// A reviewer that can start here: the checks that asked a
 			// person to start one say so no longer (#1806). One queued
 			// check per pull request, however many come.
-			s.queueLauncherChecks(*l)
+			queueLauncherChecks(s, *l)
 		}
 		if !ok || !errors.Is(err, store.ErrLauncherIDTaken) {
 			return err
@@ -606,7 +606,7 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 // repository's own, or, for one set at an organization or shared, each
 // repository of that level Mergepace knows (its settings) that the store
 // says l serves. It reads only the database, and in the background.
-func (s *Server) queueLauncherChecks(l launcher.Launcher) {
+func queueLauncherChecks(s *Server, l launcher.Launcher) {
 	if !l.ServesRole(launcher.RoleReviewer) {
 		return
 	}

@@ -121,14 +121,14 @@ func TestHandoutEndedRewritesCheck(t *testing.T) {
 	t.Parallel()
 	app, _ := checkSite(t, "", "")
 	app.CheckDelay = 1 // queued, and not run while the test looks
-	app.recheckHandoutEnded("acme/app", 42)
+	recheckHandoutEnded(app, "acme/app", 42)
 	if !queuedCheck(app, "acme/app", 42) {
 		t.Fatal("the lapsed hand-out didn't queue its pull request's check")
 	}
 	app2, _ := checkSite(t, "", "")
 	app2.CheckDelay = 1
 	app2.Events.Add(dispatch.HandoutEvent("acme/app", dispatch.Handout{PR: 42, Head: "abc123", StartID: "s-00000000a1", At: app2.Now()}))
-	app2.recheckHandoutEnded("acme/app", 42)
+	recheckHandoutEnded(app2, "acme/app", 42)
 	if queuedCheck(app2, "acme/app", 42) {
 		t.Fatal("a hand-out that is still held queued a check")
 	}
