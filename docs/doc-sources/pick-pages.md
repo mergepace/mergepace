@@ -12,6 +12,10 @@ For Confluence, Notion and SharePoint, nobody needs to paste a link:
 
 - Only someone who may add a document to the repository can list them, and
   only for a private repository the connection serves.
+- For the whole workspace, open **Documents** on the workspace's
+  **Knowledge** page: **Add from your apps** lists the pages the workspace's
+  own connection may read, with the same search. Only someone who may change
+  the workspace's rules can list them.
 - The titles are shown to you and never saved or logged: a ticked page is
   saved by its address, as a pasted link is.
 - A page outside the connection's scope is never listed, whatever the app

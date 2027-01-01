@@ -3,16 +3,20 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // levelRulesAsked is the most of a level's repositories levelRulesSeen asks
@@ -85,6 +89,12 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 		a.Open = true
 		v.Res.agentRules(a)
 	}
+	q := r.URL.Query()
+	if a.Problem != "" && r.Method == http.MethodPost && r.PostFormValue("action") == agentRulesAddDocs {
+		q = r.PostForm // a refused add keeps what was ticked
+	}
+	ownRefs, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+	a.Pick = levelDocPick(ctx, s, r, a, c, ownRefs, q)
 	return a
 }
 
@@ -276,7 +286,9 @@ func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []st
 func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter, r *http.Request, sp levelSpot, c *levelCall) {
 	f := readAgentRulesForm(r)
 	open := "addrule" // or the panel of documents, which the same form is in
-	if r.PostFormValue("in") == "docs2" {
+	// The pages ticked in the picker (levelDocPick) come from that panel too.
+	pages := r.PostFormValue("action") == agentRulesAddDocs
+	if r.PostFormValue("in") == "docs2" || pages {
 		open = "docs2"
 	}
 	show := func(code int, edit func(a *agentRulesView)) {
@@ -307,7 +319,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	starter := r.PostFormValue("action") == agentRulesStarter
-	if !starter && r.PostFormValue("action") != agentRulesSave {
+	if !starter && !pages && r.PostFormValue("action") != agentRulesSave {
 		problem(http.StatusUnprocessableEntity, "Couldn't save the rules. Nothing changed. Reload the page and try again.")
 		return
 	}
@@ -337,6 +349,10 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		}
 		return p
 	}
+	if pages && !levelPickedPages(r, c, &f) {
+		problem(http.StatusUnprocessableEntity, "Nothing was saved. Tick a page first.")
+		return
+	}
 	own, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
 	next := nextBlocks(own, f)
 	if starter {
@@ -347,7 +363,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			next = agentrules.Clean(agentrules.Starter())
 		}
 	}
-	if len(next) != len(own) || !sameJSON(agentrules.Clean(own), next) {
+	if !pages && (len(next) != len(own) || !sameJSON(agentrules.Clean(own), next)) {
 		if p := add(levels.AgentRules, next, len(next), []agentrules.Block{}, version); p != nil {
 			problem(p.code, "Nothing was saved. "+p.detail)
 			return
@@ -554,4 +570,176 @@ func prefillFromBox(a *agentRulesView, r *http.Request) {
 		return
 	}
 	a.NewText = text
+}
+
+// Picking pages of a connected app for the workspace's own rules
+// (docs/design/knowledge/README.md, "The picker"), with the same list as a
+// repository's Knowledge (knowledge.ListPages).
+
+// pagesFor lists pages through the workspace connections the server
+// keeps, their secrets opened with its sealer, each call checked against
+// the connection's scope and logged for org, by the person by.
+func pagesFor(s *Server, org, by string) *docconnect.Pages {
+	p := &docconnect.Pages{Client: s.pageClient}
+	if st := s.connectionStore(); st != nil {
+		p.Store = st
+	}
+	if sealer := s.Launch.Sealer; sealer != nil {
+		p.Open = func(ctx context.Context, c store.Connection) (map[string]string, error) {
+			return openSecrets(ctx, sealer, c)
+		}
+	}
+	p.Guard = func(c store.Connection, forRepo string) *integration.Guard {
+		src, ok := sources.Default.Lookup(c.Integration)
+		if !ok {
+			return nil // docconnect's own check of the connection's scope
+		}
+		spec := src.Spec()
+		return levelGuard(s, spec, c, spec.Title+" for this workspace", "A workspace admin can widen it.", org, forRepo, forRepo, by)
+	}
+	return p
+}
+
+// pageConnectAt is the way to connecting the app name on the Documents of
+// the workspace whose page is at page (label, the words on it).
+func pageConnectAt(page, label, name string) *ui.Action {
+	return &ui.Action{Label: label, Href: docsSettingsLink(page) + "&connect=" + url.QueryEscape(name)}
+}
+
+// levelPagesPath is where the workspace's own rules ask for the pages of an
+// app: its Knowledge's list (GET /w/{owner}/knowledge/pages).
+const levelPagesPath = "/" + orgTabKnowledge + "/pages"
+
+// levelPagePlace is the workspace's own rules (at the page base, of the
+// workspace c) as a place to list pages for: only what the workspace's own
+// connection may read, with no repository named.
+func levelPagePlace(ctx context.Context, s *Server, r *http.Request, c *levelCall, base string) knowledge.PagePlace {
+	return knowledge.PagePlace{Offered: levelOffered(ctx, s, c), Here: "this workspace", Pages: pagesFor(s, c.target.Owner, s.user(r)),
+		Where: func() docconnect.Place { return docconnect.Place{Workspace: c.ref.ID} },
+		Ask: func(in, find string, plain bool) string {
+			ask := url.Values{knowledge.PickIn: {in}, knowledge.PickFind: {find}, knowledge.PickRead: {"1"}}
+			if !plain {
+				return base + levelPagesPath + "?" + ask.Encode()
+			}
+			ask.Set("open", "docs2")
+			return base + "/" + orgTabKnowledge + "?" + ask.Encode()
+		},
+		Connect: func(label, name string) *ui.Action { return pageConnectAt(base, label, name) }}
+}
+
+// levelHad says of the workspace's own references how agents already get
+// each (knowledge.Had).
+func levelHad(own []agentrules.Reference) map[string]string {
+	docs := make([]knowledge.Doc, 0, len(own))
+	for _, ref := range own {
+		docs = append(docs, knowledge.Doc{Ref: ref})
+	}
+	return knowledge.Had(docs)
+}
+
+// levelPickApp is the app q asks for among apps, or the first connected
+// one (the first at all when none is).
+func levelPickApp(q url.Values, apps []knowledge.App) string {
+	if name, ok := knowledge.AppOf(q.Get(knowledge.PickIn)); ok {
+		for _, a := range apps {
+			if a.Name == name {
+				return name
+			}
+		}
+	}
+	for _, a := range apps {
+		if a.Connected {
+			return a.Name
+		}
+	}
+	return apps[0].Name
+}
+
+// levelDocPick is the picker of pages in the documents panel of a
+// workspace's own rules (a), for someone who may add a document there; nil
+// anywhere else, and where no app can be listed (the address is still
+// there). Nothing in it waits for an app: the list is asked for by the page
+// itself, once. own are the workspace's own references; q is what the
+// panel was asked or posted with.
+func levelDocPick(ctx context.Context, s *Server, r *http.Request, a *agentRulesView, c *levelCall, own []agentrules.Reference, q url.Values) *knowledge.ScopedPick {
+	if c.ref.Kind != levels.Org || !a.CanEdit || !a.RoomRef || a.NoSignIn || a.RefsLocked != "" {
+		return nil
+	}
+	base := strings.TrimSuffix(a.Post, "/rules")
+	pl := levelPagePlace(ctx, s, r, c, base)
+	apps := knowledge.Apps(pl.Offered)
+	if len(apps) == 0 {
+		return nil
+	}
+	q = knowledge.PagesOnly(q)
+	name := levelPickApp(q, apps)
+	v := knowledge.Pick{Heading: "Add from your apps", FindLabel: "Find a page", Page: base + "/" + orgTabKnowledge, Part: base + levelPagesPath,
+		In: knowledge.AppIn(name), Find: q.Get(knowledge.PickFind), Fit: knowledge.Fits(len(own)), Target: a.Target, Select: a.Select,
+		Save: ui.Action{Label: "Add what is ticked", Post: a.Post, Fields: []ui.Field{{Name: "action", Value: agentRulesAddDocs}, {Name: "setting", Value: a.Setting},
+			{Name: "v", Value: a.Version}, {Name: "rv", Value: a.RefsVersion}}},
+		Paste: &ui.Action{Label: "Paste an address", Href: "#new_ref_address"}}
+	v.Apps = knowledge.AppOptions(apps, v.In)
+	had := levelHad(own)
+	v.List = knowledge.ListPages(ctx, pl, q, had, name, false, knowledge.Rows("", nil, q, had))
+	return &knowledge.ScopedPick{Pick: v} // everyone in the workspace gets it: no question
+}
+
+// levelPickedPages puts the pages ticked in the workspace's picker into f,
+// to be saved exactly as a pasted link to each is, with the same checks; a
+// file or skill sent along is dropped. false: no page is ticked, or c isn't
+// a workspace.
+func levelPickedPages(r *http.Request, c *levelCall, f *agentRulesForm) bool {
+	f.newRefs = knowledge.PickedDocs(knowledge.PagesOnly(r.PostForm))
+	return c.ref.Kind == levels.Org && len(f.newRefs) > 0
+}
+
+// workspacePages is GET /w/{owner}/knowledge/pages: the list of the pages
+// of one app the workspace's own connection may read, for the picker of
+// its own rules, and only for someone who may change them: anyone else
+// gets no title. It may wait for the app, as nothing else on the page
+// does.
+func workspacePages(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sp := levelSpot{owner: s.ownerSeen(r, r.PathValue("owner"))}
+		if sp.owner == "" {
+			s.notFound(w, r)
+			return
+		}
+		base := "/w/" + url.PathEscape(r.PathValue("owner"))
+		if !isHX(r) { // the page has it open
+			q := r.URL.Query()
+			q.Set("open", "docs2")
+			http.Redirect(w, r, base+"/"+orgTabKnowledge+"?"+q.Encode(), http.StatusSeeOther)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), codehost.ReadTimeout)
+		defer cancel()
+		c, _, state, missing := s.readLevelPageCall(ctx, r.WithContext(ctx), sp)
+		switch {
+		case missing || c == nil:
+			s.notFound(w, r)
+			return
+		case state != nil:
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "Mergepace can't read this workspace just now: "+state.Text, http.StatusServiceUnavailable)
+			return
+		case s.Auth == nil || c.ref.Kind != levels.Org:
+			http.Error(w, "Only the workspace's admins can add documents, once people sign in.", http.StatusForbidden)
+			return
+		}
+		if code, why := houseRulesRefusal(ctx, s, r, c, "adding documents to"); code != 0 {
+			http.Error(w, "Nothing was listed"+why, code)
+			return
+		}
+		own, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+		q := knowledge.PagesOnly(r.URL.Query())
+		had := levelHad(own)
+		rows := knowledge.Rows("", nil, q, had)
+		l := knowledge.PickList{Rows: rows, Say: "Pick an app to list its pages, or paste a link."}
+		if name, ok := knowledge.AppOf(q.Get(knowledge.PickIn)); ok {
+			l = knowledge.ListPages(ctx, levelPagePlace(ctx, s, r, c, base), q, had, name, true, rows)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		s.renderHX(w, r, "levels", "docpick-list", l)
+	}
 }

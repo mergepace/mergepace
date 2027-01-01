@@ -73,6 +73,25 @@ func AppOptions(apps []App, in string) []ui.PanelOption {
 	return out
 }
 
+// PagesOnly is form with only the ticked pages among what is ticked: where
+// the picker lists pages alone (the workspace's own rules), a file or skill
+// sent along is never added.
+func PagesOnly(form url.Values) url.Values {
+	out := url.Values{}
+	for k, v := range form {
+		if k != PickField {
+			out[k] = v
+			continue
+		}
+		for _, one := range v {
+			if kind, _, _ := strings.Cut(strings.TrimSpace(one), " "); kind == PageKind {
+				out[k] = append(out[k], one)
+			}
+		}
+	}
+	return out
+}
+
 // pageValue is a page's value in the picker.
 func pageValue(source, address string) string { return PageKind + " " + source + " " + address }
 

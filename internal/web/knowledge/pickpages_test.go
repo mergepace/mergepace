@@ -63,3 +63,20 @@ func TestApps(t *testing.T) {
 		t.Error("the web source is offered as an app")
 	}
 }
+
+// Where only pages are listed, a file or skill sent along is dropped and
+// the rest of the form stays.
+func TestPagesOnly(t *testing.T) {
+	t.Parallel()
+	form := url.Values{PickField: {"page confluence ENG:7", "document acme/app:a.md", "skill acme/app:skills/x"}, PickIn: {"app:confluence"}}
+	got := PagesOnly(form)
+	if len(got[PickField]) != 1 || got[PickField][0] != "page confluence ENG:7" || got.Get(PickIn) != "app:confluence" {
+		t.Fatalf("pages only %v", got)
+	}
+	if picked := PickedDocs(got); len(picked) != 1 || picked[0].Source != "confluence" {
+		t.Errorf("picked %+v", picked)
+	}
+	if len(form[PickField]) != 3 {
+		t.Error("the form sent was changed")
+	}
+}

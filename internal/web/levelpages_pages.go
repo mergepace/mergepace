@@ -36,6 +36,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(defaultsPage(s)))
 	mux.Handle("GET /w/{owner}/"+orgTabKnowledge, s.orgUI(s.ownerPage(orgTabKnowledge)))
 	mux.Handle("GET /w/{owner}/"+orgTabKnowledge+"/add", s.orgUI(workspaceKnowledgeAdd(s)))
+	mux.Handle("GET /w/{owner}"+levelPagesPath, s.orgUI(workspacePages(s)))
 	mux.Handle("GET /w/{owner}/rules", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/team", s.orgUI(oldSettingsPage(s)))
 	mux.Handle("GET /w/{owner}/projects", s.orgUI(oldProjectsPage(s)))
