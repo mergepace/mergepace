@@ -125,6 +125,10 @@ type addAgentsData struct {
 	// ModelKeyHref is where a key for the AI helper is added (the
 	// workspace's model-key page), "" when the repository isn't known.
 	ModelKeyHref string
+	// FromStart is set when the panel was opened from the first setup
+	// (?from=start): the steps to go back to, and on to once an agent is
+	// connected (firstRunBack).
+	FromStart *firstRunBack
 	// OtherOpen is true when the page was opened for one of the other ways
 	// (a link with where, role or the CI choices), so its steps show.
 	OtherOpen bool
@@ -499,6 +503,7 @@ func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent
 // addNames fills a's "Which agent?", the one picked, where it runs and the
 // steps that aren't a form's.
 func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.Values) {
+	a.FromStart = firstRunBackFor(s, r, d.Repo, q)
 	if a.Routine == nil {
 		return
 	}
