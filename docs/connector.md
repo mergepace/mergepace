@@ -833,7 +833,7 @@ when:
 
 | `stop` | What happened |
 |---|---|
-| `task_closed` | The claim's task was closed or finished. |
+| `task_closed` | The claim's task was closed or finished, or canceled or deleted in its tracker ([more](tasks.md#when-a-task-is-canceled-in-its-tracker)). |
 | `pr_merged` | The pull request doing the task was merged. `can_merge` on a merged pull request still answers an error (409), its words now ending with what to do. |
 | `pr_closed` | The pull request was closed without merging. The claim on its branch stays until it is given back or runs out; it just isn't renewed. If the pull request is reopened, the claim is renewed again and the agent works on. |
 | `taken_over` | Another session (a later run of the same agent) took the claim over. |

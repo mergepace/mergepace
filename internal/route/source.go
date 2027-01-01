@@ -43,13 +43,26 @@ type ConnectedSource interface {
 // it is done. Without it, a task that names one of the source's refs waits
 // with "can't read it".
 type RefStater interface {
-	// RefState is "open" or "closed" for ref, which the source Owns. It
-	// answers ErrRefNotHere for a ref in its form that it doesn't hold (the
-	// other team's or project's key, a repository that isn't connected to
-	// it), so the next source of that form is asked, and ErrRefMissing for
-	// one it holds no such task of.
+	// RefState is RefOpen, RefClosed, RefCanceled or RefClosedUnsaid for
+	// ref, which the source Owns. It answers ErrRefNotHere for a ref in its
+	// form that it doesn't hold (the other team's or project's key, a
+	// repository that isn't connected to it), so the next source of that
+	// form is asked, and ErrRefMissing for one it holds no such task of.
+	// ErrRefMissing means deleted: a source whose key can no longer see the
+	// team, project or list answers another error.
 	RefState(ctx context.Context, repo, ref string) (string, error)
 }
+
+// What RefState answers.
+const (
+	RefOpen   = "open"
+	RefClosed = "closed" // the work is done
+	// RefCanceled: it ended and the work wasn't done (canceled, won't do).
+	RefCanceled = "canceled"
+	// RefClosedUnsaid: it is closed in a tool that doesn't say whether the
+	// work was done.
+	RefClosedUnsaid = "closed_unsaid"
+)
 
 var (
 	// ErrRefNotHere: the ref is in the source's form but not the source's.

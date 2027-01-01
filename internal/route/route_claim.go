@@ -63,7 +63,14 @@ func (r *Router) claimTask(ctx context.Context, repo, agent, task string, paths 
 		if err != nil {
 			return Result{}, err
 		}
+		if held {
+			// Canceled in its tool, it isn't held any more (tooltask.go).
+			held = !r.EndToolTask(ctx, repo, task).Ended()
+		}
 		if !held {
+			if res, ended := r.claimEndedInTool(ctx, repo, task, paths, len(ownPullsBy(snap, task, agent, OwnerFrom(ctx))) > 0); ended {
+				return res, nil
+			}
 			// A new claim on a task with an open question is refused; one
 			// the agent already holds is still renewed.
 			asked, unread, label := r.asksQuestion(ctx, repo, task)

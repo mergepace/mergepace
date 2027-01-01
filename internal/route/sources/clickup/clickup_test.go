@@ -42,6 +42,7 @@ type fakeClickUp struct {
 	perPage  int      // tasks in a page: ClickUp's 100
 	noLast   bool     // never says which page is the last
 	refuse   int
+	hidden   bool // the token may not see the list
 }
 
 func (f *fakeClickUp) statusOf(name string) status {
@@ -92,6 +93,8 @@ func (f *fakeClickUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			got = append(got, f.json(i, f.tasks[i]))
 		}
 		reply(map[string]any{"tasks": got, "last_page": hi == len(f.tasks) && !f.noLast})
+	case f.hidden:
+		http.NotFound(w, r)
 	case path == "/list/"+list:
 		reply(map[string]any{"id": list, "statuses": f.statuses})
 	case strings.HasPrefix(path, "/task/"):
@@ -158,7 +161,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, Blockers: []string{"CU-86zz1", "CU-86zz2"}, ReadsText: true, Seed: f.seed, Closed: f.closed,
-			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "cu-86abc1", "CU-86ABC1", "CU-", "CU-1", "86abc1"},
+			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "cu-86abc1", "CU-86ABC1", "CU-", "CU-1", "86abc1"}, Gone: "CU-9zzzzz",
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptList: list}, map[string]string{SecToken: k.Secret}, k.Client)
 				if err != nil {
@@ -289,4 +292,16 @@ func TestRegisteredBesideTheOthers(t *testing.T) {
 	if got := route.ClosingRefs("Fixes CU-86abc12"); !slices.Equal(got, []string{"CU-86abc12"}) {
 		t.Errorf("read %v", got)
 	}
+}
+
+// Cancelled, complete, deleted and a list the token can't see are told
+// apart: only a deleted task is missing.
+func TestRefStateSaysHowATaskEnded(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	f.tasks = []*fakeTask{{id: "aa1", list: list, status: "in review"}, {id: "aa2", list: list, status: "complete"}, {id: "aa3", list: list, status: "cancelled"}}
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "CU-aa1", Want: route.RefOpen}, sourcetest.RefStateCase{Ref: "CU-aa2", Want: route.RefClosed},
+		sourcetest.RefStateCase{Ref: "CU-aa3", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "CU-aa9", Missing: true})
+	f.hidden = true
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "CU-aa1", Unread: true})
 }

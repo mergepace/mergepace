@@ -287,6 +287,16 @@ page shows it and when it merged, and the Report counts the task as done by
 it. The branch doesn't mark the task done, only the words do, so agents are
 told to write them for a task from any list.
 
+### When a task is canceled in its tracker
+
+Cancel or delete a task in Linear, Jira or ClickUp, or close it in GitLab, and the work on it stops, as it does for a GitHub issue you close:
+
+- The agent that holds it is told to stop at its next call (`renew_claim`, `next_task`, `claim_task` or `can_merge`), and its claim ends.
+- A pull request that says it finishes the task isn't merged by Mergepace, and `can_merge` answers no, with the reason: "LIN-482 was canceled in Linear. So this pull request isn't merged." Close it. If the work is still wanted, open the task again in its tracker, or merge the pull request yourself.
+- Before a task of a tracker is handed out, Mergepace looks at it there once more, so one you canceled a moment ago doesn't go out.
+
+A task you mark as done doesn't hold its pull request. While the tracker doesn't answer, or its key can't see the team, project or list any more, Mergepace can't tell: the agent keeps its task, the pull request isn't merged, and Mergepace looks again by itself. Merge it yourself if you don't want to wait.
+
 ### When another pull request already did the task
 
 An open pull request that says `Fixes #155` stops holding its files when every

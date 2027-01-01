@@ -36,6 +36,7 @@ type fakeIssue struct {
 	labels    []string
 	priority  int
 	stateType string
+	trashed   bool
 	created   time.Time
 	blockedBy []string
 }
@@ -48,6 +49,7 @@ type fakeLinear struct {
 	states []map[string]any // the team's workflow states
 	calls  []string         // "query-kind vars-json"
 	badKey int
+	hidden string // a team the key may not see
 }
 
 func defaultStates() []map[string]any {
@@ -102,6 +104,20 @@ func (f *fakeLinear) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(map[string]any{"issue": nil})
+	case strings.Contains(req.Query, "$number"):
+		f.calls = append(f.calls, "state "+string(vars))
+		tm, _ := req.Variables["team"].(string)
+		n, _ := req.Variables["number"].(float64)
+		teams, found := []map[string]any{}, []map[string]any{}
+		if f.hidden != tm {
+			teams = append(teams, map[string]any{"key": tm})
+			for _, is := range f.issues {
+				if is.team == tm && is.n == int(n) {
+					found = append(found, map[string]any{"identifier": tm + "-" + strconv.Itoa(is.n), "trashed": is.trashed, "state": map[string]any{"type": is.stateType}})
+				}
+			}
+		}
+		reply(map[string]any{"issues": map[string]any{"nodes": found}, "teams": map[string]any{"nodes": teams}})
 	case strings.Contains(req.Query, "issues("):
 		f.calls = append(f.calls, "list "+string(vars))
 		label, _ := req.Variables["label"].(string)
@@ -212,7 +228,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
 			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
-			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "abc-12", "ABC-0", "ABC-", "ABC 12"},
+			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "abc-12", "ABC-0", "ABC-", "ABC 12"}, Gone: "ABC-99999",
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptTeam: team}, map[string]string{SecKey: k.Secret}, k.Client)
 				if err != nil {
@@ -489,4 +505,19 @@ func TestTasksPassOnAnUnreadablePathsEntry(t *testing.T) {
 	if tasks[0].PathsUnread != "and their _test.go files" {
 		t.Errorf("PathsUnread = %q, want the unreadable entry", tasks[0].PathsUnread)
 	}
+}
+
+// Canceled, duplicate, done, deleted and a team the key can't see are told
+// apart: only a deleted issue is missing.
+func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	for i, st := range []string{"started", "completed", "canceled", "duplicate", "started"} {
+		f.issues = append(f.issues, &fakeIssue{n: i + 1, team: team, stateType: st, trashed: i == 4})
+	}
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "ABC-1", Want: route.RefOpen}, sourcetest.RefStateCase{Ref: "ABC-2", Want: route.RefClosed},
+		sourcetest.RefStateCase{Ref: "ABC-3", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "ABC-4", Want: route.RefCanceled},
+		sourcetest.RefStateCase{Ref: "ABC-5", Missing: true}, sourcetest.RefStateCase{Ref: "ABC-999", Missing: true})
+	f.hidden = team
+	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "ABC-1", Unread: true}, sourcetest.RefStateCase{Ref: "ABC-999", Unread: true})
 }
