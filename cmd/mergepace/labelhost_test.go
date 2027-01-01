@@ -163,15 +163,16 @@ func (h *labelledHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // is claimed.
 func TestLabelLauncherEndToEnd(t *testing.T) {
 	t.Parallel()
-	host := &labelledHost{sample: &githubtest.Sample{Repos: []string{"acme/app"}, Tasks: 1, Now: time.Now}, added: make(chan string, 4)}
+	// One fixed date for the fake code host, the router and the lease checks.
+	clock := &fakeClock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
+	host := &labelledHost{sample: &githubtest.Sample{Repos: []string{"acme/app"}, Tasks: 1, Now: clock.Now}, added: make(chan string, 4)}
 	ts := githubtest.NewServer(t, host)
 	gh := &github.Client{BaseURL: ts.URL, HTTP: githubtest.HTTP(ts), Log: slog.New(slog.DiscardHandler)}
-	clock := &fakeClock{t: time.Now()}
 	add := func(t *testing.T, can bool) (*lease.Store, *web.Server, int, string) {
 		app, _, log := dispatchApp(t, true)
 		app.APIToken = "test-key"
 		leases, _ := lease.Open("")
-		app.Router = &route.Router{Src: gh, Leases: leases, Config: config.Default(), Now: time.Now}
+		app.Router = &route.Router{Src: gh, Leases: leases, Config: config.Default(), Now: clock.Now}
 		db := &fakeDispatchDB{}
 		app.Launch.Store = db
 		app.Router.LauncherLabels = launcherLabels(storeLaunchers(app), clock.Now, log)
@@ -205,7 +206,7 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 	case <-time.After(time.Minute): // a safety net, far longer than the test needs
 		t.Fatal("no label was added")
 	}
-	held := leases.Active("acme/app", time.Now())
+	held := leases.Active("acme/app", clock.Now())
 	if len(held) != 1 || held[0].Agent != "my-agent" || held[0].Task != "#1" {
 		t.Fatalf("claims %+v, want #1 for my-agent", held)
 	}
@@ -219,7 +220,7 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Issues: write") {
 		t.Fatalf("without Issues: write: %d %s", code, body)
 	}
-	if held := leases.Active("acme/app", time.Now()); len(held) != 0 {
+	if held := leases.Active("acme/app", clock.Now()); len(held) != 0 {
 		t.Fatalf("claims %+v without Issues: write", held)
 	}
 }
