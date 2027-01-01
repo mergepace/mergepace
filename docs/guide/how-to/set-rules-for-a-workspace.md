@@ -78,6 +78,21 @@ here** under the starter rules. It copies them into the workspace's own rules,
 where you can edit or remove each one. Nothing gets looser: the starter rules
 stay in force from the server either way.
 
+## Add a document for everyone
+
+On **Knowledge**, under **Documents**, admins add documents every agent here
+can read. For Confluence, Notion and SharePoint there is no link to copy:
+
+1. In **Add from your apps**, choose the app in **Where is it?**. It lists the
+   pages the workspace's own connection may read; type in **Find a page** to
+   search their titles.
+2. Tick the ones agents should read and press **Add what is ticked**.
+
+A picked page is saved as a pasted link to it is. An app that isn't connected
+offers **Connect** in a new tab, and the list reads again when you come back.
+**Paste an address** is still there for anything else. More:
+[Pick pages instead of pasting links](../../doc-sources/pick-pages.md).
+
 ## Move a rule set in many repositories
 
 When the same rule or reference is set in 3 or more repositories here
