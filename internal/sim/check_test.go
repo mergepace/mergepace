@@ -84,14 +84,33 @@ func TestCheckerApprovedPullRequestNotMerged(t *testing.T) {
 		"main red": func(int) (watched, int, []string, stopAnswer) {
 			return watched{approvedPR: []int{7}, mainRed: true}, 1, nil, stopAnswer{}
 		},
-		"held": func(int) (watched, int, []string, stopAnswer) {
-			return watched{approvedPR: []int{7}}, 1, []string{"merge_limit"}, stopAnswer{}
+		"held, naming it": func(int) (watched, int, []string, stopAnswer) {
+			return watched{approvedPR: []int{7}, heldPR: []int{7}}, 1, []string{"merge_limit"}, stopAnswer{}
 		},
 	} {
 		c := newChecker()
 		feed(c, 40, f)
 		if len(c.found) != 0 {
 			t.Errorf("%s: %v", name, c.found)
+		}
+	}
+}
+
+// A held line excuses only the pull request it names (#1833): one about
+// another pull request, or about none, doesn't.
+func TestCheckerHeldLineMustNameThePullRequest(t *testing.T) {
+	t.Parallel()
+	if got := prsNamed("Waiting for #12 and #34 to finish"); len(got) != 2 || got[0] != 12 || got[1] != 34 {
+		t.Fatalf("prsNamed = %v", got)
+	}
+	for name, w := range map[string]watched{
+		"another pull request": {approvedPR: []int{7}, heldPR: []int{8}},
+		"no pull request":      {approvedPR: []int{7}},
+	} {
+		c := newChecker()
+		feed(c, 40, func(int) (watched, int, []string, stopAnswer) { return w, 1, []string{"merge_limit"}, stopAnswer{} })
+		if len(c.found) != 1 || !strings.Contains(c.found[0].what, "#7 is green and approved") {
+			t.Errorf("%s: found %v", name, c.found)
 		}
 	}
 }
