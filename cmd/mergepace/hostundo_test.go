@@ -134,7 +134,7 @@ func TestUndoAndReportOnAnotherHost(t *testing.T) {
 func TestReportCountsAgentsOnAnotherHost(t *testing.T) {
 	t.Parallel()
 	const repo = "gitlab.com:acme/web"
-	clock := &fakeClock{t: time.Now().UTC()}
+	clock := dayClock()
 	p := hostServer(t, freshDB(t), func(in *serverInputs) {
 		env := in.Getenv
 		in.Now, in.Getenv = clock.Now, func(k string) string {

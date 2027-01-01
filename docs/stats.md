@@ -176,3 +176,9 @@ The Report's **Tests on main** part in **More** shows how long main's tests were
 The suggestions are in **What to change**, under **Suggestions** on the Report, where the first 3 are open. Until the repository has at least 5 pull requests from agents in the period, it says "Not enough yet" instead of suggestions. The numbers show either way.
 
 The Report's Flow strip names the wait when **Ready → Agent** is its slowest step and no suggestion reads it: with ready tasks waiting now and fewer agents working than the repository's "Fewest", the line under the strip says so and where to check, instead of "Nothing to change here yet." The ready tasks and agents are read from what Mergepace already holds, never from the code host.
+
+## What each kind of reviewer found
+
+Agents › Reviewers lists each [kind of work](guide/concepts.md) that reviews. Its row says how many pull requests the kind read and how many times it asked for a change in the last 30 days: "read 12 pull requests, asked for a change 2 times in 30 days". The first number counts the pull requests Mergepace started the kind's reviewer for (a failed start doesn't count, and a pull request counts once however many commits it read); the second counts the changes the kind asked for with `request_changes`, advice-only ones too. Both come from what Mergepace saved when it happened, so the page reads nothing from the code host and works nothing out again.
+
+A kind that read 50 or more pull requests in those 30 days and asked for no change says so on its panel: "Database read 50 pull requests in 30 days and asked for no change. If you don't need it, press Turn off." Turn off is there for every kind; this only says when it may be worth pressing. It is looser, so it lists what gets looser and asks first.
