@@ -111,7 +111,7 @@ Trusted CI statuses (`ci.trusted_statuses`: pairs of a status name and the accou
 
 Under **Knowledge**, open **House rules for everyone**: the rules every agent
 working in a repository here is told, for any agent tool. It works like
-**House rules** on a repository's **Knowledge** page ([Rules for agents](../../agent-rules.md#writing-them-on-the-rules-page)):
+**House rules** on a repository's **Knowledge** page ([Rules for agents](../../agent-rules.md#write-them-on-knowledge)):
 
 - **From above** lists the rules agents get first, read only, each marked with where it comes from, such as "from this server". When no workspace or repository rules are set, it says "Only the starter rules apply here", with **Add rules here**.
 - Under **Rules set for workspace acme** the workspace's admins add a rule (a title and its text), edit one, or tick **Remove this rule**, then press **Save**. **Discard** puts the section back as saved. Taking a rule off or changing one lists what gets looser first, and saves only when you confirm.
