@@ -24,10 +24,10 @@ func TestDecideTrainLeftOut(t *testing.T) {
 	}{
 		{"failed in train starts a ci_failing builder naming the check",
 			func(f *Facts) { f.CIFailing = []CIFailure{failed} },
-			RuleCIFailing, []string{"#11", "failed in the merge train", "unit tests failed"}},
+			RuleCIFailing, []string{"#11", "failed when tested together with others", "unit tests failed"}},
 		{"a conflict with main the train left out starts a conflict builder naming the other pull request",
 			func(f *Facts) { f.Conflicts = []Conflict{conflict} },
-			RuleConflict, []string{"#12", "has a merge conflict with `main`", "merge train left it out because it conflicts with #9 in the train", "Merge `main` into its branch"}},
+			RuleConflict, []string{"#12", "has a merge conflict with `main`", "left out when pull requests were tested together, because it conflicts with #9 in the train", "Merge `main` into its branch"}},
 		{"none while its task is held",
 			func(f *Facts) {
 				c := failed
