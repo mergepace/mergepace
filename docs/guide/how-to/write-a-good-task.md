@@ -75,7 +75,8 @@ the later ones an `After:` line.
 connected and the planner is set to "questions and plans" or higher,
 Mergepace holds the task for up to an hour and works the files out
 ("Working out files…" in Up next). Otherwise the task goes to a builder
-with no file list, and Today says so.
+with no file list, and Today says so. A change for a task with no file list
+is never held for touching files outside it: there is nothing to be outside of.
 
 Write `Paths:` yourself when you already know the files, or when the task
 must stay off certain areas: a task with files you typed or picked is

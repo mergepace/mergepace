@@ -550,6 +550,9 @@ func workPullNote(p overviewPull, inTrain bool) string {
 	if inTrain {
 		return "merging"
 	}
+	if p.Cause != "" {
+		return p.Needs
+	}
 	switch p.Phase {
 	case stats.PhaseReady:
 		if p.YouMerge {

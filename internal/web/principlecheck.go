@@ -436,7 +436,7 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		in.Task, in.TaskPathsUnread = outsideTask(ctx, s, ans.Repo, pr, ans.byAgent || claimedPull(ctx, s, ans.Repo, pr))
 		if in.Task != "" && !in.TaskPathsUnread {
 			in.TaskPaths, keep = s.taskPathsNow(ctx, ans.Repo, in.Task)
-			in.TaskPathsUnread = !keep
+			in.TaskPathsUnread, in.NoTaskPaths = !keep, keep && len(in.TaskPaths) == 0
 		}
 		keep = !in.TaskPathsUnread
 	}

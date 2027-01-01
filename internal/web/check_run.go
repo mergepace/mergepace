@@ -422,7 +422,7 @@ func (s *Server) renderCheck(d checkDraft, repo string, pr int) github.CheckRun 
 // decision (mergesItself), never a second guess.
 func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 	in := checkmsg.Input{Head: ans.Head, Allowed: ans.Allowed, Held: held, Draft: ans.Draft,
-		WaitsForCI: ans.WaitsForCI, Tests: checkTests(ans.CI), SuiteWait: github.SuiteWait,
+		WaitsForCI: ans.WaitsForCI, AlertsHold: ans.alertsHold, Tests: checkTests(ans.CI), SuiteWait: github.SuiteWait,
 		Brake: ans.brake, Hold: ans.hold, ChecksOnly: ans.ChecksOnly, Outcome: ans.Outcome,
 		Reviewers: ans.facts.ReviewerCount(), Approvals: ans.facts.Approvals,
 		RuleName: ans.Name, RuleLevel: ruleLevelName(ans), Why: ans.Why, Approved: ans.Approved, Needs: ans.Needs}

@@ -584,7 +584,7 @@ const approversNamed = 5
 // wait for one, or nobody else can.
 func (s *Server) mayApprove(ctx context.Context, repo string, p overviewPull) string {
 	agent := p.Phase == stats.PhaseReviewAgent
-	if p.YouMerge || p.AllowTask != "" || !agent && p.Phase != stats.PhaseReviewPeople {
+	if p.Cause != "" || p.YouMerge || p.AllowTask != "" || !agent && p.Phase != stats.PhaseReviewPeople {
 		return ""
 	}
 	policy, err := s.policyChecked(ctx, repo)
@@ -1103,6 +1103,8 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 			a.Line += " " + d.AllowNote
 		}
 		return a
+	case p.Pull != nil && p.Pull.Cause != "":
+		return p.Pull.causeAction(repo)
 	case p.Pull != nil && p.Approvers != "":
 		a := &taskAction{Ask: p.State == ui.StateStop, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: strings.TrimSpace(p.Approvers + " " + sentenceOf(p.Pull.Facts)), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {

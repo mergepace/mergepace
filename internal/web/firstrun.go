@@ -259,6 +259,9 @@ type firstCareful struct {
 	// Answer is a pick just made that saved nothing: its question, or why
 	// (rulespick.go).
 	Answer *mergeForm
+	// Review says who reads a change while no reviewer agent is connected
+	// (firstLandReview); "" once one is.
+	Review string
 }
 
 // firstFacts are the facts the steps are worked out from.
@@ -563,6 +566,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Title = "How careful should it be?"
 		fr.Line = "You can change this any time in Merging."
 		fr.Careful = s.firstCarefulFor(ctx, r, fr.Repo)
+		fr.Careful.Review = firstLandReview(withKeptHost(ctx), s, fr.Repo)
 	case stepLand:
 		fr.Title = "Let Mergepace merge your agents' pull requests"
 		fr.Line = "There is no agent or key to connect. When a pull request is ready, your agent adds a label, and Mergepace merges it once your rules allow it."
@@ -1165,6 +1169,9 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 	now := was(string(levels.Merge))
 	_, rules := inForce(string(levels.Merge))
 	picked := now
+	if rules.Hidden {
+		picked = "" // it can't be read: no pick is shown as theirs
+	}
 	if res.Posted != nil {
 		picked = cmp.Or(res.Posted.Get(string(levels.Merge)), now)
 	}
@@ -1481,7 +1488,7 @@ func (s *Server) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	paths := "**"
+	paths := ""
 	if folder := r.URL.Query().Get("folder"); folder != "" {
 		if !slices.Contains(s.firstFolders(ctx, repo), folder) {
 			http.Error(w, "That folder isn't in "+repo+" any more. Go back and pick another.", http.StatusBadRequest)
@@ -1496,10 +1503,14 @@ func (s *Server) startTask(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, newIssueLink(s.webBase(), repo, firstTaskBody(paths), []string{label}), http.StatusSeeOther)
 }
 
-// firstTaskBody is the new issue's text: what to write, and the Paths:
-// line agents are routed by.
+// firstTaskBody is the new issue's text: what to write, and, with a folder
+// picked, the Paths: line agents are routed by.
 func firstTaskBody(paths string) string {
-	return "Say what should change, in a few lines.\n\nDone when: say how to tell it's done.\n\nPaths: " + paths + "\n"
+	text := "Say what should change, in a few lines.\n\nDone when: say how to tell it's done.\n"
+	if paths != "" {
+		text += "\nPaths: " + paths + "\n"
+	}
+	return text
 }
 
 // firstFoldersMax bounds the folders "Write a first task" offers.

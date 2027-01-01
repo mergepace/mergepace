@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/safe"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -329,17 +330,16 @@ const newRepoWait = 30 * time.Second
 
 // startInstalled starts repo, which the app was just installed on
 // (startNewRepos). One that was worked in before (it has events or claims)
-// keeps its mode, as every other check of mayStartWatching that fails: Watch
-// only is never saved on a guess.
+// keeps its mode (newRepoMode): Watch only is never saved on a guess.
 func startInstalled(ctx context.Context, s *Server, repo string, at time.Time) {
 	if _, saved := s.Settings.Get(repo); saved {
 		return
 	}
-	watch := mayStartWatching(ctx, s, repo)
-	if !watch {
-		s.Log.Info("new repository: it doesn't start in Watch only, as it was used before, a mode is set above it, its check is required or one of these can't be read", "repo", repo)
+	mode := newRepoMode(ctx, s, repo)
+	if mode != settings.ModeWatch {
+		s.Log.Info("new repository: it doesn't start in Watch only, as it was used before, a mode is set above it, its check is required or one of these can't be read", "repo", repo, "mode", mode)
 	}
-	if !startNewRepo(ctx, s, repo, at, watch) && watch {
+	if !startNewRepo(ctx, s, repo, at, mode) && mode == settings.ModeWatch {
 		s.startWatching(ctx, repo)
 	}
 }

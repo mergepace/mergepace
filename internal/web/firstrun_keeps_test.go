@@ -96,9 +96,10 @@ func TestPersonBeforeEventStartsSmallToo(t *testing.T) {
 	}
 }
 
-// A repository that was used before, has a mode above it, or whose code host
-// can't say whether it requires Mergepace's check keeps its mode: Watch only
-// makes the check neutral, and that would let people merge what it holds.
+// A repository that was used before or has a mode above it keeps its mode. A
+// new one whose code host can't say whether it requires Mergepace's check hands
+// out work and merges nothing by itself: Watch only makes the check neutral, and
+// that would let people merge what it holds.
 func TestInstallationEventKeepsKnownRepositories(t *testing.T) {
 	t.Parallel()
 	for name, setup := range map[string]func(s *Server){
@@ -129,7 +130,7 @@ func TestInstallationEventKeepsKnownRepositories(t *testing.T) {
 	h.installed.Store(true)
 	s.startNewRepos([]repoRef{{FullName: "acme/app"}})
 	settleBackground(t, s)
-	if m, _ := s.modeOf("acme/app"); m != settings.ModeFull {
+	if m, _ := s.modeOf("acme/app"); m != settings.ModeHandOut {
 		t.Errorf("mode %q while the branch rules can't be read", m)
 	}
 }

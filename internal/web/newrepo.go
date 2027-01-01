@@ -62,7 +62,7 @@ func (s *Server) startNewSeen(ctx context.Context, repo string) {
 	if _, saved := s.Settings.Get(repo); saved || !s.noEvents(ctx, repo) {
 		return
 	}
-	if !startNewRepo(ctx, s, repo, s.Now(), mayStartWatching(ctx, s, repo)) {
+	if !startNewRepo(ctx, s, repo, s.Now(), newRepoMode(ctx, s, repo)) {
 		// Small wasn't saved (the server's own defaults are smaller): Watch
 		// only still is.
 		s.startWatching(ctx, repo)
@@ -71,16 +71,16 @@ func (s *Server) startNewSeen(ctx context.Context, repo string) {
 
 // startNewRepo saves what Mergepace starts a repository new to it with, all
 // in one save (Settings.StartNew): the Small preset, an approval that carries
-// over (newRepoStart) and, with watch (mayStartWatching), Watch only. So no
+// over (newRepoStart) and mode (newRepoMode; "" keeps the one it has). So no
 // other server copy, and no agent asking meanwhile, ever sees it half started,
 // and what the first part records never makes the repository look known to the
 // second (#1771). A repository with saved settings keeps them. It reports
 // whether it saved anything.
-func startNewRepo(ctx context.Context, s *Server, repo string, at time.Time, watch bool) bool {
+func startNewRepo(ctx context.Context, s *Server, repo string, at time.Time, mode string) bool {
 	opts := newRepoStart(ctx, s, repo)
 	held := []levels.Setting{levels.Agents, levels.ApprovalCarriesOver}
-	if watch {
-		opts, held = append(opts, settings.WithWatchOnly()), append(held, levels.Mode)
+	if mode != "" {
+		opts, held = append(opts, settings.WithMode(mode)), append(held, levels.Mode)
 	}
 	done, err := s.Settings.StartNew(repo, newRepoBy, at, opts...)
 	if err != nil {
@@ -89,12 +89,12 @@ func startNewRepo(ctx context.Context, s *Server, repo string, at time.Time, wat
 	if !done {
 		return false
 	}
-	s.Log.Info("settings saved", "repo", repo, "by", newRepoBy, "setting", "usage_"+settings.NewRepoUsage, "watch_only", watch)
+	s.Log.Info("settings saved", "repo", repo, "by", newRepoBy, "setting", "usage_"+settings.NewRepoUsage, "mode", mode)
 	// Its level too, so it never runs with the server's larger count, or its
 	// mode, once levels are read.
 	s.heldToLevel(ctx, repo, held...)
-	if watch {
-		newRepoWatches(s, repo, "", settings.ModeWatch)
+	if mode != "" {
+		newRepoWatches(s, repo, "", mode)
 	}
 	s.afterSettings(repo)
 	return true

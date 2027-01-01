@@ -466,6 +466,13 @@ builder is started as usual.
 **"Risky files"** or **"Security alert open"**.
 The pull request changes a risky file, or the repository has an open
 security alert. The rule asks for an approval, as set under **Merging › Risky files**.
+When Mergepace can't read the alerts, usually because they are off, it goes on
+as if one were open, as it can't tell that the change is safe. If nothing else
+holds the change, the check says **Needs a person: turn on security alerts**,
+and **Needs you** on Today has one line for all the changes it holds. Press
+**Turn them on in GitHub** and turn on **Dependabot alerts** there (free, for a
+repository admin). If they are on already, accept the Mergepace app's request
+to read them on GitHub. Each change is ready at its next check.
 The default risky files include files that steer agents, CI, dependencies
 and where packages come from, submodules (`.gitmodules`), and files that run
 code (such as a `Makefile`, Git hooks or a dev container); see the

@@ -407,7 +407,9 @@ numbers.
   branch is named after, or the first one it says it finishes (`Fixes
   LIN-482`). A person's pull request, and one that names no such task, has no
   Paths to be outside of: the condition doesn't hold, and the other lines
-  decide.
+  decide. The same goes for a task that names no files: no `Paths:` line (or
+  `Paths: **`), none that a person kept, and none in the claim it was handed
+  out with.
 - **Its Paths** are the task's `Paths:` line while the task is in the list
   of tasks, or else the paths of the first claim the task was handed out
   with, read from the claims saved in the database, so a restart or an old
@@ -419,8 +421,8 @@ numbers.
 - **When Mergepace can't read the task's Paths** just then (the task is no
   longer in the list of tasks and no saved first claim can be read: there is
   no database, the read fails, or no claim was saved; or that claim listed
-  too many paths to keep, so it covers every file; or the task has no
-  `Paths:` line), or can't read which tasks agents claimed or the files they
+  too many paths to keep, so it covers every file; or the task has a
+  `Paths:` line Mergepace can't read), or can't read which tasks agents claimed or the files they
   added just then, the condition holds: "Can't tell
   which files are outside #12's Paths just now". It also holds when GitHub
   couldn't list every changed file (over 3,000).

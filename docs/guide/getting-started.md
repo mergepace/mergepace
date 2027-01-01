@@ -102,7 +102,8 @@ sees the choice and presses **Next**.
 **Careful** and **Balanced** need a reviewer. A Claude Code routine builds and
 reviews. With another agent, check the **Reviewers** row on **Agents**: if it
 says **Waits for an agent**, connect a reviewer, or have a person with write
-access approve on GitHub.
+access approve on GitHub. While no reviewer is connected, this step says who
+reads a change until then.
 
 If you're the only person on the repository, nobody else can approve there,
 so the question also says that a reviewer agent reads risky files. To have a
@@ -157,9 +158,9 @@ Each time, Mergepace says what will change and asks before it does it.
 ## 7. Write a first task
 
 Press **Write a first task** (on the tour, or on Setup). It opens a new
-GitHub issue with the label and three things to fill in: what should change,
-how to tell it's done, and `Paths:`. Replace the `**` after `Paths:` with the
-files, or delete that line if you don't know them. A good task looks like this:
+GitHub issue with the label and two things to fill in: what should change,
+and how to tell it's done. Add a `Paths:` line when you know the files. A good
+task looks like this:
 
 ```
 Add a link to the privacy page in the footer.

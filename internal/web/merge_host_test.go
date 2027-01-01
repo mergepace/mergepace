@@ -20,6 +20,9 @@ type prHost struct {
 	// made are the repository's labels, and noLabels refuses to make one.
 	made     []string
 	noLabels bool
+	// tasks is the list of issues with the task label: "" none, "error"
+	// fails it, or a JSON list.
+	tasks string
 	// writes is every request that isn't a read: "METHOD path".
 	writes []string
 
@@ -473,8 +476,15 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"permission":"`+h.perm+`","user":{"id":`+id+`}}`)
 	case "/repos/acme/app/collaborators/rando/permission":
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
-	case "/repos/acme/app/issues": // no open issues: none with the question label
-		io.WriteString(w, `[]`)
+	case "/repos/acme/app/issues": // none with the question label
+		switch {
+		case h.tasks == "error":
+			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+		case h.tasks != "" && r.URL.Query().Get("labels") == "agent-ready":
+			io.WriteString(w, h.tasks)
+		default:
+			io.WriteString(w, `[]`)
+		}
 	case "/repos/acme/app/labels": // makes one
 		var in struct{ Name string }
 		json.NewDecoder(r.Body).Decode(&in)
