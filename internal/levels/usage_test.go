@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -446,6 +447,9 @@ func TestUsagePreviewLooserAndStricter(t *testing.T) {
 		{"quiet hour removed", QuietHours, settings.QuietHours{"mon": {9, 10}}, settings.QuietHours{"mon": {9}}, true},
 		{"quiet hours removed all", QuietHours, settings.QuietHours{"mon": {9}}, settings.QuietHours{}, true},
 		{"quiet hour added", QuietHours, settings.QuietHours{"mon": {9}}, settings.QuietHours{"mon": {9, 10}}, false},
+		{"quiet hours moved to another zone", QuietHours, settings.QuietHours{"Europe/Paris|mon": {9}}, settings.QuietHours{"Europe/London|mon": {9}}, true},
+		{"quiet hours written on another clock, freed", QuietHours, settings.QuietHours{"Europe/Paris|mon": {9}}, settings.QuietHours{"mon": {9}}, true},
+		{"quiet hours zone added", QuietHours, settings.QuietHours{"mon": {9}}, settings.QuietHours{"mon": {9}, "Asia/Tokyo|tue": {1}}, false},
 		{"biggest task raised", BiggestTask, settings.BiggestTask{Amount: 900_000}, settings.BiggestTask{Amount: 1_000_000}, true},
 		{"hold big off", BiggestTask, settings.BiggestTask{Amount: 900_000, HoldBig: true}, settings.BiggestTask{Amount: 900_000}, true},
 		{"biggest task lowered", BiggestTask, settings.BiggestTask{Amount: 900_000}, settings.BiggestTask{Amount: 800_000, HoldBig: true}, false},
@@ -574,5 +578,44 @@ func TestUsagePreviewNotifyWords(t *testing.T) {
 	p = usagePreview(t, UsageBudgets, settings.Budgets{rolling5()}, settings.Budgets{rolling5(), weekly()})
 	if len(looserLines(p)) != 0 {
 		t.Errorf("a budget added is stricter, got %q", looserLines(p))
+	}
+}
+
+// Each level's hours stay on that level's own clock: a level below adds
+// quiet time in its zone and takes none away.
+func TestQuietHoursOfLevelsStayOnTheirOwnClocks(t *testing.T) {
+	t.Parallel()
+	org := settings.InZone("Europe/Paris", settings.QuietHours{"mon": {22, 23}})
+	repo := settings.InZone("Asia/Tokyo", settings.QuietHours{"tue": {8}})
+	chain := Chain{Org: level(orgRef, one(QuietHours, setLock(org, Stricter))), Repo: level(repoRef, one(QuietHours, set(repo)))}
+	if err := chain.Validate(plainServer()); err != nil {
+		t.Fatal(err)
+	}
+	q := resolveOK(t, chain, plainServer()).Limits().QuietHours
+	if !q.Quiet("Europe/Paris|mon", 22) || !q.Quiet("Asia/Tokyo|tue", 8) || q.Quiet("mon", 22) {
+		t.Fatalf("each level keeps its zone: %v", q)
+	}
+	// Monday 22:30 in Paris in January is 21:30 UTC; in July it is 20:30 UTC.
+	for _, at := range []time.Time{time.Date(2027, 1, 4, 21, 30, 0, 0, time.UTC), time.Date(2027, 7, 5, 20, 30, 0, 0, time.UTC)} {
+		if !q.QuietAt(at) {
+			t.Errorf("22:30 in Paris is quiet all year, but %v isn't", at)
+		}
+	}
+	// Tuesday 08:30 in Tokyo is Monday 23:30 UTC.
+	if !q.QuietAt(time.Date(2027, 1, 4, 23, 30, 0, 0, time.UTC)) {
+		t.Error("the level below adds its hours on its own clock")
+	}
+}
+
+func TestQuietHoursZoneRefusedWhenUnknownOnlyWhenSaved(t *testing.T) {
+	t.Parallel()
+	bad := settings.QuietHours{"Mars/Olympus|mon": {1}}
+	if err := (Chain{Repo: level(repoRef, one(QuietHours, set(bad)))}).Validate(plainServer()); err == nil {
+		t.Fatal("a zone nobody knows was saved")
+	}
+	// A value saved before, whose zone can't be read, keeps all time quiet.
+	q := resolveOK(t, Chain{Repo: level(repoRef, one(QuietHours, set(bad)))}, plainServer()).Limits().QuietHours
+	if !q.QuietAt(time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)) {
+		t.Fatal("a zone that can't be read must count as quiet all day")
 	}
 }
