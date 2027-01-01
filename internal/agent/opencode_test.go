@@ -100,7 +100,6 @@ func TestOpenCodeModelKeyEnv(t *testing.T) {
 		"google/gemini-2.5-pro":                  "GOOGLE_GENERATIVE_AI_API_KEY",
 		"fireworks-ai/some-model":                "FIREWORKS_AI_API_KEY",
 		"amazon-bedrock/some-model":              "",
-		"github-copilot/gpt-5":                   "",
 		"no-provider":                            "",
 		"openrouter/":                            "",
 		"":                                       "",

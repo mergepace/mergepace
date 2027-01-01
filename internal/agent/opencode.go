@@ -112,7 +112,6 @@ var openCodeKeys = map[string]string{
 	"google":         "GOOGLE_GENERATIVE_AI_API_KEY",
 	"google-vertex":  "",
 	"amazon-bedrock": "",
-	"github-copilot": "",
 }
 
 // ModelKeyEnv is the key variable of the provider model starts with

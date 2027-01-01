@@ -140,7 +140,7 @@ type Setup struct {
 // AnyModel is an adapter whose agent runs any provider's models and has no
 // model of its own to fall back on where nobody signed in (in CI): there
 // the person names the model, and the variable that holds the key follows
-// from the model's provider (docs/launchers/github-actions.md).
+// from the model's provider (the CI launcher docs).
 type AnyModel interface {
 	// ModelOption is the option that picks the model, e.g. "--model". It
 	// takes the model as its value, written option=model.
