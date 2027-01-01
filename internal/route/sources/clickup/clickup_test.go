@@ -96,7 +96,7 @@ func (f *fakeClickUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case f.hidden:
 		http.NotFound(w, r)
 	case path == "/list/"+list:
-		reply(map[string]any{"id": list, "statuses": f.statuses})
+		reply(map[string]any{"id": list, "name": "Sprint", "statuses": f.statuses})
 	case strings.HasPrefix(path, "/task/"):
 		for i, t := range f.tasks {
 			if t.id != strings.TrimPrefix(path, "/task/") {
@@ -304,4 +304,10 @@ func TestRefStateSaysHowATaskEnded(t *testing.T) {
 		sourcetest.RefStateCase{Ref: "CU-aa3", Want: route.RefCanceled}, sourcetest.RefStateCase{Ref: "CU-aa9", Missing: true})
 	f.hidden = true
 	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "CU-aa1", Unread: true})
+}
+
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	sourcetest.Places(t, tr, "Sprint", func() { f.hidden = true }, "this token can't see the ClickUp list. Give its account access to the list in ClickUp, or paste another list's link")
 }

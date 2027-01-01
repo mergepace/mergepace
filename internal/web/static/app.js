@@ -1348,6 +1348,11 @@ document.addEventListener("change", function (e) {
     var h = p.querySelector("h2");
     if (h) h.focus({ preventScroll: true });
   }
+  // An answer drawn inside the panel, over the button that was pressed.
+  document.addEventListener("htmx:afterSettle", function (e) {
+    var t = e.detail && e.detail.target;
+    if (t && t.hasAttribute && t.hasAttribute("data-asks")) mpAsk(t);
+  });
   // back is where the keyboard goes when it closes: what opened it, or the
   // link to the same task when a refresh drew it again meanwhile.
   function back() {

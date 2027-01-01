@@ -18,7 +18,7 @@ task. When it merges, the task is done.
 ## From Linear, Jira, ClickUp or GitLab
 
 A repository's admin connects a task tracker in **Work › Where tasks come from**,
-on the row that names the task tools. Connecting it turns it on: its open issues with your label are
+under **Other task tools**. Connecting it turns it on: its open issues with your label are
 handed out beside the repository's other tasks, and a merged pull request that
 names one finishes it there. What to fill in, and what Mergepace reads and
 writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),

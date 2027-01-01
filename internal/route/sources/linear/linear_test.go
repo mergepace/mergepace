@@ -104,6 +104,13 @@ func (f *fakeLinear) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(map[string]any{"issue": nil})
+	case strings.Contains(req.Query, "place: teams"):
+		place, all := []map[string]any{}, []map[string]any{{"key": "OPS", "name": "Operations"}}
+		if tm, _ := req.Variables["team"].(string); tm != f.hidden {
+			place = append(place, map[string]any{"key": tm, "name": "Alphabet"})
+			all = append(all, place[0])
+		}
+		reply(map[string]any{"place": map[string]any{"nodes": place}, "teams": map[string]any{"nodes": all}})
 	case strings.Contains(req.Query, "$number"):
 		f.calls = append(f.calls, "state "+string(vars))
 		tm, _ := req.Variables["team"].(string)
@@ -520,4 +527,16 @@ func TestRefStateSaysHowAnIssueEnded(t *testing.T) {
 		sourcetest.RefStateCase{Ref: "ABC-5", Missing: true}, sourcetest.RefStateCase{Ref: "ABC-999", Missing: true})
 	f.hidden = team
 	sourcetest.RefStates(t, tr, sourcetest.RefStateCase{Ref: "ABC-1", Unread: true}, sourcetest.RefStateCase{Ref: "ABC-999", Unread: true})
+}
+
+// A team the key can't see is said so, with the ones it can: Linear itself
+// answers that it has no issues.
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	tr, f := newFake(t)
+	all, err := tr.teams(context.Background())
+	if err != nil || fmt.Sprint(all) != "[Alphabet (ABC) Operations (OPS)]" {
+		t.Errorf("teams %v %v", all, err)
+	}
+	sourcetest.Places(t, tr, "Alphabet (ABC)", func() { f.hidden = team }, "this key can't see a Linear team with the key ABC. Teams it can see: OPS. Give the key access to ABC in Linear, or choose another team.")
 }

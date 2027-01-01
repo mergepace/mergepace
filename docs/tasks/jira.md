@@ -1,6 +1,6 @@
 # Jira issues as tasks
 
-An admin of the repository connects it in **Work › Where tasks come from**: open the row that names the task tools, press **Connect** on the Jira row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
+An admin of the repository connects it in **Work › Where tasks come from**: open **Other task tools**, press **Connect** on the Jira row, give the site, the account's email and its **API token**, then pick the **Project** from the ones the account can see. Mergepace says how many open tasks with the label it finds there, before anything is saved. Press **Connect** again: it tries them once more and saves only what works, so a wrong project or token never takes the place of a connection that works. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team plans in Jira Cloud, Mergepace can hand out your Jira issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it moves that issue to a "done" status.
 

@@ -280,7 +280,7 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	}
 	_, err := t.client.JSON(ctx, integration.Request{Header: t.header(), URL: t.issuesURL() + "/" + strconv.Itoa(iid)}, nil, &is)
 	if taskhelp.NotFound(err) {
-		if err := t.seesProject(ctx); err != nil {
+		if _, err := t.Place(ctx); err != nil {
 			return "", err
 		}
 		return "", route.ErrRefMissing
@@ -294,13 +294,13 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	return route.RefOpen, nil
 }
 
-// seesProject is nil when the token can open the project set.
-func (t *Tracker) seesProject(ctx context.Context) error {
+// Place is the project's path, when the token can open the project set.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
 	_, err := t.client.JSON(ctx, integration.Request{Header: t.header(), URL: strings.TrimSuffix(t.issuesURL(), "/issues")}, nil, nil)
 	if taskhelp.NotFound(err) {
-		return fmt.Errorf("GitLab can't find %s with this token. Check the path, and that the token's account can open the project", t.project)
+		return "", fmt.Errorf("GitLab can't find %s with this token. Check the path, and that the token's account can open the project", t.project)
 	}
-	return err
+	return t.project, err
 }
 
 // Done closes the issue ref names. A ref it doesn't own, or one of another

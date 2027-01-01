@@ -94,7 +94,7 @@ func Spec() integration.Spec {
 				Validate: func(v string) error { _, err := cleanTag(v); return err },
 				Help:     "Open tasks of the list with this tag are the tasks agents can take."},
 		},
-		Secrets: []integration.SecretSpec{{Key: SecToken, Label: "API token",
+		Secrets: []integration.SecretSpec{{Key: SecToken, Label: "API token", Page: "https://app.clickup.com/settings/apps",
 			Help: "Your personal API token from ClickUp (Settings, then Apps). It starts with pk_. Its account needs to see the list's tasks and change their status."}},
 	}
 }
@@ -104,7 +104,7 @@ func Spec() integration.Spec {
 // tracker; the ref is then the one's that has the task.
 func Source() sources.Source {
 	s := sources.Tracker(Spec(), refOwn, []string{"CU-86abc12", "CU-9hz"}, New)
-	s.Keyed = true
+	s.Keyed, s.Place, s.Label = true, OptList, OptTag
 	return s
 }
 
@@ -327,7 +327,7 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	var it item
 	switch err := t.call(ctx, http.MethodGet, "/task/"+strings.TrimPrefix(ref, refPrefix), nil, &it); {
 	case taskhelp.NotFound(err):
-		if err := t.seesList(ctx); err != nil {
+		if _, err := t.Place(ctx); err != nil {
 			return "", err
 		}
 		return "", route.ErrRefMissing
@@ -345,13 +345,19 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 	return route.RefOpen, nil
 }
 
-// seesList is nil when the token can see the list set.
-func (t *Tracker) seesList(ctx context.Context) error {
-	err := t.call(ctx, http.MethodGet, "/list/"+t.list, nil, nil)
-	if taskhelp.NotFound(err) {
-		return errors.New("this token can't see the ClickUp list. Give its account access to the list in ClickUp, or paste another list's link")
+// Place is the list's name, when the token can see the list set.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
+	var l struct {
+		Name string `json:"name"`
 	}
-	return err
+	err := t.call(ctx, http.MethodGet, "/list/"+t.list, nil, &l)
+	if taskhelp.NotFound(err) {
+		err = errors.New("this token can't see the ClickUp list. Give its account access to the list in ClickUp, or paste another list's link")
+	}
+	if l.Name == "" || !taskhelp.PlainText(l.Name) {
+		l.Name = "the list"
+	}
+	return l.Name, err
 }
 
 // pick is the status that says the work is done: the list's closed one, else

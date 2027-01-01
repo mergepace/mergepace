@@ -90,7 +90,7 @@ func Spec() integration.Spec {
 			{Key: OptLabel, Label: "Label", Kind: integration.OptionText, Default: DefaultLabel,
 				Help: "Open issues of the team with this label are the tasks agents can take."},
 		},
-		Secrets: []integration.SecretSpec{{Key: SecKey, Label: "API key",
+		Secrets: []integration.SecretSpec{{Key: SecKey, Label: "API key", Page: "https://linear.app/settings/account/security",
 			Help: "A personal API key from Linear (Settings, then Security & access). It needs the Read and Write permissions: Linear has no key that can only move issues."}},
 	}
 }
@@ -98,7 +98,14 @@ func Spec() integration.Spec {
 // Source is the registered kind of this source.
 func Source() sources.Source {
 	s := sources.Tracker(Spec(), refOwn, []string{"ABC-123", "ENG-1"}, New)
-	s.Keyed = true
+	s.Keyed, s.Place, s.Label = true, OptTeam, OptLabel
+	s.Places = func(ctx context.Context, _, secrets map[string]string, client *integration.Client) ([]taskhelp.Place, error) {
+		t := &Tracker{client: client, endpoint: Endpoint}
+		if err := t.setKey(secrets[SecKey]); err != nil {
+			return nil, err
+		}
+		return t.teams(ctx)
+	}
 	return s
 }
 
@@ -128,7 +135,7 @@ func New(opts, secrets map[string]string, client *integration.Client) (*Tracker,
 			return nil, fmt.Errorf("the Linear task source has no secret %q: remove it", k)
 		}
 	}
-	t := &Tracker{client: client, endpoint: Endpoint, label: strings.TrimSpace(opts[OptLabel]), key: secrets[SecKey]}
+	t := &Tracker{client: client, endpoint: Endpoint, label: strings.TrimSpace(opts[OptLabel])}
 	if t.label == "" {
 		t.label = DefaultLabel
 	}
@@ -142,10 +149,18 @@ func New(opts, secrets map[string]string, client *integration.Client) (*Tracker,
 	if t.team, err = cleanTeam(opts[OptTeam]); err != nil {
 		return nil, err
 	}
-	if t.key == "" || strings.ContainsAny(t.key, "\r\n \t") {
-		return nil, fmt.Errorf("paste a Linear API key: create one in Linear under Settings, then Security & access")
+	if err := t.setKey(secrets[SecKey]); err != nil {
+		return nil, err
 	}
 	return t, nil
+}
+
+func (t *Tracker) setKey(key string) error {
+	if key == "" || strings.ContainsAny(key, "\r\n \t") {
+		return fmt.Errorf("paste a Linear API key: create one in Linear under Settings, then Security & access")
+	}
+	t.key = key
+	return nil
 }
 
 // Name is the source's name.
@@ -375,6 +390,59 @@ func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error
 		return route.RefCanceled, nil
 	}
 	return route.RefOpen, nil
+}
+
+// teamsQuery reads the teams the key can see, and the one with a key among
+// them, which the list may be too long to hold.
+const teamsQuery = `query($team: String!, $first: Int!) {
+  place: teams(first: 1, filter: {key: {eq: $team}}) { nodes { key name } }
+  teams(first: $first) { nodes { key name } }
+}`
+
+type teamNodes struct {
+	Nodes []struct {
+		Key  string `json:"key"`
+		Name string `json:"name"`
+	} `json:"nodes"`
+}
+
+// teams are the teams the key can see, by their key.
+func (t *Tracker) teams(ctx context.Context) ([]taskhelp.Place, error) {
+	_, all, err := t.readTeams(ctx)
+	return all, err
+}
+
+func (t *Tracker) readTeams(ctx context.Context) (set *taskhelp.Place, all []taskhelp.Place, err error) {
+	var data struct {
+		Place teamNodes `json:"place"`
+		Teams teamNodes `json:"teams"`
+	}
+	if err := t.graphql(ctx, teamsQuery, map[string]any{"team": t.team, "first": sources.MaxPlaces}, &data); err != nil {
+		return nil, nil, err
+	}
+	for _, n := range data.Teams.Nodes {
+		if teamRe.MatchString(n.Key) {
+			all = append(all, taskhelp.Place{Key: n.Key, Name: n.Name})
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Key < all[j].Key })
+	if p := data.Place.Nodes; len(p) > 0 && strings.EqualFold(p[0].Key, t.team) {
+		set = &taskhelp.Place{Key: t.team, Name: p[0].Name}
+	}
+	return set, all, nil
+}
+
+// Place is the team's name, or which teams the key can see when not this one:
+// Linear lists no issues for a team the key can't see, and no error.
+func (t *Tracker) Place(ctx context.Context) (string, error) {
+	set, all, err := t.readTeams(ctx)
+	if err != nil {
+		return "", err
+	}
+	if set == nil {
+		return "", fmt.Errorf("this key can't see a Linear team with the key %s. %s Give the key access to %s in Linear, or choose another team.", t.team, taskhelp.CanSee("team", all), t.team)
+	}
+	return set.String(), nil
 }
 
 const moveMutation = `mutation($id: String!, $state: String!) {

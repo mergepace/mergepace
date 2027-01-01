@@ -126,7 +126,7 @@ var workFeatures = []Feature{
 	rare("issues", "z_labels", "Labels that say more", "Urgent, strong agent, light agent, and a question for you.", "urgent strong light question plan label",
 		typed("urgent_label", Text, "Goes first", ""), typed("strong_label", Text, "Needs a strong agent", ""), typed("light_label", Text, "A light agent may take it", ""),
 		typed("question_label", Text, "Waits for your answer", ""), typed("plan_label", Text, "Is a plan, not a task", "")),
-	{ID: "trackers", Name: "{fewtrackers}", Line: "Tasks you already write in {trackers}.", Page: Work, Section: "Where tasks come from",
+	{ID: "trackers", Name: "Other task tools", Line: "Tasks you already write in {trackers}.", Page: Work, Section: "Where tasks come from",
 		Words: w("{trackers} tracker another task tool tasks source connect board tickets project management software sync import trello asana monday"), Routes: r("settings/merge")},
 	{ID: "mylist", Of: "trackers", Name: "Mergepace's own list", Line: "Tasks you add here, without an issue.",
 		Words: w("own list tasks without {host} builtin"), Keys: []string{"sources.builtin"}, Asks: []Ask{onOff("sources.builtin", "Take tasks from this list?")}},

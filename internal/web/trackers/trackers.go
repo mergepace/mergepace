@@ -18,7 +18,7 @@ type Row struct {
 	Repo, Name, Title string
 	Connected         bool
 	// Status says how it is doing, in a sentence or two; Bad when its tasks
-	// can't be read. "" when it isn't connected.
+	// can't be read. "" when it isn't connected, and when Notice says it.
 	Status string
 	Bad    bool
 	// Fields is the form's fields (the shared integration-fields part).
@@ -72,10 +72,13 @@ func Rows(p Page) []Row {
 		shown := conn
 		if pr := p.Press; pr != nil && pr.Name == spec.Name {
 			r.Notice, r.NoticeBad, r.Open = pr.Text, pr.Bad, pr.Bad
+			if conn != nil && !pr.Bad {
+				r.Status = "" // the notice says how it is doing, just now
+			}
 			if pr.Typed != nil {
 				typed := store.Connection{Options: pr.Typed}
 				if conn != nil {
-					typed.SecretsSet = conn.SecretsSet
+					typed.SecretsSet, typed.SealedSecret = conn.SecretsSet, conn.SealedSecret
 				}
 				shown = &typed
 			}

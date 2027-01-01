@@ -10,6 +10,7 @@
 package sources
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -38,6 +39,27 @@ type Source struct {
 	// Done, through client (the connection's own; nil for a source that
 	// calls no service).
 	New func(opts, secrets map[string]string, client *integration.Client) (route.TaskSource, error)
+	// Place and Label are the keys of the options a form asks for after the
+	// secret: where in the service the tasks are (a team, a project, a
+	// list), and the label that marks them. "" when it has no such option.
+	Place, Label string
+	// Places lists what the secret can see to pick as Place, at most
+	// MaxPlaces, from the other options; nil when a person gives the place
+	// some other way (pastes its link).
+	Places func(ctx context.Context, opts, secrets map[string]string, client *integration.Client) ([]taskhelp.Place, error)
+}
+
+// MaxPlaces is the most places a source lists: with that many, a person
+// types the key.
+const MaxPlaces = 100
+
+// Placed is a TaskSource that can look up the place it is set to. Most
+// services answer "no tasks" for a team or project the secret can't see, so
+// without this a wrong one reads as one that is only empty.
+type Placed interface {
+	// Place is the place's name for a person. The error says what the
+	// secret can't see, and what it can.
+	Place(ctx context.Context) (string, error)
 }
 
 // Tracker is the Source of a tracker reached through a client, made by its
