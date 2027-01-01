@@ -8,6 +8,8 @@ Saving writes to your repository, so it is off until an admin turns it on. With 
 
 On **Setup**, open the step **Saved work** and press **Save work as it goes**. One press turns the setting on for the repository and opens one pull request with the script and its hooks for Claude Code; every hook you already have stays. Merge it, and saving starts with the first run after that. Before you press, the step says who can read the saved branches. It is done when the script is on the default branch and the setting is on, and says which of the two is missing otherwise. Only someone who may change the setup can press it.
 
+For several repositories at once, press **Set up several** on the workspace's **Home**, keep **Saved work** picked and tick the repositories. One press does the same in each: the setting, and one pull request to merge. A public repository isn't ticked in advance, and says why. Only repositories where you may change the setup are listed.
+
 To do it by hand instead, two things are needed: the setting, and the script where your agents run.
 
 1. **The setting**, [`save_work`](guide/reference/settings-file.md#save_work), at any level:

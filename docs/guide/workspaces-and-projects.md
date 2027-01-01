@@ -130,6 +130,19 @@ old workspace stay there: nobody gets a role in the new one by the move. If
 something changed since the question was shown, nothing moves and you get
 the new one.
 
+## Set up several repositories at once
+
+With two repositories or more, the workspace's **Home** has **Set up several**.
+Pick what to turn on, [saved work](../saved-work.md) or [token counts](../usage.md),
+tick the repositories and press **Turn it on**. Mergepace opens one pull request
+in each, and each line of the panel shows its pull request, or why there is none.
+It starts in a repository once somebody merges it there. One press takes 20
+repositories at most.
+
+You see the repositories where you may change the setup. One that has it already
+says so. For saved work, a public repository isn't ticked for you, because anyone
+could read unfinished edits there.
+
 ## Groups
 
 The workspace's **Home** shows its repositories under their groups. **Group repositories** opens a panel with them, where **Make a group**

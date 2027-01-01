@@ -587,7 +587,7 @@ func workspaceHomeRows(ctx context.Context, s *Server, r *http.Request, v *level
 		rows = append(rows, sec.Rows...)
 	}
 	rows = slices.DeleteFunc(rows, func(row ui.Row) bool {
-		return row.ID == "feature-group" && !v.CanGroup && h.Projects == 0 || row.ID == "feature-newws" && s.Auth != nil && s.user(r) == ""
+		return row.ID == "feature-group" && !v.CanGroup && h.Projects == 0 || row.ID == "feature-several" && !severalShown(ctx, s, v) || row.ID == "feature-newws" && s.Auth != nil && s.user(r) == ""
 	})
 	last := len(h.Groups) - 1
 	if last < 0 || h.Groups[last].Href != "" {

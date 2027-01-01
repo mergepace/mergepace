@@ -40,7 +40,7 @@ A repository has six pages, and all six are tabs, the Report last (owner, 28 Dec
 | **Needs you** (was Notifications) | What waits for you, everywhere? | The items, by repository, with their buttons |
 | Settings | What reaches you, and how do you sign in? | You (what reaches you, how you sign in, your plan), help. One line leads to the repository's page |
 | Repository's Setup page (`/r/{owner}/{name}/setup`; owner, 31 Dec) | What is left to set up here, and how do I stop? | Setup, What changed here, Download its data, Stop using Mergepace. No tab: the repository menu leads to it from every page, and each repository on a workspace's Home has a Setup button that says how many steps are left and opens its Setup panel beside the list |
-| Workspace Home | Which of your repositories needs someone? | Repositories, groups, New workspace |
+| Workspace Home | Which of your repositories needs someone? | Repositories, groups, Set up several (saved work or token counts in the repositories you tick, one press, one pull request each), New workspace |
 | Workspace Defaults | What does every repository start with? | Agents, Merging; each panel shows who differs. Hidden with one repository (owner, 18 Dec) |
 | Workspace Knowledge | What do agents know in every repository? | The same page as a repository's ([`knowledge`](../knowledge/README.md), owner, 27 Dec). It was a part of Defaults. Hidden with one repository |
 | Workspace People | Who is here, and what may they do? | One list, Invite, company sign-in |

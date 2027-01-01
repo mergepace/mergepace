@@ -24,6 +24,8 @@ var placeFeatures = []Feature{
 		Words: w("repository open")},
 	{ID: "group", Name: "Group repositories", Line: "For things your team follows together. Groups hold no settings.", Page: Home, Section: "Repositories",
 		Words: w("project projects make group folder organise organize client category collection"), Routes: ws("projects", "p/{project}/rules", "p/{project}/people")},
+	{ID: "several", Name: "Set up several", Line: "Turn on saved work or token counts in many repositories at once.", Page: Home, Section: "Repositories",
+		Words: w("several many multiple all bulk every repository repositories at once turn on saved work token counts usage setup together"), Routes: ws("several")},
 	{ID: "newws", Name: "New workspace", Line: "For another team. You name it, then say where its code is.", Page: Home, Section: "Repositories",
 		Words: w("workspace new organization team create company client separate another"), Needs: "The code account you pick must be yours."},
 

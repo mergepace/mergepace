@@ -102,6 +102,8 @@ func panelRoutes(s *Server, mux *http.ServeMux) {
 func workspacePanelRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/panel/{id}", s.orgUI(panelShow(s)))
 	mux.Handle("POST /w/{owner}/panel/{id}", s.settingsUI(panelPost(s, mux)))
+	mux.Handle("GET /w/{owner}/several", s.orgUI(severalList(s)))
+	mux.Handle("POST /w/{owner}/several", s.settingsUI(severalPress(s)))
 }
 
 // panelSpotOf is the spot of a panel's own address, having checked that the
