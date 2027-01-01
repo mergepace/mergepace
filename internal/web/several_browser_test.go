@@ -20,6 +20,9 @@ func TestSeveralBrowser(t *testing.T) {
 	h := o.app.Handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = o.signedIn(r)
+		if r.Header.Get("Origin") == "http://"+r.Host { // as at the site's public address
+			r.Header.Set("Origin", o.app.Auth.PublicURL())
+		}
 		r.Host = "localhost"
 		h.ServeHTTP(w, r)
 	}))
