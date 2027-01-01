@@ -27,9 +27,10 @@
 
 {{/* add-steps is Add an agent, in its panel: which agent, where it runs when that changes the steps, then what to do. A pick asks for the panel again with its steps in view. */}}
 {{define "add-steps"}}<div id="add-steps">
+  {{with .Add.FromStart}}<p class="actions first-run-back"><a href="{{.BackHref}}">Back to step 2</a>{{with .NextHref}} <a class="button primary" href="{{.}}">Next: how careful</a>{{end}}</p>{{end}}
   {{with .Usage}}{{with .Team}}{{if .Saved}}{{template "saved" .SavedUI}}{{end}}{{end}}{{end}}
   {{if and .Repo .Tab}}{{if .Add.Names}}<form method="get" action="/r/{{.Repo}}/agents" id="add-how" hx-get="/r/{{.Repo}}/panel/addagent" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:replace">
-    <input type="hidden" name="open" value="addagent">{{with .Add.For}}<input type="hidden" name="role" value="{{.}}">{{range $.Add.Tiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}<input type="hidden" name="slots" value="{{$.Add.Slots}}">{{end}}
+    <input type="hidden" name="open" value="addagent">{{with .Add.FromStart}}<input type="hidden" name="from" value="start">{{end}}{{with .Add.For}}<input type="hidden" name="role" value="{{.}}">{{range $.Add.Tiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}<input type="hidden" name="slots" value="{{$.Add.Slots}}">{{end}}
     <h3>Which agent?</h3>
     {{template "choices" .Add.Names}}
     {{with .Add.Ways}}<h3 id="add-ways"{{if $.Add.FocusWays}} tabindex="-1" data-focus{{end}}>Where does it run?</h3>
@@ -81,8 +82,8 @@
   <details id="other-ways"{{if or .Add.OtherOpen (not .APIOn)}} open{{end}}><summary>A worker on a computer, or your CI</summary>
   <h3>Where will they run?</h3>
   <p class="where" role="group" aria-label="Where will they run?">
-    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=computer" hx-get="/r/{{.Repo}}/panel/addagent?where=computer" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "computer"}}">On a computer or server</a>
-    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=ci" hx-get="/r/{{.Repo}}/panel/addagent?where=ci" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "ci"}}">In my CI</a>
+    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=computer{{if .Add.FromStart}}&amp;from=start{{end}}" hx-get="/r/{{.Repo}}/panel/addagent?where=computer{{if .Add.FromStart}}&amp;from=start{{end}}" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "computer"}}">On a computer or server</a>
+    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=ci{{if .Add.FromStart}}&amp;from=start{{end}}" hx-get="/r/{{.Repo}}/panel/addagent?where=ci{{if .Add.FromStart}}&amp;from=start{{end}}" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "ci"}}">In my CI</a>
   </p>
   {{template "add-machine" .}}
   </details>
