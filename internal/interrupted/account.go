@@ -251,7 +251,8 @@ func FollowOffset(id string) time.Duration {
 // while the account is held keeps the hold and its tries, takes the later
 // of the two resets (the strictest; a known one over none) and keeps the
 // stop's launcher too; a stop received after the hold was freed makes a new
-// one; an older stop changes nothing.
+// one, unless the freed hold was made by the same start (the same stop,
+// read again); an older stop changes nothing.
 func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 	k := s.Key()
 	s.Account, s.Provider = k.Account, k.Provider
@@ -264,10 +265,9 @@ func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 	if prev == nil {
 		return s, true
 	}
-	h := *prev
-	h.Answers, h.Launchers = slices.Clone(prev.Answers), slices.Clone(prev.Launchers)
+	h := prev.clone()
 	if h.Freed() {
-		if s.Since.After(h.FreedAt) {
+		if s.Since.After(h.FreedAt) && !sameStart(h, s) {
 			return s, true
 		}
 		return h, false
@@ -278,6 +278,125 @@ func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 	}
 	h, added := h.WithLaunchers(stopped)
 	return h, changed || added
+}
+
+// Widens says whether stop s, scoped to its provider's account (Provider,
+// no Connection), widens hold n (#1763): n holds one connection of the same
+// login (Connection) and was made for the same start, as a run's last save
+// that names no provider holds before its final report names one. Stops of
+// different starts never widen each other.
+func (s AccountHold) Widens(n AccountHold) bool {
+	return s.Start != "" && s.Provider != "" && s.Connection == "" && n.Connection != "" &&
+		strings.EqualFold(n.Start, s.Start) && strings.EqualFold(n.Account, s.Account)
+}
+
+// HoldStop is what stop s (a fresh hold, scoped: Scoped) does given the
+// hold of its own AccountKey before it (prev; nil: none) and the other
+// holds of its login (others: any, those of other starts are left alone),
+// docs/design/resume/README.md, section 5; #1763: one stop leaves one hold.
+//   - A hold of one connection made for the same start that s widens
+//     (Widens) becomes s's provider's hold: the two (and prev, when there is
+//     one) are kept as one (Widen), and drop names the narrower holds to
+//     delete, in the same write.
+//   - A stop of one connection whose start already has a wider hold (a
+//     report that named the provider came first) makes none: that hold is
+//     the answer, with changed false.
+//   - Otherwise MergeStop decides.
+func HoldStop(prev *AccountHold, s AccountHold, others []AccountHold) (h AccountHold, drop []AccountKey, changed bool) {
+	var narrow []AccountHold
+	for _, o := range others {
+		if o.Key() == s.Key() {
+			continue
+		}
+		if o.Widens(s) {
+			return o.clone(), nil, false
+		}
+		if s.Widens(o) {
+			narrow = append(narrow, o)
+			drop = append(drop, o.Key())
+		}
+	}
+	if len(narrow) == 0 {
+		h, changed = MergeStop(prev, s)
+		return h, nil, changed
+	}
+	return Widen(prev, s, narrow), drop, true
+}
+
+// Widen is the one hold kept of stop s, which names its provider, the
+// holds of one connection made for the same start (narrow: s.Widens each)
+// and the provider's hold before (prev; nil: none), #1763. The stop's hold
+// keeps the earliest time, the latest reset, the latest try, the answers
+// (the newest MaxAnswers) and every launcher either held (a connection's
+// own ID included). It is freed only when every narrower hold was: a run of
+// that connection called in after the stop, so the stop's account works
+// again and the report, read later, brings no hold back. Then, with prev:
+//   - both held: one hold, the two joined as above;
+//   - prev held and the stop's hold freed: prev as it was;
+//   - prev freed at or after the stop's time (or the stop's hold freed
+//     too): freed, at the later free, now named for s's start, so the
+//     report read again changes nothing (MergeStop);
+//   - prev freed before the stop's time: the stop's hold, as a new one.
+func Widen(prev *AccountHold, s AccountHold, narrow []AccountHold) AccountHold {
+	w, _ := MergeStop(nil, s)
+	held, freed := false, time.Time{}
+	for _, n := range narrow {
+		w = w.joined(n)
+		if !n.Freed() {
+			held = true
+		} else if n.FreedAt.After(freed) {
+			freed = n.FreedAt
+		}
+	}
+	if !held {
+		w.FreedAt = freed
+	}
+	if prev == nil {
+		return w
+	}
+	h := prev.clone()
+	switch {
+	case !h.Freed() && !w.Freed():
+		return h.joined(w)
+	case !h.Freed():
+		return h
+	case !w.Freed() && w.Since.After(h.FreedAt):
+		return w
+	}
+	h = h.joined(w)
+	h.Repo, h.Start, h.FreedAt = w.Repo, w.Start, latest(prev.FreedAt, w.FreedAt)
+	return h
+}
+
+// joined is h with the stop of n kept on it too: the earlier time (and the
+// repository and start of the earlier stop), the later reset, the later
+// try, the answers of both (the newest MaxAnswers, in time order) and the
+// launchers of both, n's connection included. h's key and free are kept.
+func (h AccountHold) joined(n AccountHold) AccountHold {
+	h = h.clone()
+	if n.Since.Before(h.Since) {
+		h.Since, h.Repo, h.Start = n.Since, n.Repo, n.Start
+	}
+	h.ResetsAt, h.TriedAt = latest(h.ResetsAt, n.ResetsAt), latest(h.TriedAt, n.TriedAt)
+	answers := append(slices.Clone(h.Answers), n.Answers...)
+	slices.SortStableFunc(answers, func(a, b Answer) int { return a.At.Compare(b.At) })
+	if len(answers) > MaxAnswers {
+		answers = answers[len(answers)-MaxAnswers:]
+	}
+	h.Answers = answers
+	h, _ = h.WithLaunchers(append(slices.Clone(n.Launchers), n.Connection))
+	return h
+}
+
+// clone is h with lists of its own.
+func (h AccountHold) clone() AccountHold {
+	h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
+	return h
+}
+
+// sameStart says whether a and b were made for the same start (not "").
+func sameStart(a, b AccountHold) bool {
+	return a.Start != "" && strings.EqualFold(a.Start, b.Start)
 }
 
 // WithAnswer is h with a added, the oldest dropped past MaxAnswers, and
@@ -348,6 +467,13 @@ func longRun(w string) bool {
 	return false
 }
 
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 func earliest(a, b time.Time) time.Time {
 	if b.Before(a) {
 		return b
@@ -363,8 +489,8 @@ type AccountMemory struct {
 	rows map[AccountKey]AccountHold
 }
 
-// HoldAccount keeps stop s for its account (MergeStop) and returns the
-// hold as kept.
+// HoldAccount keeps stop s for its account (HoldStop: merged, widened or
+// left to a wider hold of the same start) and returns the hold as kept.
 func (m *AccountMemory) HoldAccount(_ context.Context, s AccountHold) (AccountHold, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -376,9 +502,21 @@ func (m *AccountMemory) HoldAccount(_ context.Context, s AccountHold) (AccountHo
 	if h, ok := m.rows[key]; ok {
 		prev = &h
 	}
-	h, _ := MergeStop(prev, s)
-	m.rows[key] = h
-	return h, nil
+	var others []AccountHold
+	for _, k := range slices.SortedFunc(maps.Keys(m.rows), CompareKeys) {
+		if k.Account == key.Account && k != key {
+			others = append(others, m.rows[k])
+		}
+	}
+	h, drop, changed := HoldStop(prev, s, others)
+	if !changed {
+		return h, nil
+	}
+	for _, k := range drop {
+		delete(m.rows, k)
+	}
+	m.rows[h.Key()] = h
+	return h.clone(), nil
 }
 
 // AccountHolds is the holds of accounts (any case) and those that keep one
@@ -393,8 +531,7 @@ func (m *AccountMemory) AccountHolds(_ context.Context, accounts, launchers []st
 		if !slices.Contains(want, k.Account) && !slices.ContainsFunc(h.Launchers, func(id string) bool { return slices.Contains(launchers, id) }) {
 			continue
 		}
-		h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
-		out = append(out, h)
+		out = append(out, h.clone())
 	}
 	return out, nil
 }
@@ -454,7 +591,7 @@ func (m *AccountMemory) update(account AccountKey, since time.Time, f func(*Acco
 	if !ok || !h.Since.Equal(since) {
 		return false
 	}
-	h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
+	h = h.clone()
 	if !f(&h) {
 		return false
 	}
