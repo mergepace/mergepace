@@ -218,9 +218,16 @@ func (c *Client) ReadyTask(ctx context.Context, owner, name string, number int, 
 // description says it closes (Closes) or is part of (PartOf), the
 // Mergepace tasks it says it fixes (Fixes) and the refs of any source it
 // says it finishes (ClosingRefs).
+//
+// It reads at most openPullsPages pages of 100. When the last page is still
+// full, the list may be cut: OpenPulls then returns the pull requests it
+// read together with an error that errors.Is(err, ErrListCut) matches, so a
+// cut list never reads as a complete one. A caller that can use a partial
+// list keeps it (OpenChanges does, and logs that it was cut); one that
+// decides from "no pull request for this branch" must check ErrListCut.
 func (c *Client) OpenPulls(ctx context.Context, owner, name string) ([]PullRequest, error) {
 	var out []PullRequest
-	for page := 1; page <= 10; page++ {
+	for page := 1; page <= openPullsPages; page++ {
 		var batch []struct {
 			PullRequest
 			Body string `json:"body"`
@@ -240,11 +247,19 @@ func (c *Client) OpenPulls(ctx context.Context, owner, name string) ([]PullReque
 			out = append(out, p)
 		}
 		if len(batch) < 100 {
-			break
+			return out, nil
 		}
 	}
-	return out, nil
+	return out, ErrListCut
 }
+
+// openPullsPages is how many pages of 100 OpenPulls reads.
+const openPullsPages = 10
+
+// ErrListCut is returned with a list that stopped at its page limit while
+// the code host still had more: what came back is true but may be missing
+// items. Match it with errors.Is.
+var ErrListCut = errors.New("github: the list was cut at its page limit")
 
 // closingRef finds "Fixes #12", "closes: #3", "Resolved #7": the issues a
 // pull request says it finishes. References to other repositories
