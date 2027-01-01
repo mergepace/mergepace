@@ -100,9 +100,38 @@ func (OpenCode) SetByTier([]string) []string { return nil }
 // light or a strong one, so every tier keeps the person's default model.
 func (OpenCode) Tier(string) []string { return nil }
 
+// ModelOption is --model: OpenCode names models provider/model.
+func (OpenCode) ModelOption() string { return "--model" }
+
+// ModelExample is a model of OpenRouter's, whose key the docs use.
+func (OpenCode) ModelExample() string { return "openrouter/anthropic/claude-sonnet-4.5" }
+
+// openCodeKeys are the providers whose key variable isn't the usual
+// name, and ("") those whose sign-in isn't one key.
+var openCodeKeys = map[string]string{
+	"google":         "GOOGLE_GENERATIVE_AI_API_KEY",
+	"google-vertex":  "",
+	"amazon-bedrock": "",
+}
+
+// ModelKeyEnv is the key variable of the provider model starts with
+// (provider/model): the usual name, or OpenCode's own for the few that
+// differ. "" without a provider.
+func (OpenCode) ModelKeyEnv(model string) string {
+	provider, rest, ok := strings.Cut(strings.TrimSpace(model), "/")
+	if !ok || rest == "" {
+		return ""
+	}
+	provider = strings.ToLower(provider)
+	if k, known := openCodeKeys[provider]; known {
+		return k
+	}
+	return providerKeyEnv(provider)
+}
+
 // Setup: OpenCode's own package and sign-in. KeyEnv is the key of
-// OpenCode's own model service; another provider's key is named by the
-// person in CI.
+// OpenCode's own model service; in CI the key follows from the model's
+// provider (ModelKeyEnv).
 func (OpenCode) Setup() Setup {
 	return Setup{Check: []string{"opencode", "--version"}, Install: "npm install -g opencode-ai", SignIn: "opencode auth login",
 		SignedIn: []string{"opencode", "auth", "list"}, SignedInSays: openCodeSignedIn, KeyEnv: "OPENCODE_API_KEY"}

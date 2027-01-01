@@ -416,6 +416,17 @@ SharePoint (one page each under `docs/doc-sources/`). The interface and the limi
   differs from any task source's for the same service (`jira-docs`, not
   `jira`), so a workspace's connection for documents and a repository's for
   tasks are never taken for each other.
+- A source that can list the pages its connection may read, for a person
+  picking them on Knowledge, implements `sources.Lister`:
+  `List(ctx, conn, find, most)` gives titles and addresses, in one space,
+  page tree or site at a time. Callers use `sources.ListWithin`, which keeps
+  only what `Within` allows, and `docconnect.Pages`, which lists only for a
+  private repository the connection serves, through the connection's scope
+  check. Titles are never saved or logged. Its test runs
+  `sourcetest.List(t, sourcetest.ListFixture{...})`: a page outside the scope
+  that the service lists anyway must never show. A source whose key can't
+  list (Google Docs, which reads only what its chooser picked) doesn't
+  implement it, and the picker offers its own chooser instead.
 - Its test runs the suite: `sourcetest.Run(t, sourcetest.Fixture{...})`, in
   `internal/agentrules/sources/sourcetest`. It checks that bad addresses are
   refused, the size limit, that the version changes with the text and not

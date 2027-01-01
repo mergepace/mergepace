@@ -2,7 +2,7 @@
 
 Give your agents a Notion page to read, such as a product plan. Add it under
 **Knowledge › Documents and skills**. Mergepace reads only the pages you name; it
-never searches your Notion account.
+never searches your Notion account, not even to list titles.
 
 ## What to connect
 
@@ -18,10 +18,16 @@ never searches your Notion account.
    page's address, with dashes added), and choose the private repositories it
    may serve. Any other form is refused when you save, and the message shows
    what to write. **Test** reads each page and says which ones it couldn't.
-4. Add a page under **Knowledge › Documents and skills** by pasting its address.
+4. Add a page under **Knowledge › Documents and skills**: pick it by its title
+   (below), or paste its address.
 
 The token is kept sealed and is never shown again, logged or put in an error.
 A connection that lists no pages reads nothing.
+
+## Pick pages
+
+Pages can be picked by their titles instead of pasting links: see
+[Pick pages](pick-pages.md). Mergepace lists the titles of the connection's own pages (at most 20, one read each): only those may be read, so Notion's search isn't used.
 
 ## Address
 

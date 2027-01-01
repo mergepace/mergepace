@@ -328,9 +328,13 @@ func TestConnectionsOfFourCopies(t *testing.T) {
 			defer tx.Rollback(context.Background()) //nolint:errcheck
 		}
 	}
+	// Only connections the copies opened: the server's own workers (such as
+	// an autovacuum run on this database) also show in pg_stat_activity,
+	// and come and go on their own.
 	var n int
 	if err := watch.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-		WHERE datname = current_database() AND pid <> pg_backend_pid()`).Scan(&n); err != nil {
+		WHERE datname = current_database() AND backend_type = 'client backend'
+		AND pid <> pg_backend_pid()`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n > 20 {

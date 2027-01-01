@@ -82,3 +82,42 @@ func TestOpenCodeSignedIn(t *testing.T) {
 		}
 	}
 }
+
+// In CI the key's variable follows from the model's provider; a model
+// without one, or a provider whose sign-in isn't one key, leaves it to the
+// person.
+func TestOpenCodeModelKeyEnv(t *testing.T) {
+	t.Parallel()
+	m, ok := agent.AnyModelOf(agent.OpenCode{})
+	if !ok || m.ModelOption() != "--model" {
+		t.Fatalf("OpenCode runs any provider's models: %v", ok)
+	}
+	for model, want := range map[string]string{
+		"openrouter/anthropic/claude-sonnet-4.5": "OPENROUTER_API_KEY",
+		"anthropic/claude-sonnet-4-5":            "ANTHROPIC_API_KEY",
+		" OpenAI/gpt-5 ":                         "OPENAI_API_KEY",
+		"opencode/big-pickle":                    "OPENCODE_API_KEY",
+		"google/gemini-2.5-pro":                  "GOOGLE_GENERATIVE_AI_API_KEY",
+		"fireworks-ai/some-model":                "FIREWORKS_AI_API_KEY",
+		"amazon-bedrock/some-model":              "",
+		"no-provider":                            "",
+		"openrouter/":                            "",
+		"":                                       "",
+		"$(id)/x":                                "",
+		"-x/y":                                   "",
+	} {
+		if got := m.ModelKeyEnv(model); got != want {
+			t.Errorf("ModelKeyEnv(%q) = %q, want %q", model, got, want)
+		}
+	}
+	if got := m.ModelKeyEnv(m.ModelExample()); got == "" {
+		t.Errorf("the example %q names no key", m.ModelExample())
+	}
+	// Agents with a model of their own aren't asked for one.
+	for _, name := range []string{"claude", "codex"} {
+		a, _ := agent.For(name)
+		if _, ok := agent.AnyModelOf(a); ok {
+			t.Errorf("%s is asked for a model", name)
+		}
+	}
+}
