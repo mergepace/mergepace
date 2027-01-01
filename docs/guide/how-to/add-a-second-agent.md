@@ -19,7 +19,7 @@ one.
    **OpenCode**, **Google Antigravity** or **Another agent** (a chat app, a
    webhook, a label or a command of your own). When it can run in several places, **Where does it
    run?** asks which, with the recommended one picked: for Claude Code, **A
-   scheduled routine**. Its steps then show, with what to copy and
+   routine on claude.ai**. Its steps then show, with what to copy and
    where to paste. The last step, **Has it connected?**, changes by itself
    once the agent has connected. Picking connects nothing. Who it runs as, which roles it starts and its task size
    are filled in from **A ready-made team** (under **Changed less often** in

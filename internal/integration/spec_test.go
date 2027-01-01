@@ -22,3 +22,16 @@ func TestSpecWays(t *testing.T) {
 		t.Errorf("way %q", got)
 	}
 }
+
+// An empty act is a fault of the Spec.
+func TestStepEmptyActRefused(t *testing.T) {
+	t.Parallel()
+	s := Spec{Name: "x", Title: "X", Area: AreaLauncher, Docs: "docs/x.md", Steps: []Step{{Title: "One", Acts: []string{"Do this.", " "}}}}
+	if err := s.Check(); err == nil {
+		t.Fatal("an empty act passed Check")
+	}
+	s.Steps[0].Acts = []string{"Do this."}
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -204,7 +204,7 @@ This isn't the **Security check after merging**, which looks at what has already
 ## How agents start
 
 Under **Agents › Add an agent** you pick your agent by its name, and where it
-runs when it can run in several places, such as **A scheduled routine**, **A
+runs when it can run in several places, such as **A routine on claude.ai**, **A
 computer or server** or **Your CI**. Mergepace starts it when there's work. An
 agent in **A chat app**, or one that signs in to Mergepace itself (Codex,
 Cursor), asks for work when you tell it to. On a computer or server, a small
