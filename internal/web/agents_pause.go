@@ -157,6 +157,7 @@ func (s *Server) setLauncherPausedFound(ctx context.Context, l launcher.Launcher
 	if !paused {
 		s.forgetSameAccount(l.Repo) // a resume can clear a reviewer hold
 		s.Launch.kick(l.Repo)
+		s.queueLauncherChecks(l) // "no reviewer can start" is no longer so
 	}
 	return true, nil
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -588,7 +589,7 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 			// A reviewer that can start here: the checks that asked a
 			// person to start one say so no longer (#1806). One queued
 			// check per pull request, however many come.
-			s.queueRepoChecks(l.Repo)
+			s.queueLauncherChecks(*l)
 		}
 		if !ok || !errors.Is(err, store.ErrLauncherIDTaken) {
 			return err
@@ -599,6 +600,52 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 		l.ID = launcher.NewID()
 	}
 }
+
+// queueLauncherChecks writes the checks again for the repositories launcher
+// l serves, after a reviewer connection was added, resumed or removed: the
+// repository's own, or, for one set at an organization or shared, each
+// repository of that level Mergepace knows (its settings) that the store
+// says l serves. It reads only the database, and in the background.
+func (s *Server) queueLauncherChecks(l launcher.Launcher) {
+	if !l.ServesRole(launcher.RoleReviewer) {
+		return
+	}
+	if l.Level == "" || l.Level == launcher.LevelRepo {
+		s.queueRepoChecks(l.Repo)
+		return
+	}
+	if s.Settings == nil || s.Launch.Store == nil {
+		return
+	}
+	s.goBackground("launcher level checks", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pageWait(launcherLevelWait))
+		defer cancel()
+		n := 0
+		for _, st := range s.Settings.All() {
+			if n >= launcherLevelRepos {
+				return
+			}
+			if l.Level == launcher.LevelOrg {
+				if o, _, _ := strings.Cut(st.Repo, "/"); !strings.EqualFold(o, l.Repo) {
+					continue
+				}
+			}
+			all, err := s.Launch.Store.RepoLaunchers(ctx, st.Repo)
+			if err != nil || !slices.ContainsFunc(all, func(o launcher.Launcher) bool { return o.ID == l.ID }) {
+				continue // unread counts as not served: the next event writes it
+			}
+			n++
+			s.queueRepoChecks(st.Repo)
+		}
+	})
+}
+
+// Bounds of queueLauncherChecks: its database reads, and the repositories
+// of one level it writes the checks of at once.
+const (
+	launcherLevelWait  = 20 * time.Second
+	launcherLevelRepos = 500
+)
 
 // newLauncherSecret makes a signing secret: 32 random bytes, in hex.
 func newLauncherSecret() string {
