@@ -56,9 +56,13 @@ func TestBuild(t *testing.T) {
 		{"ready, a person merges", in(func(i *Input) { i.Allowed = true }), "Ready to merge", "completed", "success", "A person with write access merges it."},
 		{"ready, Mergepace merges", in(func(i *Input) { i.Allowed, i.MergesItself = true, true }), "Ready to merge", "completed", "success", "Nothing to do. Mergepace merges it."},
 		{"ready, changes asked", in(func(i *Input) { i.Allowed, i.MergesItself, i.Held = true, true, true }), "Waiting: a reviewer asked for changes", "completed", "success", "The agent that built it pushes a fix"},
-		{"changes asked, a reviewer must approve", in(func(i *Input) { i.Outcome, i.ReviewerStarts, i.ChangesAsked = rule(mergerule.ReviewerAgent, 0), true, true }), "Waiting: a reviewer asked for changes", "in_progress", "", "The agent that built it pushes a fix"},
+		{"changes asked, a reviewer must approve", in(func(i *Input) {
+			i.Outcome, i.ReviewerStarts, i.ChangesAsked = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer asked for changes", "in_progress", "", "The agent that built it pushes a fix"},
 		{"changes asked, no reviewer starts", in(func(i *Input) { i.Outcome, i.ChangesAsked = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: a reviewer asked for changes", "in_progress", "", "The agent that built it pushes a fix"},
-		{"a reviewer is reading it", in(func(i *Input) { i.Outcome, i.ReviewerStarts, i.ReviewerReading = rule(mergerule.ReviewerAgent, 0), true, true }), "Waiting: a reviewer agent is reviewing it", "in_progress", "", "when it gives its verdict"},
+		{"a reviewer is reading it", in(func(i *Input) {
+			i.Outcome, i.ReviewerStarts, i.ReviewerReading = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer agent is reviewing it", "in_progress", "", "when it gives its verdict"},
 		{"a reviewer is reading it, none starts", in(func(i *Input) { i.Outcome, i.ReviewerReading = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: a reviewer agent is reviewing it", "in_progress", "", "when it gives its verdict"},
 		{"one of 2 reviewers is reading it", in(func(i *Input) { i.Outcome, i.Reviewers, i.ReviewerReading = rule(mergerule.ReviewerAgent, 2), 1, true }), "Waiting: reviewer agents, 1 of 2 approved", "in_progress", "", "when it gives its verdict"},
 		{"draft", in(func(i *Input) { i.Draft = true }), "Waiting: it's still a draft", "in_progress", "", ""},

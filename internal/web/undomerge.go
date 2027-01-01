@@ -506,7 +506,6 @@ func undoBody(n int, v *undoView, by string) string {
 // undoMergesNext is a revert's Next where Mergepace merges it by itself.
 const undoMergesNext = "Mergepace merges this when its tests pass. To stop it, close it now."
 
-
 // undoAskedBy is the who of undoBody for a press of Undo this merge by by.
 func undoAskedBy(by string) string {
 	return by + " asked for it with Undo this merge on Mergepace"
