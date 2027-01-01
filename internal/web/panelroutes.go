@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/roleruns"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
@@ -770,7 +771,13 @@ func (v *panelValues) Codec() panels.Codec {
 	if zone, ok := v.r.Context().Value(hoursZoneKey{}).(*time.Location); ok {
 		clock.Zone = zone
 	}
-	return panels.Codec{Clock: clock,
+	var files panels.Files
+	if v.sp.repo != "" {
+		if t, ok := v.s.trees().Cached(v.sp.repo); ok { // kept: a page never waits for it
+			files = panels.Files{Paths: t.Files, Whole: t.Whole()}
+		}
+	}
+	return panels.Codec{Clock: clock, Files: files,
 		Answer: func(p mergerule.Policy) string { name, _ := answerOf(p); return name },
 		Careful: func(name string, p mergerule.Policy) mergerule.Policy {
 			if !slices.Contains(answerNames, name) {
@@ -983,6 +990,11 @@ func (v *panelValues) Choices(key string) ([]featurelist.Choice, string, bool) {
 		owner, _, _ = strings.Cut(v.sp.repo, "/")
 	}
 	switch levels.Setting(key) {
+	case levels.Merge:
+		p, _ := v.Value(key).V.(mergerule.Policy)
+		for i := range list {
+			list[i].Line = merging.LevelLine(list[i].Line, p)
+		}
 	case levels.SuggestionsApply:
 		if !v.s.Config.TryOffered(owner) {
 			drop(config.SuggestionsTry)

@@ -214,7 +214,7 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 	}
 	ask, level := askOf(string(levels.Merge)), text(string(levels.Merge))
 	if i := slices.IndexFunc(ask.Choices, func(c featurelist.Choice) bool { return c.Value == level }); i >= 0 {
-		f.LevelLine = ask.Choices[i].Line
+		f.LevelLine = merging.LevelLine(ask.Choices[i].Line, f.Policy)
 	}
 	if text("merge.train") == config.TrainAuto {
 		f.Train, _ = strconv.Atoi(text("merge.train_size"))
@@ -431,17 +431,17 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		if live {
 			now, has = s.foundNow(ctx, repo), true
 		}
-		found := now.Lists.Risky
-		for _, e := range found[:min(len(found), foundShown)] {
-			row := ui.Row{Title: e.Pattern}
-			if e.From != "" {
-				row.Line = "From " + e.From
+		files := v.Codec().Files
+		if f.ID == "risky" {
+			saved, _ := v.Value(string(levels.RiskyFiles)).V.([]string)
+			says, rows := merging.RiskyList(saved, files)
+			p.Rows = append(p.Rows, rows...)
+			if n := facts.RiskyCount(); n != "" {
+				addCost(p, n+" here now.")
 			}
-			p.Rows = append(p.Rows, row)
+			addCost(p, says)
 		}
-		if len(found) > 0 {
-			addCost(p, "Mergepace found "+plural(len(found), "entry", "entries")+" in this repository. They count as risky too.")
-		}
+		p.Rows = append(p.Rows, merging.FoundRows(now.Lists.Risky, files, foundShown, f.ID == "risky")...)
 		if has {
 			addCost(p, foundUnread(now))
 		}

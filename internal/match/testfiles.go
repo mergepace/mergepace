@@ -25,7 +25,7 @@ var testFileRules = []testFileRule{
 // file free for that task (#1149); it never adds to the paths a claim
 // stores, which the merge rules read.
 func TestFilesOf(p string) []string {
-	if p == "" || strings.ContainsAny(p, "*?[") || strings.HasSuffix(p, "/") {
+	if p == "" || Wild(p) || strings.HasSuffix(p, "/") {
 		return nil
 	}
 	base := path.Base(p)
@@ -44,7 +44,7 @@ func TestFilesOf(p string) []string {
 // ("internal/web/repo_test.go"): a plain file whose name is a source name
 // plus the rule's suffix before its extension.
 func IsTestFile(p string) bool {
-	if p == "" || strings.ContainsAny(p, "*?[") || strings.HasSuffix(p, "/") {
+	if p == "" || Wild(p) || strings.HasSuffix(p, "/") {
 		return false
 	}
 	base := path.Base(p)

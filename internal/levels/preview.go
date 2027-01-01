@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -712,7 +713,7 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		return
 	case RiskyFiles:
 		bl, al := riskyList(b), riskyList(a)
-		if gone := missingFolded(bl, al); len(gone) > 0 {
+		if gone := riskyGone(bl, al); len(gone) > 0 {
 			said.risky = append(said.risky, gone...)
 			c.looserLine(fmt.Sprintf("Looser: “Risky files”: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), listFrom(b), codeList(gone)))
 		}
@@ -1096,7 +1097,26 @@ func riskyList(r Resolved) []string {
 	if !r.Set {
 		return mergerule.Sensitive
 	}
-	return asList(r.Value)
+	return riskyNamed(asList(r.Value))
+}
+
+// riskyNamed is list, a risky-files list, with Mergepace's own patterns named
+// where it adds to them (mergerule.RiskyList). A list not set stays empty.
+func riskyNamed(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	return mergerule.RiskyList(list)
+}
+
+// riskyGone is the patterns of was that now lacks and no pattern of now
+// covers: "src/" is still there in "src/**".
+func riskyGone(was, now []string) []string {
+	wide := make([]string, len(now))
+	for i, p := range now {
+		wide[i] = fold(p)
+	}
+	return slices.DeleteFunc(missingFolded(was, now), func(p string) bool { return match.AnyHolds(wide, fold(p)) })
 }
 
 // listFrom is where a list comes from, after "from".
@@ -1220,7 +1240,7 @@ func compareSets(b, a MergeSet, bFrom, aFrom, aReviewers string, said listsSaid)
 			out = append(out, o.WithNow(ch.Text))
 		}
 	}
-	if gone := withoutFolded(missingFolded(b.RiskyFiles, a.RiskyFiles), said.risky); len(gone) > 0 {
+	if gone := withoutFolded(riskyGone(riskyNamed(b.RiskyFiles), riskyNamed(a.RiskyFiles)), said.risky); len(gone) > 0 {
 		out = append(out, fmt.Sprintf("Looser: “Risky files”: %s no longer on the list (from %s): %s.", count(len(gone), "pattern", "patterns"), bFrom, codeList(gone)))
 	}
 	if gone := withoutFolded(detectionMissing(b.Agents, a.Agents), said.agents); len(gone) > 0 {

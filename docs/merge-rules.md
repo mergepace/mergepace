@@ -188,8 +188,28 @@ rule groups them:
 Every pattern matches in any folder, except `.github/**`, `.circleci/**`,
 `.gitlab/**`, `.buildkite/**`, `.woodpecker/**`, `.travis.yml`,
 `.drone.yml` and `.mergepace.yml`, which match only at the top of the
-repository. Change the list in the rule (up to 150 patterns). File patterns
-ignore case, and a renamed file counts under its old and new names.
+repository. File patterns ignore case, and a renamed file counts under its
+old and new names.
+
+**Your own risky files.** Write them in **Merging › Risky files**, one a
+line. They add to the list above. A folder's name is the folder and
+everything in it: `internal/ledger`, `internal/ledger/` and
+`/internal/ledger/**` all mean the same, and are saved as
+`internal/ledger/**`. The panel says how many files each line covers now. A
+line that covers no file isn't saved, so a mistyped name is caught; for a
+folder that isn't there yet, write `**/` in front of it. A list saved before
+January 2027 took the place of the one above. It still does, and the panel
+says so: empty the box and save to have the list above back, then add yours.
+
+**Folders in "touches".** A folder's name there is the folder and everything
+in it too, in rules saved before as well. Where a line matches only because
+of that, it decides only when it asks for more than the line that would
+decide without it, so no rule saved before lets more merge. "Only touches"
+reads a pattern as written: write `docs/**`.
+
+**Square brackets.** A pattern matches its own name, so
+`app/[slug]/page.tsx` covers the page of that name. `[0-9]` still means one
+of those characters.
 
 **Found in your repository.** Mergepace also looks at your repository's own
 files and adds what fits, so you don't have to type it. This only ever adds to
@@ -226,13 +246,10 @@ request that touches a found entry, or code under a docs folder, never merges
 as docs or as a small change. It needs what Risky files asks, or what Anything
 else asks if that is stricter.
 
-In **Merging › Risky files**, the panel says how many entries Mergepace found
-in your repository; they count as risky too. They are folded by kind
-(dependency files, database changes, files with an owner in `CODEOWNERS`,
-code under docs folders). The line leaves out what the list in force already
-has. Open "See all" to read every entry and the file each came from, where
-there is one. If Mergepace
-read only part of a big repository, the line says "at least". If it can't read
+In **Merging › Risky files**, the panel says how many of your files are risky
+now, and lists the entries found in your repository, each with the file it
+came from and how many files it covers. Code under docs folders is one line.
+If Mergepace read only part of a big repository, it says "at least". If it can't read
 the repository right now, it says so and keeps using what it found last, with
 the date.
 

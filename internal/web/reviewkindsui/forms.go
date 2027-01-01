@@ -401,6 +401,9 @@ func (d Desk) Press(id string, form url.Values) Press {
 	if k = h.kind(k); k.NoReview && !told(k) {
 		return Press{Problem: strings.Replace(bothOff, "%s", k.Name, 1)}
 	}
+	if why := d.files().Problem(k.Files, d.Own[i].Files); why != "" {
+		return Press{Problem: why}
+	}
 	own := slices.Clone(d.Own)
 	own[i] = k
 	return checked(own, k, k.Name+" is changed")
@@ -443,6 +446,9 @@ func (d Desk) add(form url.Values) Press {
 			k.Files = patterns(files, form.Get(callsField) == byEvery)
 		}
 	}
+	if why := d.files().Problem(k.Files, nil); why != "" {
+		return Press{Problem: why}
+	}
 	return checked(append(slices.Clone(d.Own), k), k, k.Name+" is on")
 }
 
@@ -460,5 +466,8 @@ func checked(own []reviewkinds.Kind, k reviewkinds.Kind, said string) Press {
 	}
 	return Press{Own: own, Said: said}
 }
+
+// files are the repository's, to say what a typed line covers.
+func (d Desk) files() panels.Files { return panels.Files{Paths: d.Tree, Whole: d.TreeWhole} }
 
 func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

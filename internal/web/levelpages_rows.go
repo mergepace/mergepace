@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
@@ -149,10 +150,17 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 		return "Off", nil // not set is off
 	case levels.Reviewers, levels.RiskyFiles:
 		list, _ := v.([]string)
-		if len(list) == 0 && s == levels.RiskyFiles {
-			// The merge rules then use the built-in list
-			// (mergerule.Policy.WithRiskyFiles).
-			return fmt.Sprintf("Mergepace's built-in list (%d patterns, such as %s)", len(mergerule.Sensitive), strings.Join(mergerule.Sensitive[:2], ", ")), nil
+		if s == levels.RiskyFiles {
+			// The merge rules then use the built-in list (mergerule.RiskyList),
+			// with the entries that add to it.
+			builtIn := fmt.Sprintf("Mergepace's built-in list (%d patterns, such as %s)", len(mergerule.Sensitive), strings.Join(mergerule.Sensitive[:2], ", "))
+			if len(list) == 0 {
+				return builtIn, nil
+			}
+			if slices.Contains(list, mergerule.RiskyMarker) {
+				own := slices.DeleteFunc(slices.Clone(list), func(g string) bool { return g == mergerule.RiskyMarker })
+				list = slices.Insert(own, 0, builtIn)
+			}
 		}
 		if len(list) == 0 {
 			return "None", nil

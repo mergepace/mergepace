@@ -336,13 +336,28 @@ type Decision struct {
 	Approved string `json:"-"`
 }
 
-// Match reports whether c holds for f, and why not when it doesn't.
-func (c Cond) Match(f Facts) (bool, string) {
+// Match reports whether c holds for f, and why not when it doesn't. Its file
+// patterns are read as written; matchFolders reads more into "touches".
+func (c Cond) Match(f Facts) (bool, string) { return c.match(f, anyFold) }
+
+// matchFolders is Match with a folder's name in "touches" read as the folder
+// and everything in it, however it is typed (coversFold). A rule that holds
+// only so may decide only where that is stricter (Decide).
+func (c Cond) matchFolders(f Facts) bool {
+	if len(c.Touches) == 0 {
+		return false // nothing more to read into it
+	}
+	ok, _ := c.match(f, coversFold)
+	return ok
+}
+
+// match is Match, reading "touches" with touches.
+func (c Cond) match(f Facts, touches func(patterns []string, p string) bool) (bool, string) {
 	c.Touches = withRisky(c.Touches, f.RiskyFiles)
 	if len(c.Touches) > 0 && !f.Partial {
 		hit := false
 		for _, p := range f.touched() {
-			if anyFold(c.Touches, p) {
+			if touches(c.Touches, p) {
 				hit = true
 				break
 			}
@@ -471,7 +486,7 @@ func (p Policy) RiskyFiles(files []string) int {
 	}
 	set := make(match.Set, len(pats))
 	for i, pat := range pats {
-		set[i] = match.Compile(fold(pat))
+		set[i] = match.CompileFolder(fold(pat))
 	}
 	n := 0
 	for _, f := range files {
@@ -508,16 +523,28 @@ func (p Policy) hasMarker() bool {
 	return false
 }
 
-// withRisky is list with RiskyMarker replaced by inForce (Sensitive when
-// inForce is empty), each pattern once (ignoring case). A list without the
-// marker is returned as it is.
+// RiskyList is a saved risky-files list as it is in force: Sensitive when it
+// is empty, and Sensitive in place of a RiskyMarker in it, which a list that
+// adds to Mergepace's own holds (#1770). Each pattern once (ignoring case).
+func RiskyList(saved []string) []string {
+	if len(saved) == 0 {
+		return slices.Clone(Sensitive)
+	}
+	if !slices.Contains(saved, RiskyMarker) {
+		return saved
+	}
+	own := slices.DeleteFunc(slices.Clone(saved), func(g string) bool { return g == RiskyMarker })
+	return lacking(nil, append(slices.Clone(Sensitive), own...))
+}
+
+// withRisky is list with RiskyMarker replaced by inForce (RiskyList), each
+// pattern once (ignoring case). A list without the marker is returned as it
+// is.
 func withRisky(list, inForce []string) []string {
 	if !slices.Contains(list, RiskyMarker) {
 		return list
 	}
-	if len(inForce) == 0 {
-		inForce = Sensitive
-	}
+	inForce = RiskyList(inForce)
 	var all []string
 	for _, g := range list {
 		if g == RiskyMarker {
@@ -561,6 +588,19 @@ func anyFold(patterns []string, p string) bool {
 	p = fold(p)
 	for _, pat := range patterns {
 		if match.Glob(fold(pat), p) {
+			return true
+		}
+	}
+	return false
+}
+
+// coversFold is anyFold with each folder's name read as the folder and
+// everything in it, however it is typed (match.Covers). It matches more, so
+// it is only for lists where more files is stricter.
+func coversFold(patterns []string, p string) bool {
+	p = fold(p)
+	for _, pat := range patterns {
+		if match.Covers(fold(pat), p) {
 			return true
 		}
 	}

@@ -153,7 +153,7 @@ func Called(ks []Kind, c Changes) []Kind {
 }
 
 func (k Kind) calledBy(c Changes) bool {
-	set := match.CompileSet(k.Files)
+	set := match.CompileFolders(k.Files)
 	for _, f := range c.Files {
 		if len(set) > 0 && k.callsFile(set, f) {
 			return true
@@ -184,7 +184,7 @@ func Covers(k Kind, changedSince []string, known bool) bool {
 	if len(k.Files) == 0 {
 		return false
 	}
-	set := match.CompileSet(k.Files)
+	set := match.CompileFolders(k.Files)
 	for _, f := range changedSince {
 		if k.callsFile(set, f) {
 			return false

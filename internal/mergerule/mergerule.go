@@ -765,6 +765,7 @@ func (p Policy) Decide(f Facts) Decision {
 	}
 	d := Decision{Name: "Everything else", Outcome: p.Default}
 	broken, notAgent := "", ""
+	folder := -1 // the strictest line passed over that holds as a folder
 	for i, r := range p.Rules {
 		if g := r.unreadable(); g != "" {
 			d.Rule, d.Name, d.Outcome = i+1, r.Name, Outcome{Kind: Never}
@@ -791,6 +792,19 @@ func (p Policy) Decide(f Facts) Decision {
 				d.Name = fmt.Sprintf("Rule %d", i+1)
 			}
 			break
+		}
+		if r.When.matchFolders(f) && (folder < 0 || !atLeastAsStrict(p.Rules[folder].Then, r.Then)) {
+			folder = i
+		}
+	}
+	// A line that names a folder without "/**" matched nothing when it was
+	// saved (#1770). It counts where that is stricter than what decides
+	// without it, so no saved rule lets more merge than it did.
+	if folder >= 0 && broken == "" && !atLeastAsStrict(d.Outcome, p.Rules[folder].Then) {
+		r := p.Rules[folder]
+		d.Rule, d.Name, d.Outcome, notAgent = folder+1, r.Name, r.Then, ""
+		if d.Name == "" {
+			d.Name = fmt.Sprintf("Rule %d", folder+1)
 		}
 	}
 	got := f.ReviewerCount()
@@ -975,9 +989,9 @@ func (p Policy) riskyNotAgent(i int, f Facts) string {
 	shown := append(slices.Clone(p.Rules[1].When.Touches), p.Found...)
 	what := "It touches a risky file"
 	for _, file := range f.touched() {
-		if anyFold(pats, file) {
+		if coversFold(pats, file) {
 			what = file + " is a risky file"
-			if !anyFold(shown, file) && anyFold(match.DocsCodeAnywhere(), file) {
+			if !coversFold(shown, file) && anyFold(match.DocsCodeAnywhere(), file) {
 				what = file + " is code in a docs folder"
 			}
 			break
@@ -997,7 +1011,8 @@ func ruleLabel(n int, name string) string {
 }
 
 // touchesAny reports whether f touches a path of pats. A pattern that
-// can't be read counts as touched (the strictest).
+// can't be read counts as touched (the strictest), and a folder's name is
+// everything in it (coversFold).
 func touchesAny(pats []string, f Facts) bool {
 	for _, pat := range pats {
 		if !readablePattern(pat) {
@@ -1005,7 +1020,7 @@ func touchesAny(pats []string, f Facts) bool {
 		}
 	}
 	for _, file := range f.touched() {
-		if anyFold(pats, file) {
+		if coversFold(pats, file) {
 			return true
 		}
 	}

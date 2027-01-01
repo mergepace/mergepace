@@ -22,7 +22,7 @@ var mergingFeatures = []Feature{
 	{ID: "risky", Name: "Risky files", Line: "Sign-in, keys, database changes and more.", Page: Merging, Section: "Your choices",
 		Words:    w("protect login payments care password code important sensitive files auth migrations dangerous critical secret private money careful"),
 		Settings: one(levels.RiskyFiles), Keys: []string{"merge.risky"}, Routes: r("risky-files/add", "risky-files/not-these"),
-		Asks: []Ask{{Key: "merge.risky", Text: "They need", Choices: who}, typed("risky_files", List, "Risky files, one a line", "internal/auth/**")}},
+		Asks: []Ask{{Key: "merge.risky", Text: "They need", Choices: who}, typed("risky_files", List, "Your own, one a line", "internal/ledger")}},
 	rare("risky", "z_found", "Found files that are not risky", "They follow the normal rule.", "not risky ignore found",
 		typed("risky_found_off", List, "Not risky, one a line, as Mergepace found it", "")),
 	{ID: "folders", Name: "Folders with their own rule", Line: "A folder can need more, or less, than the rest.", Page: Merging, Section: "Your choices",
