@@ -67,7 +67,7 @@ var text = map[string]string{
 	"merge_queue.refused.unread": "Mergepace couldn't check yet whether your CI and its check run on the merge queue's {event} events. Try again in a few minutes.",
 
 	"merge_train.title":            "Ready pull requests are tested together",
-	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so several can be tested pull requests in one run.",
+	"merge_train.detail":           "Your CI runs on pushes to {glob}, and {host} doesn't ask pull requests to be up to date before they merge, so several pull requests can be tested together in one run.",
 	"merge_train_ci.title":         "Testing pull requests together is off until your CI runs on its branches",
 	"merge_train_ci.detail":        "Until then each pull request merges on its own. To test several together, add {glob} to the push branches of your CI workflow{example}.",
 	"merge_train_paused.title":     "Testing together is paused: a required check never ran on the last group",

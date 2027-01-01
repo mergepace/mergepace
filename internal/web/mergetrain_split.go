@@ -466,7 +466,7 @@ func mapPulls[P, Q any](ps []P, f func(P) Q) []Q {
 
 // The words for a pull request waiting in a half still to test.
 func halfWaitsWhy(r mergequeue.Running) string {
-	return fmt.Sprintf("In a red merge train's split: Mergepace tests it in a later half, after merge train #%d (%s).", r.Number, trainRefs(r.Numbers()))
+	return fmt.Sprintf("Its group failed its tests and was split: Mergepace tests it in a later, smaller group, after the one with %s.", trainRefs(r.Numbers()))
 }
 
 // failures reads what failed on train commit sha (route.TrainFailures),

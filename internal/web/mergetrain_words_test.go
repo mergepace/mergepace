@@ -27,9 +27,20 @@ func TestTestedTogetherWords(t *testing.T) {
 		"waits":   waitsTrainWhy(r),
 		"stacked": stackedTrainWhy(r),
 		"in":      inTrainWhy(r),
+		"half":    halfWaitsWhy(r),
 	} {
 		if strings.Contains(strings.ToLower(strings.ReplaceAll(s, r.Branch, "")), "train") {
 			t.Errorf("%s says train: %q", name, s)
 		}
+	}
+}
+
+// A pull request waiting in the split's later group says so in plain words.
+func TestHalfWaitsWhyWords(t *testing.T) {
+	t.Parallel()
+	r := mergequeue.Running{Number: 7, Branch: "mergepace/train/7"}
+	got := halfWaitsWhy(r)
+	if !strings.HasPrefix(got, "Its group failed its tests and was split: Mergepace tests it in a later, smaller group, after the one with ") {
+		t.Errorf("words: %q", got)
 	}
 }
