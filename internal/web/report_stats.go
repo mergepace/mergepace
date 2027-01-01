@@ -569,7 +569,7 @@ func reportWastedLines(w statsWasted, idle, runs int) []string {
 			n(w.TasksRanOut) + " ran out of time).",
 		"Test runs stopped by a newer push: " + n(w.TestsStopped) + "; the tests had run up to " +
 			plural(int(w.TestsStoppedMinutes), "minute", "minutes") + ".",
-		"Pull requests redone: " + n(w.PRsRedone) + ".",
+		"Pull requests closed and started again: " + n(w.PRsRedone) + ".",
 		closedLine(w),
 		w.mainTotals().Sentence(),
 	}

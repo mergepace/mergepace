@@ -31,7 +31,7 @@ workspace's Home, which also says how many steps are left.
 A workspace's own settings are on the workspace: its **Defaults** (what every
 repository starts with), **People** and **Workspace** (name, connected accounts,
 plan, delete) pages. See
-[Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
+[Workspaces and groups](../workspaces-and-projects.md#settings--workspace).
 
 ## Connect Confluence for the whole workspace
 

@@ -145,7 +145,7 @@ branch, or ask for the changes again if they are no longer needed.
 The repository has **Only agents you know** on and this agent name is new
 there. An admin presses **Accept** next to it under **Needs you** on
 Today; then ask again. If you don't know the agent, leave it: it gets
-no work. See [Concepts](concepts.md#agents-seen-and-only-known-agents).
+no work. See [Concepts](concepts.md#only-agents-you-know).
 
 <a id="say-which-repository"></a>
 **"Mergepace is installed on many repositories; say which one (repo: owner/name)."**
@@ -686,8 +686,8 @@ for your workspace ([`org_limits:`](../hosting.md)).
 **"acme already has 500 repositories on this server, the most it allows."**
 The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
-To make room, open a repository you no longer use with Mergepace and
-open **Setup › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
+To make room, open a repository you no longer use with Mergepace, open its
+**Setup** page, then **Stop using Mergepace here**, and press **Stop**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 
