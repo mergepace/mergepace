@@ -79,6 +79,8 @@ type Client struct {
 	noRuns         NoRunNotes // the apps that make no check runs in each repository (KeepNoRunApps), nil without
 	headSuitesOnce sync.Once
 	headSuites     *listcache.LRU[string, HeadSuite] // what the last strict CI read of each head found of its empty suites (HeadSuites), bounded
+
+	sharedRd sharedReads // repository and branch head answers shared by callers that ask (ShareRecent, sharedrepo.go)
 }
 
 // pushNote is a push to a branch: its new head and when it arrived.
@@ -154,8 +156,9 @@ func (c *Client) AsPerson(ctx context.Context, login, token string) context.Cont
 }
 
 // asInstallation is ctx with no person: reads that answer who may do what
-// are always the installation's.
+// are always the installation's, and always fresh (ReadFresh).
 func asInstallation(ctx context.Context) context.Context {
+	ctx = ReadFresh(ctx)
 	if p, _ := ctx.Value(personCtx{}).(person); p.token == "" {
 		return ctx
 	}

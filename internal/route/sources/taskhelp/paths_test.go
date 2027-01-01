@@ -69,3 +69,30 @@ func TestPathsUnreadFix(t *testing.T) {
 		t.Errorf("note in ( ): paths %v, unread %q", paths, u)
 	}
 }
+
+func TestPathReadAsPaths(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		body  string
+		want  []string
+		lines int
+	}{
+		"Path:":                 {"Path: docs/a.md", []string{"docs/a.md"}, 1},
+		"link":                  {"Paths: [docs/a.md](http://a.md), b.go", []string{"docs/a.md", "b.go"}, 1},
+		"link in a list":        {"Paths:\n- [docs/a.md](https://a.md/)\n- c.go", []string{"docs/a.md", "c.go"}, 1},
+		"glob class is no link": {"Paths: a/[id].go", []string{"a/[id].go"}, 1},
+		"two lines":             {"Paths: a.go\n\nPaths: b.go", []string{"b.go"}, 2},
+		"path and paths":        {"Path: a.go\nPaths: b.go", []string{"b.go"}, 2},
+		"one line":              {"Paths: a.go, b.go", []string{"a.go", "b.go"}, 1},
+		"none":                  {"Some text", nil, 0},
+		"a note is not a line":  {"Paths: a.go\n- Paths: added b.go (why)", []string{"a.go"}, 1},
+	} {
+		got := ParsePaths(c.body)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: ParsePaths = %q, want %q", name, got, c.want)
+		}
+		if n := PathsLines(c.body); n != c.lines {
+			t.Errorf("%s: PathsLines = %d, want %d", name, n, c.lines)
+		}
+	}
+}

@@ -452,20 +452,33 @@ func TestTagline(t *testing.T) {
 func TestSteps(t *testing.T) {
 	t.Parallel()
 	st := (&Kind{}).Spec().Steps
-	if len(st) != 5 {
-		t.Fatalf("%d steps, want 5: %+v", len(st), st)
+	if len(st) != 4 {
+		t.Fatalf("%d steps, want 4: %+v", len(st), st)
 	}
-	if st[2].Title != "Pick its repository" || !strings.Contains(st[2].Text, "Without it, its runs can't open the code") {
-		t.Errorf("step 3 is the repository alone, and says why: %+v", st[2])
-	}
-	if st[0].Status != integration.StatusConnector || st[0].Copy != integration.CopyConnectorAddress {
-		t.Errorf("step 1 shows the connector and copies its address: %+v", st[0])
+	if st[0].Status != integration.StatusConnector || st[0].Copy != integration.CopyConnectorAddress ||
+		!strings.Contains(st[0].Text, "Settings, Connectors, Add custom connector") || st[0].Open == nil || !strings.HasPrefix(st[0].Open.URL, "https://claude.ai/") {
+		t.Errorf("step 1 shows the connector, says where to add it and copies its address: %+v", st[0])
 	}
 	if st[1].Copy != integration.CopyPrompt || st[1].CopyLabel != "Copy the prompt" || st[1].Open == nil || !strings.HasPrefix(st[1].Open.URL, "https://claude.ai/") {
 		t.Errorf("step 2 copies the prompt and opens claude.ai: %+v", st[1])
 	}
-	if strings.Join(st[3].Fills, ",") != "url,token" || st[3].Title != "Paste its Fire URL and token" {
-		t.Errorf("step 4 fills the Fire URL and the token: %+v", st[3])
+	acts := st[1].Acts
+	if len(acts) != 5 {
+		t.Fatalf("step 2 has %d acts, want 5: %q", len(acts), acts)
+	}
+	if acts[1] != "Repository: pick {repo}. Without it the runs can't work." || acts[2] != "Connectors: keep only Mergepace." {
+		t.Errorf("the repository and the connectors are lines of their own: %q", acts)
+	}
+	if last := acts[4]; strings.Index(last, "Copy the token now. claude.ai shows it once.") < 0 || !strings.Contains(last, "Regenerate") {
+		t.Errorf("the token act warns before the press and says what to do when it is lost: %q", last)
+	}
+	for _, a := range acts {
+		if strings.Contains(strings.ToLower(a), "schedule") {
+			t.Errorf("no schedule is mentioned: %q", a)
+		}
+	}
+	if strings.Join(st[2].Fills, ",") != "url,token" || st[2].Title != "Paste its Fire URL and token" {
+		t.Errorf("step 3 fills the Fire URL and the token: %+v", st[2])
 	}
 	want := integration.TestTexts{
 		Testing:    "Testing…",
@@ -473,8 +486,11 @@ func TestSteps(t *testing.T) {
 		Failed:     "Test failed: Claude Code refused the Fire URL or token",
 		NoCallBack: "No call-back after 5 min: check the prompt and the connector",
 	}
-	if st[4].Title != "Save and test" || st[4].Test == nil || *st[4].Test != want {
-		t.Errorf("step 5: %+v, test %+v, want Save and test with %+v", st[4], st[4].Test, want)
+	if st[3].Title != "Save and test" || st[3].Test == nil || *st[3].Test != want {
+		t.Errorf("step 4: %+v, test %+v, want Save and test with %+v", st[3], st[3].Test, want)
+	}
+	if err := (&Kind{}).Spec().Check(); err != nil {
+		t.Error(err)
 	}
 }
 

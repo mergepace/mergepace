@@ -61,10 +61,10 @@ func TestInstalledWithOneRepositoryGoesToStepTwo(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	h.installed.Store(true)
 	body := pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
-	if strings.Contains(body, "Which one first?") || !strings.Contains(body, "Connect your first agent") {
+	if strings.Contains(body, "Which one first?") || !strings.Contains(body, "How do your agents work today?") {
 		t.Fatalf("one repository\n%s", body)
 	}
-	body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent")
+	body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent&way=tasks")
 	if !strings.Contains(body, "Connect your first agent") || strings.Contains(body, "Which one first?") {
 		t.Fatalf("reload\n%s", body)
 	}
@@ -99,7 +99,7 @@ func TestFirstRunStepTwoSendsNonAdminsToAnAdmin(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	var body string
 	for range 3 { // the first read of the person's access runs behind the page
-		body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent")
+		body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent&way=tasks")
 		if strings.Contains(body, "Ask an admin of acme/app to connect an agent.") {
 			break
 		}
@@ -119,7 +119,7 @@ func TestFirstRunStepTwoLetsAnAdminConnect(t *testing.T) {
 	site, _, h, _, _ := firstApp(t)
 	h.installed.Store(true)
 	admin, _ := signIn(t, site, "good")
-	if body := pageOK(t, admin, site.URL+"/start?repo=acme%2Fapp&step=agent"); strings.Contains(body, "Ask an admin of") {
+	if body := pageOK(t, admin, site.URL+"/start?repo=acme%2Fapp&step=agent&way=tasks"); strings.Contains(body, "Ask an admin of") {
 		t.Fatal("an admin is told to ask an admin")
 	}
 }

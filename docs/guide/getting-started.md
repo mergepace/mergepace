@@ -78,9 +78,18 @@ can rename it on its **Workspace** page, under **Name and address**.
 
 ## 2. Connect your first agent
 
-Press **Pick your agent**. It opens **Agents › Add an agent**: pick your
+Step 2 first asks **How do your agents work today?** Nothing is saved by
+your pick, **Back** changes it, and the address says which one you picked, so
+a reload keeps it.
+
+- **They already open pull requests.** Mergepace merges the good ones, and
+  there is nothing to connect: it goes to the land screen described below.
+- **I want Mergepace to give them tasks.** Connect one agent, as follows.
+- **I don't have a coding agent yet.** It opens this guide; come back after.
+
+For the second one, press **Pick your agent**. It opens **Agents › Add an agent**: pick your
 agent by its name. Its steps show what to copy and where to paste it, and the
-last one says whether it has connected. Claude Code with a scheduled routine
+last one says whether it has connected. Claude Code with a routine on claude.ai
 is the shortest way: there is nothing to install, and one routine can build
 and review ([the steps](how-to/claude-code.md)). The screen says **Waiting
 for your agent to connect…** and moves on by itself once the agent asks
@@ -90,14 +99,16 @@ these steps, it has **Back to step 2** and, once an agent is connected,
 starts with **Ask an admin of the repository to connect an agent.** and a link
 that opens a message to send; you can still look around.
 
-**I run my own script** shows one line, `mergepace next`, for people who
+The fold **My own script, the guide, another repository** holds those links
+and **I run my own script**. The script shows one line, `mergepace next`, for people who
 start their agents themselves. It needs the `mergepace` program
 ([get it](../releases.md#get-one)), a name for the agent
 (`--agent builder-1`), the server's address in `MERGEPACE_URL` and an access
-key in `MERGEPACE_TOKEN`, which you make on **Agents › Access keys**.
+key in `MERGEPACE_TOKEN`, which you make on **Agents › Access keys**. Your
+agent will say there's no task yet. That's right: it means the connection
+works.
 
-**My agents already
-open pull requests** needs no agent here: you pick how careful Mergepace
+**They already open pull requests** needs no agent here: you pick how careful Mergepace
 should be, and it merges what they label
 ([Land any pull request](how-to/land-any-pull-request.md)).
 

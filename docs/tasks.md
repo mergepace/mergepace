@@ -382,6 +382,18 @@ next free task goes out instead. Only the repository's admins can change the
 list. It is saved for the repository only, so it isn't in `.mergepace.yml`
 and an organization or project can't set or lock it.
 
+### How `After:` and `Paths:` lines are read
+
+People write them in many ways, and Mergepace reads what the page shows.
+`After:` takes `#8`, `owner/name#8`, a pasted link to an issue, `[#8](link)`,
+a word before the number (issue, task, ticket), a list under it and a
+task-list line (`- [ ] After: #8`). An `After:` line with words but no number
+that can be read holds the task for a person: **Needs you** shows the line to correct, so it is never handed out before the task it needs.
+`After:` with nothing after it means nothing. `Path:` is read as `Paths:`, and
+`[docs/a.md](link)` is read as `docs/a.md`. With two `Paths:` lines the last
+one counts, and the task's card says "Two Paths lines: only the last one
+counts."
+
 ### A pull request never waits for its own task
 
 A pull request waits for the tasks on its `After:` lines, but never for the

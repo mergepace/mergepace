@@ -113,7 +113,7 @@ func exampleParts() *devParts {
 			{Title: "One at a time", Line: "Merges wait their turn."}}},
 		AddAgent: &ui.Choices{Name: "how", Label: "Add an agent", Items: []ui.Choice{
 			{Value: "connector", Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"},
-			{Value: "routine", Title: "A scheduled routine", Line: "Started when there is work.", Icon: "clock", On: true},
+			{Value: "routine", Title: "A routine on claude.ai", Line: "Started when there is work.", Icon: "clock", On: true},
 			{Value: "computer", Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
 			{Value: "ci", Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
 		}},

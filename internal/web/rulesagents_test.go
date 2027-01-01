@@ -686,7 +686,7 @@ func TestAgentRulesLooserAsksWithScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := agentRulesPost(t, c, srv.URL, url.Values{"action": {"save"}, "rule_remove.0": {"1"}})
-	inOrder(t, sec, "Agents stop getting this rule.", ">Remove it</button>", ">Keep the rule</a>")
+	inOrder(t, sec, "Agents stop getting this rule, and Mergepace stops warning about it.", ">Remove it</button>", ">Keep it</a>")
 	if !strings.Contains(sec, "Looser: Keep it small is removed.") || strings.Contains(sec, ">Use it</button>") || !strings.Contains(sec, `<summary>Details</summary>`) {
 		t.Fatalf("no Looser card:\n%s", sec)
 	}

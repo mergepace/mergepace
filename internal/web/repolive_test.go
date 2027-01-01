@@ -202,6 +202,7 @@ func TestSlowHostKeepsTabsWithOneBanner(t *testing.T) {
 	now.Store(time.Date(2026, 11, 6, 14, 2, 0, 0, time.UTC).UnixNano())
 	clock := func() time.Time { return time.Unix(0, now.Load()).UTC() }
 	app.Now = clock
+	client.Now = clock // the answers pages share (#1832) age on the same clock
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: clock}
 	srv := serveApp(t, app)
 

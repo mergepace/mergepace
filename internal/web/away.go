@@ -143,7 +143,7 @@ func headBehind(s *Server, r *http.Request, repo string, p *ui.Panel) {
 func awayLooserLine(l string) string {
 	if l == settings.AwayLooserMerge {
 		if lines := settings.ModeLooser(settings.ModeHandOut, settings.ModeFull); len(lines) > 0 {
-			return lines[len(lines)-1]
+			return lines[0]
 		}
 	}
 	return "Looser: merging and starting agents come back."
