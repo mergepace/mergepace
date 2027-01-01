@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/actions"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -38,64 +40,90 @@ type offerLaunchers struct {
 	newer *store.CIOffer
 }
 
+// workflowPath is where the first launcher file goes.
+const workflowPath = ".github/workflows/" + actions.FileName
+
+// offerKey is an offer's key in offerLaunchers: one per repository and file.
+func offerKey(repo, workflow string) string { return strings.ToLower(repo) + "|" + workflow }
+
 func (f *offerLaunchers) SaveCIOffer(_ context.Context, o store.CIOffer) error {
 	f.om.Lock()
 	defer f.om.Unlock()
 	o.Created = o.Created.Truncate(time.Microsecond)
-	if had, ok := f.offers[strings.ToLower(o.Repo)]; ok && had.Created.After(o.Created) {
+	k := offerKey(o.Repo, o.Workflow)
+	if had, ok := f.offers[k]; ok && had.Created.After(o.Created) {
 		return nil // a newer offer is kept
 	}
-	f.offers[strings.ToLower(o.Repo)] = o
+	f.offers[k] = o
 	return nil
 }
 
-func (f *offerLaunchers) CIOfferOf(_ context.Context, repo string) (store.CIOffer, bool, error) {
+func (f *offerLaunchers) CIOffersOf(_ context.Context, repo string) ([]store.CIOffer, error) {
 	f.om.Lock()
 	defer f.om.Unlock()
 	if f.readErr != nil {
-		return store.CIOffer{}, false, f.readErr
+		return nil, f.readErr
 	}
-	o, ok := f.offers[strings.ToLower(repo)]
-	return o, ok, nil
+	var out []store.CIOffer
+	for _, o := range f.offers {
+		if strings.EqualFold(o.Repo, repo) {
+			out = append(out, o)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.CIOffer) int {
+		if c := a.Created.Compare(b.Created); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Workflow, b.Workflow)
+	})
+	return out, nil
 }
 
-func (f *offerLaunchers) TakeCIOffer(_ context.Context, repo string, created time.Time) (bool, error) {
+func (f *offerLaunchers) TakeCIOffer(_ context.Context, repo, workflow string, created time.Time) (bool, error) {
 	f.om.Lock()
 	defer f.om.Unlock()
 	if f.takeErr != nil {
 		return false, f.takeErr
 	}
-	o, ok := f.offers[strings.ToLower(repo)]
+	k := offerKey(repo, workflow)
+	o, ok := f.offers[k]
 	if !ok || !o.Created.Equal(created) {
 		return false, nil
 	}
-	delete(f.offers, strings.ToLower(repo))
+	delete(f.offers, k)
 	return true, nil
 }
 
-func (f *offerLaunchers) SetCIOfferFailed(_ context.Context, repo string, created time.Time, why string) (bool, error) {
+func (f *offerLaunchers) SetCIOfferFailed(_ context.Context, repo, workflow string, created time.Time, why string) (bool, error) {
 	f.om.Lock()
 	defer f.om.Unlock()
 	if f.setErr != nil {
 		return false, f.setErr
 	}
 	if f.newer != nil {
-		f.offers[strings.ToLower(f.newer.Repo)] = *f.newer
+		f.offers[offerKey(f.newer.Repo, f.newer.Workflow)] = *f.newer
 		f.newer = nil
 	}
-	o, ok := f.offers[strings.ToLower(repo)]
+	k := offerKey(repo, workflow)
+	o, ok := f.offers[k]
 	if f.replaced || !ok || !o.Created.Equal(created) {
 		return false, nil
 	}
 	o.Failed = why
-	f.offers[strings.ToLower(repo)] = o
+	f.offers[k] = o
 	return true, nil
 }
 
+// offer is acme/app's offer for the first file.
 func (f *offerLaunchers) offer() (store.CIOffer, bool) {
+	return f.offerFor(actions.FileName)
+}
+
+// offerFor is acme/app's offer for file.
+func (f *offerLaunchers) offerFor(file string) (store.CIOffer, bool) {
 	f.om.Lock()
 	defer f.om.Unlock()
-	o, ok := f.offers["acme/app"]
+	o, ok := f.offers[offerKey("acme/app", file)]
 	return o, ok
 }
 
@@ -368,7 +396,8 @@ func ciOfferSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.Client
 		t.Fatal(err)
 	}
 	kinds := new(launcher.Registry)
-	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent}, files: map[string]bool{"mergepace-launcher.yml": true}})
+	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent},
+		files: map[string]bool{"mergepace-launcher.yml": true, "mergepace-launcher-2.yml": true, "mergepace-launcher-3.yml": true}})
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
 	return srv, app, h, c, db, files
 }
@@ -404,7 +433,7 @@ func offerApp(t *testing.T) (*Server, *offerLaunchers, *mapFiles, *hostKind, sto
 func (f *offerLaunchers) put(o store.CIOffer) {
 	f.om.Lock()
 	defer f.om.Unlock()
-	f.offers[strings.ToLower(o.Repo)] = o
+	f.offers[offerKey(o.Repo, o.Workflow)] = o
 }
 
 // snapshot, has and clear touch the saved launchers under the lock: a
@@ -443,13 +472,16 @@ func (f *offerLaunchers) count() int {
 type addingLaunchers struct {
 	*offerLaunchers
 	once sync.Once
+	// file is the late launcher's file; "" is the first file's.
+	file string
 }
 
 func (a *addingLaunchers) DeleteLauncher(ctx context.Context, repo, id string) (bool, error) {
 	ok, err := a.offerLaunchers.DeleteLauncher(ctx, repo, id)
 	a.once.Do(func() {
+		file := cmp.Or(a.file, actions.FileName)
 		a.mu.Lock()
-		a.saved["l-late"] = launcher.Launcher{ID: "l-late", Repo: "acme/app", Kind: launcher.KindStartEvent, URL: "mergepace-launcher.yml"}
+		a.saved["l-late"] = launcher.Launcher{ID: "l-late", Repo: "acme/app", Kind: launcher.KindStartEvent, URL: file}
 		a.mu.Unlock()
 	})
 	return ok, err

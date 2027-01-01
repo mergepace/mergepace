@@ -295,7 +295,8 @@ that need a reviewer, so a started workflow can't deploy on its own.
 **Workflows: read and write** is used for one thing: the **Open the pull
 request** button on Agents › Add an agent › In my CI, which commits the launcher's workflow
 file (`.github/workflows/mergepace-launcher.yml`) to a `mergepace/ci-workflow`
-branch and opens a pull request for a person to merge. GitHub lets an app
+branch (a later agent's file, `mergepace-launcher-2.yml` and so on, to its own
+`mergepace/ci-workflow-2` branch) and opens a pull request for a person to merge. GitHub lets an app
 write under `.github/workflows/` only with this permission. Mergepace never
 merges that pull request and never writes to the default branch. Without
 the permission, everything else works: the button opens the file in GitHub's

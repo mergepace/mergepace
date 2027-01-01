@@ -256,7 +256,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		}
 		// Role names every role it starts, as its Change form does (#843).
 		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: connRoles(l), Tier: launcher.TierOf(l), IsLauncher: true}
-		as.Title = launcherTitle(s.kindTitle(string(l.Kind)), l.URL)
+		as.Title = connTitle(s.kindTitle(string(l.Kind)), l)
 		as.SkillsTold = s.skillsTold(string(l.Kind))
 		as.Same = sameLauncher(seen, l, as.Title)
 		if l.RunsAs != "" {
@@ -412,6 +412,17 @@ func launcherTitle(kindTitle, addr string) string {
 	return kindTitle
 }
 
+// connTitle is launcher l's row name, its kind's title kindTitle: a start
+// event connection names the workflow file it runs ("Start event (CI
+// workflow): mergepace-launcher-2.yml"), so two CI agents of the same kind
+// can be told apart (#1623); any other, launcherTitle's.
+func connTitle(kindTitle string, l launcher.Launcher) string {
+	if l.Kind == launcher.KindStartEvent && kindTitle != "" && l.URL != "" {
+		return kindTitle + ": " + l.URL
+	}
+	return launcherTitle(kindTitle, l.URL)
+}
+
 // seenLauncher is a launcher noted by sameLauncher: its title and the
 // account its runs sign in as.
 type seenLauncher struct {
@@ -443,6 +454,11 @@ func sameLauncher(seen map[string][]seenLauncher, l launcher.Launcher, title str
 	}
 	slices.Sort(roles)
 	key := string(l.Kind) + "|" + strings.Join(roles, ",") + "|" + launcher.TierOf(l)
+	if l.Kind == launcher.KindStartEvent {
+		// Each workflow file is its own agent (#1623): only one running the
+		// same file is the same.
+		key += "|" + l.URL
+	}
 	var first *seenLauncher
 	for i, e := range seen[key] {
 		if sameAccount(e.l, l) {

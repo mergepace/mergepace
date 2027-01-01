@@ -140,15 +140,21 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 		st.OK, st.Text = true, "This server keeps no connections."
 		return st
 	}
-	// A CI launcher asked for on Agents isn't added once it lands.
+	// The CI launchers asked for on Agents, one per file, aren't added
+	// once they land.
 	offers := s.ciOfferStore()
+	offered := map[string]bool{}
 	if offers != nil {
-		o, ok, err := offers.CIOfferOf(ctx, repo)
-		if err == nil && ok {
-			_, err = offers.TakeCIOffer(ctx, repo, o.Created)
+		list, err := offers.CIOffersOf(ctx, repo)
+		for _, o := range list {
+			if err != nil {
+				break
+			}
+			offered[o.Workflow] = true
+			_, err = offers.TakeCIOffer(ctx, repo, o.Workflow, o.Created)
 		}
 		if err != nil {
-			s.Log.Warn("stop using: dropping the CI launcher asked for", "repo", repo, "err", err)
+			s.Log.Warn("stop using: dropping the CI launchers asked for", "repo", repo, "err", err)
 			st.Text = "Couldn't read the connections. Try again in a minute."
 			return st
 		}
@@ -156,10 +162,10 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 	}
 	n, total, err := s.removeLaunchers(ctx, repo, who, func(launcher.Launcher) bool { return true })
 	if err == nil && offers != nil {
-		// A background check that took the offer just before can add its
+		// A background check that took an offer just before can add its
 		// launchers after the list above: wait for it to end, then look
-		// once more and remove any the offer added (the start event's,
-		// with its file).
+		// once more and remove any an offer added (the start event's, with
+		// any file Mergepace names or an offer named).
 		if !s.ciChecks.wait(ctx, repo, stopWaitForCICheck) {
 			s.Log.Warn("stop using: a CI launcher was still being added", "repo", repo)
 			st.Text = "A connection for your tests' system was being added just then, so it may still be there. Try again in a minute."
@@ -167,7 +173,8 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 		}
 		var m, more int
 		m, more, err = s.removeLaunchers(ctx, repo, who, func(l launcher.Launcher) bool {
-			return l.Kind == launcher.KindStartEvent && l.URL == actions.FileName
+			_, named := actions.FileNumber(l.URL)
+			return l.Kind == launcher.KindStartEvent && (named || offered[l.URL])
 		})
 		n, total = n+m, total+more
 	}
