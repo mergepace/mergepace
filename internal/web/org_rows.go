@@ -35,7 +35,7 @@ func orgRank(going string) int {
 		return 1
 	case goingPaused, goingNoStarts:
 		return 2
-	case goingIdle:
+	case goingIdle, goingUnread:
 		return 3
 	case goingOK:
 		return 4
@@ -340,6 +340,9 @@ func (s *Server) orgSnapshotRow(ctx context.Context, repo string, row orgRow) (o
 	refs, _, tasksKnown := s.Router.CachedReadyTasks(repo)
 	row.red = ov.MainRed != nil
 	row.Going, row.Tone = orgStateOf(row.red, ov.SetupReq, tasksKnown, len(refs))
+	if ov.SetupUnread && orgRank(row.Going) >= orgRank(goingIdle) { // nothing says it is fine yet
+		row.Going, row.Tone = goingUnread, toneGrey
+	}
 
 	var needs []orgNeed
 	if ov.MainRed != nil {
@@ -368,16 +371,19 @@ func (s *Server) orgSnapshotRow(ctx context.Context, repo string, row orgRow) (o
 		// ones (usage reports, a second reviewer account) never do.
 		needs = append(needs, orgNeed{Text: repo + ": " + plural(ov.SetupReq, "Setup step", "Setup steps") + " to do", Link: row.SetupLink})
 	}
-	row.setupTodo = ov.SetupReq
+	row.setupTodo, row.setupUnread = ov.SetupReq, ov.SetupUnread
 	row.needs = len(needs)
 	if row.needs == 0 {
 		row.Needs = "Nothing"
 	} else {
 		row.Needs = plural(row.needs, "item", "items")
 	}
-	if ov.SetupTodo > 0 {
+	switch {
+	case ov.SetupTodo > 0:
 		row.Setup = strconv.Itoa(ov.SetupTodo) + " to do"
-	} else {
+	case ov.SetupUnread:
+		row.Setup = "Checking"
+	default:
 		row.Setup = "Done"
 	}
 	s.orgLast.put(repo, row, needs, now)

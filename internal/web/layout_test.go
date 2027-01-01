@@ -393,6 +393,7 @@ func TestMenuStatusLabels(t *testing.T) {
 	s.orgLast.put("acme/one", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/ok", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/blank", orgRow{}, nil, at)
+	s.orgLast.put("acme/new", orgRow{hasData: true, setupUnread: true}, nil, at)
 	needs := needslist.New([]needslist.Item{{ID: "a", Repo: "acme/todo"}, {ID: "b", Repo: "Acme/Todo"}, {ID: "c", Repo: "acme/one"},
 		{ID: "server", Shared: true}}) // about the server, so no repository's
 	for repo, want := range map[string]menuLabel{
@@ -401,6 +402,7 @@ func TestMenuStatusLabels(t *testing.T) {
 		"acme/todo":    {"2 need you", toneAmber},
 		"acme/ok":      {"All good", toneGreen},
 		"acme/blank":   {},
+		"acme/new":     {goingUnread, toneGrey},
 		"acme/unknown": {},
 	} {
 		if got := s.menuStatus(repo, &needs); got != want {

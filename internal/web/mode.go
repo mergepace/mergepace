@@ -890,18 +890,15 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 	if st, own, err := s.settingsChecked(ctx, repo); err != nil || (own && !startedNewUnder(s.Config, st)) {
 		return false
 	}
-	if !s.noEvents(ctx, repo) {
-		return false
-	}
-	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err != nil || lv != nil && modeSetAbove(lv.eff) {
-		return false
-	}
-	// As when a person picks it: never while the code host requires
-	// Mergepace's check, which a neutral check would no longer hold.
-	if s.requiredForWatch(ctx, repo) != nil {
+	if !mayStartWatching(ctx, s, repo) {
 		return false
 	}
 	now := s.Now().UTC()
+	if _, saved := s.Settings.Get(repo); !saved && startNewRepo(ctx, s, repo, now, true) {
+		// Seen here before its installation event: all a new repository
+		// starts with, so the event then finds nothing left to save.
+		return true
+	}
 	var moved bool
 	before, after, err := s.Settings.Update(repo, func(st *settings.Settings) {
 		if st.Mode != "" || (!st.UpdatedAt.IsZero() && !startedNew(*st)) {
@@ -918,14 +915,33 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 	// holds where decisions read it once levels are read; until it is
 	// there, nothing is decided on the level (recordPending).
 	s.heldToLevel(ctx, repo, levels.Mode)
-	// Recorded as a change only when the mode in force changes, with the
-	// server file's mode over the row's (as setMode): a server whose own
-	// mode is Watch only, or locked, already decides it.
-	if b, a := fileMode(s.Config, before.Mode), fileMode(s.Config, after.Mode); b != a {
-		before.Mode, after.Mode = b, a
-		s.modeSaved(repo, newRepoBy, before, after)
-	}
+	newRepoWatches(s, repo, before.Mode, after.Mode)
 	return true
+}
+
+// mayStartWatching says whether repo, which has no settings a person saved,
+// may start in Watch only: nothing was ever recorded for it, no level above
+// picked a mode, and the code host doesn't require Mergepace's check, which a
+// neutral check would no longer hold (as when a person picks Watch only).
+// False while any of it can't be read.
+func mayStartWatching(ctx context.Context, s *Server, repo string) bool {
+	if s.Events == nil || !s.noEvents(ctx, repo) {
+		return false
+	}
+	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err != nil || lv != nil && modeSetAbove(lv.eff) {
+		return false
+	}
+	return s.requiredForWatch(ctx, repo) == nil
+}
+
+// newRepoWatches records that Mergepace started repo in Watch only: was and
+// now are the modes its row had and has. It is a change only when the mode in
+// force changes, with the server file's mode over the row's (as setMode): a
+// server whose own mode is Watch only, or locked, already decides it.
+func newRepoWatches(s *Server, repo, was, now string) {
+	if b, a := fileMode(s.Config, was), fileMode(s.Config, now); b != a {
+		s.modeSaved(repo, newRepoBy, settings.Settings{Repo: repo, Mode: b}, settings.Settings{Repo: repo, Mode: a})
+	}
 }
 
 // modeSetAbove says whether the mode in force was picked on the repository's

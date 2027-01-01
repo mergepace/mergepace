@@ -99,10 +99,9 @@ func readMerged(t *testing.T, app *Server, numbers ...int) {
 }
 
 // #1448 with the trust design's Watch only (#1016): a repository the app
-// was installed on starts on Small from the installation event, and the
-// first run, seeing it installed afterwards, still counts it as new: it
-// ends up Small and Watch only. A person's own save makes it no longer
-// new.
+// was installed on starts on Small and in Watch only from the installation
+// event alone (#1771), and the first run, seeing it installed afterwards,
+// changes nothing more.
 func TestInstalledByWebhookStartsSmallAndWatching(t *testing.T) {
 	t.Parallel()
 
@@ -112,7 +111,7 @@ func TestInstalledByWebhookStartsSmallAndWatching(t *testing.T) {
 		return settings.UsageOf(s.Settings.Config("acme/app"), s.Settings.For("acme/app").Reviewers())
 	}
 	waitUntil(t, "the usage to become small", func() bool { return usage() == settings.UsageSmall })
-	if st, _ := s.Settings.Get("acme/app"); st.UpdatedBy != newRepoBy || st.Mode != "" {
+	if st, _ := s.Settings.Get("acme/app"); st.UpdatedBy != newRepoBy || st.Mode != settings.ModeWatch {
 		t.Fatalf("after the event: %+v", st)
 	}
 

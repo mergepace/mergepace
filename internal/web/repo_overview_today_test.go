@@ -336,6 +336,17 @@ func TestAnswerText(t *testing.T) {
 	if got, want := d.AnswerText(), "Tests pass on main. No agent working."; got != want {
 		t.Errorf("no agent: %q, want %q", got, want)
 	}
+	// Never that tests pass where none ran, or nobody can say (#1771).
+	for want, st := range map[string]route.Status{
+		"No tests have run on main yet. No agent working.":              {MainUntested: true},
+		"Can't tell right now if tests pass on main. No agent working.": {MainUnread: true},
+	} {
+		for _, facts := range []string{factsNeeds, factsYes} {
+			if got := (liveData{Status: st, Top: &overviewCard{Facts: facts}}).AnswerText(); got != want {
+				t.Errorf("%s: %q, want %q", facts, got, want)
+			}
+		}
+	}
 	// A draft doesn't move by itself; tests that run do.
 	d.Over.Pulls = []overviewPull{{Number: 1, Phase: stats.PhaseDraft}}
 	if got, want := d.AnswerText(), "Tests pass on main. No agent working."; got != want {

@@ -30,6 +30,8 @@ const (
 	goingRed   = "Tests failing on main"
 	goingSetup = "Setup to finish"
 	goingIdle  = "No tasks yet"
+	// Setup was never checked yet (setupState.Unread).
+	goingUnread = "Checking setup"
 	// While everything, or only starting agents, is paused.
 	goingPaused   = wspages.Paused
 	goingNoStarts = wspages.StartsPaused
@@ -232,7 +234,9 @@ type orgRow struct {
 	hasData    bool
 	hasReport  bool // a 7-day report is held (merged is real)
 	setupTodo  int  // Setup steps left that need a person (optional ones don't count), for the answer card's button
-	stats      orgRepoStats
+	// setupUnread: Setup was never checked yet, so setupTodo isn't known.
+	setupUnread bool
+	stats       orgRepoStats
 }
 
 // orgGroup is a set of repositories under one heading.

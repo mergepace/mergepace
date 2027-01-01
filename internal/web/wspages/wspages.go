@@ -172,7 +172,7 @@ type SetupButton struct {
 func (b SetupButton) Label() string {
 	switch {
 	case b.Left < 0:
-		return "Setup"
+		return "Setup: checking"
 	case b.Left == 0:
 		return "Setup: done"
 	}

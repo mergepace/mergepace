@@ -170,6 +170,8 @@ type Runner struct {
 	Events   Events    // optional: without it the event and agent rows are unknown
 	Usage    UsageRuns // optional: without it the usage report row is unknown
 	Settings Settings  // optional: without it the label is "agent-ready" and the check "Mergepace"
+	// Hosted: the people who read the rows don't run this server.
+	Hosted bool
 	// Saved, optional, keeps the results where every server copy reads
 	// them. When it can't be read or written, memory's results are used.
 	Saved Saved
@@ -812,7 +814,7 @@ func (r *Runner) check(ctx context.Context, repo string) ([]Row, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	f := Facts{Host: r.Host.Name(), Now: r.now(), TaskLabel: "agent-ready", CheckName: "Mergepace"}
+	f := Facts{Host: r.Host.Name(), Now: r.now(), TaskLabel: "agent-ready", CheckName: "Mergepace", Hosted: r.Hosted}
 	if r.Settings != nil {
 		label, check := r.Settings.For(repo)
 		if strings.TrimSpace(label) != "" {
@@ -835,6 +837,9 @@ func (r *Runner) check(ctx context.Context, repo string) ([]Row, error) {
 	if r.Events != nil {
 		f.LastEvent = r.Events.LastEvent(repo)
 		f.LastAgent, f.LastAgentAt = r.Events.LastAgent(repo)
+		if c, ok := r.Events.(interface{ StartedAt(repo string) time.Time }); ok {
+			f.StartedAt = c.StartedAt(repo)
+		}
 		if c, ok := r.Events.(CIEvents); ok {
 			f.CIStuckSince = c.CIStuck(repo)
 		}
