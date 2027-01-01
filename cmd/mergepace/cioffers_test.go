@@ -20,13 +20,13 @@ func TestCIOffersNeedTheDatabase(t *testing.T) {
 	if err := l.SaveCIOffer(ctx, store.CIOffer{Repo: "acme/app"}); !errors.Is(err, web.ErrNoDatabase) {
 		t.Fatalf("save before the database is up: %v, want web.ErrNoDatabase", err)
 	}
-	if _, ok, err := l.CIOfferOf(ctx, "acme/app"); ok || !errors.Is(err, web.ErrNoDatabase) {
-		t.Fatalf("read before the database is up: ok %v, %v", ok, err)
+	if list, err := l.CIOffersOf(ctx, "acme/app"); len(list) != 0 || !errors.Is(err, web.ErrNoDatabase) {
+		t.Fatalf("read before the database is up: %v, %v", list, err)
 	}
-	if ok, err := l.TakeCIOffer(ctx, "acme/app", time.Now()); ok || !errors.Is(err, web.ErrNoDatabase) {
+	if ok, err := l.TakeCIOffer(ctx, "acme/app", "mergepace-launcher.yml", time.Now()); ok || !errors.Is(err, web.ErrNoDatabase) {
 		t.Fatalf("take before the database is up: ok %v, %v", ok, err)
 	}
-	if ok, err := l.SetCIOfferFailed(ctx, "acme/app", time.Now(), "x"); ok || !errors.Is(err, web.ErrNoDatabase) {
+	if ok, err := l.SetCIOfferFailed(ctx, "acme/app", "mergepace-launcher.yml", time.Now(), "x"); ok || !errors.Is(err, web.ErrNoDatabase) {
 		t.Fatalf("fail before the database is up: ok %v, %v", ok, err)
 	}
 }
@@ -44,25 +44,26 @@ func TestCIOffersRoundTrip(t *testing.T) {
 	if err := l.SaveCIOffer(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := l.CIOfferOf(ctx, "Acme/App")
-	if err != nil || !ok {
-		t.Fatalf("read back: ok %v, %v", ok, err)
+	list, err := l.CIOffersOf(ctx, "Acme/App")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("read back: %v, %v", list, err)
 	}
+	got := list[0]
 	if got.Repo != o.Repo || got.RepoHost != o.RepoHost || got.RepoID != o.RepoID || got.Login != o.Login || got.AccountID != o.AccountID ||
 		got.Workflow != o.Workflow || got.FileSHA != o.FileSHA || got.BaseSHA != o.BaseSHA || !slices.Equal(got.Roles, o.Roles) ||
 		!slices.Equal(got.Tiers, o.Tiers) || !got.Created.Equal(o.Created.Truncate(time.Microsecond)) || got.Failed != "" {
 		t.Fatalf("read back %+v, saved %+v", got, o)
 	}
-	if ok, err := l.SetCIOfferFailed(ctx, "acme/app", got.Created, "changed"); err != nil || !ok {
+	if ok, err := l.SetCIOfferFailed(ctx, "acme/app", "mergepace-launcher.yml", got.Created, "changed"); err != nil || !ok {
 		t.Fatalf("mark failed: ok %v, %v", ok, err)
 	}
-	if got, _, _ := l.CIOfferOf(ctx, "acme/app"); got.Failed != "changed" {
-		t.Fatalf("failed = %q", got.Failed)
+	if list, _ := l.CIOffersOf(ctx, "acme/app"); len(list) != 1 || list[0].Failed != "changed" {
+		t.Fatalf("after failing: %+v", list)
 	}
-	if ok, err := l.TakeCIOffer(ctx, "acme/app", got.Created); err != nil || !ok {
+	if ok, err := l.TakeCIOffer(ctx, "acme/app", "mergepace-launcher.yml", got.Created); err != nil || !ok {
 		t.Fatalf("take: ok %v, %v", ok, err)
 	}
-	if ok, _ := l.TakeCIOffer(ctx, "acme/app", got.Created); ok {
+	if ok, _ := l.TakeCIOffer(ctx, "acme/app", "mergepace-launcher.yml", got.Created); ok {
 		t.Fatal("taken twice")
 	}
 }

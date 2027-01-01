@@ -44,7 +44,11 @@ if tasks stay in **Up next** while every agent is working, it may.
 
 Under **Connected**, in **Connections**, each one is named by its kind
 and where it runs (for example "Webhook at ci.example.com"), with its role
-and size under it. A connection that runs as a GitHub account says "Runs as <login>". One with
+and size under it. An agent in your CI is named by the workflow file it
+runs, such as "Start event (CI workflow): mergepace-launcher-2.yml": to add
+a second one, open **Add an agent › In my CI** again, and Mergepace makes
+it a file of its own, leaving the first as it is
+([GitHub Actions](../../launchers/github-actions.md)). A connection that runs as a GitHub account says "Runs as <login>". One with
 the same kind, role, size and account as another says "Same as …": one is
 enough, so remove or change one. Two on different accounts are not
 duplicates: each account has its own usage limit, and one account can review

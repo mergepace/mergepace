@@ -297,3 +297,39 @@ func TestWorkflowTiers(t *testing.T) {
 		t.Error("an unknown tier is written")
 	}
 }
+
+// #1623: a repository's later launcher files have their own names, made
+// by Mergepace, and their own names on the Actions tab; the first file is
+// as it always was.
+func TestFileNames(t *testing.T) {
+	t.Parallel()
+	if FileNameN(0) != FileName || FileNameN(1) != FileName || FileNameN(2) != "mergepace-launcher-2.yml" {
+		t.Errorf("names %q %q %q", FileNameN(0), FileNameN(1), FileNameN(2))
+	}
+	for n := 1; n <= MaxFiles; n++ {
+		if got, ok := FileNumber(FileNameN(n)); !ok || got != n {
+			t.Errorf("FileNumber(%q) = %d, %v", FileNameN(n), got, ok)
+		}
+	}
+	for _, bad := range []string{"", "mergepace.yml", "mergepace-launcher-1.yml", "mergepace-launcher-02.yml", "mergepace-launcher-51.yml",
+		"mergepace-launcher-2.yaml", "mergepace-launcher-x.yml", "mergepace-launcher-.yml", "other/mergepace-launcher.yml"} {
+		if _, ok := FileNumber(bad); ok {
+			t.Errorf("FileNumber(%q) is ok", bad)
+		}
+	}
+	o := good()
+	o.File = FileNameN(2)
+	w, text := parse(t, o)
+	if w.Name != WorkflowName+" 2" || !strings.HasPrefix(text, "# "+WorkflowName+" 2: ") {
+		t.Errorf("the second file's name %q:\n%s", w.Name, text)
+	}
+	first, _ := Workflow(good())
+	o.File = FileName
+	if same, _ := Workflow(o); string(same) != string(first) {
+		t.Errorf("naming the first file changes it:\n%s", same)
+	}
+	o.File = "deploy.yml"
+	if _, err := Workflow(o); err == nil {
+		t.Error("a file Mergepace doesn't name is accepted")
+	}
+}

@@ -240,6 +240,8 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if .NoServer}}
   <p>CI agents sign in with this server's https address, and it has none yet. Ask whoever runs Mergepace to set MERGEPACE_PUBLIC_URL.{{with $.Add.CIDocs}} <a href="{{.}}" rel="noopener noreferrer">GitHub Actions</a>{{end}}</p>
   {{else}}
+  {{with .Another}}<p>This adds another agent in CI, with its own file, {{$ci.FileName}}. The files already in use ({{.}}) and their connections stay as they are.</p>{{end}}
+  {{range .Others}}<p>{{.File}}: {{if .Failed}}Mergepace couldn't add the connection by itself: <a href="{{$ci.SetupLink}}">see Setup</a>.{{else}}when both changes are merged, Mergepace adds the connection for you{{with .Roles}} ({{join . " and "}}){{end}}.{{end}}</p>{{end}}
   {{if .CanPR}}<p>Both changes are pull requests Mergepace opens for you to merge.</p>{{else}}<p>The settings line is a pull request Mergepace opens for you to merge. The workflow file opens on GitHub already filled in, and you merge it through a pull request.</p>{{end}}
   <ol class="steps" id="ci-steps">
     {{if .AllowNote}}<li>{{.AllowNote}}{{if .Allow.Href}} <a class="button{{if eq .Next "allow"}} primary{{end}}" href="{{.Allow.Href}}" rel="noopener noreferrer">{{.Allow.Text}}</a>{{end}}</li>{{end}}
@@ -250,7 +252,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       {{if .LineCopy}}{{template "copyline" (dict "Rows" 2 "ID" "ci-line" "Label" "Lines to add to .mergepace.yml" "Text" .LineCopy)}}{{end}}{{end}}</li>
     <li>Add the workflow file.
       {{if not (and $.Add.Named $.Add.Named.Preset .File)}}<form method="get" action="#ci-steps">
-        <input type="hidden" name="where" value="ci">
+        <input type="hidden" name="where" value="ci"><input type="hidden" name="ci_file" value="{{.FileName}}">
         {{if .LinkRole}}<input type="hidden" name="role" value="{{.LinkRole}}">{{range .LinkTiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}{{end}}
         <label for="ci-agent">Which agent?</label>
         <select id="ci-agent" name="ci_agent">
@@ -269,7 +271,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       {{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
       {{if .File}}
       {{if or .FileLink .CanPR}}<form method="post" action="/r/{{$.Repo}}/agents/ci-file" class="inline" hx-post="/r/{{$.Repo}}/agents/ci-file" hx-target="#ci-card" hx-swap="outerHTML" hx-sync="this:drop">
-        <input type="hidden" name="ci_agent" value="{{.Agent}}"><input type="hidden" name="ci_command" value="{{.Command}}"><input type="hidden" name="ci_key" value="{{.KeySecret}}">{{if .AnyModel}}<input type="hidden" name="ci_model" value="{{.Model}}">{{end}}
+        <input type="hidden" name="ci_agent" value="{{.Agent}}"><input type="hidden" name="ci_file" value="{{.FileName}}"><input type="hidden" name="ci_command" value="{{.Command}}"><input type="hidden" name="ci_key" value="{{.KeySecret}}">{{if .AnyModel}}<input type="hidden" name="ci_model" value="{{.Model}}">{{end}}
         {{range .Roles}}<input type="hidden" name="ci_role" value="{{.}}">{{end}}{{range .Tiers}}<input type="hidden" name="ci_tier" value="{{.}}">{{end}}
         <button type="submit"{{if eq .Next "file"}} class="primary"{{end}}>{{if .CanPR}}Open the pull request{{else}}Open the file on GitHub ↗{{end}}</button>
       </form>{{if not .CanPR}} Pick "Create a new branch and start a pull request".{{end}}

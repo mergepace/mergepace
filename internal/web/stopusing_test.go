@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // The confirmations of "Delete this account's data" and of an admin's
@@ -53,4 +56,29 @@ func pressOrgDelete(app *Server, req func(method, body string) *http.Request) (i
 	r.Header.Set("HX-Request", "true")
 	app.deleteOrgData(part, r, "octo/app")
 	return plain.Code, part.Body.String()
+}
+
+// #1623: Stop using drops every file's waiting offer and removes every CI
+// connection the page added, the second file's too, one a check added
+// just after the first list included.
+func TestStopUsingRemovesEveryCIFile(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	app, db, _, _, o := offerApp(t)
+	second := o
+	second.Workflow = "mergepace-launcher-2.yml"
+	db.put(o)
+	db.put(second)
+	for id, file := range map[string]string{"l-1": "mergepace-launcher.yml", "l-2": "mergepace-launcher-2.yml"} {
+		db.saved[id] = launcher.Launcher{ID: id, Repo: "acme/app", Kind: launcher.KindStartEvent, URL: file}
+	}
+	app.Launch.Store = &addingLaunchers{offerLaunchers: db, file: second.Workflow}
+	st := app.stopLaunchers(ctx, "acme/app", "octo", 0)
+	if !st.OK || db.count() != 0 || st.Text != "Removed 3 connections and their secrets." {
+		t.Fatalf("stop: %+v, %d launchers left", st, db.count())
+	}
+	if list, _ := db.CIOffersOf(ctx, "acme/app"); len(list) != 0 {
+		t.Fatalf("offers kept after Stop using: %+v", list)
+	}
 }

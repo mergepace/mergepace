@@ -10,12 +10,22 @@ import (
 )
 
 // Each repository's merged pull requests and the files each changed
-// (#6195), newest MergedKeep kept, for the co-change list behind suggested
-// files (pathsuggest.CoChanged). Saved on each merge Mergepace sees, so a
-// restart or another server copy never reads them from the code host again.
+// (#6195), newest MergedKeep kept: the newest MergedRecent for the
+// co-change list behind suggested files (pathsuggest.CoChanged), all of
+// them for the tasks each kind of work called (BuilderKindResults, #1737).
+// Saved on each merge Mergepace sees, so a restart or another server copy
+// never reads them from the code host again.
 
-// MergedKeep is how many merges are kept per repository (the newest).
-const MergedKeep = 200
+// MergedKeep is how many merges are kept per repository (the newest):
+// enough for stats.BuilderKindEnough tasks on each side of a kind that one
+// merge in 30 calls, in a repository merging 20 a day over the 90 days
+// counted (1800 merges). A merge keeps its file names only, about 1 kB, so
+// a repository's rows stay near 2 MB.
+const MergedKeep = 2000
+
+// MergedRecent is how many of the newest merges MergedFiles lists, for the
+// co-change list.
+const MergedRecent = 200
 
 // MaxMergedFiles bounds the files kept for one merge (the code host lists
 // at most 3000 files for a pull request).
@@ -49,9 +59,9 @@ func (db *DB) SaveMergedFiles(ctx context.Context, repo string, pull int, merged
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM merged_pull_files WHERE repo_key = $1 AND (repo_key, pull) NOT IN (
-			SELECT repo_key, pull FROM merged_pull_files WHERE repo_key = $1
-			ORDER BY merged_at DESC, pull DESC LIMIT $2)`, key, MergedKeep)
+		_, err = tx.Exec(ctx, `DELETE FROM merged_pull_files WHERE repo_key = $1 AND (merged_at, pull) <= (
+			SELECT merged_at, pull FROM merged_pull_files WHERE repo_key = $1
+			ORDER BY merged_at DESC, pull DESC OFFSET $2 LIMIT 1)`, key, MergedKeep)
 		return err
 	})
 }
@@ -77,10 +87,11 @@ func (db *DB) WouldKeepMerged(ctx context.Context, repo string, pull int, merged
 	return keep, err
 }
 
-// MergedFiles is repo's saved merges, newest first (at most MergedKeep).
+// MergedFiles is repo's newest saved merges, newest first (at most
+// MergedRecent).
 func (db *DB) MergedFiles(ctx context.Context, repo string) ([]MergedPull, error) {
 	rows, err := db.pool.Query(ctx, `SELECT pull, merged_at, files FROM merged_pull_files WHERE repo_key = $1
-		ORDER BY merged_at DESC, pull DESC LIMIT $2`, strings.ToLower(repo), MergedKeep)
+		ORDER BY merged_at DESC, pull DESC LIMIT $2`, strings.ToLower(repo), MergedRecent)
 	if err != nil {
 		return nil, err
 	}

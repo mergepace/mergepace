@@ -18,7 +18,7 @@ func TestFollowNotOpenThenOpen(t *testing.T) {
 		if err := db.Ping(ctx); !errors.Is(err, ErrNotOpen) {
 			t.Fatalf("%s: Ping = %v, want ErrNotOpen", name, err)
 		}
-		if _, _, err := db.CIOfferOf(ctx, "acme/app"); !errors.Is(err, ErrNotOpen) {
+		if _, err := db.CIOffersOf(ctx, "acme/app"); !errors.Is(err, ErrNotOpen) {
 			t.Fatalf("%s: read = %v, want ErrNotOpen", name, err)
 		}
 		if err := db.SaveCIOffer(ctx, CIOffer{Repo: "acme/app", Created: time.Now()}); !errors.Is(err, ErrNotOpen) {
@@ -48,8 +48,8 @@ func TestFollowNotOpenThenOpen(t *testing.T) {
 	if err := f.SaveCIOffer(ctx, o); err != nil {
 		t.Fatalf("write after open: %v", err)
 	}
-	if got, ok, err := open.Load().CIOfferOf(ctx, "acme/app"); err != nil || !ok || got.Workflow != "w.yml" {
-		t.Fatalf("written to the followed DB: %+v %v %v", got, ok, err)
+	if got, err := open.Load().CIOffersOf(ctx, "acme/app"); err != nil || len(got) != 1 || got[0].Workflow != "w.yml" {
+		t.Fatalf("written to the followed DB: %+v %v", got, err)
 	}
 	f.Close()
 	if err := open.Load().Ping(ctx); err != nil {

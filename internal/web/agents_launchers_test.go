@@ -51,6 +51,29 @@ func TestLauncherTitle(t *testing.T) {
 	}
 }
 
+// #1623: a start event connection's row names its file, and two that run
+// different files aren't flagged as the same; two running one file are.
+func TestCIConnectionsNamedByFile(t *testing.T) {
+	t.Parallel()
+	first := launcher.Launcher{Kind: launcher.KindStartEvent, Role: launcher.RoleBuilder, URL: "mergepace-launcher.yml"}
+	second := first
+	second.URL = "mergepace-launcher-2.yml"
+	if got := connTitle("Start event (CI workflow)", second); got != "Start event (CI workflow): mergepace-launcher-2.yml" {
+		t.Errorf("title %q", got)
+	}
+	if got := connTitle("Webhook", launcher.Launcher{Kind: "webhook", URL: "https://ci.example.com/hook"}); got != "Webhook at ci.example.com" {
+		t.Errorf("webhook title %q", got)
+	}
+	seen := map[string][]seenLauncher{}
+	sameLauncher(seen, first, connTitle("Start event", first))
+	if got := sameLauncher(seen, second, connTitle("Start event", second)); got != "" {
+		t.Errorf("a second file flagged as the same: %q", got)
+	}
+	if got := sameLauncher(seen, first, connTitle("Start event", first)); !strings.HasPrefix(got, "Same as Start event: mergepace-launcher.yml") {
+		t.Errorf("the same file not flagged: %q", got)
+	}
+}
+
 // sameLauncher flags the second launcher of one kind, roles, size and account.
 func TestSameLauncher(t *testing.T) {
 	t.Parallel()
