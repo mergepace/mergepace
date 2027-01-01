@@ -36,20 +36,19 @@
 
 
 {{/* pauseblock is the header's pause banner, or on Today the control that opens the panel Pause (a nil .Pause gives an empty block). Resume and Change post with htmx and swap only this block; a problem is said inside it (pause.go pauseHX). Without script the forms post and redirect as before. */}}
-{{define "pauseblock"}}<div id="pause-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{if and .On .Clock.Zone}} data-zone="{{.Clock.Zone}}"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
+{{define "pauseblock"}}<div id="pause-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{if and .On .Clock.Zone}} data-zone="{{.Clock.Zone}}"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{with .Ask}}
+<form method="post" action="/r/{{$.Repo}}/pause" class="inline" hx-post="/r/{{$.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{range $k, $vs := .Fields}}{{range $vs}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}<button type="submit" class="primary">{{.Button}}</button></form>{{end}}{{if .On}}
 <section class="card warn pause-banner" role="status" aria-labelledby="pause-title">
   {{if .Today}}<h2 id="pause-title">⏸ Paused {{if .Until.IsZero}}until someone resumes{{else}}until {{when .Until}}{{end}}</h2>
   <p>{{.By}} paused everything {{when .Since}}: no merging, no new starts, no work handed out. Running agents stop at their next step.</p>
   {{if .Counted}}<p class="hint">Waiting while paused: {{plural .Ready "pull request" "pull requests"}} could merge, {{plural .Tasks "task" "tasks"}} ready.</p>{{end}}
   {{else}}<p id="pause-title"><strong>Paused by {{.By}} since {{when .Since}}{{if not .Until.IsZero}}, until {{when .Until}}{{end}}.</strong> Nothing merges or starts.</p>{{end}}
   {{if .CanResume}}
-  <details class="resume-ask"><summary class="button primary">Resume</summary>
-    <form method="post" action="/r/{{.Repo}}/resume" class="inline" hx-post="/r/{{.Repo}}/resume" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">
-      <p class="hint looser">Looser: merging and starting agents come back{{if .Counted}}: {{plural .Ready "pull request" "pull requests"}} can merge, and agents can start on {{plural .Tasks "ready task" "ready tasks"}}{{end}}.</p>
-      <button type="submit" class="primary">Resume now</button></form>
-  </details>
+  <form method="post" action="/r/{{.Repo}}/resume" class="inline" hx-post="/r/{{.Repo}}/resume" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">
+    <p class="hint">Merging and starting agents come back{{if .Counted}}: {{plural .Ready "pull request" "pull requests"}} can merge, and agents can start on {{plural .Tasks "ready task" "ready tasks"}}{{end}}.</p>
+    <button type="submit" class="primary">Resume</button></form>
   <details><summary>Change when it ends</summary>
-    <form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until" .}}<button type="submit" class="secondary">Change</button></form>
+    <form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="was" value="{{.Was}}">{{template "pause-until" .}}<button type="submit" class="secondary">Change</button></form>
   </details>
   {{else}}<p class="hint">Only an admin of this repository can resume.</p>{{end}}
 </section>
@@ -57,12 +56,12 @@
 <p class="head-panel"><a id="pause-open" class="panel-link" href="/r/{{.Repo}}/today?open=pause" hx-get="/r/{{.Repo}}/panel/pause" hx-target="#panel" hx-swap="outerHTML" aria-haspopup="dialog">Pause</a></p>
 {{end}}{{end}}</div>{{end}}
 {{/* pausefields is the form in the panel Pause (pause.go pausePanel): until when, and what stops. The date shows once "A day I pick" is picked (app.js). */}}
-{{define "pausefields"}}<form class="mp-panel-form" id="pause-panel-form" method="post" action="/r/{{.Repo}}/pause" hx-post="/r/{{.Repo}}/pause" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" aria-describedby="pause-hint"><input type="hidden" name="panel" value="/r/{{.Repo}}/panel/pause">
+{{define "pausefields"}}<form class="mp-panel-form" id="pause-panel-form" method="post" action="/r/{{.Repo}}/pause" hx-post="/r/{{.Repo}}/pause" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" aria-describedby="pause-hint"><input type="hidden" name="panel" value="/r/{{.Repo}}/panel/pause"><input type="hidden" name="was" value="{{.Was}}">
   <div class="mp-panel-ask"><p class="mp-panel-q">{{.Until.Label}}</p>{{template "choices" .Until}}</div>
   <label class="mp-panel-field" data-pause-date><span>Day and time</span><input type="datetime-local" name="date"></label>
   <input type="hidden" name="tz" value="" data-tz>
   <p class="hint" id="pause-hint">Stops merging, starting agents and handing out work here. Running agents stop at their next step. The fix for main is held too, unless a person merges it. Only an admin can resume.</p>
-  <div class="mp-panel-actions"><button type="submit" class="primary">Pause</button></div>
+  <div class="mp-panel-actions"><button type="submit" class="primary" data-pause-button>Pause until I resume</button></div>
 </form>{{end}}
 
 {{/* The picks of a Set up button, also asked on Today › Needs you. */}}
