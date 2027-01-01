@@ -577,10 +577,13 @@ func (s *Server) mayApprove(ctx context.Context, repo string, p overviewPull) st
 	if p.YouMerge || p.AllowTask != "" || !agent && p.Phase != stats.PhaseReviewPeople {
 		return ""
 	}
-	policy, err := s.policyChecked(ctx, repo)
+	// The settings as saved: who may approve doesn't hang on the found
+	// entries, and reading those could wait for the code host (#1807).
+	cfg, err := s.repoConfigSaved(ctx, repo)
 	if err != nil {
 		return ""
 	}
+	policy := cfg.Merge
 	var names []string
 	add := func(logins []string) {
 		for _, l := range logins {
