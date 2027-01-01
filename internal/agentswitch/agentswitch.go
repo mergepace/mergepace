@@ -50,8 +50,8 @@ const (
 // Switches answers which agents are off, from the database, read at most
 // once in fresh. A nil Switches (no database) has every agent on.
 type Switches struct {
-	store Store
-	now   func() time.Time
+	open func() (Store, error)
+	now  func() time.Time
 
 	mu   sync.Mutex
 	off  map[string]Off // the last read that worked; nil: none did
@@ -59,8 +59,11 @@ type Switches struct {
 	next time.Time      // when to read again
 }
 
-// New is the switches saved in s.
-func New(s Store, now func() time.Time) *Switches { return &Switches{store: s, now: now} }
+// New is the switches saved in the store open gives, asked for each read and
+// save: its error says that there is no database just now.
+func New(open func() (Store, error), now func() time.Time) *Switches {
+	return &Switches{open: open, now: now}
+}
 
 // read fills s.off when it is old. s.mu is held.
 func (s *Switches) read(ctx context.Context) {
@@ -71,7 +74,11 @@ func (s *Switches) read(ctx context.Context) {
 	// A caller that goes away doesn't make the answer unread for the others.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 	defer cancel()
-	facts, err := s.store.ServerFacts(ctx, factPrefix)
+	var facts map[string]store.ServerFact
+	db, err := s.open()
+	if err == nil {
+		facts, err = db.ServerFacts(ctx, factPrefix)
+	}
 	if err != nil {
 		s.err, s.next = err, now.Add(again) // the last answer known stays
 		return
@@ -124,11 +131,14 @@ func (s *Switches) Stopped(ctx context.Context, name, title string) string {
 func (s *Switches) Turn(ctx context.Context, name string, off bool, why string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var err error
+	db, err := s.open()
+	if err != nil {
+		return err
+	}
 	if off {
-		err = s.store.SetServerFact(ctx, factPrefix+name, store.ServerFact{Value: why, At: s.now()})
+		err = db.SetServerFact(ctx, factPrefix+name, store.ServerFact{Value: why, At: s.now()})
 	} else {
-		err = s.store.ClearServerFact(ctx, factPrefix+name)
+		err = db.ClearServerFact(ctx, factPrefix+name)
 	}
 	s.next = time.Time{} // read it back, also when the save may have gone through
 	return err

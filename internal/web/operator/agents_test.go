@@ -17,7 +17,7 @@ import (
 func agentsSite(t *testing.T, login string) (*fake, *agentswitchtest.Facts, string) {
 	t.Helper()
 	f, facts := twoCases(), &agentswitchtest.Facts{}
-	switches := agentswitch.New(facts, func() time.Time { return t0 })
+	switches := agentswitch.New(facts.Open, func() time.Time { return t0 })
 	s := siteWith(t, f, true, login, func(d *Deps) {
 		d.Agents = func() AgentSwitches {
 			return AgentSwitches{List: []agentswitch.Agent{{Name: "one", Title: "One"}, {Name: "two", Title: "Two"}}, Switches: switches}
@@ -54,8 +54,12 @@ func TestTurnAnAgentOffAndOn(t *testing.T) {
 	if _, _, body := do(t, "GET", at+"?turned=one", nil); !strings.Contains(body, "notice: One is on for everyone") || !strings.Contains(body, "One off false") {
 		t.Errorf("on again:\n%s", body)
 	}
-	if len(f.acts) != 2 || f.acts[0].What != "Turned One off for everyone" || f.acts[0].Why != "It closed, or is about to" || f.acts[0].By != "me" || f.acts[1].What != "Turned One on for everyone" {
-		t.Errorf("the log: %+v", f.acts)
+	var log []string
+	for _, a := range f.acts {
+		log = append(log, a.By+": "+a.What+": "+a.Why)
+	}
+	if got := strings.Join(log, "; "); got != "me: Turned One off for everyone: It closed, or is about to; me: Turned One on for everyone: It works again" {
+		t.Errorf("the log: %s", got)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/agentswitch"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -17,6 +18,9 @@ type Facts struct {
 	Err   error
 	Reads int
 }
+
+// Open gives f, as agentswitch.New takes it.
+func (f *Facts) Open() (agentswitch.Store, error) { return f, nil }
 
 // ServerFacts is agentswitch.Store's.
 func (f *Facts) ServerFacts(_ context.Context, prefix string) (map[string]store.ServerFact, error) {

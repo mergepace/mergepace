@@ -17,7 +17,7 @@ import (
 // turnOff gives app switches with the agents names off.
 func turnOff(t *testing.T, app *Server, names ...string) *agentswitch.Switches {
 	t.Helper()
-	app.Launch.Agents = agentswitch.New(&agentswitchtest.Facts{}, app.Now)
+	app.Launch.Agents = agentswitch.New(new(agentswitchtest.Facts).Open, app.Now)
 	for _, n := range names {
 		if err := app.Launch.Agents.Turn(context.Background(), n, true, "It closed"); err != nil {
 			t.Fatal(err)
