@@ -78,6 +78,11 @@ held back, at 390 and 1280 px: the panel opens at once beside the list, shows
 that repository's Setup, and Escape gives the focus back to the button. When the
 panel can't be loaded, the press opens the repository's Setup page.
 
+`several.mjs` (`TestSeveralBrowser`, `internal/web/several_browser_test.go`)
+turns token counts on for several repositories from a workspace's Home, at 390
+and 1280 px, with the keyboard: the lines ask one after the other, a refused one
+says so and holds up no other, and one whose answer is lost can be tried again.
+
 `panelsaid.mjs` (`TestPanelSaysItBrowser`, `internal/web/panelsaid_browser_test.go`)
 presses buttons in side panels, at 360, 390 and 1280 px in light and dark: a
 press that failed, a session that ended and a save are said in the panel with

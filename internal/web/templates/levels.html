@@ -468,3 +468,21 @@
 {{if .Rows}}{{template "rows" .Rows}}{{else if .Find}}<p class="hint" role="status">No repository matches "{{.Find}}".</p>{{else}}<p class="hint" role="status">No repository added anything of its own yet.</p>{{end}}
 {{if .More}}<p class="hint" role="status">{{.More}} more. Search to narrow them down.</p>{{end}}
 {{if and .SeeAll (not $.All)}}<p><a href="{{$.Page}}?all=1#further-down">See all {{.Total}} repositories</a></p>{{end}}</section>{{end}}{{end}}{{end}}
+
+{{/* several is the panel Set up several (internal/web/several): what to turn on, the repositories to tick and one button. After the press, Going holds a line for each repository: each asks for its own answer, one after the other, so a slow or refused one holds up no other line. */}}
+{{define "several"}}{{if .Going}}
+{{with .LeftOver}}<p>{{.}}</p>{{end}}
+<ul class="ui-rows" aria-live="polite">{{range .Going}}{{template "several-going" (duo $ .)}}{{end}}</ul>
+{{if .Runs}}<p class="hint">Keep this open until every line has its answer.</p>{{end}}
+{{else if .Did}}{{template "rows" .Did}}
+{{else}}<form class="mp-panel-form" id="several-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+<div class="mp-panel-ask" id="several-what" hx-get="{{.List.From}}" hx-trigger="change" hx-include="this" hx-target="#several-list" hx-swap="outerHTML" hx-sync="this:replace"><p class="mp-panel-q">{{.Ask.Label}}</p>{{template "choices" .Ask}}</div>
+{{template "several-list" .List}}</form>{{end}}{{end}}
+{{define "several-list"}}<div id="several-list"{{if .Wait}} hx-get="{{.From}}" hx-trigger="load" hx-include="#several-what" hx-target="this" hx-swap="outerHTML" hx-sync="#several-what:replace" data-load-part{{end}}>
+{{if .Wait}}<p class="hint" role="status" data-loading>Reading your repositories…<noscript> <a href="{{.Plain}}">Show them</a></noscript></p><div data-load-failed hidden>{{template "notice" (uiNotice "bad" "Couldn't read your repositories just now. Close this and open it again in a minute." nil)}}</div>
+{{else}}<input type="hidden" name="listed" value="{{.Of}}">{{template "pick-rows" .Rows}}
+<p class="hint" role="status">{{.Say}}</p>{{with .Left}}<p class="hint">{{.}}</p>{{end}}
+{{if not .None}}<div class="mp-panel-actions"><button type="submit" class="primary">Turn it on</button></div>{{end}}{{end}}</div>{{end}}
+{{define "several-going"}}{{$v := index . 0}}{{$repo := index . 1}}<li class="ui-row"><form class="ui-row-main" method="post" action="{{$v.Post}}"{{if $v.Runs}} hx-post="{{$v.Post}}" hx-trigger="load, submit" hx-target="closest li" hx-swap="outerHTML" hx-sync="closest ul:queue all" data-load-part{{end}}>
+<input type="hidden" name="what" value="{{$v.Thing}}"><input type="hidden" name="repo" value="{{$repo}}"><span class="ui-row-title">{{$repo}}</span>
+{{if $v.Runs}}<span class="ui-row-line" data-loading>Opening its pull request…</span><span class="ui-row-line" data-load-failed hidden>Mergepace didn't answer. <button type="submit" class="secondary">Try again<span class="sr-only">: {{$repo}}</span></button></span>{{else}}<button type="submit">Turn it on<span class="sr-only"> in {{$repo}}</span></button>{{end}}</form></li>{{end}}
