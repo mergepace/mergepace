@@ -175,6 +175,9 @@ type agentRulesView struct {
 	Lock *levelLock
 	// In is the workspace's panel the section is in, sent back with a save.
 	In string
+	// Pick is the picker of pages in a workspace's panel of documents
+	// (levelDocPick), nil where it has none.
+	Pick *knowledge.ScopedPick
 	// Post is where the form posts and Page the page the section is on
 	// (Discard, Show changes). Target is the part of the page an htmx
 	// answer replaces and Select the part of the answer it takes (""

@@ -49,6 +49,13 @@ type Pick struct {
 	// Fit says how many more fit, once some are listed.
 	Fit   string
 	Paste *ui.Action
+	// Heading and FindLabel name the picker and its search, "" for a
+	// repository's (files, folders, skills and pages); the workspace's own
+	// rules list pages only.
+	Heading, FindLabel string
+	// Target is the part of the page a press of Save replaces, "" for the
+	// panel, and Select the part of the answer it takes ("" for all).
+	Target, Select string
 }
 
 // PickList is the part of it that changes with the search.

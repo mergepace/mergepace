@@ -353,6 +353,7 @@
   <p><button type="submit" name="action" value="starter" class="secondary">Copy these rules here</button></p>
   <p class="hint">Copies the basic rules from this server in as your own, so you can edit them. They stay in force from this server either way.</p>
 </form>{{end}}
+{{if eq .In "docs2"}}{{with .Pick}}<div id="level-docpick">{{template "docpick" .}}</div>{{end}}{{end}}
 <form id="agent-rules-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
 <input type="hidden" name="v" value="{{.Version}}">
 {{with .RefsVersion}}<input type="hidden" name="rv" value="{{.}}">{{end}}

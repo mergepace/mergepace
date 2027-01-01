@@ -85,6 +85,12 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 		a.Open = true
 		v.Res.agentRules(a)
 	}
+	q := r.URL.Query()
+	if a.Problem != "" && r.Method == http.MethodPost && r.PostFormValue("action") == agentRulesAddDocs {
+		q = r.PostForm // a refused add keeps what was ticked
+	}
+	ownRefs, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+	a.Pick = levelDocPick(ctx, s, r, a, c, ownRefs, q)
 	return a
 }
 
@@ -276,7 +282,9 @@ func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []st
 func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter, r *http.Request, sp levelSpot, c *levelCall) {
 	f := readAgentRulesForm(r)
 	open := "addrule" // or the panel of documents, which the same form is in
-	if r.PostFormValue("in") == "docs2" {
+	// The pages ticked in the picker (levelDocPick) come from that panel too.
+	pages := r.PostFormValue("action") == agentRulesAddDocs
+	if r.PostFormValue("in") == "docs2" || pages {
 		open = "docs2"
 	}
 	show := func(code int, edit func(a *agentRulesView)) {
@@ -307,7 +315,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	starter := r.PostFormValue("action") == agentRulesStarter
-	if !starter && r.PostFormValue("action") != agentRulesSave {
+	if !starter && !pages && r.PostFormValue("action") != agentRulesSave {
 		problem(http.StatusUnprocessableEntity, "Couldn't save the rules. Nothing changed. Reload the page and try again.")
 		return
 	}
@@ -337,6 +345,13 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		}
 		return p
 	}
+	if pages {
+		// Saved exactly as a pasted link to each is: the same checks below.
+		if f.newRefs = knowledge.PickedDocs(knowledge.PagesOnly(r.PostForm)); c.ref.Kind != levels.Org || len(f.newRefs) == 0 {
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Tick a page first.")
+			return
+		}
+	}
 	own, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
 	next := nextBlocks(own, f)
 	if starter {
@@ -347,7 +362,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			next = agentrules.Clean(agentrules.Starter())
 		}
 	}
-	if len(next) != len(own) || !sameJSON(agentrules.Clean(own), next) {
+	if !pages && (len(next) != len(own) || !sameJSON(agentrules.Clean(own), next)) {
 		if p := add(levels.AgentRules, next, len(next), []agentrules.Block{}, version); p != nil {
 			problem(p.code, "Nothing was saved. "+p.detail)
 			return

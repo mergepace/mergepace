@@ -855,65 +855,18 @@ func pickAsk(repo, in, find string, plain bool) string {
 }
 
 // pageList is the picker's list of the pages of the app name that its
-// workspace's connection may read for this repository. Only with read
-// does it ask the app (the page itself never waits for it); an app that
-// isn't connected, or picks in its own chooser, says so from what is kept.
-// What is ticked stays, whatever the app answers.
-func pageList(k *knowledgeRead, q url.Values, had map[string]string, name string, read bool) (l knowledge.PickList) {
-	ctx, in, find := k.r.Context(), knowledge.AppIn(name), q.Get(knowledge.PickFind)
-	l.Rows = knowledge.Rows(k.repo, nil, q, had)
-	var app knowledge.App
-	for _, a := range knowledge.Apps(repoOffered(ctx, k.s, k.repo)) {
-		if a.Name == name {
-			app = a
-		}
-	}
-	src, found := sources.Default.Lookup(name)
-	lister, lists := sources.ListerOf(src)
-	switch {
-	case !found || app.Name == "":
-		l.Say = "Mergepace can't list the pages of that app. Paste its link instead."
-		return l
-	case app.Chooser != "":
-		l.Say = app.Title + " picks documents in its own file chooser, on the workspace's Knowledge page. Come back here once they are picked."
-		l.Connect = pageConnect(ctx, k, app.Chooser, app.Name)
-		return l
-	case !app.Connected:
-		return notConnected(ctx, k, l, app, "")
-	case !lists:
-		l.Say = "Mergepace can't list the pages of " + app.Title + ". Paste its link instead."
-		return l
-	case !read && q.Get(knowledge.PickRead) == "":
-		l.Say, l.Wait, l.Plain = knowledge.Reading(in, app.Title), pickAsk(k.repo, in, find, false), pickAsk(k.repo, in, find, true)
-		return l
-	}
-	workspace, _ := repoWorkspace(ctx, k.s, k.repo)
-	place := docconnect.Place{Workspace: workspace, Repo: k.repo, Private: isPrivate(integration.WithCaller(ctx, "page picker"), k.s, k.repo)}
-	got := pagesFor(k.s, src, k.s.user(k.r)).List(ctx, lister, place, find, knowledge.PickMost)
-	switch {
-	case got.NotConnected:
-		return notConnected(ctx, k, l, app, " any more")
-	case got.Err != nil:
-		l.Say = got.Err.Error()
-		return l
-	}
-	l.Rows = append(l.Rows, knowledge.PageRows(name, got.Pages, q, had)...)
-	l.Say = knowledge.PagesCounted(len(got.Pages), knowledge.PickMost, find)
-	return l
-}
-
-// notConnected is the picker's list for app with no connection serving
-// this repository (still says " any more" when it went meanwhile): Connect
-// in a new tab for an admin, and the list asked for again on coming back.
-func notConnected(ctx context.Context, k *knowledgeRead, l knowledge.PickList, app knowledge.App, still string) knowledge.PickList {
-	l.Say = app.Title + " isn't connected for " + k.repo + still + "."
-	if l.Connect = pageConnect(ctx, k, "Connect "+app.Title, app.Name); l.Connect != nil {
-		l.Say += " Connect it (it opens in a new tab), then come back here: the list reads again."
-	} else {
-		l.Say += " Ask an admin of the workspace to connect it."
-	}
-	l.Again = pickAsk(k.repo, knowledge.AppIn(app.Name), k.r.URL.Query().Get(knowledge.PickFind), false)
-	return l
+// workspace's connection may read for this repository (pickPages, with
+// the repository as the place).
+func pageList(k *knowledgeRead, q url.Values, had map[string]string, name string, read bool) knowledge.PickList {
+	ctx := k.r.Context()
+	pl := pagePlace{offered: repoOffered(ctx, k.s, k.repo), here: k.repo, org: ownerOf(k.repo), by: k.s.user(k.r),
+		where: func() docconnect.Place {
+			workspace, _ := repoWorkspace(ctx, k.s, k.repo)
+			return docconnect.Place{Workspace: workspace, Repo: k.repo, Private: isPrivate(integration.WithCaller(ctx, "page picker"), k.s, k.repo)}
+		},
+		ask:     func(in, find string, plain bool) string { return pickAsk(k.repo, in, find, plain) },
+		connect: func(label, name string) *ui.Action { return pageConnect(ctx, k, label, name) }}
+	return pickPages(ctx, k.s, pl, q, had, name, read, knowledge.Rows(k.repo, nil, q, had))
 }
 
 // pageConnect is the way to connecting the app name on the workspace's
@@ -924,27 +877,7 @@ func pageConnect(ctx context.Context, k *knowledgeRead, label, name string) *ui.
 	if !in || k.view == nil || !k.view.CanEdit {
 		return nil
 	}
-	return &ui.Action{Label: label, Href: docsSettingsLink(ws.Link) + "&connect=" + url.QueryEscape(name)}
-}
-
-// pagesFor lists src's pages through the workspace connections the
-// server keeps, their secrets opened with its sealer, each call checked
-// against the connection's scope and logged for by.
-func pagesFor(s *Server, src sources.DocSource, by string) *docconnect.Pages {
-	p := &docconnect.Pages{Client: s.pageClient}
-	if st := s.connectionStore(); st != nil {
-		p.Store = st
-	}
-	if sealer := s.Launch.Sealer; sealer != nil {
-		p.Open = func(ctx context.Context, c store.Connection) (map[string]string, error) {
-			return openSecrets(ctx, sealer, c)
-		}
-	}
-	spec := src.Spec()
-	p.Guard = func(c store.Connection, forRepo string) *integration.Guard {
-		return levelGuard(s, spec, c, spec.Title+" for this workspace", "A workspace admin can widen it.", ownerOf(forRepo), forRepo, forRepo, by)
-	}
-	return p
+	return pageConnectAt(ws.Link, label, name)
 }
 
 // docFiles is GET /r/<owner>/<name>/knowledge/files: the picker's list for a
