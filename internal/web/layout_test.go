@@ -939,3 +939,22 @@ func TestLineLinksAndHoursCSS(t *testing.T) {
 		}
 	}
 }
+
+// TestAppBarFitsTabletsAndSmallPhonesCSS keeps the bar's tablet and
+// 320 px rules, and the picked answer's accent border in Find (#1827).
+func TestAppBarFitsTabletsAndSmallPhonesCSS(t *testing.T) {
+	t.Parallel()
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"@media (min-width: 600px) and (max-width: 1199px) {\n  .top.appbar { flex-wrap: wrap; }",
+		"@media (max-width: 359px) {",
+		"#find-results a.active { background: var(--neutral-bg); box-shadow: inset 0 0 0 2px var(--accent); }",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css lacks %q", want)
+		}
+	}
+}
