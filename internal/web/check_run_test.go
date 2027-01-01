@@ -80,11 +80,17 @@ func TestMergeCheckSaysChangesHold(t *testing.T) {
 	if run.Conclusion != "success" || !strings.Contains(run.Output.Summary, asked) || !strings.Contains(run.Output.Summary, "Mergepace doesn't merge it yet.") {
 		t.Fatalf("changes asked: %s %q", run.Conclusion, run.Output.Summary)
 	}
-	// Not allowed anyway: no hold line (it couldn't merge regardless).
+	if run.Output.Title != "Waiting: a reviewer asked for changes" {
+		t.Fatalf("changes asked, allowed: title %q", run.Output.Title)
+	}
+	// Not allowed anyway: the title still says changes were asked, not
+	// what the rule waits for (#1806), and it still waits.
 	never := held
 	never.Allowed = false
-	if run = app.checkRun(never); strings.Contains(run.Output.Summary, asked) {
-		t.Fatalf("not allowed: %q", run.Output.Summary)
+	never.Outcome = mergerule.Outcome{Kind: mergerule.ReviewerAgent}
+	never.Needs = "a reviewer agent's approval"
+	if run = app.checkRun(never); run.Output.Title != "Waiting: a reviewer asked for changes" || run.Status != "in_progress" || !strings.Contains(run.Output.Summary, asked) {
+		t.Fatalf("not allowed: %q %s %q", run.Output.Title, run.Status, run.Output.Summary)
 	}
 }
 

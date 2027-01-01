@@ -840,6 +840,19 @@ func TestBuilderClosesOnlyItsTask(t *testing.T) {
 	}
 }
 
+// A builder that fixes a pull request says Mergepace decides whether it
+// needs another look, never that a reviewer checks it: the rules may ask
+// for none (#1806).
+func TestBuilderFixSaysMergepaceDecides(t *testing.T) {
+	t.Parallel()
+	for _, people := range []bool{false, true} {
+		text := BuilderFor("acme/app", "", people)
+		if !strings.Contains(text, `After you push a fix to a pull request, what's next is "Next: Mergepace decides whether it needs another look."`) {
+			t.Errorf("people merge %v: the builder text doesn't tell a fixer what comes next", people)
+		}
+	}
+}
+
 // The texts name the repository's own limits per run (#2866): the
 // builder its most minutes per run, the reviewer its most reviews per run;
 // unset limits are the defaults, which equal the settings' defaults.

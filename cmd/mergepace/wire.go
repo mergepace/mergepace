@@ -236,6 +236,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if signIn != nil && ghApp != nil && app.Tokens != nil {
 		app.OAuth = oauth.NewWithOld(signIn.PublicURL(), keys.root, keys.old)
 		signIn.ForConnector(app.OAuth)
+		// The consent page says what the connector's tools let an app do,
+		// in the person's saved repositories (#1799).
+		app.OAuth.Words = web.ConsentWords(app)
 		log.Info("MCP connector is on", "url", app.OAuth.Resource())
 	}
 	switch {
