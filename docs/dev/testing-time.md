@@ -77,3 +77,14 @@ allow list (`internal/testclockcheck/allow/`) can't grow. The most it may
 hold is 0 (`maxAllowed` in `internal/testclockcheck/max.go`), so a new line
 there fails the check. Raising that number is a rule change a person
 approves, never part of a test change.
+
+## A date that runs out
+
+A test that pins a date and reads the real clock passes until the real date
+gets too far from the pinned one. Then it fails on every pull request. Give
+every code path the test's own clock.
+
+Every night, the `clock` part of `.github/workflows/stress.yml` runs all the
+tests once with the clock 30 days ahead, so such a test fails there first. It
+passes again at today's date, so Mergepace files a task with the test's name.
+To see it yourself, run **stress** by hand with the part `clock`.
