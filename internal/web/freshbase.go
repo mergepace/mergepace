@@ -384,7 +384,12 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 			s.noteFolderWaitEnd(ans.Repo, ans.PR)
 		}
 	}()
-	if !ans.Allowed || ans.Head == "" || ans.fixMain || s.GitHub == nil {
+	if ans.Head == "" || ans.fixMain || s.GitHub == nil {
+		return false
+	}
+	if !ans.Allowed {
+		// Not "may merge" any more: a pass it held frees its folders (#1804).
+		s.freshEnded(ans.Repo, ans.PR, s.Now())
 		return false
 	}
 	if s.trainLandingPull(ans.Repo, ans.PR, ans.Head) {
@@ -406,6 +411,9 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	cancel()
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
+		// It can't merge on this head now: a pass it held frees its
+		// folders (#1804).
+		s.freshEnded(ans.Repo, ans.PR, s.Now())
 		title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 		ans.hold = checkmsg.FreshBase(v.unknown, ans.base, foldersText(v.dirs, v.all), len(v.dirs) == 0 && v.all)
 		moved := !v.unknown
@@ -916,6 +924,100 @@ func (s *Server) freshTakeSaved(repo string, pr int, dirs []string, all bool) (o
 		return 0, nil, false, errors.New("fresh base: a pass was refused without naming the pull request that holds it")
 	}
 	return o.PR, shared, sharedAll, nil
+}
+
+// FreshPassDropper ends a saved pass (store.DB.DropFreshPass, #1804):
+// Server.FreshPasses has it once the database is up. Without it a saved
+// pass ends only when it expires or its pull request merges (stricter).
+type FreshPassDropper interface {
+	// DropFreshPass ends pr's pass in repo taken at or before upTo; with
+	// ended, the pull requests held that may wait for it.
+	DropFreshPass(ctx context.Context, repo string, pr int, upTo time.Time) (ended bool, waiting []int, err error)
+}
+
+// freshEnded ends pr's pass in repo taken at or before at (#1804): it was
+// closed without merging, got a new commit at at, or its answer isn't
+// "may merge" any more. The pull requests held that may wait for it are
+// checked again right then, once each. A pass taken after at (on the new
+// commit, after a reopen) is kept. A merge never comes here: it frees its
+// folders only as mergedLocked says, so nothing merges on a base without
+// it. When the saved pass can't be ended it holds the others until it
+// expires (fail closed).
+func (s *Server) freshEnded(repo string, pr int, at time.Time) {
+	if repo == "" || pr <= 0 {
+		return
+	}
+	ended := false
+	if s.FreshPasses == nil {
+		ended = s.freshEndedLocal(repo, pr, at)
+	}
+	var waiting []int
+	if d, ok := s.FreshPasses.(FreshPassDropper); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), freshSavedFor)
+		e, w, err := d.DropFreshPass(ctx, repo, pr, at)
+		cancel()
+		if err != nil && s.mergeLogLimits().brake.allow(repo, s.Now()) {
+			s.Log.Warn("fresh base: couldn't end a pull request's pass; the others in its folders wait until it expires", "repo", repo, "pr", pr, "err", err)
+		}
+		ended, waiting = ended || e, w
+	}
+	if !ended {
+		return
+	}
+	s.freshRecheckWaiting(repo, pr, waiting)
+}
+
+// freshEndedLocal is freshEnded on this copy's passes (no database): it
+// reports whether one ended.
+func (s *Server) freshEndedLocal(repo string, pr int, at time.Time) bool {
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	b := q.brakeLocked()
+	k := strings.ToLower(repo)
+	list, ended := b.fresh[k], false
+	kept := list[:0:0]
+	for _, p := range list {
+		if p.pr == pr && !p.at.After(at) {
+			ended = true
+			continue
+		}
+		kept = append(kept, p)
+	}
+	if ended {
+		b.fresh[k] = kept
+	}
+	return ended
+}
+
+// freshRecheckWaiting checks again, once each and one a second, the pull
+// requests of repo that may wait for pr's pass: saved (from the database)
+// and this copy's, held for something other than a moved base branch.
+func (s *Server) freshRecheckWaiting(repo string, pr int, saved []int) {
+	if !s.checksOn() || !validRepo(repo) {
+		return
+	}
+	prs := slices.Clone(saved)
+	q := s.queue()
+	q.mu.Lock()
+	for n, r := range q.brakeLocked().freshHeld[strings.ToLower(repo)] {
+		if !r.checked && !r.moved {
+			prs = append(prs, n)
+		}
+	}
+	q.mu.Unlock()
+	slices.Sort(prs)
+	prs = slices.Compact(prs)
+	now := s.Now()
+	i := 0
+	for _, n := range prs {
+		if n == pr || n <= 0 {
+			continue
+		}
+		s.forgetPR(repo, n)
+		s.schedule(checkJob{repo: repo, pr: n, at: now.Add(time.Duration(i) * time.Second)})
+		i++
+	}
 }
 
 // mergedLocked is the pull requests merged in repo in the last
