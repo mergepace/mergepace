@@ -9,7 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-var acme = Scope{Repo: "acme/api", Workspace: "acme", All: true, Who: "an owner of acme on GitHub", Reach: 12, Public: 3}
+var acme = Scope{Repo: "acme/api", Workspace: "acme", All: true, Who: "an owner of acme", Reach: 12, Public: 3}
 
 // This repository is picked first; everyone is offered with how many
 // repositories it reaches and what the public ones don't get.
@@ -43,7 +43,7 @@ func TestScopeOnly(t *testing.T) {
 	}
 	var p ui.Panel
 	member.Ask(&p, ScopeRule, "")
-	if len(p.Groups) != 0 || p.Cost != "Only acme/api gets it. To give it to everyone in acme, ask an owner of acme on GitHub." {
+	if len(p.Groups) != 0 || p.Cost != "Only acme/api gets it. To give it to everyone in acme, ask an owner of acme." {
 		t.Fatalf("got %+v", p)
 	}
 	for _, s := range []Scope{{Repo: "acme/api", All: true}, {Repo: "acme/api", Workspace: "acme", All: true, Reach: 1}} {
