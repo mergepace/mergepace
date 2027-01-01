@@ -367,7 +367,8 @@ func readVisibility(ctx context.Context, s *Server, repo string, withOwner bool)
 	if err != nil {
 		return false, 0, err
 	}
-	got, err := s.GitHub.RepoByID(integration.WithCaller(ctx, "references"), id)
+	owner, name, _ := strings.Cut(repo, "/")
+	got, err := s.GitHub.RepoByIDAs(integration.WithCaller(ctx, "references"), owner, name, id)
 	if err != nil || !strings.EqualFold(got.FullName, repo) {
 		if err == nil || errors.Is(err, github.ErrNoRepo) {
 			// The ID kept for the name is no longer this repository's:

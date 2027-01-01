@@ -74,12 +74,24 @@ func (c *Client) RepoIDCreated(ctx context.Context, owner, name string) (string,
 // doesn't show (deleted, or the app isn't installed on it) and an id that
 // isn't one give ErrNoRepo; an answer for another ID is an error.
 func (c *Client) RepoByID(ctx context.Context, id string) (Repo, error) {
+	return readByID(id, func(path string, out any) error { return c.get(ctx, path, out) })
+}
+
+// RepoByIDAs is RepoByID read with the token of the repository owner/name,
+// the name id was found under. With a GitHub App only that token sees a
+// private repository: read by its ID alone, it isn't there.
+func (c *Client) RepoByIDAs(ctx context.Context, owner, name, id string) (Repo, error) {
+	return readByID(id, func(path string, out any) error { return c.getForRepo(ctx, owner, name, path, out) })
+}
+
+// readByID is the repository with id, as get reads its path.
+func readByID(id string, get func(path string, out any) error) (Repo, error) {
 	n, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
 	if err != nil || n <= 0 {
 		return Repo{}, ErrNoRepo
 	}
 	var r Repo
-	err = c.get(ctx, "/repositories/"+strconv.FormatInt(n, 10), &r)
+	err = get("/repositories/"+strconv.FormatInt(n, 10), &r)
 	var ge *Error
 	if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
 		return Repo{}, ErrNoRepo

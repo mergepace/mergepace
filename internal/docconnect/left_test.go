@@ -1,8 +1,10 @@
 package docconnect_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -46,24 +48,25 @@ func signedIn() store.Connection {
 }
 
 // roles answers who has a role in ws: the accounts given a grant, those
-// who own it on the code host, and whether it has group grants; err fails
-// every read.
+// who own it on the code host, and what its group grants say of each
+// person (store.NoGroupRoles for anyone not in groups); err fails every
+// read.
 type roles struct {
 	mu      sync.Mutex
 	granted map[int64]bool
 	owners  map[int64]bool
-	groups  bool
+	groups  map[int64]store.GroupRole
 	err     error
 	asked   []bool // fresh, for each code host read
 }
 
-func (r *roles) CodeHostGrants(_ context.Context, key, host string, userID int64) (bool, bool, error) {
+func (r *roles) CodeHostGrants(_ context.Context, key, host string, userID int64) (bool, store.GroupRole, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.err != nil {
-		return false, false, r.err
+		return false, store.GroupsUnknown, r.err
 	}
-	return key == ws && host == "host.example" && r.granted[userID], r.groups, nil
+	return key == ws && host == "host.example" && r.granted[userID], r.groups[userID], nil
 }
 
 func (r *roles) owner(_ context.Context, workspace, org string, s docconnect.Signer, fresh bool) (bool, error) {
@@ -154,9 +157,10 @@ func TestSignerOf(t *testing.T) {
 }
 
 // Still in: their own account, any role given there (a role that only
-// changed keeps it), owning it on the code host, or a workspace with group
-// grants (can't be told for one person). A role that can't be read is an
-// error, never "left".
+// changed keeps it), owning it on the code host, or a group with a role
+// among their kept groups (#1639). Groups kept that have none of them is
+// "left"; nothing kept for them is "can't tell", which stays. A role that
+// can't be read is an error, never "left".
 func TestStillIn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -169,8 +173,11 @@ func TestStillIn(t *testing.T) {
 	}{
 		{name: "a role given", r: &roles{granted: map[int64]bool{ana: true}}, in: true},
 		{name: "owner on the code host", r: &roles{owners: map[int64]bool{ana: true}}, in: true},
-		{name: "a workspace with group grants", r: &roles{groups: true}, in: true},
-		{name: "no role", r: &roles{}, in: false},
+		{name: "in a group with a role", r: &roles{groups: map[int64]store.GroupRole{ana: store.InRoleGroup}}, in: true},
+		{name: "in no group with a role", r: &roles{groups: map[int64]store.GroupRole{ana: store.NotInRoleGroup}}, in: false},
+		{name: "no groups kept for them", r: &roles{groups: map[int64]store.GroupRole{ana: store.GroupsUnknown}}, in: true},
+		{name: "in no group, but the owner", r: &roles{groups: map[int64]store.GroupRole{ana: store.NotInRoleGroup}, owners: map[int64]bool{ana: true}}, in: true},
+		{name: "no role, no group roles", r: &roles{}, in: false},
 		{name: "can't be read", r: &roles{err: errors.New("down")}, wantErr: true},
 	}
 	for _, c := range cases {
@@ -342,5 +349,59 @@ func TestLeaverAccount(t *testing.T) {
 	}
 	if n, err := leaver(r, ls).Account(ctx, ls, all, "host.example:6", "other", ana); n != 0 || err != nil {
 		t.Errorf("another workspace: %d %v", n, err)
+	}
+}
+
+// In a workspace with group roles (#1639): a sign-in that no longer
+// carries the group, or a company that turned the person off, stops the
+// connection as a lost role does (the sign-in deleted, the text read
+// before kept, admins told once); one in a group with a role reads; with
+// no groups kept for the signer it stays and reads, and the log says why,
+// naming no group; one whose roles can't be read reads nothing and the log
+// says why.
+func TestReaderGroupRoles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	src := googleDocs(t)
+	for _, c := range []struct {
+		name   string
+		r      *roles
+		opened bool
+		left   bool
+		log    string
+	}{
+		{name: "in a group with a role", r: &roles{groups: map[int64]store.GroupRole{ana: store.InRoleGroup}}, opened: true},
+		{name: "no longer in one", r: &roles{groups: map[int64]store.GroupRole{ana: store.NotInRoleGroup}}, left: true},
+		{name: "nothing kept", r: &roles{groups: map[int64]store.GroupRole{ana: store.GroupsUnknown}}, opened: true,
+			log: "no groups are kept for the person who signed in"},
+		{name: "can't be read", r: &roles{err: errors.New("down")}, log: "can't be read now"},
+	} {
+		st := &fakeStore{}
+		st.put(signedIn())
+		ls := &leftStore{st: st}
+		var logged bytes.Buffer
+		l := leaver(c.r, ls)
+		l.Log = slog.New(slog.NewTextHandler(&logged, nil))
+		opened := false
+		rd := &docconnect.Reader{Store: st, Leaver: l, Open: func(context.Context, store.Connection) (map[string]string, error) {
+			opened = true
+			return nil, errors.New("not opened in this test")
+		}}
+		got := rd.Read(ctx, src, store.RefLevelOrganization, wsAt, docAddr)
+		now, _, _ := st.LevelConnection(ctx, docconnect.Level, ws, "googledocs")
+		if opened != c.opened || now.Left() != c.left || (now.SealedSecret == nil) != c.left || got.Refused != c.left {
+			t.Errorf("%s: opened %v, left %v, secret %v, read %+v", c.name, opened, now.Left(), now.SealedSecret != nil, got)
+		}
+		if c.left && (len(ls.marks) != 1 || ls.marks[0] != "c-g ana") {
+			t.Errorf("%s: marks %v", c.name, ls.marks)
+		}
+		if c.left {
+			if needs := docconnect.RefusedOf([]sources.DocSource{src}, []store.Connection{now}); len(needs) != 1 {
+				t.Errorf("%s: admins told %d times, want once", c.name, len(needs))
+			}
+		}
+		if got := logged.String(); (c.log == "") != (got == "") || !strings.Contains(got, c.log) || strings.Contains(got, "g-") {
+			t.Errorf("%s: log %q, want %q", c.name, got, c.log)
+		}
 	}
 }

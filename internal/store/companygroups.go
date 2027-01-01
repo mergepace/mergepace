@@ -116,3 +116,91 @@ func seenGroups(ctx context.Context, tx pgx.Tx, s access.SignIn) ([]string, erro
 		s.Provider, MaxCompanyGroups, GranteeGroup)
 	return kept, err
 }
+
+// saveAccountGroups keeps, in tx, groups (as the session keeps them: at most
+// access.MaxGroups, those with a role first) as the groups the newest
+// company sign-in s of identity identityID carried for workspace, with that
+// person's account, beyond the session (#1639): GroupRoleOf reads them. An
+// older sign-in never replaces a newer one. While the company keeps its
+// people in sync (synced) a sign-in's own groups count for nothing, so any
+// kept before go.
+func saveAccountGroups(ctx context.Context, tx pgx.Tx, identityID int64, workspace string, s access.SignIn, groups []string, synced bool) error {
+	if synced {
+		_, err := tx.Exec(ctx, `DELETE FROM account_groups WHERE org_id = $2 AND account_id = (SELECT account_id FROM identities WHERE id = $1)`,
+			identityID, workspace)
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO account_groups (account_id, org_id, provider_config, tenant, groups, signed_in_at)
+		SELECT account_id, $2, $3, $4, $5, $6 FROM identities WHERE id = $1
+		ON CONFLICT (account_id, org_id) DO UPDATE SET provider_config = $3, tenant = $4, groups = $5, signed_in_at = $6
+		WHERE account_groups.signed_in_at <= EXCLUDED.signed_in_at`,
+		identityID, workspace, s.Provider, s.Tenant, cleanGroups(groups), s.At)
+	return err
+}
+
+// GroupRole is what the roles a workspace gives company groups say of one
+// person (#1639).
+type GroupRole int
+
+const (
+	// NoGroupRoles: the workspace gives no group a role.
+	NoGroupRoles GroupRole = iota
+	// InRoleGroup: a group with a role there is among the person's groups.
+	InRoleGroup
+	// NotInRoleGroup: their groups are known, and none has a role there:
+	// their newest company sign-in carried none of them, or the company,
+	// keeping its people in sync, turned them off or has them in none.
+	NotInRoleGroup
+	// GroupsUnknown: groups have roles there, and nothing kept says
+	// whether the person is in one (they never signed in with the company,
+	// or not since their groups were kept).
+	GroupsUnknown
+)
+
+// groupRoleSQL answers, after WITH and grantLevelKeys ($2 and $3 its
+// level kinds and keys), for the code host account whose sign-in
+// identity (provider config $5) has the subject $4: whether the
+// workspace gives a group a role, whether it has a company sign-in,
+// whether that keeps its people in sync, whether the person's account is
+// known, and from each source of their groups whether one with a role is
+// among them.
+const groupRoleSQL = `,
+	rg AS (SELECT g.provider_config, g.tenant, g.grantee FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key
+		WHERE g.grantee_kind = 'group'),
+	c AS (SELECT c.org_id, c.provider_config, y.org_id IS NOT NULL AS synced, coalesce(y.tenant, '') AS sync_tenant
+		FROM company_signins c LEFT JOIN company_sync y ON y.org_id = c.org_id
+		WHERE c.org_id::text IN (SELECT org FROM org_of WHERE org IS NOT NULL) LIMIT 1),
+	acct AS (SELECT DISTINCT account_id FROM identities WHERE provider_config = $5 AND subject = $4),
+	person AS (SELECT p.id, p.active FROM company_people p JOIN c ON p.org_id = c.org_id AND c.synced
+		JOIN identities i ON i.subject = p.external_id AND i.provider_config = c.provider_config
+		WHERE i.account_id IN (SELECT account_id FROM acct)),
+	saved AS (SELECT a.tenant, a.groups FROM account_groups a JOIN c ON a.org_id = c.org_id AND a.provider_config = c.provider_config
+		WHERE a.account_id IN (SELECT account_id FROM acct) ORDER BY a.signed_in_at DESC LIMIT 1)
+	SELECT EXISTS (SELECT 1 FROM rg), EXISTS (SELECT 1 FROM c), coalesce((SELECT synced FROM c), false), EXISTS (SELECT 1 FROM acct),
+		EXISTS (SELECT 1 FROM identities i JOIN c ON i.provider_config = c.provider_config WHERE i.account_id IN (SELECT account_id FROM acct)),
+		EXISTS (SELECT 1 FROM person p JOIN company_sync_members m ON m.person_id = p.id JOIN company_sync_groups g ON g.id = m.group_id
+			JOIN c ON true JOIN rg ON rg.provider_config = c.provider_config AND rg.tenant = c.sync_tenant AND rg.grantee = g.group_key
+			WHERE p.active),
+		EXISTS (SELECT 1 FROM saved),
+		EXISTS (SELECT 1 FROM saved s JOIN c ON true JOIN rg ON rg.provider_config = c.provider_config AND rg.tenant = s.tenant AND rg.grantee = ANY (s.groups))`
+
+// groupRoleOf is the GroupRole groupRoleSQL's answers give.
+func groupRoleOf(anyGroup, signIn, synced, account, companyIdentity, syncIn, saved, savedIn bool) GroupRole {
+	switch {
+	case !anyGroup:
+		return NoGroupRoles
+	case !signIn || !account:
+		return GroupsUnknown
+	case synced && !companyIdentity:
+		return GroupsUnknown
+	case synced && syncIn, !synced && savedIn:
+		return InRoleGroup
+	case !synced && !saved:
+		return GroupsUnknown
+	}
+	return NotInRoleGroup
+}
+
+// codeHostIdentity is the provider config of a sign-in with the code host,
+// whose subject is the code host account's ID.
+const codeHostIdentity = auth.ProviderGitHub

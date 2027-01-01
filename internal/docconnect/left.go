@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,12 @@ import (
 // before (marked with the day it was read, as for a refused sign-in), and
 // the workspace's admins are told once, for the connection, to connect it
 // again. A person whose role only changed keeps it, and a connection made
-// with a key is never stopped by this.
+// with a key is never stopped by this. In a workspace that gives a company
+// group a role (#1639; decided on #1397, owner, 2026-12-31), a group
+// counts when it is among the groups the person's newest company sign-in
+// carried (or, while the company keeps its people in sync, the company's
+// own answer); with nothing kept for them it can't be told, and the
+// connection stays.
 //
 // It goes by who signed in, by their code host account ID, never by a
 // login (which can be renamed and taken) nor by who added the connection.
@@ -80,9 +86,10 @@ func SignerOf(spec integration.Spec, c store.Connection) (Signer, bool) {
 }
 
 // GrantStore says what a workspace's grants give a code host account
-// (*store.DB is one).
+// (*store.DB is one): an account grant, and what its roles for company
+// groups say of that person (#1639).
 type GrantStore interface {
-	CodeHostGrants(ctx context.Context, key, host string, userID int64) (account, groups bool, err error)
+	CodeHostGrants(ctx context.Context, key, host string, userID int64) (account bool, groups store.GroupRole, err error)
 }
 
 var _ GrantStore = (*store.DB)(nil)
@@ -107,6 +114,10 @@ type Leaver struct {
 	Owner func(ctx context.Context, workspace, org string, s Signer, fresh bool) (bool, error)
 	Store LeftStore
 	Now   func() time.Time // nil: time.Now
+	// Log, when set, says why a connection stays when whether its signer
+	// is in a company group with a role can't be told. It never names a
+	// group.
+	Log *slog.Logger
 }
 
 // errCantTell is StillIn's answer when no role source can say.
@@ -115,31 +126,44 @@ var errCantTell = errors.New("docconnect: a role can't be read here")
 // StillIn is whether s (an account on l.Host) has a role in workspace
 // (its level ID, the key of its code account org): the code account is
 // theirs, or the workspace gave them a role (an account grant, any role),
-// or they own it on the code host. A role given to a group can't be told for one person from
-// what is saved, so with any group grant the answer is yes: it is left as
-// it is. When a role can't be read, the answer is its error: never no.
+// or a group with a role there is among their company groups (#1639), or
+// they own it on the code host. When a role can't be read, the answer is
+// its error: never no. When the workspace gives groups roles and nothing
+// kept says whether s is in one, the answer is yes: "can't tell" never
+// stops a connection.
 func (l *Leaver) StillIn(ctx context.Context, workspace, org string, s Signer, fresh bool) (bool, error) {
+	in, _, err := l.stillIn(ctx, workspace, org, s, fresh)
+	return in, err
+}
+
+// stillIn is StillIn, and unknown says the yes is only because whether s is
+// in a group with a role can't be told.
+func (l *Leaver) stillIn(ctx context.Context, workspace, org string, s Signer, fresh bool) (in, unknown bool, err error) {
 	host, owner, ok := strings.Cut(workspace, ":")
 	if !ok || host == "" || owner == "" || s.ID <= 0 || l.Grants == nil || l.Host == "" {
-		return false, errCantTell
+		return false, false, errCantTell
 	}
 	if host == l.Host && strconv.FormatInt(s.ID, 10) == owner {
-		return true, nil // their own account
+		return true, false, nil // their own account
 	}
 	account, groups, err := l.Grants.CodeHostGrants(ctx, workspace, l.Host, s.ID)
 	switch {
 	case err != nil:
-		return false, err
-	case account:
-		return true, nil
+		return false, false, err
+	case account, groups == store.InRoleGroup:
+		return true, false, nil
 	case l.Owner == nil:
-		return false, errCantTell
+		return false, false, errCantTell
 	}
 	yes, err := l.Owner(ctx, workspace, org, s, fresh)
-	if err != nil {
-		return false, err
+	switch {
+	case err != nil:
+		return false, false, err
+	case yes:
+		return true, false, nil
 	}
-	return yes || groups, nil
+	unknown = groups == store.GroupsUnknown
+	return unknown, unknown, nil
 }
 
 // Check stops c, a workspace connection to spec's source of the code
@@ -153,7 +177,15 @@ func (l *Leaver) Check(ctx context.Context, spec integration.Spec, c store.Conne
 	if l == nil || !ok || c.Level != Level {
 		return false, nil
 	}
-	in, err := l.StillIn(ctx, c.LevelID, org, s, fresh)
+	in, unknown, err := l.stillIn(ctx, c.LevelID, org, s, fresh)
+	if unknown && l.Log != nil {
+		l.Log.Info("documents: a connection stays: the workspace gives company groups roles, and no groups are kept for the person who signed in for it (they haven't signed in with the company since), so whether they are still in the workspace can't be told",
+			"connection", c.ID, "workspace", c.LevelID)
+	}
+	if err != nil && l.Log != nil {
+		l.Log.Warn("documents: a connection stays: whether the person who signed in for it still has a role in the workspace can't be read now; checked again at the next read",
+			"connection", c.ID, "workspace", c.LevelID, "err", err)
+	}
 	if err != nil || in {
 		return false, err
 	}

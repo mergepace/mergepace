@@ -907,7 +907,7 @@ func DocLeaver(s *Server) *docconnect.Leaver {
 	if !ok || !ok2 || s.GitHub == nil {
 		return nil
 	}
-	return &docconnect.Leaver{Host: s.GitHub.Host(), Grants: grants, Store: left, Now: s.Now,
+	return &docconnect.Leaver{Host: s.GitHub.Host(), Grants: grants, Store: left, Now: s.Now, Log: s.Log,
 		Owner: func(ctx context.Context, workspace, org string, sg docconnect.Signer, fresh bool) (bool, error) {
 			return signerOwns(ctx, s, workspace, org, sg, fresh)
 		}}

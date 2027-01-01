@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,7 @@ func TestPartsThatLoadThemselvesNameTheirTarget(t *testing.T) {
 		t.Fatalf("no templates: %v", err)
 	}
 	tag := regexp.MustCompile(`<[a-z]+\b(?:[^<>{]|\{\{[^}]*\}\}|\{)*>`)
+	disinherits := regexp.MustCompile(`hx-disinherit="([^"]*)"`)
 	seen := 0
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -34,6 +36,13 @@ func TestPartsThatLoadThemselvesNameTheirTarget(t *testing.T) {
 			seen++
 			if !strings.Contains(el, "hx-target=") {
 				t.Errorf(`%s: add hx-target="this" hx-disinherit="hx-target" to %.140s…`, f, el)
+			}
+			// What it takes from its own answer is for itself too: a button in
+			// it that opens the side panel took that part from the panel's
+			// answer, found none, and left the page frozen with no panel.
+			if out := disinherits.FindStringSubmatch(el); strings.Contains(el, `hx-target="this"`) && strings.Contains(el, "hx-select=") &&
+				(out == nil || !slices.Contains(strings.Fields(out[1]), "hx-select")) {
+				t.Errorf(`%s: add hx-select to the hx-disinherit of %.140s…`, f, el)
 			}
 		}
 	}
