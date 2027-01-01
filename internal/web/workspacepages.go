@@ -2,21 +2,26 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/par"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/several"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -235,6 +240,8 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 		if v.Home != nil && v.Home.Projects > 0 {
 			row.Value = plural(v.Home.Projects, "group", "groups")
 		}
+	case "several":
+		row.Value = "Pick"
 	case "newws":
 		row.Value = "Add"
 	case "people":
@@ -526,6 +533,8 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 	case "group":
 		v.Proj = s.buildProjectsView(ctx, r, c, v.CanGroup, v.Owner, v.at.projects)
 		draw("projects", v)
+	case "several":
+		severalPanel(ctx, s, r, v, p, draw)
 	case "newws":
 		form := &newOrgView{Failed: newOrgNotAllowedText}
 		if _, ok := s.newOrgMaker(r); ok {
@@ -792,4 +801,268 @@ func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *
 	}
 	k.Further = wspages.FurtherDown(added, q.Get("find"), k.All)
 	v.Knowledge = k
+}
+
+// Set up several (internal/web/several): what a repository's own Setup turns
+// on, for the ticked repositories of a workspace.
+
+// severalView is the panel (template "several"): the question and the list,
+// or after a press the repositories it goes on with (Going) or what it did in
+// one of them (Did).
+type severalView struct {
+	Post     string
+	Thing    several.Thing
+	Ask      *ui.Choices
+	List     several.List
+	Going    []string
+	LeftOver string
+	// Runs: each line of Going asks for its own answer. Without script it has
+	// a button instead.
+	Runs bool
+	Did  []ui.Row
+}
+
+// severalKey holds what a press left for the panel (a severalView).
+type severalKey struct{}
+
+// severalThings are what can be turned on in the repositories of v on this
+// server, from what is known here: no read of a code host.
+func severalThings(ctx context.Context, s *Server, v *levelPage) (out []several.Thing) {
+	if slices.ContainsFunc(v.at.repos, func(repo string) bool { return s.canSaveWork(ctx, repo) }) && s.Setup != nil {
+		out = append(out, several.SavedWork)
+	}
+	if s.Setup != nil && s.changeHostOf() != nil && slices.ContainsFunc(v.at.repos, func(repo string) bool { return sourceElsewhere(s.Router, repo) == nil }) {
+		out = append(out, several.TokenCounts)
+	}
+	return out
+}
+
+// severalShown is whether Home has the row: for the workspace's members, with
+// two repositories or more. Which of them the person may change is asked where
+// the list is read.
+func severalShown(ctx context.Context, s *Server, v *levelPage) bool {
+	return v.CanGroup && len(v.at.repos) > 1 && len(severalThings(ctx, s, v)) > 0
+}
+
+// severalPanel fills the panel. Its first answer reads no code host: the list
+// asks for itself, or is read here for a browser without script (list=1).
+func severalPanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, p *ui.Panel, draw func(string, any)) {
+	base := v.at.sp.base()
+	if press, ok := r.Context().Value(severalKey{}).(severalView); ok {
+		press.Post = base + "/several"
+		p.About = ""
+		p.Back = &ui.Action{Label: "Back", Href: base + "?open=several", Get: base + "/panel/several"}
+		draw("several", press)
+		return
+	}
+	offered := severalThings(ctx, s, v)
+	thing, ok := several.Pick(r.URL.Query().Get(several.FieldThing), offered)
+	if !ok || !severalShown(ctx, s, v) {
+		p.Locked = "This is for a workspace with two repositories or more on " + hostName + ", and for its members."
+		return
+	}
+	list := several.List{From: base + "/several", Plain: base + "?open=several&list=1", Wait: true}
+	if r.URL.Query().Get("list") == "1" {
+		list = readSeveral(ctx, s, r, v, thing)
+	}
+	draw("several", severalView{Post: base + "/several", Thing: thing, Ask: several.Ask(thing, offered), List: list})
+}
+
+// severalLevel is the workspace r's address is about, for the list and the
+// press; nil when there is none for the person, or it can't be read, and r is
+// answered.
+func severalLevel(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request) *levelPage {
+	owner := s.ownerSeen(r, r.PathValue("owner"))
+	if owner == "" || noCodeOrgOf(r) != nil {
+		s.notFound(w, r)
+		return nil
+	}
+	v, missing := openLevel(ctx, s, r, levelSpot{owner: owner}, orgTabHome)
+	switch {
+	case missing:
+		s.notFound(w, r)
+		return nil
+	case v.at.c == nil:
+		http.Error(w, "Nothing changed: "+levelReadFailedText, http.StatusServiceUnavailable)
+		return nil
+	}
+	return v
+}
+
+// severalList is GET /w/{owner}/several: the list to tick. It may wait for the
+// code host, as nothing else of the panel does.
+func severalList(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(codehost.ReadTimeout))
+		defer cancel()
+		v := severalLevel(ctx, s, w, r)
+		if v == nil {
+			return
+		}
+		thing, ok := several.Pick(r.URL.Query().Get(several.FieldThing), severalThings(ctx, s, v))
+		if !ok || !isHX(r) { // the page has it open
+			http.Redirect(w, r, v.at.sp.base()+"?open=several&list=1", http.StatusSeeOther)
+			return
+		}
+		s.renderHX(w, r, "levels", "several-list", readSeveral(ctx, s, r, v, thing))
+	}
+}
+
+// readSeveral reads the list for thing, a few repositories at a time. What
+// can't be read counts as the strictest: no access, or public.
+func readSeveral(ctx context.Context, s *Server, r *http.Request, v *levelPage, thing several.Thing) several.List {
+	names := slices.Clone(v.at.repos)
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	names = names[:min(len(names), several.Listed)]
+	repos := make([]several.Repo, len(names))
+	par.Each(ctx, len(names), 6, func(ctx context.Context, i int) error {
+		repos[i] = severalRepo(ctx, s, r, names[i], thing)
+		return nil
+	})
+	l := several.Rows(thing, repos, len(v.at.repos))
+	l.From = v.at.sp.base() + "/several"
+	return l
+}
+
+// severalRepo is what is known about repo for thing. For saved work the script
+// is looked for only where the setting is on: without it saving isn't on.
+func severalRepo(ctx context.Context, s *Server, r *http.Request, repo string, thing several.Thing) several.Repo {
+	x := several.Repo{Name: repo, Can: sourceElsewhere(s.Router, repo) == nil}
+	if thing == several.SavedWork {
+		x.Can = s.canSaveWork(ctx, repo)
+	}
+	if !x.Can {
+		return x
+	}
+	may, err := s.editAccess(ctx, r, repo, false)
+	if x.May = may && err == nil; !x.May {
+		return x
+	}
+	change := usageChangeName
+	if thing == several.SavedWork {
+		change = saveChangeName
+		private, known := s.repoPrivate(ctx, repo)
+		x.Private = private && known
+		lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		if err != nil || lv == nil || !levels.SaveWorkOn(lv.eff, s.Config) {
+			return x
+		}
+		x.On, _ = s.saveScriptOnMain(ctx, repo, true)
+		x.Half = !x.On
+	} else {
+		x.On = s.usageHookOnMain(ctx, repo)
+	}
+	if s.Router != nil && !x.On {
+		pulls, _, _ := s.Router.CachedOpenPulls(repo)
+		for _, pr := range pulls {
+			if pr.Branch == mergerule.SetupBranchPrefix+change {
+				x.PR = pr.Number
+			}
+		}
+	}
+	return x
+}
+
+// severalPress is POST /w/{owner}/several. With the ticked repositories it
+// answers at once with a line for each; every line then sends its own
+// repository (repo), which does what the button on that repository's Setup
+// does, with every check it makes.
+func severalPress(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person can do this, not an access key. An admin does it on the workspace's Home.", http.StatusForbidden)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+		defer cancel()
+		v := severalLevel(ctx, s, w, r)
+		if v == nil {
+			return
+		}
+		thing := several.Thing(r.PostFormValue(several.FieldThing))
+		if !slices.Contains(severalThings(ctx, s, v), thing) {
+			http.Error(w, "Nothing changed: pick what to turn on. Reload the page.", http.StatusUnprocessableEntity)
+			return
+		}
+		if r.PostFormValue(several.FieldOne) == "" && r.PostFormValue(several.FieldListed) != string(thing) {
+			// The ticks were made in the other thing's list, which may not
+			// say what this one does (who can read unfinished edits).
+			if !isHX(r) {
+				http.Redirect(w, r, v.at.sp.base()+"?open=several&list=1&"+several.FieldThing+"="+string(thing), http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "Nothing changed: the list was still being read. Look at the ticks and press again.", http.StatusConflict)
+			return
+		}
+		one, picked := r.PostFormValue(several.FieldOne), r.PostForm[several.FieldPick]
+		if one != "" {
+			picked = []string{one}
+		}
+		start, left := several.Start(picked, v.at.repos)
+		if len(start) == 0 {
+			text := "Nothing changed: tick at least one repository."
+			if len(picked) > 0 {
+				text = "Nothing changed: that repository isn't in this workspace. Reload the page."
+			}
+			http.Error(w, text, http.StatusUnprocessableEntity)
+			return
+		}
+		out := severalView{Thing: thing, Going: start, LeftOver: several.LeftOver(left), Runs: isHX(r)}
+		if one != "" {
+			out = severalView{Thing: thing, Did: []ui.Row{severalOne(s, r, start[0], thing).Row()}}
+			if s.renderHX(w, r, "levels", "row", out.Did[0]) {
+				return
+			}
+		}
+		r = r.WithContext(context.WithValue(r.Context(), severalKey{}, out))
+		if !isHX(r) {
+			s.renderLevelTab(w, r, v.at.sp, orgTabHome, http.StatusOK, nil, "several", nil, nil, nil)
+			return
+		}
+		if sp, ok := workspaceSpot(s, r); ok {
+			if f, ok := sp.feature(ctx, s, "several"); ok {
+				renderPanel(s, w, r, sp, f, panels.Result{})
+			}
+		}
+	}
+}
+
+// severalOne turns thing on in repo as its own Setup button does (setupAction):
+// who presses is asked fresh from the code host. It goes on when the browser
+// leaves, so no branch is left without its pull request.
+func severalOne(s *Server, r *http.Request, repo string, thing several.Thing) several.Did {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+	defer cancel()
+	r = r.WithContext(ctx)
+	did := several.Did{Repo: repo, Setup: setupAt(repo)}
+	may, problem := s.mayEdit(ctx, r, repo)
+	switch {
+	case problem != "":
+		did.Why = problem
+		return did
+	case !may:
+		did.Why = "Only the repository's admins can do this."
+		return did
+	}
+	var opened changeOpened
+	if thing == several.SavedWork {
+		opened, _, did.Why = s.saveWorkPress(r, repo, s.user(r))
+	} else {
+		var err error
+		if opened, err = s.addUsageReport(r, repo, s.user(r)); err != nil {
+			var stop *changeStop
+			if !errors.As(err, &stop) {
+				s.Log.Warn("setup: adding the usage report", "repo", repo, "err", err)
+				stop = &changeStop{changeFailed}
+			}
+			did.Why = stop.Error()
+		}
+	}
+	did.Number, did.URL, did.Updated, did.Same = opened.Number, opened.URL, opened.Updated, opened.Same
+	return did
 }
