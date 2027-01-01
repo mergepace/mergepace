@@ -266,6 +266,17 @@ func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.De
 		}
 	}
 	ck := &checkedChange{notes: notes, looser: looser, inForce: s.inForceLooser(c, d, change)}
+	if d.Setting == levels.LeftoverBranches && c.ref.Kind == levels.Repo && len(ck.inForce) > 0 {
+		// It deletes more than before: what it would delete now, from the
+		// saved look (#1647).
+		for _, l := range s.leftoverLines(ctx, c.repo) {
+			if strings.HasPrefix(l, "Looser:") {
+				ck.inForce = append(ck.inForce, l)
+			} else {
+				ck.notes = append(ck.notes, l)
+			}
+		}
+	}
 	all := ck.allLooser()
 	if change.Summary == "" {
 		change.Summary = levelSummary(c.ref, d, change.Op, all)
