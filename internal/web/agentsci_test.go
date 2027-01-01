@@ -153,3 +153,16 @@ func TestCIWorkflowFileWithoutPermissionKeepsTheLink(t *testing.T) {
 		t.Fatalf("press: %d %q, wrote %v", w.Code, w.Header().Get("Location"), f.written())
 	}
 }
+
+// #1623: a later file's pull request is its own change, so it never
+// replaces the first file's open pull request; the first keeps its name.
+func TestCIWorkflowChangePerFile(t *testing.T) {
+	t.Parallel()
+	first, second := ciWorkflowChange("a\n", "mergepace-launcher.yml"), ciWorkflowChange("b\n", "mergepace-launcher-2.yml")
+	if first.Name != "ci-workflow" || first.Files[0].Path != ".github/workflows/mergepace-launcher.yml" {
+		t.Errorf("first change %q %q", first.Name, first.Files[0].Path)
+	}
+	if second.Name != "ci-workflow-2" || second.Files[0].Path != ".github/workflows/mergepace-launcher-2.yml" || !strings.Contains(second.Body, "mergepace-launcher-2.yml") {
+		t.Errorf("second change %q %q", second.Name, second.Files[0].Path)
+	}
+}

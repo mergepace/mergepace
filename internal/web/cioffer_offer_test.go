@@ -411,3 +411,153 @@ func TestCIOfferWithModelAddedOnMerge(t *testing.T) {
 		t.Fatalf("launchers %+v", got)
 	}
 }
+
+// ciOpen presses "Open the file on GitHub" on In my CI for role, and
+// answers the file it opened and the file's name there.
+func ciOpen(t *testing.T, c *http.Client, site, role string) (file, name string) {
+	t.Helper()
+	form := url.Values{"ci_agent": {"claude"}, "ci_role": {role}, "ci_tier": {"standard"}}
+	code, loc, body := postAgentsForm(t, c, site, "/r/acme/app/agents/ci-file", "", form)
+	if code != http.StatusSeeOther {
+		t.Fatalf("open: %d %s", code, body)
+	}
+	u, _ := url.Parse(loc)
+	return u.Query().Get("value"), strings.TrimPrefix(u.Query().Get("filename"), ".github/workflows/")
+}
+
+// #1623: with a CI agent already running mergepace-launcher.yml, adding
+// another makes mergepace-launcher-2.yml, named by Mergepace, with its own
+// offer, and leaves the first file's connection as it is. Pressing again on
+// the same page keeps that name and replaces only its own offer.
+func TestSecondCIAgentHasItsOwnFile(t *testing.T) {
+	t.Parallel()
+
+	srv, _, _, c, db, _ := ciOfferSite(t)
+	first := launcher.Launcher{ID: "l-first", Repo: "acme/app", Kind: launcher.KindStartEvent, Role: launcher.RoleBuilder, URL: actions.FileName}
+	db.mu.Lock()
+	db.saved[first.ID] = first
+	db.mu.Unlock()
+
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
+	for _, w := range []string{`name="ci_file" value="mergepace-launcher-2.yml"`, "with its own file, mergepace-launcher-2.yml.",
+		"The files already in use (mergepace-launcher.yml) and their connections stay as they are.", "name: Mergepace launcher 2",
+		"Or copy it into mergepace-launcher-2.yml in .github/workflows"} {
+		if !strings.Contains(b, w) {
+			t.Errorf("In my CI lacks %q", w)
+		}
+	}
+	file, name := ciOpen(t, c, srv.URL, "reviewer")
+	if name != "mergepace-launcher-2.yml" || !strings.Contains(file, "name: Mergepace launcher 2\n") {
+		t.Fatalf("opened %s:\n%s", name, file)
+	}
+	o, ok := db.offerFor(name)
+	if !ok || o.FileSHA != fileSHA([]byte(file)) || !slices.Equal(o.Roles, []string{"reviewer"}) {
+		t.Fatalf("offer %+v %v", o, ok)
+	}
+	if _, ok := db.offer(); ok {
+		t.Fatal("an offer for the first file, which a connection runs")
+	}
+	if !db.has(first.ID) || db.count() != 1 {
+		t.Fatalf("the first file's connection changed: %d launchers", db.count())
+	}
+	// The same page pressed again: the same name, its own offer replaced.
+	form := url.Values{"ci_agent": {"claude"}, "ci_file": {name}, "ci_role": {"builder"}, "ci_tier": {"standard"}}
+	if code, loc, body := postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/ci-file", "", form); code != http.StatusSeeOther || !strings.Contains(loc, "mergepace-launcher-2.yml") {
+		t.Fatalf("again: %d %s %s", code, loc, body)
+	}
+	if o, _ := db.offerFor(name); !slices.Equal(o.Roles, []string{"builder"}) {
+		t.Fatalf("offer after pressing again %+v", o)
+	}
+	if _, ok := db.offerFor("mergepace-launcher-3.yml"); ok {
+		t.Fatal("pressing again made a third file")
+	}
+	// A name a connection runs is never taken again, whatever the form says.
+	form.Set("ci_file", actions.FileName)
+	postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/ci-file", "", form)
+	if _, ok := db.offer(); ok {
+		t.Fatal("the first file's name was taken again")
+	}
+	if _, ok := db.offerFor("mergepace-launcher-3.yml"); !ok {
+		t.Fatal("no new file for a name a connection runs")
+	}
+}
+
+// #1623: two offers wait at the same time, and each adds its own
+// connection when its own file merges, with the checks as strict as for
+// the first: a file changed before it merged, or an asker who is no longer
+// an admin, adds nothing for that file only.
+func TestTwoCIOffersWaitAndLandApart(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	srv, app, h, c, db, files := ciOfferSite(t)
+	file1, name1 := ciOpen(t, c, srv.URL, "builder")
+	file2, name2 := ciOpen(t, c, srv.URL, "reviewer")
+	if name1 != actions.FileName || name2 != "mergepace-launcher-2.yml" {
+		t.Fatalf("names %q %q", name1, name2)
+	}
+	if _, ok := db.offerFor(name1); !ok {
+		t.Fatal("the first offer was replaced by the second")
+	}
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci")
+	if !strings.Contains(b, "mergepace-launcher.yml: when both changes are merged, Mergepace adds the connection for you (builder).") ||
+		!strings.Contains(b, "mergepace-launcher-2.yml: when both changes are merged, Mergepace adds the connection for you (reviewer).") {
+		t.Errorf("both offers aren't shown waiting:\n%s", b[strings.Index(b, "ci-card"):])
+	}
+
+	// Only the second file merges: only its connection is added.
+	on := "launch:\n  start_event: true\n"
+	files.set("h2", map[string]string{".mergepace.yml": on, workflowPathOf(name2): file2})
+	app.checkCIOffer(ctx, "acme/app")
+	got := db.snapshot()
+	if len(got) != 1 || got[0].URL != name2 || got[0].Role != launcher.RoleReviewer {
+		t.Fatalf("launchers %+v", got)
+	}
+	if o, ok := db.offerFor(name1); !ok || o.Failed != "" {
+		t.Fatalf("the first offer after the second landed: %+v %v", o, ok)
+	}
+	if _, ok := db.offerFor(name2); ok {
+		t.Fatal("the second offer was kept after it landed")
+	}
+
+	// The first file merges changed: it fails alone, and Setup names it.
+	files.set("h3", map[string]string{".mergepace.yml": on, workflowPathOf(name2): file2, workflowPathOf(name1): file1 + "# changed\n"})
+	app.checkCIOffer(ctx, "acme/app")
+	if o, _ := db.offerFor(name1); o.Failed != ciChanged(name1) || db.count() != 1 {
+		t.Fatalf("changed first file: %+v, %d launchers", o, db.count())
+	}
+	if row, ok := app.ciOfferRow(ctx, "acme/app"); !ok || !strings.Contains(row.Detail, name1) {
+		t.Fatalf("Setup row %+v %v", row, ok)
+	}
+
+	// A third file, asked for by someone who is no longer an admin when it
+	// merges: nothing is added for it.
+	file3, name3 := ciOpen(t, c, srv.URL, "builder")
+	if name3 != "mergepace-launcher-3.yml" {
+		t.Fatalf("third name %q", name3)
+	}
+	h.mu.Lock()
+	h.perm, h.octo = "write", "write"
+	h.mu.Unlock()
+	forgetPerms(app)
+	files.set("h4", map[string]string{".mergepace.yml": on, workflowPathOf(name2): file2, workflowPathOf(name3): file3})
+	app.checkCIOffer(ctx, "acme/app")
+	if o, _ := db.offerFor(name3); o.Failed != ciWhyNotAdmin || db.count() != 1 {
+		t.Fatalf("not an admin: %+v, %d launchers", o, db.count())
+	}
+}
+
+// #1623: the file's name is never picked while the repository's
+// connections can't be read (the new file could replace one in use).
+func TestCIFileNameFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	srv, _, _, c, db, _ := ciOfferSite(t)
+	db.mu.Lock()
+	db.down = true
+	db.mu.Unlock()
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
+	if !strings.Contains(b, "couldn&#39;t read this repository&#39;s connections, so it can&#39;t name the new file") || strings.Contains(b, "name: Mergepace launcher") {
+		t.Errorf("a file was made without reading the connections:\n%s", b[strings.Index(b, "ci-card"):])
+	}
+}

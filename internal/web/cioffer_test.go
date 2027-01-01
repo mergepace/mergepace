@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -395,7 +396,8 @@ func ciOfferSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.Client
 		t.Fatal(err)
 	}
 	kinds := new(launcher.Registry)
-	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent}, files: map[string]bool{"mergepace-launcher.yml": true}})
+	kinds.Register(&hostKind{Fake: launcher.Fake{KindName: launcher.KindStartEvent},
+		files: map[string]bool{"mergepace-launcher.yml": true, "mergepace-launcher-2.yml": true, "mergepace-launcher-3.yml": true}})
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
 	return srv, app, h, c, db, files
 }
@@ -470,13 +472,16 @@ func (f *offerLaunchers) count() int {
 type addingLaunchers struct {
 	*offerLaunchers
 	once sync.Once
+	// file is the late launcher's file; "" is the first file's.
+	file string
 }
 
 func (a *addingLaunchers) DeleteLauncher(ctx context.Context, repo, id string) (bool, error) {
 	ok, err := a.offerLaunchers.DeleteLauncher(ctx, repo, id)
 	a.once.Do(func() {
+		file := cmp.Or(a.file, actions.FileName)
 		a.mu.Lock()
-		a.saved["l-late"] = launcher.Launcher{ID: "l-late", Repo: "acme/app", Kind: launcher.KindStartEvent, URL: "mergepace-launcher.yml"}
+		a.saved["l-late"] = launcher.Launcher{ID: "l-late", Repo: "acme/app", Kind: launcher.KindStartEvent, URL: file}
 		a.mu.Unlock()
 	})
 	return ok, err
