@@ -658,6 +658,8 @@ type panelValues struct {
 	base    config.Config
 	// problem says why the values can't be read, or be changed here.
 	problem string
+	// unread: the values couldn't be read, so none may be shown as picked.
+	unread bool
 	// runs are what each role did, read with the first row that says it.
 	runs     roleruns.Counts
 	runsRead bool
@@ -702,9 +704,9 @@ func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSp
 		if s.Settings == nil {
 			v.problem = "This server keeps no repository settings, so nothing can be changed here. Whoever runs it sets up the database."
 		} else if !s.settingsReady() {
-			v.problem = "Saved settings are still loading. Try again in a minute."
+			v.problem, v.unread = "Saved settings are still loading. Try again in a minute.", true
 		} else if st, _, err := s.editChecked(ctx, sp.repo); editStop(err) {
-			v.problem = upperFirst(err.Error())
+			v.problem, v.unread = upperFirst(err.Error()), true
 		} else if err == nil {
 			v.st = st
 		}
@@ -727,13 +729,13 @@ func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSp
 	}
 	const unread = "Mergepace can't read the settings here just now. Try again in a minute."
 	if v.c == nil {
-		v.problem = unread
+		v.problem, v.unread = unread, true
 		return v
 	}
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(v.c), server)
 	if err != nil {
-		v.problem = unread
+		v.problem, v.unread = unread, true
 		v.c = nil
 		return v
 	}
@@ -809,8 +811,12 @@ func (v *panelValues) rulesBase() config.Config {
 	return v.base
 }
 
-// Value is the value of a feature's key.
+// Value is the value of a feature's key. One that can't be read shows no
+// choice as picked: the default would read as somebody's own.
 func (v *panelValues) Value(key string) panels.Value {
+	if v.unread {
+		return panels.Value{Locked: "Can't be read just now", Hidden: true}
+	}
 	set, isSetting := panels.SettingOf(key)
 	if !isSetting {
 		return v.kept(key)

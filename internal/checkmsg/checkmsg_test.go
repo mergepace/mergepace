@@ -81,6 +81,10 @@ func TestBuild(t *testing.T) {
 		{"2 reviewers", in(func(i *Input) { i.Outcome, i.Reviewers, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 2), 1, true }), "Waiting: reviewer agents, 1 of 2 approved", "in_progress", "", ""},
 		{"1 person", in(func(i *Input) { i.Outcome = rule(mergerule.People, 1) }), "Needs a person: approve it", "in_progress", "", ""},
 		{"2 people", in(func(i *Input) { i.Outcome, i.Approvals = rule(mergerule.People, 2), 1 }), "Needs a person: 1 of 2 approved", "in_progress", "", ""},
+		{"alerts unread", in(func(i *Input) { i.Outcome, i.AlertsHold = rule(mergerule.People, 1), true }), "Needs a person: turn on security alerts", "in_progress", "", "An admin turns security alerts on"},
+		{"alerts unread, a reviewer starts", in(func(i *Input) {
+			i.Outcome, i.AlertsHold, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 0), true, true
+		}), "Waiting: a reviewer agent must approve", "in_progress", "", "Mergepace starts a reviewer agent"},
 		{"agent checks", in(func(i *Input) { i.ChecksOnly = true }), "Waiting: the agent must report its checks", "in_progress", "", ""},
 		{"rules not met", in(func(*Input) {}), "Waiting: the rules aren't met yet", "in_progress", "", ""},
 		{"a hold without words", in(func(i *Input) { i.Brake = "Waiting: something" }), "Waiting: Mergepace holds it for now", "in_progress", "", ""},

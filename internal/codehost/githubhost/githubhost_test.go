@@ -162,6 +162,7 @@ func TestPageLink(t *testing.T) {
 		codehost.PageRules:        {Text: "Open the rules on GitHub", URL: "https://ghe.example.com/acme/app/settings/rules"},
 		codehost.PageIssues:       {Text: "Open issues on GitHub", URL: "https://ghe.example.com/acme/app/issues"},
 		codehost.PageAlerts:       {Text: "Open on GitHub", URL: "https://ghe.example.com/acme/app/security"},
+		codehost.PageAlertsOn:     {Text: "Turn them on in GitHub", URL: "https://ghe.example.com/acme/app/settings/security_analysis"},
 		codehost.PageEvents:       {Text: "See what GitHub sent", URL: "https://ghe.example.com/settings/apps"},
 		codehost.PageAccess:       {Text: "Add someone on GitHub", URL: "https://ghe.example.com/acme/app/settings/access"},
 		codehost.PageCISecrets:    {Text: "Open the Actions secrets on GitHub", URL: "https://ghe.example.com/acme/app/settings/secrets/actions"},

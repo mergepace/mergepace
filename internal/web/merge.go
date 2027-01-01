@@ -495,9 +495,10 @@ func outsideTask(ctx context.Context, s *Server, repo string, pr github.PullDeta
 // outsideFacts are Facts.Task, Facts.Outside and Facts.OutsideUnread for
 // pull request pr with changed files: the files none of its task's Paths
 // covers (events.Covers, as the usage numbers count them), the Paths
-// counting the files its agents added to their claims (withAddedPaths).
-// When the task or its Paths can't be read (outsideTask, taskPathsNow),
-// unread is true and the condition holds: fail closed.
+// counting the files its agents added to their claims (withAddedPaths). A
+// task that names no files has nothing to be outside of. When the task or its
+// Paths can't be read (outsideTask, taskPathsNow), unread is true and the
+// condition holds: fail closed.
 func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDetail, agent bool, files []string) (task string, outside []string, unread bool) {
 	task, unread = outsideTask(ctx, s, repo, pr, agent)
 	if task == "" || unread {
@@ -506,6 +507,9 @@ func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDe
 	paths, ok := s.taskPathsNow(ctx, repo, task)
 	if !ok {
 		return task, nil, true
+	}
+	if len(paths) == 0 {
+		return task, nil, false // it names no files
 	}
 	for _, f := range files {
 		if !events.Covers(paths, f) {
@@ -521,32 +525,46 @@ func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDe
 // claim to fix its pull request lists the files the pull request already
 // changes, which would hide what went outside). It never reads the events
 // kept in memory: they hold only the newest ones and start empty after a
-// restart (#4325). ok is false when they can't be read: no such task or
-// saved claim, no database or an error reading it or the files added to
-// its claims, a task with no Paths line, or a claim on everything
-// (events.AllPaths: its paths couldn't all be kept). Then the caller fails
-// closed.
+// restart (#4325). None with ok true means the task is known to name no files
+// (namesNoFiles). ok is false when they can't be read: no such task or
+// saved claim, an error reading it or the files added to its claims, or a
+// claim on everything (events.AllPaths: its paths couldn't all be kept) of a
+// task not known to name none. Then the caller fails closed.
 func (s *Server) taskPathsNow(ctx context.Context, repo, task string) (paths []string, ok bool) {
 	if s.Router != nil {
-		if p, found := s.Router.TaskPaths(repo, task); found {
-			if len(p) == 0 {
-				return nil, false
-			}
+		switch p, found := s.Router.TaskPaths(repo, task); {
+		case len(p) > 0:
 			return s.withAddedPaths(ctx, repo, task, p)
+		case found && !namesNoFiles(ctx, s, repo, task):
+			return nil, false // listed, and its Paths line or kept paths can't be read
 		}
 	}
-	if s.FirstTaskClaim == nil {
-		return nil, false
+	if s.FirstTaskClaim != nil {
+		first, found, err := s.FirstTaskClaim(ctx, repo, task)
+		if err != nil {
+			s.Log.Warn("task paths unread: the first claim could not be read", "repo", repo, "task", task, "err", err)
+			return nil, false
+		}
+		// Before the list: a Paths line taken off after the hand-out still
+		// holds its work to what it named.
+		if found && first.Paths != "" && first.Paths != events.AllPaths {
+			return s.withAddedPaths(ctx, repo, task, first.Paths.List())
+		}
 	}
-	first, found, err := s.FirstTaskClaim(ctx, repo, task)
+	return nil, namesNoFiles(ctx, s, repo, task)
+}
+
+// namesNoFiles reports whether task, on repo's list, has no Paths line and no
+// paths a person kept (Router.NoPathsKnown); false while that can't be told.
+func namesNoFiles(ctx context.Context, s *Server, repo, task string) bool {
+	if s.Router == nil {
+		return false
+	}
+	none, err := s.Router.NoPathsKnown(ctx, repo, task)
 	if err != nil {
-		s.Log.Warn("task paths unread: the first claim could not be read", "repo", repo, "task", task, "err", err)
-		return nil, false
+		s.Log.Warn("task paths unread: the task list could not be read", "repo", repo, "task", task, "err", err)
 	}
-	if !found || first.Paths == "" || first.Paths == events.AllPaths {
-		return nil, false
-	}
-	return s.withAddedPaths(ctx, repo, task, first.Paths.List())
+	return err == nil && none
 }
 
 // withAddedPaths is paths plus the files task's agents added to their
@@ -1394,6 +1412,9 @@ type mergeAnswer struct {
 	// counts that as matching), so its review needs a strong agent. Kept
 	// in memory only.
 	risky, alerts bool
+	// alertsHold: nothing but security alerts that can't be read holds it
+	// (alertsHold). Kept in memory only.
+	alertsHold bool
 	// byAgent: an agent the repository names opened it
 	// (replay.IsListedAgent: an agent branch or agents.authors, never
 	// another app's bot); only those are merged by Mergepace (Merging).
@@ -2202,6 +2223,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.Decision, ans.WaitsForCI = cd.Decision, cd.WaitsForCI
 		ans.Needs = inWordsOf(hostInfo(s.Router, repo), ans.Needs)
 		kindsHold(&ans, &who)
+		ans.alertsHold = alertsHold(chain, cd.Decision, &who)
 		ans.reviewInOnceGreen = reviewInOnceGreen(chain, cd, f.CIState)
 		ans.noTests = f.CIState == github.ChecksNone && chainNoTests(chain)
 		ans.RulesFrom, ans.DecidedByFloor = decidedLevels(cd.Set, len(chain), who.sets, lv, s.serverFloorOn())

@@ -28,7 +28,8 @@ type Value struct {
 	Text string
 	// Changed: this repository or workspace set it itself.
 	Changed bool
-	// Hidden: the person may not see it, and Locked says so.
+	// Hidden: the person may not see it, or it can't be read just now: no
+	// choice is picked, and Locked says so.
 	Hidden bool
 	// Kept: Locked only says the questions can't hold it, so it can still be
 	// given up.
@@ -263,6 +264,11 @@ func Rows(s featurelist.Section, v Values, at Page) ui.Features {
 func Now(f featurelist.Feature, v Values) string {
 	b := builder{f: f.For(v.Names()), l: Look{Values: v}, codec: v.Codec()}
 	f = b.f
+	for _, a := range f.Asks[:min(len(f.Asks), 1)] {
+		if x := v.Value(a.Key); x.Hidden {
+			return x.Locked
+		}
+	}
 	switch {
 	case b.isOff():
 		return "Off"
@@ -285,9 +291,6 @@ func Now(f featurelist.Feature, v Values) string {
 		return wording.Count(changed, "changed", "changed")
 	}
 	a := f.Asks[0]
-	if x := v.Value(a.Key); x.Hidden {
-		return x.Locked
-	}
 	text := b.text(a.Key, v.Value(a.Key))
 	if offers(a, text) || len(a.Choices) == 0 {
 		return Say(a, text)
@@ -350,8 +353,11 @@ type builder struct {
 	codec Codec
 }
 
-// text is a key's value in force as the form holds it.
+// text is a key's value in force as the form holds it, "" for a hidden one.
 func (b *builder) text(key string, v Value) string {
+	if v.Hidden {
+		return ""
+	}
 	if _, ok := SettingOf(key); ok {
 		return b.codec.Text(key, v.V)
 	}
@@ -377,11 +383,11 @@ func (b *builder) group(a featurelist.Ask, text, now string, v Value, closed, is
 	}
 	found := false
 	for _, c := range a.Choices {
-		on := c.Value == text
+		on := c.Value == text && !v.Hidden
 		found = found || on
 		g.Items = append(g.Items, ui.Choice{Value: c.Value, Title: c.Name, Line: c.Line, On: on, Disabled: closed})
 	}
-	if !found {
+	if !found && !v.Hidden {
 		line := "What is in force now."
 		if !v.Changed {
 			line = "The default."

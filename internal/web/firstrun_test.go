@@ -410,7 +410,7 @@ func TestFirstRunWriteTask(t *testing.T) {
 	resp.Body.Close()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 	if resp.StatusCode != http.StatusSeeOther || loc.Path != "/acme/app/issues/new" ||
-		loc.Query().Get("labels") != "agent-ready" || !strings.Contains(loc.Query().Get("body"), "Paths: **") {
+		loc.Query().Get("labels") != "agent-ready" || strings.Contains(loc.Query().Get("body"), "Paths:") {
 		t.Fatalf("%d %s", resp.StatusCode, loc)
 	}
 	if code, _ := get(t, browser, site.URL+"/start/task?repo=acme/app&folder=../x"); code != http.StatusBadRequest {

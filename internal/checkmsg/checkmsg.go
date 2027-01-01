@@ -120,6 +120,8 @@ type Input struct {
 	Hold  Hold
 	// ChecksOnly: only the agent's own checks are missing.
 	ChecksOnly bool
+	// AlertsHold: nothing holds it but security alerts Mergepace can't read.
+	AlertsHold bool
 	Outcome    mergerule.Outcome
 	// Reviewers and Approvals: the reviewer agents and people who approved.
 	Reviewers, Approvals int
@@ -312,6 +314,11 @@ func Wait(in Input) message.Message {
 		return message.Message{State: message.Waiting, What: "the agent must report its checks",
 			Why:  "These rules need the agent's own checks to pass on the latest commit.",
 			Next: "The agent that built it reports the checks it ran."}
+	}
+	if in.AlertsHold && !(in.Outcome.Kind == mergerule.ReviewerAgent && in.ReviewerStarts) { // one that starts reads it anyway
+		return message.Message{State: message.NeedsPerson, What: "turn on security alerts",
+			Why:  "Mergepace can't read this repository's security alerts, so it goes on as if one were open. Nothing else holds this change.",
+			Next: "An admin turns security alerts on for the repository, or a reviewer or a person approves it."}
 	}
 	switch in.Outcome.Kind {
 	case mergerule.ReviewerAgent:

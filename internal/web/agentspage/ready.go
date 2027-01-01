@@ -140,7 +140,7 @@ func (r Ready) Reviews(asked bool, ls []launcher.Launcher, here bool) string {
 		return ""
 	}
 	if slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleReviewer) }) {
-		return "The reviewer agent is paused. Until you resume it, a person approves each code change."
+		return "The reviewer agent is paused. Until you resume it, a person approves each change your rules want reviewed."
 	}
-	return "No reviewer agent is connected. Until there is one, a person approves each code change."
+	return "No reviewer agent is connected. Until there is one, a person approves each change your rules want reviewed."
 }

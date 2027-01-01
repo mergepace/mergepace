@@ -860,6 +860,9 @@ type Task struct {
 	// keptPaths: Paths are the ones a person kept on Today (KeepPaths),
 	// not a Paths line.
 	keptPaths bool
+	// keptUnread: whether a person kept paths for it couldn't be read, so
+	// it isn't known to have none (NoPathsKnown).
+	keptUnread bool
 	// pathsWait: waits for a planner to write its Paths (paths_wait.go).
 	pathsWait bool
 	// ownStart: held for the start asking next_task, tried first;

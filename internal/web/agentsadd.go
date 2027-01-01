@@ -408,14 +408,20 @@ func switchedAgents(s *Server) []agentswitch.Agent {
 func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 	routine := uiChoice{Value: a.Routine.ID, Title: "A scheduled routine", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
 	var machine, signIn []uiChoice
+	// An agent a person signs in acts as their account, which their builders
+	// use too: its review of their work doesn't count, so it isn't offered.
+	reviews, does := a.For == string(launcher.RoleReviewer), "takes tasks"
+	if reviews {
+		does = "reviews changes"
+	}
 	if d.TokensOn && !a.Alone {
 		machine = []uiChoice{
-			{Value: howComputer, Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
+			{Value: howComputer, Title: "A computer or server", Line: "A worker that keeps running and " + does + ".", Icon: "server"},
 			{Value: howCI, Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
 		}
 	}
 	other := namedAgent{Value: agentOther, Title: "Another agent", Docs: "docs/agents/your-own-agent.md"}
-	if d.ConnectorURL != "" && !a.Alone {
+	if d.ConnectorURL != "" && !a.Alone && !reviews {
 		signIn = []uiChoice{{Value: howSignIn, Title: "Where you work with it", Line: "It signs in to Mergepace, and you tell it to take a task.", Icon: "chat"}}
 		other.Ways = []uiChoice{{Value: howConnector, Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"}}
 	}
@@ -429,7 +435,7 @@ func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 	}
 	// It works on the main code host only: a task there is assigned to it.
 	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
-	if !a.Alone && hostInfo(s.Router, d.Repo) == nil {
+	if !a.Alone && !reviews && hostInfo(s.Router, d.Repo) == nil {
 		copilot.Ways = []uiChoice{{Value: howAssign, Title: "On " + hostName, Line: "You assign it a task there.", Icon: "chat"}}
 		if d.TokensOn {
 			copilot.Ways = append(copilot.Ways, machine[0])

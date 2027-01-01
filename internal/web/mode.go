@@ -721,6 +721,10 @@ type errModeNeedsConfirm struct{ lines []string }
 
 func (e *errModeNeedsConfirm) Error() string { return "Looser: " + strings.Join(e.lines, " ") }
 
+// errRequireUnread is requiredForWatch's refusal while the code host can't say
+// whether it requires Mergepace's check.
+var errRequireUnread = &modeErr{http.StatusServiceUnavailable, "Mergepace couldn't tell whether GitHub requires its check, so it can't switch to Watch only yet. Try again in a minute."}
+
 // requiredForWatch refuses Watch only while the code host requires
 // Mergepace's check: people couldn't merge as they expect there. It also
 // refuses when the code host can't say (fail closed).
@@ -734,7 +738,7 @@ func (s *Server) requiredForWatch(ctx context.Context, repo string) error {
 		return &modeErr{http.StatusConflict, "Turn off the required check first, or people can't merge: on GitHub, open https://github.com/" + repo +
 			"/settings/rules and disable or delete the Mergepace merge rules ruleset, then pick Watch only again."}
 	case "":
-		return &modeErr{http.StatusServiceUnavailable, "Mergepace couldn't tell whether GitHub requires its check, so it can't switch to Watch only yet. Try again in a minute."}
+		return errRequireUnread
 	}
 	return nil
 }
@@ -890,11 +894,11 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 	if st, own, err := s.settingsChecked(ctx, repo); err != nil || (own && !startedNewUnder(s.Config, st)) {
 		return false
 	}
-	if !mayStartWatching(ctx, s, repo) {
+	if newRepoMode(ctx, s, repo) != settings.ModeWatch {
 		return false
 	}
 	now := s.Now().UTC()
-	if _, saved := s.Settings.Get(repo); !saved && startNewRepo(ctx, s, repo, now, true) {
+	if _, saved := s.Settings.Get(repo); !saved && startNewRepo(ctx, s, repo, now, settings.ModeWatch) {
 		// Seen here before its installation event: all a new repository
 		// starts with, so the event then finds nothing left to save.
 		return true
@@ -919,22 +923,30 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 	return true
 }
 
-// mayStartWatching says whether repo, which has no settings a person saved,
-// may start in Watch only: nothing was ever recorded for it, no level above
-// picked a mode, and the code host doesn't require Mergepace's check, which a
-// neutral check would no longer hold (as when a person picks Watch only).
-// False while any of it can't be read.
-func mayStartWatching(ctx context.Context, s *Server, repo string) bool {
+// newRepoMode is the mode repo, which has no settings a person saved, starts
+// in: Watch only, or "" for the one it has. It keeps that one when anything was
+// ever recorded for it, a level above picked a mode, or either can't be read:
+// it may not be new. It keeps it too while the code host requires Mergepace's
+// check, which a neutral check would no longer hold (as when a person picks
+// Watch only). While the host can't say, it is Hand out work: the check keeps
+// its verdict, in case it is required, and nothing merges by itself.
+func newRepoMode(ctx context.Context, s *Server, repo string) string {
 	if s.Events == nil || !s.noEvents(ctx, repo) {
-		return false
+		return ""
 	}
 	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err != nil || lv != nil && modeSetAbove(lv.eff) {
-		return false
+		return ""
 	}
-	return s.requiredForWatch(ctx, repo) == nil
+	switch err := s.requiredForWatch(ctx, repo); {
+	case err == nil:
+		return settings.ModeWatch
+	case errors.Is(err, errRequireUnread):
+		return settings.ModeHandOut
+	}
+	return ""
 }
 
-// newRepoWatches records that Mergepace started repo in Watch only: was and
+// newRepoWatches records that Mergepace started repo in a stricter mode: was and
 // now are the modes its row had and has. It is a change only when the mode in
 // force changes, with the server file's mode over the row's (as setMode): a
 // server whose own mode is Watch only, or locked, already decides it.

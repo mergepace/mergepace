@@ -247,6 +247,28 @@ func (s *Server) soloRules(ctx context.Context, repo string, rid repoIDRead, lv 
 	return p, soloAgentWhy
 }
 
+// alertsHold reports whether nothing but security alerts that can't be read
+// (Facts.Alerts below 0: off on the code host, or not shown to Mergepace) holds
+// the pull request chain decided as d: every set allows it with the same facts
+// and no alert open, and no kind of reviewer waits. It only words why it waits;
+// d stays as it is.
+func alertsHold(chain []mergerule.Set, d mergerule.Decision, who *prWho) bool {
+	if d.Allowed {
+		return false
+	}
+	on, unread := slices.Clone(chain), false
+	for i := range on {
+		unread = unread || on[i].Facts.Alerts < 0
+		on[i].Facts.Alerts = max(on[i].Facts.Alerts, 0)
+	}
+	if !unread {
+		return false
+	}
+	probe := mergeAnswer{Decision: mergerule.DecideChain(on).Decision}
+	kindsHold(&probe, who)
+	return probe.Allowed
+}
+
 // serverDefaultRules reports whether the merge rules in force for repo are
 // the server's built-in ones: its file writes none (config.MergeWritten),
 // the repository has none saved (settings.Settings.Merge) and, once

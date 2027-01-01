@@ -125,7 +125,7 @@ func TestReviewWithNoReviewerSaysSo(t *testing.T) {
 		t.Errorf("not known yet: %q (%s)", p.Next, p.NextHref)
 	}
 	s.plans.Note(overviewRepo, agentplan.Make(agentplan.Facts{RulesAskReviewer: true, Waiting: []agentplan.Review{{Reviewers: 1}}}), overviewNow)
-	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents?open=addagent" || p.NextLinkText != "Add an agent" {
+	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents?open=addagent&role=reviewer" || p.NextLinkText != "Connect a reviewer" {
 		t.Errorf("none connected: %q (%s %s)", p.Next, p.NextLinkText, p.NextHref)
 	}
 }

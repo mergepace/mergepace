@@ -210,11 +210,11 @@ func TestStartNew(t *testing.T) {
 
 // Small never loosens anything: on a server whose own defaults are
 // smaller, nothing is saved.
-// WithWatchOnly is saved with the preset, in one save (#1771).
+// WithMode is saved with the preset, in one save (#1771).
 func TestStartNewWatchOnly(t *testing.T) {
 	t.Parallel()
 	s := &Store{Base: config.Default()}
-	if done, err := s.StartNew("acme/app", StartedBy, time.Now(), WithWatchOnly()); err != nil || !done {
+	if done, err := s.StartNew("acme/app", StartedBy, time.Now(), WithMode(ModeWatch)); err != nil || !done {
 		t.Fatal(done, err)
 	}
 	if st, _ := s.Get("acme/app"); st.ModeNow() != ModeWatch || UsageOf(s.Config("acme/app"), st.Reviewers()) != NewRepoUsage {

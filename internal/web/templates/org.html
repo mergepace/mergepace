@@ -79,6 +79,7 @@
       {{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
       {{template "choices" .Levels}}
       {{with .Now}}<p class="hint">Now: {{.}}. Pick one to change it, or keep it.</p>{{end}}
+      {{with .Review}}<p class="hint">{{.}}</p>{{end}}
       {{with .Note}}<p class="hint">{{.}}</p>{{end}}
       <p class="actions">{{if .CanPick}}<button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this</button>{{if .Now}} <a href="{{.Next}}">Keep it</a>{{end}}{{else}}<a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.Next}}">Next</a>{{end}}</p>
     </form>

@@ -142,6 +142,8 @@ type Input struct {
 	Task            string
 	TaskPaths       []string
 	TaskPathsUnread bool
+	// NoTaskPaths: the task is known to name no files, so none is outside.
+	NoTaskPaths bool
 	// Found are the code and test patterns found on the default branch
 	// (FindPatterns); code_without_tests adds the check's own Pairs.
 	Found []Pair
@@ -335,6 +337,9 @@ func Evaluate(c Check, in Input) Result {
 		}
 		if in.TaskPathsUnread {
 			return Result{Outcome: Fail, Reason: "Can't read " + in.Task + "'s Paths just now"}
+		}
+		if in.NoTaskPaths {
+			return Result{Outcome: Pass, Reason: in.Task + " names no files"}
 		}
 		for _, f := range files {
 			if !anyExact(in.TaskPaths, f.Path) {
