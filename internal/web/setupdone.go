@@ -201,6 +201,7 @@ func (s *Server) setupCounted(ctx context.Context, repo string) (d setupData, pu
 		}
 		d.Worked, d.Team = s.setupActivity(ctx, repo)
 	}
+	s.setupPath(ctx, repo, &d)
 	d.setFlow(fr, false)
 	return d, putOff
 }
