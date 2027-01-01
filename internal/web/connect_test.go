@@ -39,9 +39,9 @@ func TestConnectCloudSectionNeedsAPI(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("api on=%v: status %d", on, code)
 		}
-		// In the cloud: one scheduled task Mergepace starts, or GitHub's
-		// events.
-		for _, way := range []string{"Make one routine on claude.ai", "start it on GitHub events", `id="routine-line"`} {
+		// In the cloud: one routine Mergepace starts, or GitHub's events,
+		// whose steps say routine, not task.
+		for _, way := range []string{"Make one routine on claude.ai", "start it on GitHub events", `id="routine-line"`, "In each routine, open the menu"} {
 			if got := strings.Contains(body, way); got != on {
 				t.Errorf("api on=%v: %q shown = %v", on, way, got)
 			}

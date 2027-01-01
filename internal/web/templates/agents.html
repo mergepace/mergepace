@@ -112,7 +112,7 @@
           {{template "copyline" (dict "Rows" 6 "ID" "events-builder" "Label" "The builder's prompt" "Text" .Builder)}}</li>
         <li>Make a second routine for the reviewer. Paste this, add the connector and the repository.
           {{template "copyline" (dict "Rows" 6 "ID" "events-reviewer" "Label" "The reviewer's prompt" "Text" .Reviewer)}}</li>
-        <li>In each task, open the menu next to its name, choose <strong>Edit</strong>, and in the <strong>Trigger</strong> row press <strong>+</strong> and choose <strong>GitHub event</strong>.</li>
+        <li>In each routine, open the menu next to its name, choose <strong>Edit</strong>, and in the <strong>Trigger</strong> row press <strong>+</strong> and choose <strong>GitHub event</strong>.</li>
         <li>Builder: add <em>Issue labeled</em> (the task label, <code>{{.Label}}</code>) and <em>Pull request closed</em>. Reviewer: add <em>Pull request opened</em> and <em>synchronize</em>, with <strong>Is draft</strong> equals <code>false</code>.</li>
         <li>Keep a <strong>Schedule</strong> trigger on each too (every hour for the builder, every 2 hours for the reviewer): GitHub events past the hourly limits are dropped. Press <strong>Save changes</strong>.</li>
       </ol>
