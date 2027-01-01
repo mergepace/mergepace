@@ -51,8 +51,19 @@ goes away once they can be opened.
 
 **Pick the repository your agents work in.** With none yet, press
 **Install on GitHub ↗**, pick the account or organization, then the
-repositories; GitHub sends you back and the next screen opens. With several,
-pick one and press **Use this repository**. With just one, Mergepace skips
+repositories; GitHub sends you back and the next screen opens. Before you go,
+the screen says what GitHub will list: Mergepace reads and writes code and
+pull requests to merge them. Two permissions surprise people, so each has
+a line of its own: Administration (only to add the "Require Mergepace's
+check" rule when you press its button, and to read whether a branch must be
+up to date) and Workflows (only to put the launcher's workflow file in a pull
+request when you press its button). GitHub preselects **All repositories**:
+if you're not sure, pick **Only select repositories** and start with one.
+The address you come back to (`/start?repo=…&step=…`) is the same after a
+reload or Back. With several,
+pick one and press **Use this repository**. If you just installed on two or
+more, the screen asks **Which one first?** and says the others only watch
+until you open them. With just one, Mergepace skips
 this screen.
 
 Installing on an account makes a workspace named after it, with you as its
@@ -73,7 +84,11 @@ last one says whether it has connected. Claude Code with a scheduled routine
 is the shortest way: there is nothing to install, and one routine can build
 and review ([the steps](how-to/claude-code.md)). The screen says **Waiting
 for your agent to connect…** and moves on by itself once the agent asks
-Mergepace for anything, no reload needed.
+Mergepace for anything, no reload needed. When you open **Add an agent** from
+these steps, it has **Back to step 2** and, once an agent is connected,
+**Next: how careful**. If you can't change the repository's settings, step 2
+starts with **Ask an admin of the repository to connect an agent.** and a link
+that opens a message to send; you can still look around.
 
 **I run my own script** shows one line, `mergepace next`, for people who
 start their agents themselves. It needs the `mergepace` program

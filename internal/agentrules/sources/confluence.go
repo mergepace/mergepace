@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -36,6 +37,9 @@ const (
 // sources that sign in with an Atlassian Cloud account: one site, email and
 // API token read every source of that group alike.
 const AtlassianAccount = "atlassian"
+
+// AtlassianKeys is the page where an Atlassian account makes its API tokens.
+const AtlassianKeys = "https://id.atlassian.com/manage-profile/security/api-tokens"
 
 // confluenceWiki is the path of Confluence on an Atlassian Cloud site,
 // which the group's other sources share.
@@ -105,7 +109,7 @@ func (*Confluence) Spec() integration.Spec {
 		},
 		Scope: []integration.Option{
 			{Key: ConfluenceScopeSpaces, Label: "Spaces", Kind: integration.OptionList,
-				Help: "The space keys Mergepace may read, one per line, like ENG.",
+				Help: "The short names of the spaces Mergepace may read, one per line, like ENG.",
 				Validate: func(v string) error {
 					for _, k := range strings.Split(v, "\n") {
 						if k = strings.TrimSpace(k); k != "" && !spaceKeyRe.MatchString(k) {
@@ -117,7 +121,8 @@ func (*Confluence) Spec() integration.Spec {
 		},
 		Reaches: confluenceReaches,
 		Secrets: []integration.SecretSpec{
-			{Key: ConfluenceSecretToken, Label: "Token", Help: "An API token that can only read the spaces above."},
+			{Key: ConfluenceSecretToken, Label: "Token", Page: AtlassianKeys,
+				Help: "On Atlassian's page press \"Create API token\" (not the one with scopes), and paste the token here. Mergepace only reads with it."},
 		},
 		Account: &integration.Account{Group: AtlassianAccount, Site: confluenceSite,
 			SiteOptions: func(site string) map[string]string {
@@ -491,11 +496,18 @@ func (c *Confluence) get(ctx context.Context, u string, hdr http.Header, t targe
 	if err != nil {
 		return err
 	}
-	switch {
-	case resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden:
+	if resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden {
 		return fmt.Errorf("Confluence wouldn't let Mergepace read the space %s. Check the connection's token and that it can read that space.", t.space)
+	}
+	return c.answer(resp, t.missing(), out)
+}
+
+// answer reads a 2xx answer into out, and says what any other means; missing
+// is what a 404 says.
+func (*Confluence) answer(resp *integration.Response, missing error, out any) error {
+	switch {
 	case resp.Status == http.StatusNotFound:
-		return t.missing()
+		return missing
 	case resp.Status == http.StatusGone:
 		return errConfluenceGone
 	case resp.Status < 200 || resp.Status > 299:
@@ -545,18 +557,19 @@ func (c *Confluence) Test(ctx context.Context, conn integration.Connection) (str
 	}
 	spaces := EntryLines(conn.Scope[ConfluenceScopeSpaces])
 	if len(spaces) == 0 {
-		return "", errors.New("The connection lists no spaces. Add the space keys Mergepace may read.")
+		return "", errors.New("The connection lists no spaces. Pick the spaces Mergepace may read.")
 	}
-	if len(spaces) > 10 {
-		spaces = spaces[:10]
-	}
-	for _, s := range spaces {
+	left := max(len(spaces)-10, 0)
+	var names []string
+	for _, s := range spaces[:len(spaces)-left] {
 		rd := cfRead{c: c, ctx: ctx, base: base.String(), hdr: confluenceHeader(conn, s), cloud: confluenceCloud(conn, base), t: target{space: s}}
-		if err := rd.seesSpace(); err != nil {
+		name, err := rd.seesSpace()
+		if err != nil {
 			return "", err
 		}
+		names = append(names, cmp.Or(oneLine(name), s))
 	}
-	return fmt.Sprintf("Read %d of the connection's spaces.", len(spaces)), nil
+	return readWords("space", "spaces", names, left), nil
 }
 
 // imgRe are the images of a page, which are dropped.

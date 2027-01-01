@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // Merging › Risky files: a folder typed by its name is saved as the folder,
@@ -52,7 +53,7 @@ func TestRulesEditorReadsATypedFolder(t *testing.T) {
 	if err := r.ParseForm(); err != nil {
 		t.Fatal(err)
 	}
-	lines, _, _ := customizeForm(r, nil)
+	lines, _, _ := customizeForm(r, nil, panels.Files{})
 	if len(lines) != 1 || !slices.Equal(lines[0].Rule.When.Touches, []string{"old/", "src/**", "docs/**"}) {
 		t.Errorf("the line is read as %+v", lines)
 	}

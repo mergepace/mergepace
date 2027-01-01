@@ -470,6 +470,24 @@ func (r *Router) TaskPaths(repo, ref string) (paths []string, ok bool) {
 	return nil, false
 }
 
+// ListedPaths is TaskPaths for a claim that names no files (#1824): the
+// Paths of repo's ready task ref, reading the task list again when it
+// isn't remembered (readTaskLists: once, and one read shared by every
+// caller asking at the same moment), so a claim right after a merge or an
+// event isn't told the task isn't on the list. ok is false only after a
+// list that was read, or remembered, doesn't hold the task; err is the
+// read's error, when the list isn't remembered and can't be read.
+func (r *Router) ListedPaths(ctx context.Context, repo, ref string) (paths []string, ok bool, err error) {
+	tasks, _, _, err := r.readTaskLists(ctx, repo, false)
+	if err != nil {
+		return nil, false, hostErr(err)
+	}
+	if t, ok := listedTask(tasks, ref); ok {
+		return slices.Clone(t.Paths), true, nil
+	}
+	return nil, false, nil
+}
+
 // NoPathsKnown reports whether repo's ready task ref is known to name no
 // files: it has no Paths line (NoPathsLine) and nobody kept paths for it.
 // False while that can't be told: the task isn't on the list, its Paths line

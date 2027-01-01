@@ -100,9 +100,9 @@ func (s Scope) Reaches(kind string) string {
 	switch kind {
 	case ScopeDoc:
 		if s.Public == s.Reach {
-			return out + " " + pub + ", so a file from a private repository doesn't go there."
+			return out + " " + pub + ", so they don't get a file of a private repository, or a page of a connected app."
 		}
-		return out + " The " + pub + " ones don't get a file from a private repository."
+		return out + " The " + pub + " ones don't get a file of a private repository, or a page of a connected app."
 	default:
 		if s.Public == s.Reach {
 			return out + " " + pub + ", so only people and agents with write access get it."

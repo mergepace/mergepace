@@ -276,7 +276,7 @@ func workspaceDocsSite(t *testing.T) (*levelPageSite, *fakeConnections, *refsDB)
 	o, _ := newOrgPageSite(t, "", []string{"acme/site", "acme/api"}, nil)
 	db := &fakeConnections{}
 	o.app.Connectables = &integration.Registry[integration.Connectable]{}
-	integration.RegisterConnectableIn(o.app.Connectables, &sources.Confluence{})
+	integration.RegisterConnectableIn(o.app.Connectables, &triedDocs{docsKind: &sources.Confluence{}})
 	o.app.Connections = db
 	sealer, err := secret.NewSealer("documents test key: at least thirty-two characters")
 	if err != nil {
@@ -309,7 +309,7 @@ func TestWorkspaceDocumentsConnect(t *testing.T) {
 
 	_, page = o.get("/w/fabrikam/knowledge?open=d6&connect=confluence")
 	wantIn(t, "the form", page, `id="documents-form"`, `name="option:url"`, `name="option:email"`, `name="scope:spaces"`, `name="secret:token"`,
-		"Which repositories may use it", "Select all", `value="acme/app">`, `value="acme/api" disabled> acme/api <span class="hint">Public, so it never gets private pages`,
+		"Which repositories may use it", "Select all", `value="acme/app" checked>`, `value="acme/api" disabled> acme/api <span class="hint">Public, so it never gets private pages`,
 		`value="acme/site" disabled>`)
 
 	fake := "confluence-fake-value-5678"
@@ -326,7 +326,7 @@ func TestWorkspaceDocumentsConnect(t *testing.T) {
 	if strings.Contains(page, fake) || bytes.Contains(saved.SealedSecret, []byte(fake)) {
 		t.Fatal("the token is shown or not sealed")
 	}
-	wantIn(t, "connected", page, "Saved Confluence for FABRIKAM.", "Connected. Spaces: ENG, OPS · 1 repository may use it · not used yet.", "Token: Saved by octo", `aria-label="Change Confluence"`)
+	wantIn(t, "connected", page, "Saved Confluence for FABRIKAM. Read ENG, OPS.", "Connected. Spaces: ENG, OPS · 1 repository may use it · not used yet.", "Token: Saved by octo", `aria-label="Change Confluence"`)
 
 	// Change: Select all ticks every private one; an empty token keeps it.
 	change := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"}, "scope:spaces": {"ENG"}, "all": {"1"}}
@@ -384,7 +384,7 @@ func TestWorkspaceDocumentsNotAdmin(t *testing.T) {
 func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	t.Parallel()
 	o, db, _ := workspaceDocsSite(t)
-	integration.RegisterConnectableIn(o.app.Connectables, &jira.Jira{})
+	integration.RegisterConnectableIn(o.app.Connectables, &triedDocs{docsKind: &jira.Jira{}})
 	_, page := o.get("/w/fabrikam/knowledge?open=d6&connect=" + jira.Name)
 	wantNotIn(t, "nothing to share yet", page, "Use the same account")
 

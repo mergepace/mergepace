@@ -251,8 +251,8 @@ func (*Jira) Spec() integration.Spec {
 				Help: "The Jira projects Mergepace may read, one key per line, like MOB.", Validate: checkProjects},
 		},
 		Reaches: jiraReaches,
-		Secrets: []integration.SecretSpec{{Key: SecretToken, Label: "API token",
-			Help: "An API token from id.atlassian.com (Security, API tokens) for an account that can only read the projects above."}},
+		Secrets: []integration.SecretSpec{{Key: SecretToken, Label: "API token", Page: sources.AtlassianKeys,
+			Help: "On Atlassian's page press \"Create API token\" (not the one with scopes), and paste the token here. Mergepace only reads with it."}},
 		Account: &integration.Account{Group: sources.AtlassianAccount, Site: jiraSite,
 			SiteOptions: func(site string) map[string]string { return map[string]string{OptURL: site} },
 			Options:     []string{OptEmail}, Secrets: []string{SecretToken}},
@@ -283,7 +283,11 @@ func jiraReaches(r integration.Request) (integration.Reach, bool) {
 			return integration.Reach{Key: ScopeKey, Entry: m[1]}, true
 		}
 	}
-	if rest, ok := strings.CutPrefix(u.Path, "/rest/api/3/project/"); ok && projectKey.MatchString(rest) {
+	// A search (a person picking issues) must be one inside that project.
+	if p := r.Header.Get(projectHeader); u.Path == searchPath && projectKey.MatchString(p) && strings.HasPrefix(u.Query().Get("jql"), inProject(p)) {
+		return integration.Reach{Key: ScopeKey, Entry: p}, true
+	}
+	if rest, ok := strings.CutPrefix(u.Path, "/rest/api/3/project/"); ok && rest != "search" && projectKey.MatchString(rest) {
 		return integration.Reach{Key: ScopeKey, Entry: rest}, true
 	}
 	return integration.Reach{}, false

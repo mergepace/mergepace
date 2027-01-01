@@ -118,7 +118,7 @@ func TestHandGuidedPersonClaimsThroughTheConnector(t *testing.T) {
 	withMultiRoleOcto(app)
 	octo := connectorCtx("octo", 1)
 	call := mcpToolsOf(app)
-	if _, err := call(octo, "claim_task", `{"repo":"acme/app","agent":"person","task":"#5","paths":["a/**"]}`); err != nil {
+	if _, err := call(octo, "claim_task", `{"repo":"acme/app","agent":"person","task":"#5","paths":["a/x.go"]}`); err != nil {
 		t.Fatalf("claim_task: %v", err)
 	}
 	l, ok := app.Router.Leases.Find("acme/app", "octo/person", "#5", app.Now())
@@ -154,7 +154,7 @@ func TestHandGuidedPersonClaimsThroughTheConnector(t *testing.T) {
 
 	_, ro := connectorApp(t, "read")
 	withMultiRoleOcto(ro)
-	if _, err := mcpToolsOf(ro)(octo, "claim_task", `{"repo":"acme/app","agent":"person","task":"#5","paths":["a/**"]}`); err == nil {
+	if _, err := mcpToolsOf(ro)(octo, "claim_task", `{"repo":"acme/app","agent":"person","task":"#5","paths":["a/x.go"]}`); err == nil {
 		t.Fatal("claim_task without write access: granted, want refused")
 	}
 }
@@ -194,10 +194,10 @@ func TestSecondChatGetsItsOwnName(t *testing.T) {
 		b, _ := json.Marshal(out)
 		return string(b)
 	}
-	if got := claim("person", "#5", "a/**"); !strings.Contains(got, `"status":"assigned"`) {
+	if got := claim("person", "#5", "a/x.go"); !strings.Contains(got, `"status":"assigned"`) {
 		t.Fatalf("first chat: %s", got)
 	}
-	got := claim("person", "#6", "b/**")
+	got := claim("person", "#6", "b/x.go")
 	_, rest, ok := strings.Cut(got, "call again with the agent name ")
 	if !ok || !strings.Contains(got, `"status":"wait"`) || strings.Contains(got, `"lease"`) {
 		t.Fatalf("second chat as person: %s, want no claim and a free name", got)

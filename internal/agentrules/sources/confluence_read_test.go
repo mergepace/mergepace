@@ -88,7 +88,7 @@ func TestConfluenceCloudReads(t *testing.T) {
 			t.Errorf("%s: %q, err %v, want %q", address, got, err, want)
 		}
 	}
-	if msg, err := c.Test(ctx, conn); err != nil || msg != "Read 1 of the connection's spaces." {
+	if msg, err := c.Test(ctx, conn); err != nil || msg != "Read 1 space: ENG." {
 		t.Errorf("Test = %q, %v", msg, err)
 	}
 }

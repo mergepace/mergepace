@@ -325,6 +325,8 @@ func (p Pinned) Size() int64 { return int64(len(p.PinnedText) + len(p.HeldText))
 // the reference may not be sent at all now (docs/design/projects, "Who may
 // read what": checked on every read), not one that merely failed.
 type Read struct {
+	// Title is the document's own title, "" for one that has none (a file).
+	Title   string
 	Version string
 	Text    string
 	Err     error

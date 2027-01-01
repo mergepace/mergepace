@@ -101,6 +101,8 @@ func (r cfRead) pages() (page cfPage, kids []cfPage, note string, err error) {
 type cfSpace struct {
 	ID       string `json:"id"`
 	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
 	Homepage string `json:"homepageId"`
 }
 
@@ -121,14 +123,22 @@ func (r cfRead) space() (cfSpace, error) {
 	return cfSpace{}, t.missing()
 }
 
-// seesSpace is whether the connection can read the space: nil, or why not.
-func (r cfRead) seesSpace() error {
-	if r.cloud {
-		_, err := r.space()
-		return err
+// seesSpace is the name of the space, read with the page it starts with when
+// Cloud names one: a key that sees a space but can't read a page of it fails
+// here, not later.
+func (r cfRead) seesSpace() (string, error) {
+	if !r.cloud {
+		var out struct {
+			Name string `json:"name"`
+		}
+		err := r.get("/rest/api/space/"+url.PathEscape(r.t.space), r.t, &out)
+		return out.Name, err
 	}
-	var out struct{}
-	return r.get("/rest/api/space/"+url.PathEscape(r.t.space), r.t, &out)
+	s, err := r.space()
+	if err == nil && pageIDRe.MatchString(s.Homepage) {
+		_, err = r.cloudPage(s.Homepage, s)
+	}
+	return s.Name, err
 }
 
 func (r cfRead) cloudPages() (page cfPage, kids []cfPage, note string, err error) {

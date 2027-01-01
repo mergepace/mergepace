@@ -55,6 +55,7 @@ func (r *Router) claimTask(ctx context.Context, repo, agent, task string, paths 
 		return Result{}, err
 	}
 	var ws waitState
+	var ask []string // files only a person can add (claimfiles.go)
 	if task != FixMainRef {
 		// The saved waits and reserved files (addfiles_wait.go), read
 		// once for this claim.
@@ -110,6 +111,11 @@ func (r *Router) claimTask(ctx context.Context, repo, agent, task string, paths 
 					return res, nil
 				}
 			}
+			// The files it names that add_files would ask a person about
+			// aren't claimed (claimfiles.go).
+			if paths, ask = r.claimFiles(ctx, repo, task, paths); len(paths) == 0 && len(ask) > 0 {
+				return claimAsksPerson(task, ask), nil
+			}
 		}
 	}
 	// The usage limits, read fresh for this call; nothing is claimed when
@@ -130,6 +136,9 @@ func (r *Router) claimTask(ctx context.Context, repo, agent, task string, paths 
 	}
 	if err != nil {
 		return res, err
+	}
+	if res.Status == Assigned && len(ask) > 0 {
+		res.Reason += " " + addReason(nil, nil, ask, nil)
 	}
 	return r.withPathsNote(ctx, repo, snap, res), nil
 }

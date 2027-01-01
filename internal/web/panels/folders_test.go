@@ -108,3 +108,34 @@ func TestFilesLine(t *testing.T) {
 		}
 	}
 }
+
+// Lines says what each of several patterns covers, naming each; Uncovered
+// finds the first new one that covers nothing, as Problem refuses it.
+func TestFilesLinesAndUncovered(t *testing.T) {
+	t.Parallel()
+	all := Files{Paths: []string{"src/a.go", "src/b.go", "c.go"}, Whole: true}
+	if got, none := all.Lines([]string{"src/**"}); got != "Covers 2 files now." || none {
+		t.Errorf("one pattern: %q, %v", got, none)
+	}
+	if got, none := all.Lines([]string{"src/**", "web/**"}); got != "src/**: Covers 2 files now. web/**: Covers no file now." || !none {
+		t.Errorf("two patterns: %q, %v", got, none)
+	}
+	if got, _ := (Files{}).Lines([]string{"src/**"}); got != "" {
+		t.Errorf("files not known: %q", got)
+	}
+	for _, c := range []struct {
+		lines, saved []string
+		want         string
+	}{
+		{[]string{"src/**", "web/**"}, nil, "web/**"},
+		{[]string{"web/**"}, []string{"web/**"}, ""},
+		{[]string{"**/billing/**", "@risky"}, nil, ""},
+	} {
+		if got := all.Uncovered(c.lines, c.saved); got != c.want {
+			t.Errorf("Uncovered(%q, %q) = %q, want %q", c.lines, c.saved, got, c.want)
+		}
+	}
+	if got := all.Problem([]string{"web/**"}, nil); got != "Nothing was saved: "+NoFile("web/**") {
+		t.Errorf("Problem = %q", got)
+	}
+}

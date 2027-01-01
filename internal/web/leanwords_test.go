@@ -43,7 +43,7 @@ func TestAwayPanel(t *testing.T) {
 		t.Fatalf("saved %+v", st)
 	}
 	body = press("/end", nil)
-	wantIn(t, "back", body, "Nothing is looser until you say so.", "Looser: ", ">Go back to before<", `name="date"`)
+	wantIn(t, "back", body, "What you ticked before you left is still on:", "Looser: ", ">Go back to before<", `name="date"`)
 	if st := awaySaved(p.app); st.Paused == nil {
 		t.Fatal("coming back resumed by itself")
 	}
