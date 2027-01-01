@@ -16,7 +16,7 @@ launcher has:
     ([start-event.md](start-event.md)); on GitHub, with a ready-made
     workflow file ([github-actions.md](github-actions.md));
   - `issue_label`: Mergepace adds a label to a free task, and the agent
-    starts on it (Jules starts on `jules`); builders only; needs Issues:
+    starts on it; builders only; needs Issues:
     write ([issue-label.md](issue-label.md));
 - its **roles**: `builder` (takes tasks), `reviewer` (reviews and merges,
   never takes tasks), or both. A `webhook` or `claude_code_task` launcher
@@ -122,7 +122,7 @@ Some agents need no URL and no key from Mergepace. Each has its own guide:
 - [Codex](codex.md): sign in once, then ask Mergepace for tasks;
 - [Cursor](cursor.md): add Mergepace to its settings, then ask for tasks;
 - [GitHub Copilot](copilot.md): a person assigns it a ready issue;
-- [Jules](jules.md): Mergepace adds the `jules` label to a free task.
+- [Google Antigravity](antigravity.md): add Mergepace to it, then ask for tasks.
 
 ### When an agent you connected can't reach Mergepace
 
