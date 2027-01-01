@@ -374,7 +374,8 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 			out = append(out, knowledge.Doc{Ref: ref, From: from, Place: docPlace(ref)})
 		}
 	}
-	runs := k.receiptCounts(ctx)
+	use := k.receiptUse(ctx)
+	now := k.s.Now()
 	for i, ref := range k.st.AgentReferences {
 		d := knowledge.Doc{ID: knowledge.DocKey(ref), At: i, Ref: ref, Place: docPlace(ref), MustFrom: must[agentrules.CleanReferences([]agentrules.Reference{ref})[0].Key()]}
 		if i < len(v.Refs) {
@@ -382,10 +383,12 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 			d.Waiting, d.Problem = row.Held && v.CanEdit, ref.Why(row.Problem)
 			d.Moved, row.Problem = sources.MovedTo(row.Problem), d.Problem
 			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit, ref.Stays() && ref.MustRead)
-			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, runs, row.ID)
+			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, use, row.ID, row.Added, now)
+			d.SavedID, d.Added, d.Sent = row.ID, row.Added, knowledge.Sent(use, row.ID, row.Added, now)
 		}
 		out = append(out, d)
 	}
+	knowledge.NotUsed(out, use, now)
 	return out, unused
 }
 
@@ -1247,26 +1250,32 @@ func applyChecklistForm(own *prchecks.Settings, was prchecks.Options, form check
 	return own
 }
 
-// mustReadWindow is how far back "how often" looks.
-const mustReadWindow = 30 * 24 * time.Hour
-
-// receiptCounter is the saved receipts' counts (store.DB's
-// ReferenceReceiptCounts), found on the launcher store.
+// receiptCounter is the saved receipts' use of the repositories (store.DB's
+// ReferenceUses), found on the launcher store.
 type receiptCounter interface {
-	ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error)
+	ReferenceUses(ctx context.Context, repos []string, since time.Time) (map[string]store.ReferenceUse, error)
 }
 
-// receiptCounts is how many runs of the repository received each reference
-// in the last 30 days, from the saved receipts (one read of the database,
-// never of another service). nil when they can't be read.
-func (k *knowledgeRead) receiptCounts(ctx context.Context) map[int64]int {
-	c, ok := k.s.Launch.Store.(receiptCounter)
-	if !ok || k.s.Now == nil {
+// receiptUse is what the saved receipts of the repository say of the last 30
+// days (one read of the database, never of another service). The zero Use
+// when they can't be read: no number is then shown.
+func (k *knowledgeRead) receiptUse(ctx context.Context) knowledge.Use {
+	return receiptUses(ctx, k.s, []string{k.repo})[strings.ToLower(k.repo)]
+}
+
+// receiptUses is the use of each of repos in one query.
+func receiptUses(ctx context.Context, s *Server, repos []string) map[string]knowledge.Use {
+	c, ok := s.Launch.Store.(receiptCounter)
+	if !ok || s.Now == nil {
 		return nil
 	}
-	n, err := c.ReferenceReceiptCounts(ctx, k.repo, k.s.Now().Add(-mustReadWindow))
+	got, err := c.ReferenceUses(ctx, repos, s.Now().Add(-knowledge.UsedWindow))
 	if err != nil {
 		return nil
 	}
-	return n
+	out := make(map[string]knowledge.Use, len(got))
+	for repo, u := range got {
+		out[repo] = knowledge.Use{Runs: u.Runs, Sent: u.Sent}
+	}
+	return out
 }

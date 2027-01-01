@@ -260,19 +260,43 @@ func (db *DB) ReferenceReceipts(ctx context.Context, repo, run string) ([]Refere
 	})
 }
 
-// ReferenceReceiptCounts is, for the stats, how many runs of repo received
-// each reference since since, by reference ID.
-func (db *DB) ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error) {
-	rows, err := db.pool.Query(ctx, `SELECT reference_id, count(DISTINCT run) FROM reference_reads
-		WHERE repo = $1 AND at >= $2 GROUP BY reference_id`, strings.ToLower(repo), since.UTC())
+// ReferenceUse is what the saved receipts say of one repository since a
+// time: how many runs received anything (Runs), and how many received each
+// reference (Sent, by reference ID).
+type ReferenceUse struct {
+	Runs int
+	Sent map[int64]int
+}
+
+// ReferenceUses is, for the Knowledge pages, the use of each of repos since
+// since, by repository (lower case), in one query. A repository with no
+// receipt in that time has no entry: that is "not known", never a use of 0.
+func (db *DB) ReferenceUses(ctx context.Context, repos []string, since time.Time) (map[string]ReferenceUse, error) {
+	low := make([]string, 0, len(repos))
+	for _, r := range repos {
+		low = append(low, strings.ToLower(r))
+	}
+	// The rows with no reference ID are each repository's runs of all.
+	rows, err := db.pool.Query(ctx, `SELECT repo, reference_id, count(DISTINCT run) FROM reference_reads
+		WHERE repo = ANY($1) AND at >= $2 GROUP BY GROUPING SETS ((repo, reference_id), (repo))`, nonNil(low), since.UTC())
 	if err != nil {
 		return nil, err
 	}
-	out := map[int64]int{}
-	var id int64
+	out := map[string]ReferenceUse{}
+	var repo string
+	var id *int64
 	var n int
-	_, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error {
-		out[id] = n
+	_, err = pgx.ForEachRow(rows, []any{&repo, &id, &n}, func() error {
+		u := out[repo]
+		if id == nil {
+			u.Runs = n
+		} else {
+			if u.Sent == nil {
+				u.Sent = map[int64]int{}
+			}
+			u.Sent[*id] = n
+		}
+		out[repo] = u
 		return nil
 	})
 	return out, err
