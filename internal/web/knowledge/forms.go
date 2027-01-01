@@ -75,7 +75,9 @@ func PostedDoc(form url.Values, here string, again bool) agentrules.Reference {
 			r.Name = strings.ToLower(DocTitle(r.Address))
 		}
 	case WhereApp:
-		r.Source = get(AppField)
+		if r.Source = get(AppField); r.Address != "" {
+			appOf(&r) // its address says which app it is in
+		}
 	default:
 		r.Source = where
 		if r.Address != "" {

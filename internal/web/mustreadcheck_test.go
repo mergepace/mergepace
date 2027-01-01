@@ -395,7 +395,8 @@ func TestMustReadCheckCutText(t *testing.T) {
 		t.Fatalf("line %q", got)
 	}
 	// A folder counts by its first document.
-	if !cutWhenRead(false, "## a.md\n\n"+long+"\n\n## b.md\n\nShort.") || cutWhenRead(false, "## a.md\n\nShort.\n\n## b.md\n\n"+long) {
+	guides := agentrules.Reference{Source: "git", Address: "acme/handbook:docs"}
+	if !cutWhenRead(guides, "## docs/a.md\n\n"+long+"\n\n## docs/b.md\n\nShort.") || cutWhenRead(guides, "## docs/a.md\n\nShort.\n\n## docs/b.md\n\n"+long) {
 		t.Fatal("a folder's first document decides")
 	}
 }

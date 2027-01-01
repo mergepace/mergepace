@@ -40,6 +40,8 @@ const maxTested = 10
 var (
 	// issueKey is a Jira issue key: the project key, a dash and a number.
 	issueKey = regexp.MustCompile(`^([A-Z][A-Z0-9_]{1,9})-([1-9][0-9]{0,8})$`)
+	// issuePath is where an issue's web address names it.
+	issuePath = regexp.MustCompile(`/(?:browse|issues)/([A-Za-z][A-Za-z0-9_]{1,9}-[1-9][0-9]{0,8})/?$`)
 	// projectKey is a Jira project key, as the scope lists it.
 	projectKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,9}$`)
 )
@@ -127,7 +129,8 @@ func (j *Jira) Within(conn integration.Connection, address string) error {
 	if err != nil {
 		return err
 	}
-	return s.reaches(issueKey.FindStringSubmatch(strings.TrimSpace(address))[1])
+	is, _ := parseIssue(address) // Check read it
+	return s.holds(is)
 }
 
 // Entry is the project conn must list to read the issue at address: the
@@ -136,10 +139,32 @@ func (j *Jira) Entry(conn integration.Connection, address string) (string, strin
 	if err := j.Check(address); err != nil {
 		return "", "", err
 	}
-	if _, err := placeSite(conn); err != nil {
+	s, err := placeSite(conn)
+	if err != nil {
 		return "", "", err
 	}
-	return ScopeKey, issueKey.FindStringSubmatch(strings.TrimSpace(address))[1], nil
+	is, _ := parseIssue(address) // Check read it
+	if err := s.onSite(is); err != nil {
+		return "", "", err
+	}
+	return ScopeKey, is.project, nil
+}
+
+// onSite refuses an issue whose address is on another site.
+func (s site) onSite(is issueAt) error {
+	if here, _ := url.Parse(s.base); is.host != "" && !strings.EqualFold(is.host, here.Host) {
+		return fmt.Errorf("That issue isn't on %s, the Jira this connection reads. Use an issue from there.", here.Host)
+	}
+	return nil
+}
+
+// holds refuses an issue on another site or in a project the connection
+// doesn't list.
+func (s site) holds(is issueAt) error {
+	if err := s.onSite(is); err != nil {
+		return err
+	}
+	return s.reaches(is.project)
 }
 
 // reaches refuses a project the connection doesn't list.
@@ -264,12 +289,52 @@ func jiraReaches(r integration.Request) (integration.Reach, bool) {
 	return integration.Reach{}, false
 }
 
-// Check accepts an issue key such as PROJ-123.
-func (*Jira) Check(address string) error {
-	if !issueKey.MatchString(strings.TrimSpace(address)) {
-		return errors.New("That isn't a Jira issue key. Use the issue's key, like PROJ-123.")
+// issueAt is the issue an address names.
+type issueAt struct {
+	host         string // "" when the address is the key alone
+	key, project string // in capitals, as Jira writes them
+}
+
+var errIssue = errors.New("That isn't a Jira issue. Use the issue's address or its key, like PROJ-123.")
+
+// parseIssue reads an issue's key (in any case) or its web address: its own
+// page, or a board or list it is open over.
+func parseIssue(address string) (issueAt, error) {
+	a := strings.TrimSpace(address)
+	var is issueAt
+	if strings.Contains(a, "://") {
+		u, err := url.Parse(a)
+		if err != nil || len(a) > 2000 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+			return issueAt{}, errIssue
+		}
+		is.host = u.Host
+		if a = u.Query().Get("selectedIssue"); a == "" {
+			m := issuePath.FindStringSubmatch(u.Path)
+			if m == nil {
+				return issueAt{}, errIssue
+			}
+			a = m[1]
+		}
 	}
-	return nil
+	m := issueKey.FindStringSubmatch(strings.ToUpper(a))
+	if m == nil {
+		return issueAt{}, errIssue
+	}
+	is.key, is.project = m[0], m[1]
+	return is, nil
+}
+
+// Check accepts an issue key such as PROJ-123, or the issue's address.
+func (*Jira) Check(address string) error {
+	_, err := parseIssue(address)
+	return err
+}
+
+// Hosts is whether only Jira can read the page at u: an issue on one of
+// Atlassian's sites.
+func (*Jira) Hosts(u *url.URL) bool {
+	_, err := parseIssue(u.String())
+	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".atlassian.net")
 }
 
 // open is the connection this read goes through, its site and its token.
@@ -294,15 +359,16 @@ func (j *Jira) open(ctx context.Context) (site, string, error) {
 
 // Read reads the issue's summary and description.
 func (j *Jira) Read(ctx context.Context, address string) (sources.Doc, error) {
-	if err := j.Check(address); err != nil {
+	is, err := parseIssue(address)
+	if err != nil {
 		return sources.Doc{}, err
 	}
 	s, tok, err := j.open(ctx)
 	if err != nil {
 		return sources.Doc{}, err
 	}
-	key := strings.TrimSpace(address)
-	if err := s.reaches(issueKey.FindStringSubmatch(key)[1]); err != nil {
+	key := is.key
+	if err := s.holds(is); err != nil {
 		return sources.Doc{}, err
 	}
 	var issue struct {

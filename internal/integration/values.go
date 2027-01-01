@@ -121,6 +121,9 @@ func checkValue(o Option, v string) (string, error) {
 			if err := checkLine(line); err != nil {
 				return "", err
 			}
+			if o.Clean != nil {
+				line = o.Clean(line)
+			}
 			if o.Validate != nil {
 				if err := o.Validate(line); err != nil {
 					return "", err
@@ -136,6 +139,9 @@ func checkValue(o Option, v string) (string, error) {
 	v = strings.TrimSpace(v)
 	if err := checkLine(v); err != nil {
 		return "", err
+	}
+	if o.Clean != nil {
+		v = o.Clean(v)
 	}
 	switch o.Kind {
 	case OptionChoice:

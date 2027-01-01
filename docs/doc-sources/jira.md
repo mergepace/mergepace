@@ -64,7 +64,8 @@ account needs no edit or admin permission.
 
 ## Address
 
-The issue's key, like `MOB-123`. An epic's key works the same way.
+The issue's address, like `https://acme.atlassian.net/browse/MOB-123`, or its
+key, like `MOB-123`. An epic works the same way.
 
 ## What Mergepace reads
 
