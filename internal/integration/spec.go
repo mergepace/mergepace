@@ -53,6 +53,9 @@ type Option struct {
 	Choices []string
 	// Default is the value when the person gives none; "" for none.
 	Default string
+	// Clean gives a value (one entry, for a list) in the form it is saved in,
+	// before Validate sees it; nil saves it as typed.
+	Clean func(value string) string
 	// Validate checks a value the person gave and says what to fix; nil
 	// accepts any value of the right kind.
 	Validate func(value string) error

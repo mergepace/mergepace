@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -255,8 +256,8 @@ func TestLevelSkillChangedAccepted(t *testing.T) {
 
 	orgAt := store.RefLevelOrganization + " " + store.RefAt("acme", apiOrg.ID)
 	db.at = map[string][]store.StoredReference{orgAt: {{ID: 40, Reference: changed, Pinned: agentrules.Pinned{Pin: "pin1",
-		PinnedText: "## SKILL.md\n\nHow to debug.\n\n## scripts/check.sh\n\necho ok\n\n## notes.md\n\nMore.",
-		HeldPin:    "pin2", HeldText: "## SKILL.md\n\nHow.\n\n## tools/run.py\n\nprint()", State: agentrules.StateHeld}}}}
+		PinnedText: sources.EncodeSkill([]sources.SkillFile{{Path: "SKILL.md", Text: "How to debug."}, {Path: "scripts/check.sh", Text: "echo ok"}, {Path: "notes.md", Text: "More."}}),
+		HeldPin:    "pin2", HeldText: sources.EncodeSkill([]sources.SkillFile{{Path: "SKILL.md", Text: "How."}, {Path: "tools/run.py", Text: "print()"}}), State: agentrules.StateHeld}}}}
 	db.accept = true
 	_, page := o.get(agentRulesPanel)
 	wantIn(t, "scripts", page, "Has scripts:</strong> scripts/check.sh</p>", "Has scripts:</strong> tools/run.py</p>")

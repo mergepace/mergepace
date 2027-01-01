@@ -220,8 +220,8 @@ func CheckReferences(where string, refs []Reference) error {
 		if err := src.Check(r.Address); err != nil {
 			return fmt.Errorf("%s at %s: %w", name, where, err)
 		}
-		if j, twice := seen[r.Key()]; twice {
-			return fmt.Errorf("%s at %s is the same document as reference %d. Remove one of them.", name, where, j+1)
+		if _, twice := seen[r.Key()]; twice {
+			return fmt.Errorf("Agents already get %s: it is listed at %s.", r.Title, where)
 		}
 		seen[r.Key()] = i
 		if err := checkMustRead(name, where, r); err != nil {

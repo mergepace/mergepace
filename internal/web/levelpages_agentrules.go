@@ -284,7 +284,7 @@ func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []st
 // happened; an htmx post gets 200 whatever happened, as htmx drops other
 // answers.
 func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter, r *http.Request, sp levelSpot, c *levelCall) {
-	f := readAgentRulesForm(r)
+	f := readAgentRulesForm(s, r)
 	open := "addrule" // or the panel of documents, which the same form is in
 	// The pages ticked in the picker (levelDocPick) come from that panel too.
 	pages := r.PostFormValue("action") == agentRulesAddDocs
