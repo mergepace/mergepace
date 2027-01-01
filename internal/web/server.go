@@ -53,7 +53,6 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/secret"
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/notify"
@@ -1425,6 +1424,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.apiRoutes(mux)
 	// Errors from a team's app, signed by its error tool (#569).
 	mux.Handle(apperrors.Route, apperrors.Hook(appErrorsDeps(s)))
+	// Previews of a pull request's commit, signed by any deploy tool, for
+	// Try the app (previews.go, #1523).
+	mux.Handle(deploy.HookRoute, deploy.Hook(previewHookDeps(s)))
 	// "Run again" on a check from another app that never finished
 	// (runagain.go, #4176).
 	mux.Handle("POST /r/{owner}/{name}"+runAgainPath, s.ui(s.runAgain))
@@ -2415,19 +2417,8 @@ func appErrorsDeps(s *Server) apperrors.Deps {
 	return apperrors.Deps{
 		Tools: tools.Tools(),
 		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
-			ref, ok := s.repoRef(ctx, repo)
-			if !ok {
-				return apperrors.Connected{}, false, nil
-			}
-			conn, found, err := s.connectionStore().LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), tool)
-			if err != nil || !found || conn.SealedSecret == nil {
-				return apperrors.Connected{}, false, err
-			}
-			secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
-			if err != nil {
-				return apperrors.Connected{}, false, err
-			}
-			return apperrors.Connected{ID: conn.ID, Secret: secrets[apperrors.SecretKey]}, secrets[apperrors.SecretKey] != "", nil
+			id, secret, found, err := repoSecret(ctx, s, repo, tool, apperrors.SecretKey)
+			return apperrors.Connected{ID: id, Secret: secret}, found, err
 		},
 		CantOpen: func(err error) bool { return errors.Is(err, secret.ErrCantOpen) },
 		Store:    errorsStore,

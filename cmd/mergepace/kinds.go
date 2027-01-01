@@ -9,6 +9,7 @@ import (
 	_ "github.com/mergepace/mergepace/internal/agentrules/sources/jira" // doc sources in their own package, one import each
 	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/identity"
@@ -58,6 +59,9 @@ func init() {
 	// and secrets (task sources, notifiers …) register here with
 	// integration.RegisterConnectable, one line each.
 	integration.RegisterConnectable(&digest.Webhook{Client: notifierClient})
+	// The signed webhook any deploy tool calls with a pull request's
+	// preview, for Try the app (#1523).
+	integration.RegisterConnectable(deploy.Webhook{})
 	// The doc sources a workspace connects to: every registered one that
 	// reads only through a connection. Adding one is its import above.
 	for _, c := range throughConnectables(&sources.Default, docSourceClient) {

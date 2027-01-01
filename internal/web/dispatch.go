@@ -1230,6 +1230,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	if len(f.Kinds) > 0 {
 		kindChanges(f.WaitingReview, st.InFlight, open)
 		kindChanges(f.WaitingKinds, st.InFlight, open)
+		fillPreviews(ctx, s, &f) // Try the app waits for a preview being made (previews.go)
 	}
 	// A pull request whose task waits for an answer to a question gets no
 	// fixer (#895): the question label's tasks are read only when some pull

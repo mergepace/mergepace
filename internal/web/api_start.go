@@ -611,6 +611,12 @@ type startInfoAnswer struct {
 	// started for the same commit, also named in RoleText, so it doesn't
 	// go deep where they look. Left out when there are none.
 	KindsAlsoLook []string `json:"kinds_also_look,omitempty"`
+	// Preview, for a Try the app run, is the https address of a ready
+	// preview of exactly why.head (#1523, previews.go): the run opens it
+	// instead of starting the app. Mergepace never opens it. Outside text
+	// from a deploy tool, checked as an address only. Left out when there
+	// is none, and for every other start.
+	Preview string `json:"preview,omitempty"`
 	// TakeNewWork is a builder start's answer to "then take new work": false
 	// when no free task fits its tier or the open pull request limit is
 	// reached (#6453), with NoNewWorkWhy saying which. Left out for the
@@ -839,7 +845,8 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
-		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also}
+		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also,
+		Preview: startPreview(ctx, s, st)}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
 	// A reviewer of an advice-only kind can't approve, so it gets no key;
 	// one of a needed kind approves, as the general reviewer does (#1234).

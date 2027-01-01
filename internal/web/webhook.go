@@ -279,6 +279,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		s.noteFlaky(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteStoppedPull(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteDeployEvent(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.Ref, p.WorkflowRun)
+		// A pull request's preview, for Try the app (previews.go, #1523).
+		notePreviewEvent(r.Context(), s, event, p.Repository.FullName, body)
 		s.noteMainCheckIn(r.Context(), event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.CheckRun, statusFor(event, body))
 		// A fix merged, or a test's job passing on main: its flaky issue may close (#331).
 		s.noteFlakyFixed(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, body)
