@@ -2673,8 +2673,14 @@ func previewHookDeps(s *Server) deploy.HookDeps {
 			if s.Launch.Sealer == nil {
 				return "", false, nil
 			}
-			_, secret, found, err := repoSecret(ctx, s, repo, deploy.WebhookName, deploy.WebhookSecret)
-			return secret, found, err
+			_, key, found, err := repoSecret(ctx, s, repo, deploy.WebhookName, deploy.WebhookSecret)
+			if errors.Is(err, secret.ErrCantOpen) {
+				// Made under another server key: it signs nothing now, and
+				// a new secret on the connection fixes it.
+				s.Log.Warn("previews: the webhook's signing secret can't be opened with this server's key", "repo", repo)
+				return "", false, nil
+			}
+			return key, found, err
 		},
 		Store: func() deploy.PreviewStore { return previewStore(s) },
 		Blocked: func(r *http.Request) bool {

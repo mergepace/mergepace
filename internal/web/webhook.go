@@ -967,9 +967,10 @@ func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger,
 	}
 }
 
-// notePreviewEvent (#1523) saves what a code host's deployment status delivery says
-// about a commit's preview, and wakes repo's dispatcher when it changed, so
-// a Try the app run that waits for it starts on the event, not on a timer.
+// notePreviewEvent saves what a code host's deployment status delivery
+// says about a commit's preview (#1523), and wakes repo's dispatcher when it
+// changed, so a Try the app run that waits for it starts on the event, not
+// on a timer.
 func notePreviewEvent(ctx context.Context, s *Server, event, repo string, body []byte) {
 	st := previewStore(s)
 	if event != "deployment_status" || repo == "" || st == nil {
