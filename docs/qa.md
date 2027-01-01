@@ -62,7 +62,7 @@ say, in plain words:
 ## Start it
 
 The **Try the app** reviewer starts your app from a pull request's exact
-commit, in its own workspace, and uses the change before it merges (see
+commit, in its own workspace (or opens its preview, below), and uses the change before it merges (see
 [Try the app](prompts.md#try-the-app)). It needs this part to know how:
 
 - the steps to start the app, one a line, as you would type them;
@@ -91,3 +91,36 @@ it tries (what it tried, how it got the app, and for each problem the
 steps, what it expected and what it saw) and holds nothing. It starts only
 after the tests passed, and never on a pull request from another
 repository (a fork).
+
+## Previews
+
+If a deploy tool already makes a preview of each pull request, **Try the
+app** opens it instead of starting the app itself, and says so in its
+comment. A preview counts only when it is a finished deploy of the pull
+request's exact commit, over `https://`, with no user name or password in
+the address; a preview of an older commit is never used. Mergepace never
+opens the address: it only gives it to the reviewer with its start. It is
+saved with the commit, so a restart asks nobody again.
+
+Previews reach Mergepace in one of two ways:
+
+- **From GitHub's deployments**, with nothing to set up beyond the GitHub
+  App's **Deployment status** event (see [the GitHub App](github-app.md)):
+  any tool that reports its deploys to GitHub works. A deploy to a
+  production environment never counts as a preview.
+- **From a signed webhook** any deploy tool can call: connect **Signed
+  preview webhook** (`preview-webhook`) on the repository, which makes a
+  signing secret and shows it once, then have the tool post to
+  `/api/v1/previews/{owner}/{name}`, signed as the
+  [task webhook](tasks.md#from-a-webhook) is:
+
+  ```json
+  {"commit": "<the full commit>", "state": "ready", "url": "https://pr-42.example.com"}
+  ```
+
+  `state` is `building` while it deploys, `ready` with the address once it
+  is done, or `failed`.
+
+While a preview of the commit is being made, the reviewer waits for it. It
+starts without one, and starts the app itself with the "Start it" steps, when the
+deploy failed, never started, or isn't ready an hour after it began.

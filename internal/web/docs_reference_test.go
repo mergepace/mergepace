@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/docs/guide"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/deploy"
 )
 
 // The reference pages under /docs/reference are checked against the code,
@@ -164,6 +165,8 @@ func TestReferenceAPIPaths(t *testing.T) {
 		// The signed errors webhook (internal/apperrors), registered
 		// apart from apiMethods.
 		strings.TrimPrefix(apperrors.Route, "POST "): true,
+		// The signed preview webhook (internal/deploy, #1523).
+		strings.TrimPrefix(deploy.HookRoute, "POST "): true,
 		// The settings API (levels.go): several methods per address.
 		"/api/v1/settings":                               true,
 		"/api/v1/levels/settings/{setting}":              true,

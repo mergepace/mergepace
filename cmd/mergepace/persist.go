@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"hash/fnv"
 	"log/slog"
@@ -731,7 +732,9 @@ func useDatabase(app *web.Server, keeper *persister) {
 	app.KeepSweepFacts(sweepFactsDB{keeper.conn.Load})
 	// The deploy fact is kept in the database, so a restart and every
 	// server copy read the same one (#860).
-	app.Deploys = deployDB{keeper.conn.Load}
+	// The deploy facts' store keeps each pull request's preview too
+	// (#1523), so Try the app's wait and address survive a restart.
+	app.Deploys = previewsDB{deployDB{keeper.conn.Load}}
 	// Each Report read is shared by every server copy, so a page polled
 	// across copies sees one read (#3062).
 	app.ReplayJobs = replayJobsDB{keeper.conn.Load}
@@ -2624,4 +2627,35 @@ func (d plannerTasksDB) EditPlannerTaskText(ctx context.Context, repo, ref, oldK
 		return false, errNoDB
 	}
 	return db.EditPlannerTaskText(ctx, repo, ref, oldKey, newKey, at)
+}
+
+// previewsDB is the deploy facts' store with the previews of pull
+// requests' commits (#1523, internal/deploy/preview.go): deploy.PreviewStore and the
+// dispatcher's read of several at once.
+type previewsDB struct{ deployDB }
+
+var _ deploy.PreviewStore = previewsDB{}
+
+func (d previewsDB) Preview(ctx context.Context, repo, commit string) (deploy.Preview, bool, error) {
+	db := d.conn()
+	if db == nil {
+		return deploy.Preview{}, false, errNoDB
+	}
+	return db.Preview(ctx, repo, commit)
+}
+
+func (d previewsDB) Previews(ctx context.Context, repo string, commits []string) (map[string]deploy.Preview, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db.Previews(ctx, repo, commits)
+}
+
+func (d previewsDB) SavePreview(ctx context.Context, p deploy.Preview) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.SavePreview(ctx, p)
 }
