@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // hasOf lists the kinds of conditions c sets, in condKinds order.
@@ -221,91 +222,17 @@ var (
 // files" box stands for mergerule.RiskyMarker, so the line follows the
 // risky-files list as it grows, and brings back the patterns it kept beside
 // the marker (_kept); in "only touches", where the marker can't go, it
-// stands for risky, the list as it is now. problem names the first line
-// with a condition still to pick (Save refuses it).
-func customizeForm(r *http.Request, risky []string) (lines []editLine, def mergerule.Outcome, problem string) {
+// stands for risky, the list as it is now. files are the repository's files
+// as kept: a typed pattern that covers none of them is refused and kept as
+// typed (#1790). problem names the first line with a condition still to
+// pick, or a typed pattern refused (Save refuses it).
+func customizeForm(r *http.Request, risky []string, files panels.Files) (lines []editLine, def mergerule.Outcome, problem string) {
 	n, _ := strconv.Atoi(r.PostFormValue("n"))
 	n = min(max(n, 0), mergerule.MaxRules)
 	for i := 1; i <= n; i++ {
-		pre := fmt.Sprintf("r%d_", i)
-		l := editLine{Dragged: r.PostFormValue(pre+"dragged") == "1"}
-		l.Rule.Name = strings.TrimSpace(r.PostFormValue(pre + "name"))
-		if o, p, ok := readOutcome(r, pre+"then"); ok {
-			l.Rule.Then = o
-		} else if p.Bad {
-			l.BadThen = &p
-		}
-		c := &l.Rule.When
-		for _, k := range r.PostForm[pre+"has"] {
-			if !slices.Contains(condKinds, k) || slices.Contains(l.Has, k) {
-				continue
-			}
-			l.Has = append(l.Has, k)
-			list := func() []string {
-				var out []string
-				if k == condTouches && r.PostFormValue(pre+k+"_risky") == "1" {
-					out = append([]string{mergerule.RiskyMarker}, r.PostForm[pre+k+"_kept"]...)
-				}
-				for _, v := range r.PostForm[pre+k] {
-					out = append(out, words(v, k == condLabels)...)
-				}
-				typed := words(r.PostFormValue(pre+k+"_typed"), k == condLabels)
-				if k != condLabels {
-					typed = match.FolderPatterns(typed) // a folder is everything in it, as a ticked one
-				}
-				out = append(out, typed...)
-				if k == condOnly && r.PostFormValue(pre+k+"_risky") == "1" {
-					out = append(out, risky...)
-				}
-				return dedupFold(out)
-			}
-			if k == condTouches || k == condOnly {
-				for _, d := range r.PostForm[pre+k+"_open"] {
-					l.open(k, d)
-				}
-			}
-			num := func() int {
-				typed := strings.TrimSpace(r.PostFormValue(pre + k))
-				v, err := strconv.Atoi(typed)
-				if err != nil || v < 1 || v > maxSizeLimit {
-					if l.BadNumber == nil {
-						l.BadNumber = map[string]string{}
-					}
-					l.BadNumber[k] = typed
-					return 0
-				}
-				return v
-			}
-			switch k {
-			case condTouches:
-				c.Touches = list()
-			case condOnly:
-				c.OnlyIn = list()
-			case condLabels:
-				c.Labels = list()
-			case condLines:
-				c.MaxLines = num()
-			case condFiles:
-				c.MaxFiles = num()
-			case condBy:
-				c.OpenedBy = r.PostFormValue(pre + k)
-			case condAlerts:
-				c.Alerts = r.PostFormValue(pre + k)
-			case condCI:
-				c.CI = r.PostFormValue(pre + k)
-			case condOutside:
-				c.OutsidePaths = true
-			}
-			if problem == "" && !slices.Contains(hasOf(*c), k) {
-				problem = fmt.Sprintf("Line %d: pick %s, or remove that part of the line.", i, pickWhat(k))
-			}
-		}
-		if problem == "" && l.BadThen != nil {
-			what, most := countWhat(l.BadThen.Kind)
-			problem = fmt.Sprintf("Line %d: the number of %s must be from 1 to %d.", i, what, most)
-		}
-		if problem == "" && l.Rule.Then.Kind == "" {
-			problem = fmt.Sprintf("Line %d: pick what happens.", i)
+		l, p := readLine(r, i, risky, files)
+		if problem == "" {
+			problem = p
 		}
 		lines = append(lines, l)
 	}
@@ -319,6 +246,129 @@ func customizeForm(r *http.Request, risky []string) (lines []editLine, def merge
 		problem = `"Everything else": pick what happens.`
 	}
 	return lines, def, problem
+}
+
+// keptRepoFiles are repo's files as Mergepace keeps them, to count what a typed
+// pattern covers: never read from the code host for it, so a box can say it
+// while a person types (#1790). Not kept yet: unknown, and nothing is
+// refused.
+func keptRepoFiles(s *Server, repo string) panels.Files {
+	if t, ok := s.trees().Cached(repo); ok {
+		return panels.Files{Paths: t.Files, Whole: t.Whole()}
+	}
+	return panels.Files{}
+}
+
+// readLine reads line i (from 1) of a post of Customize (customizeForm), and
+// what it still misses, "" when nothing.
+func readLine(r *http.Request, i int, risky []string, files panels.Files) (l editLine, problem string) {
+	pre := fmt.Sprintf("r%d_", i)
+	l.Dragged = r.PostFormValue(pre+"dragged") == "1"
+	l.Rule.Name = strings.TrimSpace(r.PostFormValue(pre + "name"))
+	if o, p, ok := readOutcome(r, pre+"then"); ok {
+		l.Rule.Then = o
+	} else if p.Bad {
+		l.BadThen = &p
+	}
+	c := &l.Rule.When
+	for _, k := range r.PostForm[pre+"has"] {
+		if !slices.Contains(condKinds, k) || slices.Contains(l.Has, k) {
+			continue
+		}
+		l.Has = append(l.Has, k)
+		if k == condTouches || k == condOnly {
+			for _, d := range r.PostForm[pre+k+"_open"] {
+				l.open(k, d)
+			}
+		}
+		switch k {
+		case condTouches:
+			c.Touches = l.readList(r, pre, k, risky, files)
+		case condOnly:
+			c.OnlyIn = l.readList(r, pre, k, risky, files)
+		case condLabels:
+			c.Labels = l.readList(r, pre, k, risky, files)
+		case condLines:
+			c.MaxLines = l.readSize(r, pre, k)
+		case condFiles:
+			c.MaxFiles = l.readSize(r, pre, k)
+		case condBy:
+			c.OpenedBy = r.PostFormValue(pre + k)
+		case condAlerts:
+			c.Alerts = r.PostFormValue(pre + k)
+		case condCI:
+			c.CI = r.PostFormValue(pre + k)
+		case condOutside:
+			c.OutsidePaths = true
+		}
+		switch why := l.TypedWhy[k]; {
+		case problem != "":
+		case why != "":
+			problem = fmt.Sprintf("Line %d: %s", i, why)
+		case !slices.Contains(hasOf(*c), k):
+			problem = fmt.Sprintf("Line %d: pick %s, or remove that part of the line.", i, pickWhat(k))
+		}
+	}
+	if problem == "" && l.BadThen != nil {
+		what, most := countWhat(l.BadThen.Kind)
+		problem = fmt.Sprintf("Line %d: the number of %s must be from 1 to %d.", i, what, most)
+	}
+	if problem == "" && l.Rule.Then.Kind == "" {
+		problem = fmt.Sprintf("Line %d: pick what happens.", i)
+	}
+	return l, problem
+}
+
+// readList reads a list condition of kind k: what is ticked, then what is
+// typed. Typed file patterns are saved as the folders they mean
+// (match.FolderPatterns), as a ticked folder is; one that covers no file of
+// files leaves the typed text out of the list and keeps it, with why, to
+// show back in the box.
+func (l *editLine) readList(r *http.Request, pre, k string, risky []string, files panels.Files) []string {
+	var out []string
+	if k == condTouches && r.PostFormValue(pre+k+"_risky") == "1" {
+		out = append([]string{mergerule.RiskyMarker}, r.PostForm[pre+k+"_kept"]...)
+	}
+	for _, v := range r.PostForm[pre+k] {
+		out = append(out, words(v)...)
+	}
+	raw := r.PostFormValue(pre + k + "_typed")
+	typed := words(raw)
+	if k != condLabels {
+		typed = match.FolderPatterns(typed) // a folder is everything in it, as a ticked one
+		if bad := files.Uncovered(typed, out); bad != "" {
+			l.keepTyped(k, raw, panels.NoFile(bad))
+			typed = nil
+		}
+	}
+	out = append(out, typed...)
+	if k == condOnly && r.PostFormValue(pre+k+"_risky") == "1" {
+		out = append(out, risky...)
+	}
+	return dedupFold(out)
+}
+
+// keepTyped keeps what was typed in kind k's box, refused for why.
+func (l *editLine) keepTyped(k, raw, why string) {
+	if l.Typed == nil {
+		l.Typed, l.TypedWhy = map[string]string{}, map[string]string{}
+	}
+	l.Typed[k], l.TypedWhy[k] = strings.TrimSpace(raw), why
+}
+
+// readSize reads a size condition of kind k; one that isn't a number from 1
+// to maxSizeLimit is kept as typed (BadNumber) and reads as 0.
+func (l *editLine) readSize(r *http.Request, pre, k string) int {
+	typed := strings.TrimSpace(r.PostFormValue(pre + k))
+	v, err := strconv.Atoi(typed)
+	if err != nil || v < 1 || v > maxSizeLimit {
+		if l.BadNumber == nil {
+			l.BadNumber = map[string]string{}
+		}
+		l.BadNumber[k] = typed
+		return 0
+	}
+	return v
 }
 
 // open adds dir to the folders opened in l's kind k picker (at most
@@ -536,6 +586,8 @@ type customizeView struct {
 	TryPR  int
 	Try    *mergeAnswer
 	TryErr string
+	// TryMerged: the pull request tried was merged (in the last 30 days).
+	TryMerged bool
 	// NoApprovers: some line needs a person, and nobody but whoever opens
 	// a pull request can approve one here.
 	NoApprovers bool
@@ -566,6 +618,13 @@ type customizeView struct {
 	OpenPick string
 	// At is the part a pressed button is answered at (shownPart).
 	At string
+	// Removed is the line a Remove just took out, drawn in its place with
+	// Put it back; nil otherwise.
+	Removed *removedLine
+	// SavedNow are the rules as saved now, listed when a Save was refused
+	// because they changed since the page was opened (Stale), beside what
+	// the person had made, which stays.
+	SavedNow []uiRow
 }
 
 // shownPart is the id of the part to show after the button verb on line i,
@@ -661,6 +720,9 @@ type customCond struct {
 	FoundOff []string
 	// Opened are the folders opened on demand, sent back with every post.
 	Opened []string
+	// Pattern is what was typed in the picker's box and refused, shown back
+	// in it; PatternWhy says why (editLine.Typed).
+	Pattern, PatternWhy string
 }
 
 // pickBox is one entry of a picker: a checkbox, or (More set) a button that

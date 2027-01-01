@@ -556,7 +556,7 @@ func (l folderList) viewOf(r *http.Request, h mergeHold, inForce []string) folde
 }
 
 // typed reads the list as typed in the box.
-func (l folderList) typed(s string) []string { return l.clean(words(s, true)) }
+func (l folderList) typed(s string) []string { return l.clean(words(s)) }
 
 // folderPick is a list a post of the rules form sent, and the one its page
 // showed.
@@ -896,14 +896,12 @@ var stopChoices = []choice{
 	{mergerule.StopOff, "Don't stop (red main still stops merging)"},
 }
 
-// words splits a list typed in a box: by commas and new lines, and by spaces
-// too unless spaces belong in the items (labels).
-func words(s string, keepSpaces bool) []string {
-	sep := func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || (!keepSpaces && (r == ' ' || r == '\t'))
-	}
+// words splits a list typed in a box at commas and line ends only, so a
+// name with spaces in it ("my folder/", "needs review") stays one entry
+// (#1790). A list the page drew (one entry a line) reads back the same.
+func words(s string) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(s, sep) {
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
 		if w = strings.TrimSpace(w); w != "" {
 			out = append(out, w)
 		}

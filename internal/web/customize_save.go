@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -9,8 +10,10 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // saveCustomize is POST /r/{owner}/{name}/rules/customize: every button
@@ -35,10 +38,17 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
 		return
 	}
+	if verb, arg, _ := strings.Cut(r.PostFormValue("action"), ":"); verb == "count" {
+		// What a typed pattern covers, while it is typed: from the kept
+		// files alone, with the admin answer Mergepace holds, so no key
+		// asks the code host anything (#1790).
+		s.customizeCount(w, r, repo, arg)
+		return
+	}
 	// Admin access is checked fresh for every post, not only Save.
 	ok, problem := s.mayEdit(r.Context(), r, repo)
 	f := s.mergeFormFor(r, repo, ok)
-	lines, def, missing := customizeForm(r, f.Policy.RiskyPaths())
+	lines, def, missing := customizeForm(r, f.Policy.RiskyPaths(), keptRepoFiles(s, repo))
 	lines = keepFixedTests(lines, f.Policy, f.CanEdit)
 	open := r.PostFormValue("open_pick")
 	if sent := r.PostFormValue("v"); sent != "" {
@@ -68,6 +78,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 	to, _ := strconv.Atoi(kind)
 	i, to = i-1, to-1 // lines are numbered from 1 on the page
 	enter := false
+	var removed *removedLine
 	fixed := testsFixed(lines)
 	movable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
 	editable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
@@ -121,8 +132,19 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		}
 	case "remove":
 		if editable(i) {
+			removed = removedOf(lines[i], i)
 			lines = slices.Delete(lines, i, i+1)
 			open = "" // the lines below are numbered again
+		}
+	case "restore":
+		// "Put it back" after a Remove: the line comes back where it was.
+		if l, at, ok := restoredOf(r.PostFormValue("removed")); ok && len(lines) < mergerule.MaxRules {
+			at = min(max(at, 0), len(lines))
+			if fixed && at == 0 {
+				at = 1
+			}
+			lines = slices.Insert(lines, at, l)
+			i, open = at, ""
 		}
 	case "up":
 		move(i, i-1)
@@ -161,6 +183,11 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 	// is the hint.
 	v := s.customizeShow(r, repo, f, lines, def, open)
 	v.At = shownPart(verb, i, to, len(lines))
+	if v.Removed = removed; removed != nil {
+		// The focus and the pointer stay on the removed line's place,
+		// never on the next line's Remove.
+		v.At = "line-removed"
+	}
 	v.Unchanged = enter && v.Pending == 0 && missing == ""
 	s.renderCustomize(w, r, repo, v)
 }
@@ -210,10 +237,13 @@ func (s *Server) customizeSave(w http.ResponseWriter, r *http.Request, repo stri
 		})
 		return
 	case res.stale:
-		// The rules as they are now.
-		g, now, ndef, _ := s.customizeStart(r, repo, true)
-		v := s.customizeShow(r, repo, g, now, ndef, "")
-		v.Stale = true
+		// Everything typed and picked stays, shown against the rules as
+		// they are now, which are listed beside it (#1790): a Save then
+		// saves it over them, through the same checks ("Looser:" first).
+		g, _, _, _ := s.customizeStart(r, repo, true)
+		lines = keepFixedTests(lines, g.Policy, g.CanEdit)
+		v := s.customizeShow(r, repo, g, lines, def, open)
+		v.Stale, v.SavedNow = true, savedNowRows(repo, g.Policy)
 		w.WriteHeader(http.StatusConflict)
 		s.renderCustomize(w, r, repo, v)
 		return
@@ -407,4 +437,98 @@ func listsSorted(p mergerule.Policy) mergerule.Policy {
 		c.Touches, c.OnlyIn, c.Labels = set(c.Touches), set(c.OnlyIn), set(c.Labels)
 	}
 	return p
+}
+
+// customizeCount answers action count:<line>:<kind>: what the pattern typed
+// in that line's picker box covers among the repository's kept files, as
+// the box's line alone (the "typed-count" part). It reads nothing from the
+// code host: not the files (keptRepoFiles), nor who may edit (canEdit's
+// answer as held), so it can answer every pause in typing. It changes
+// nothing.
+func (s *Server) customizeCount(w http.ResponseWriter, r *http.Request, repo, arg string) {
+	n, kind, _ := strings.Cut(arg, ":")
+	i, err := strconv.Atoi(n)
+	if err != nil || i < 1 || i > mergerule.MaxRules || (kind != condTouches && kind != condOnly) {
+		http.Error(w, "That box can't be counted. Reload the page.", http.StatusBadRequest)
+		return
+	}
+	c := typedCount{ID: fmt.Sprintf("count-%d-%s", i, kind)}
+	if s.canEdit(r.Context(), r, repo) {
+		c.Text, c.Bad = typedCovers(keptRepoFiles(s, repo), r.PostFormValue(fmt.Sprintf("r%d_%s_typed", i, kind)))
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.pageTemplates("customize").ExecuteTemplate(w, "typed-count", c); err != nil {
+		s.Log.Warn("customize: drawing a count", "err", err)
+	}
+}
+
+// typedCount is the line under a picker's box: what the typed patterns
+// cover now (Text), Bad when one covers no file.
+type typedCount struct {
+	ID, Text string
+	Bad      bool
+}
+
+// typedCovers says what raw, typed in a files picker's box, covers among
+// files: each pattern as it is saved (match.FolderPatterns), and the words a
+// Save refuses it with when one covers no file.
+func typedCovers(files panels.Files, raw string) (text string, bad bool) {
+	pats := match.FolderPatterns(words(raw))
+	if l := files.Uncovered(pats, nil); l != "" {
+		return panels.NoFile(l), true
+	}
+	text, _ = files.Lines(pats)
+	return text, false
+}
+
+// removedLine is the place of a line just removed (Remove): it keeps that
+// place on the page, so the lines below don't slide under the pointer, and
+// offers Put it back. Keep is the line, sent back with Put it back.
+type removedLine struct {
+	At         int // where it was, 1-based
+	Text, Keep string
+}
+
+// removedKeep is a removed line as Put it back sends it.
+type removedKeep struct {
+	At   int            `json:"at"`
+	Rule mergerule.Rule `json:"rule"`
+	Has  []string       `json:"has"`
+}
+
+// removedOf is line l, the (i+1)th, as just removed.
+func removedOf(l editLine, i int) *removedLine {
+	b, err := json.Marshal(removedKeep{At: i, Rule: l.Rule, Has: l.Has})
+	if err != nil {
+		return nil
+	}
+	text := l.Rule.Name
+	if text == "" {
+		text = plainCond(l.Rule.When)
+	}
+	return &removedLine{At: i + 1, Text: text + ": " + ruleOutcomeText(l.Rule.Then), Keep: string(b)}
+}
+
+// restoredOf reads the line Put it back sends, and where it was (from 0).
+// Only known kinds of conditions count; Save checks the rule as for any
+// other line.
+func restoredOf(sent string) (l editLine, at int, ok bool) {
+	var k removedKeep
+	if sent == "" || json.Unmarshal([]byte(sent), &k) != nil {
+		return editLine{}, 0, false
+	}
+	for _, h := range k.Has {
+		if slices.Contains(condKinds, h) && !slices.Contains(l.Has, h) {
+			l.Has = append(l.Has, h)
+		}
+	}
+	l.Rule = k.Rule
+	return l, k.At, true
+}
+
+// savedNowRows are the rules p, as saved now, as rows: shown beside what a
+// refused Save kept.
+func savedNowRows(repo string, p mergerule.Policy) []uiRow {
+	lines := ruleSentences(p, false)
+	return append(ruleRows(repo, lines, true), ruleRows(repo, lines, false)...)
 }
