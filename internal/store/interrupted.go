@@ -190,12 +190,15 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 		return s, errors.New("store: an account hold's provider must be a short fixed-form name")
 	}
 	s.Repo = strings.ToLower(s.Repo)
-	k := s.Key()
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return s, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if s, err = lockStartHolds(ctx, tx, s); err != nil {
+		return s, err
+	}
+	k := s.Key()
 	others, err := sameStartHolds(ctx, tx, k, s.Start)
 	if err != nil {
 		return s, err
@@ -246,17 +249,49 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 // transaction ends.
 const accountStartLock = `SELECT pg_advisory_xact_lock(hashtextextended('account_holds:' || $1 || ':' || $2, 0))`
 
-// sameStartHolds is, under start's lock and their row locks, the holds of
-// key's login made for start other than key's own (none when start is
-// ""): the ones a stop of start may widen or be left to
-// (interrupted.HoldStop). Taken before key's own row, in every call, so two
-// stops never wait on each other.
+// lockStartHolds takes the lock of s's start's holds (none when s names no
+// start), and gives s, a stop of one connection, the provider a final
+// report of the same start already named (#1763): the report came first
+// and its hold may have been merged into its provider's hold of another
+// start, so the last save read later holds that provider's account too,
+// not a second hold of its own.
+func lockStartHolds(ctx context.Context, tx pgx.Tx, s interrupted.AccountHold) (interrupted.AccountHold, error) {
+	if s.Start == "" {
+		return s, nil
+	}
+	if _, err := tx.Exec(ctx, accountStartLock, strings.ToLower(s.Account), strings.ToLower(s.Start)); err != nil {
+		return s, err
+	}
+	if s.Connection == "" {
+		return s, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT provider FROM usage_reports
+		WHERE lower(repo) = lower($1) AND start_id = $2 AND end_reason = 'plan_limit' AND kind <> 'snapshot'
+			AND ignored_at IS NULL AND provider <> '' ORDER BY received_at, id LIMIT 10`, s.Repo, s.Start)
+	if err != nil {
+		return s, err
+	}
+	providers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return s, err
+	}
+	for _, p := range providers {
+		if p = strings.ToLower(p); usage.ValidProvider(p) {
+			s.Provider, s.Connection = p, ""
+			break
+		}
+	}
+	return s, nil
+}
+
+// sameStartHolds is, under their row locks, the holds of key's login made
+// for start other than key's own (none when start is ""): the ones a stop
+// of start may widen or be left to (interrupted.HoldStop). Taken after
+// start's lock and before key's own row, in every call, so two stops never
+// wait on each other.
 func sameStartHolds(ctx context.Context, tx pgx.Tx, key interrupted.AccountKey, start string) ([]interrupted.AccountHold, error) {
 	if start == "" {
 		return nil, nil
-	}
-	if _, err := tx.Exec(ctx, accountStartLock, key.Account, strings.ToLower(start)); err != nil {
-		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT `+accountHoldCols+` FROM account_holds
 		WHERE account = $1 AND lower(start_id) = lower($2) AND NOT (provider = $3 AND connection = $4)
