@@ -97,6 +97,36 @@ func firstRunHref(repo, step string) string {
 	return "/start?repo=" + url.QueryEscape(repo) + "&step=" + step
 }
 
+// The three ways step 2 asks about, as the address says which was picked
+// (?way=): nothing is saved by the pick.
+const (
+	wayOwn   = "own"   // agents already open pull requests: nothing to connect
+	wayTasks = "tasks" // Mergepace gives them tasks: connect one agent
+	wayNone  = "none"  // no coding agent yet: the guide
+)
+
+// firstWay is the pick ?way= names, or "" for none or anything else.
+func firstWay(v string) string {
+	switch v {
+	case wayOwn, wayTasks, wayNone:
+		return v
+	}
+	return ""
+}
+
+// firstWays is step 2's question: how the person's agents work today.
+func firstWays(fr *firstRun) {
+	fr.Poll = 0 // nothing is waited for until the person picks
+	fr.Title = "How do your agents work today?"
+	fr.Line = "Pick the one that fits. Nothing is saved, and you can come back and change it."
+	fr.Ways = &uiChoices{Name: "way", Label: "How your agents work today", Items: []uiChoice{
+		{Value: wayOwn, Title: "They already open pull requests", Line: "Mergepace merges the good ones. Nothing to connect."},
+		{Value: wayTasks, Title: "I want Mergepace to give them tasks", Line: "Connect one agent.", On: true},
+		{Value: wayNone, Title: "I don't have a coding agent yet", Line: "See how to get one."},
+	}}
+	fr.Guide = firstRunGuide
+}
+
 // firstRunGuide is the guide's page for the first run.
 const firstRunGuide = "/docs/getting-started"
 
@@ -175,6 +205,10 @@ type firstRun struct {
 	// Step 2: Line to copy, the agent that connected ("" while waiting),
 	// the next screen, the guide and step 1 (another repository).
 	Copy, Agent, NextHref, Guide, PickHref string
+	// Way is the pick at step 2 ("" before one; see firstWay). Ways is the
+	// question, and WaysHref the way back to it.
+	Way, WaysHref string
+	Ways          *uiChoices
 	// LandHref is step 2's second choice, and Land its screen.
 	LandHref string
 	Land     *firstLand
@@ -232,6 +266,9 @@ func (fr *firstRun) PartHref() string {
 		return "/start/part?waiting=1&had=" + fr.Had // marks: hex and commas only
 	}
 	u := "/start/part?repo=" + url.QueryEscape(fr.Repo) + "&open=" + fr.Open
+	if fr.Way != "" {
+		u += "&way=" + fr.Way
+	}
 	if !fr.Page {
 		u += "&inpage=1"
 	}
@@ -497,7 +534,15 @@ func (s *Server) firstRunSeenDone(repo string) bool {
 // firstRunState is firstRunFor without the steps left on Setup (Left).
 func (s *Server) firstRunState(ctx context.Context, r *http.Request, repo string) *firstRun {
 	f := s.firstRunFacts(ctx, repo)
-	fr := s.firstRunSteps(f, r.URL.Query().Get("step"))
+	asked, way := r.URL.Query().Get("step"), firstWay(r.URL.Query().Get("way"))
+	if asked == stepAgent && way == wayOwn {
+		asked = stepLand // "They already open pull requests": nothing to connect
+	}
+	fr := s.firstRunSteps(f, asked)
+	fr.Way = way
+	if way == wayOwn {
+		fr.WaysHref = firstRunHref(f.repo, stepAgent)
+	}
 	if fr.Done && !f.seenDone && repo != "" {
 		s.firstLabels.noteDone(repo)
 		s.note(ctx, repo, setupcheck.Noted{FirstRunDone: s.Now()}) // kept, so it never shows again
@@ -557,8 +602,19 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Line = "Mergepace hands each agent one task at a time and merges their pull requests when your rules allow it."
 		fr.Install = s.installURLCached()
 	case stepAgent:
+		if fr.Way == "" && !f.connected() {
+			firstWays(fr)
+			break
+		}
+		if fr.Way == wayNone {
+			fr.Poll = 0
+			fr.Title, fr.Line = "Get a coding agent first", "The guide shows how to get one and what to do when it runs. Come back here after."
+			fr.Guide, fr.WaysHref = firstRunGuide, firstRunHref(fr.Repo, stepAgent)
+			break
+		}
 		fr.Title = "Connect your first agent"
 		fr.Line = "Pick your agent by name, and its steps show what to paste."
+		fr.WaysHref = firstRunHref(fr.Repo, stepAgent)
 		fr.Copy = "mergepace next --repo " + fr.Repo + " --agent builder-1"
 		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
 		fr.PickHref, fr.LandHref = firstRunHref(fr.Repo, stepRepo), firstRunHref(fr.Repo, stepLand)
@@ -1793,7 +1849,7 @@ func (s *Server) firstCanEdit(ctx context.Context, r *http.Request, repo string)
 func askAdminLink(web, repo string) *setupLink {
 	v := url.Values{}
 	v.Set("subject", "Please connect an agent to "+repo+" in Mergepace")
-	v.Set("body", "Mergepace needs an admin of "+repo+" to connect an agent. Open "+web+firstRunHref(repo, stepAgent)+" and pick your agent.")
+	v.Set("body", "Mergepace needs an admin of "+repo+" to connect an agent. Open "+web+firstRunHref(repo, stepAgent)+"&way=tasks and pick your agent.")
 	mail := url.URL{Scheme: "mailto", Opaque: "", RawQuery: strings.ReplaceAll(v.Encode(), "+", "%20")}
 	return &setupLink{Text: "Ask an admin of " + repo + " to connect an agent.", Href: mail.String()}
 }
@@ -1812,7 +1868,7 @@ func firstRunBackFor(s *Server, r *http.Request, repo string, q url.Values) *fir
 	if q.Get("from") != "start" || repo == "" || !s.firstRunOn() {
 		return nil
 	}
-	b := &firstRunBack{BackHref: firstRunHref(repo, stepAgent)}
+	b := &firstRunBack{BackHref: firstRunHref(repo, stepAgent) + "&way=tasks"}
 	if s.firstRunFacts(r.Context(), repo).connected() {
 		b.NextHref = firstRunHref(repo, stepCareful)
 	}

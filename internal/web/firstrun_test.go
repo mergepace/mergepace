@@ -1061,8 +1061,13 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 	h.installed.Store(true)
 	body = pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
 	if screenOf(body) != stepAgent || !strings.Contains(body, "Mergepace is installed on acme/app.") || !strings.Contains(body, "Step 2 of 4") ||
+		!strings.Contains(body, "How do your agents work today?") {
+		t.Fatalf("screen 2 asks first\n%s", body)
+	}
+	body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent&way=tasks")
+	if screenOf(body) != stepAgent || !strings.Contains(body, "Step 2 of 4") ||
 		!strings.Contains(body, `value="mergepace next --repo acme/app --agent builder-1"`) || !strings.Contains(body, "Waiting for your agent to connect…") ||
-		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
+		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;way=tasks"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
 		t.Fatalf("screen 2\n%s", body)
 	}
 
@@ -1363,14 +1368,13 @@ func TestFirstRunSetupShowsTheScreen(t *testing.T) {
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
 	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup")
-	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">Connect your first agent</h2>`) ||
-		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;inpage=1&amp;quiet=1"`) {
+	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">How do your agents work today?</h2>`) {
 		t.Fatalf("setup\n%s", body)
 	}
-	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<a class="button" href="/r/acme/app/agents?open=addagent&amp;from=start">Pick your agent</a>`) {
+	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<button type="submit">Continue</button>`) {
 		t.Fatalf("%d filled buttons\n%s", n, body)
 	}
-	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&inpage=1&quiet=1")
+	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&way=tasks&inpage=1&quiet=1")
 	if strings.Contains(part, "<h1") || !strings.Contains(part, `<h2 id="first-run-title">`) || filledButton.MatchString(part) {
 		t.Fatalf("the check's answer on Setup\n%s", part)
 	}
