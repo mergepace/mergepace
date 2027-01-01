@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -255,8 +256,8 @@ func TestLevelSkillChangedAccepted(t *testing.T) {
 
 	orgAt := store.RefLevelOrganization + " " + store.RefAt("acme", apiOrg.ID)
 	db.at = map[string][]store.StoredReference{orgAt: {{ID: 40, Reference: changed, Pinned: agentrules.Pinned{Pin: "pin1",
-		PinnedText: "## SKILL.md\n\nHow to debug.\n\n## scripts/check.sh\n\necho ok\n\n## notes.md\n\nMore.",
-		HeldPin:    "pin2", HeldText: "## SKILL.md\n\nHow.\n\n## tools/run.py\n\nprint()", State: agentrules.StateHeld}}}}
+		PinnedText: sources.EncodeSkill([]sources.SkillFile{{Path: "SKILL.md", Text: "How to debug."}, {Path: "scripts/check.sh", Text: "echo ok"}, {Path: "notes.md", Text: "More."}}),
+		HeldPin:    "pin2", HeldText: sources.EncodeSkill([]sources.SkillFile{{Path: "SKILL.md", Text: "How."}, {Path: "tools/run.py", Text: "print()"}}), State: agentrules.StateHeld}}}}
 	db.accept = true
 	_, page := o.get(agentRulesPanel)
 	wantIn(t, "scripts", page, "Has scripts:</strong> scripts/check.sh</p>", "Has scripts:</strong> tools/run.py</p>")
@@ -497,10 +498,11 @@ func TestTodaySkillKeepAll(t *testing.T) {
 	for _, n := range []string{"one", "two", "three", "scripty"} {
 		ref := refSkill
 		ref.Address, ref.Name, ref.Title = "acme/skills:"+n, n, n
-		text := "## SKILL.md\n\nHow."
+		files := []sources.SkillFile{{Path: "SKILL.md", Text: "How."}}
 		if n == "scripty" {
-			text += "\n\n## scripts/check.sh\n\necho ok"
+			files = append(files, sources.SkillFile{Path: "scripts/check.sh", Text: "echo ok"})
 		}
+		text := sources.EncodeSkill(files)
 		refs = append(refs, store.StoredReference{ID: int64(len(refs) + 1), Reference: ref, Pinned: agentrules.Pinned{Pin: "pin", PinnedText: text}})
 		if err := db.AskSkillReview(ctx, store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: n, RefKey: ref.Key(), Roles: ref.Roles, Change: store.SkillAdded, By: "octo", Made: made}); err != nil {
 			t.Fatal(err)

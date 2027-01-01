@@ -99,23 +99,25 @@ type prHost struct {
 	// unrequire makes a write to ruleset 5 leave nothing required, as
 	// Mergepace's own change to stop requiring its check does; without
 	// it a write marks the check required (the bypass tests).
-	unrequire   bool
-	updated     []string
-	merges      []string // merge requests: "method sha"
-	mergeErr    int      // answer merges with this status (0: merged)
-	mergeMsg    string   // the message for mergeErr ("" is "Pull Request is not mergeable")
-	mergeFails  int      // with mergeMsg: answer only this many merges with it, then merge (0: always)
-	noMerge     string   // a merge method the repository doesn't allow (405)
-	draft       bool     // pull request 42 is a draft
-	author      string   // pull request 42's author ("" is octo)
-	authorID    int64    // its author's account ID (0 leaves it out)
-	headByID    int64    // the head commit's author's account ID (0 leaves it out)
-	committerID int64    // the head commit's committer's account ID (0 leaves it out)
-	ref         string   // its branch ("" is claude/x)
-	headRepo    string   // JSON of the pull request's head.repo ("" leaves it out)
-	baseRepo    string   // JSON of its base.repo ("" leaves it out)
-	labels      []string // pull request 42's labels (nil: docs)
-	base        string   // its base branch ("" is main)
+	unrequire bool
+	updated   []string
+	merges    []string // merge requests: "method sha"
+	mergeErr  int      // answer merges with this status (0: merged)
+	// state and mergedAt are #42's state ("": open) and, once merged, when.
+	state, mergedAt string
+	mergeMsg        string   // the message for mergeErr ("" is "Pull Request is not mergeable")
+	mergeFails      int      // with mergeMsg: answer only this many merges with it, then merge (0: always)
+	noMerge         string   // a merge method the repository doesn't allow (405)
+	draft           bool     // pull request 42 is a draft
+	author          string   // pull request 42's author ("" is octo)
+	authorID        int64    // its author's account ID (0 leaves it out)
+	headByID        int64    // the head commit's author's account ID (0 leaves it out)
+	committerID     int64    // the head commit's committer's account ID (0 leaves it out)
+	ref             string   // its branch ("" is claude/x)
+	headRepo        string   // JSON of the pull request's head.repo ("" leaves it out)
+	baseRepo        string   // JSON of its base.repo ("" leaves it out)
+	labels          []string // pull request 42's labels (nil: docs)
+	base            string   // its base branch ("" is main)
 	// prUpdated is its updated_at ("" is 2026-11-01T12:00:00Z, "none"
 	// leaves it out).
 	prUpdated string
@@ -289,7 +291,10 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 		if h.prUpdated != "none" {
 			opened += `"updated_at":"` + or(h.prUpdated, "2026-11-01T12:00:00Z") + `",`
 		}
-		io.WriteString(w, `{"number":42,`+opened+`"state":"open","draft":`+strconv.FormatBool(h.draft)+`,"additions":`+itoa(h.lines)+`,"deletions":0,"changed_files":`+itoa(h.changed)+`,"user":{"login":"`+or(h.author, "octo")+`"`+idField(h.authorID)+`},"body":`+strconv.Quote(h.body)+`,"head":{"ref":"`+or(h.ref, "claude/x")+`","sha":"abc123"`+jsonField("repo", h.headRepo)+`},"base":{"ref":"`+or(h.base, "main")+`","sha":"base123"`+jsonField("repo", h.baseRepo)+`},"labels":`+h.labelsJSON()+`}`)
+		if h.mergedAt != "" {
+			opened += `"merged":true,"merged_at":"` + h.mergedAt + `",`
+		}
+		io.WriteString(w, `{"number":42,`+opened+`"state":"`+or(h.state, "open")+`","draft":`+strconv.FormatBool(h.draft)+`,"additions":`+itoa(h.lines)+`,"deletions":0,"changed_files":`+itoa(h.changed)+`,"user":{"login":"`+or(h.author, "octo")+`"`+idField(h.authorID)+`},"body":`+strconv.Quote(h.body)+`,"head":{"ref":"`+or(h.ref, "claude/x")+`","sha":"abc123"`+jsonField("repo", h.headRepo)+`},"base":{"ref":"`+or(h.base, "main")+`","sha":"base123"`+jsonField("repo", h.baseRepo)+`},"labels":`+h.labelsJSON()+`}`)
 	case "/repos/acme/app/issues/42/timeline":
 		h.timelineReads++
 		switch h.timeline {

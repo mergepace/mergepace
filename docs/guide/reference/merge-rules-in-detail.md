@@ -102,6 +102,27 @@ Each line whose pull requests could now merge more easily gets its own
 at once lists every one of them, with the easiest outcome its pull
 requests can now get.
 
+To name files or folders the picker doesn't list, open **Type a folder or
+pattern** and type them, separated by commas: `migrations/`, `db/**/*.sql`. A
+folder's name means the folder and everything in it. While you type, the line
+under the box says how many of the repository's files each one covers now.
+One that covers no file is refused, with what you typed kept in the box:
+check the name, or write `**/` in front of a folder that isn't there yet. A
+file pattern can't hold a space.
+
+**Remove** leaves the line's place with **Put it back** until your next
+change, so the line below doesn't move under your pointer. Nothing is saved
+until you press **Save**.
+
+If someone else saves the rules while you're changing them, your **Save**
+saves nothing and says so. Everything you changed stays on the page, with the
+rules as saved now listed above it: check them, then press **Save** again to
+save yours over them (anything looser is still asked first).
+
+**Try it on a pull request**, under the rules, checks the saved rules on any
+open pull request, or on one merged in the last 30 days. It is only a try: it
+changes nothing.
+
 If you have no second approver, a rule that asks for a person can never
 be met. The page says so where it matters: answers that need a person say
 they need "1 person other than you, and nobody else can approve here

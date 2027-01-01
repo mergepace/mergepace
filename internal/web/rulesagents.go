@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"path"
 	"reflect"
 	"slices"
@@ -133,6 +134,7 @@ type refRow struct {
 	ChangesNote string
 	NotRead     bool      // nothing read yet
 	Size        int       // characters of the pinned text, 0 while none is saved
+	Empty       bool      // it was read, and there is no text in it
 	Added       time.Time // when it was listed; zero when not known
 	Removed     bool      // Remove this document was ticked in a form shown again
 	// Skill is set for a skill (skills.go): its name, when, the roles it
@@ -382,6 +384,7 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 			row.ID, row.Pin, row.PinShown, row.LastRead, row.Added = st.ID, st.Pin, shortPin(st.Pin), st.LastGood, st.AddedAt
 			row.NotRead = st.Pin == ""
 			row.Size = len([]rune(st.PinnedText))
+			row.Empty = st.Pin != "" && strings.TrimSpace(st.PinnedText) == ""
 			row.Problem = st.Problem
 			if row.Skill {
 				row.Scripts = skillScripts(st.PinnedText)
@@ -898,10 +901,37 @@ type agentRulesForm struct {
 	widen *docWiden
 }
 
+// docLinks puts each document's address posted in form in the form it is read
+// by: a link to a file on the code host (file says which one it names) is that
+// file, and the address of a page in an app is read by that app's source, never
+// as a web page.
+func docLinks(form url.Values, file func(link string) (string, bool)) {
+	for name, v := range form {
+		if len(v) != 1 || name != knowledge.AddressField && name != "new_ref_address" && !strings.HasPrefix(name, "ref_address.") {
+			continue
+		}
+		at, isFile := file(v[0])
+		if isFile {
+			v[0] = at
+		}
+		if name != "new_ref_address" || form.Get("new_ref_source") != "web" {
+			continue
+		}
+		if app, ok := sources.AppOf(v[0]); ok {
+			form.Set("new_ref_source", app.Name())
+		} else if isFile {
+			form.Set("new_ref_source", "git")
+		}
+	}
+}
+
 // readAgentRulesForm reads the posted form: rule fields are named by their
 // place in the saved list (rule_title.3), so a removed or reordered list
 // never mixes them up (the version catches a list that changed).
-func readAgentRulesForm(r *http.Request) agentRulesForm {
+//
+// A link in it to a file on the code host is read as that file (docLinks).
+func readAgentRulesForm(s *Server, r *http.Request) agentRulesForm {
+	docLinks(r.PostForm, hostWeb(s.webBase()).FileAt)
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
@@ -1221,7 +1251,7 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostFormValue("action")
-	f := readAgentRulesForm(r)
+	f := readAgentRulesForm(s, r)
 	if f.acceptID != 0 {
 		action = agentRulesAccept
 	}
@@ -1442,6 +1472,8 @@ func cantReadDoc(s *Server, r *http.Request, repo string, ref agentrules.Referen
 		if to := sources.MovedTo(why); to != "" {
 			ways = append(ways, again("Use the new address", field, to))
 		}
+	case strings.TrimSpace(got.Text) == "" && !ref.IsSkill():
+		why = "Mergepace found no text there, so agents would get only its title. If the page is in an app, such as your team's wiki, pick that app here."
 	case strings.HasSuffix(strings.TrimSpace(got.Text), sources.CutNote):
 		why = "It is longer than " + strconv.Itoa(sources.MaxDocBytes/1024) + " KB, so agents would get only the start of it."
 	default:
@@ -1709,13 +1741,17 @@ func skillRolesText(roles []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
-// skillScripts are the files of a skill's saved text (its folder's
-// documents, referenceDocs) that aren't its SKILL.md or Markdown
-// (agentrules.HasScripts); nil when there are none or nothing was read.
+// skillScripts are the files of a skill's saved text (sources.EncodeSkill)
+// that aren't its SKILL.md or Markdown (agentrules.HasScripts); nil when
+// there are none or nothing was read.
 func skillScripts(text string) []string {
-	names, _, ok := referenceDocs(text)
-	if !ok {
+	files, err := sources.DecodeSkill(text)
+	if err != nil {
 		return nil
+	}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.Path
 	}
 	return agentrules.HasScripts(names)
 }

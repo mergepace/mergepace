@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/builderkinds"
+	"github.com/mergepace/mergepace/internal/consent"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
@@ -684,6 +685,68 @@ func (s *Server) mcpKnownRepo(u *oauth.User, repo, agent string) string {
 
 func (s *Server) mcpToolList(r *http.Request) []mcp.Tool {
 	return append(s.mcpToolsMain(r), s.reportFlakyMainTool(), s.recoveryAnswerTool(), s.requestChangesTool())
+}
+
+// consentGroups are the connector's tools (mcpToolList) by what they let
+// an app do, for the consent page's words (#1799). Every tool is in one
+// group: TestConsentWordsCoverEveryTool fails on a tool in none.
+func consentGroups() []consent.Group {
+	return []consent.Group{
+		{Tools: []string{"my_repos", "repo_status", "get_reference", "can_merge"}},
+		{Words: "it takes tasks", Tools: []string{"next_task", "claim_task", "renew_claim", "add_files", "release_claim",
+			"start_info", "report_checks", "report_usage", "mark_follow_ups", "check_done", "report_flaky_main",
+			"recovery_answer", "security_finding", "triage_note", "follow_pr"}},
+		{Words: "approves pull requests", Tools: []string{"approve_pr", "request_changes"}},
+		{Words: "adds and edits tasks", Tools: []string{"add_task", "edit_task", "remove_task", "hand_out_again"}},
+		{Words: "can pause Mergepace", Tools: []string{"pause_everything"}},
+		{Words: "It can suggest a change of settings, never make one.", Own: true, Tools: []string{"propose_change"}},
+	}
+}
+
+// ConsentWords is the connector's oauth.Server.Words for s: what s's
+// connector tools let an app do, in how many repositories, and the one to
+// name next, from the person's list as this copy or the database last
+// kept it. Nothing is read from the code host.
+func ConsentWords(s *Server) func(r *http.Request, u oauth.User) oauth.ConsentWords {
+	return func(r *http.Request, u oauth.User) oauth.ConsentWords {
+		var names []string
+		for _, t := range s.mcpToolList(r) {
+			names = append(names, t.Name)
+		}
+		repos, whole := keptRepoList(r.Context(), s, u.ID)
+		n := len(repos)
+		if !whole {
+			n = 0
+		}
+		return oauth.ConsentWords{Allows: consent.Allows(consentGroups(), names, n), Repo: s.lastRepo(r, repos)}
+	}
+}
+
+// keptRepoList is person's last list of repositories, from this copy's
+// memory or else the database, and whether it is the whole list (a saved
+// one is cut at store.RepoListMost). Nil without sign-in or a list.
+func keptRepoList(ctx context.Context, s *Server, person int64) ([]string, bool) {
+	if person == 0 || s.Auth == nil {
+		return nil, false
+	}
+	key := "u" + strconv.FormatInt(person, 10)
+	s.mu.Lock()
+	if e := s.repoLists[key]; e != nil && e.usable(s.Now()) {
+		repos := slices.Clone(e.repos)
+		s.mu.Unlock()
+		return repos, len(repos) > 0 && (!e.saved || len(repos) < store.RepoListMost)
+	}
+	s.mu.Unlock()
+	if s.orgLast.lists == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapSavedTimeout)
+	defer cancel()
+	repos, at, found, err := s.orgLast.lists.RepoList(ctx, key)
+	if err != nil || !found || at.IsZero() || s.Now().Sub(at) >= repoListSavedFor {
+		return nil, false
+	}
+	return repos, len(repos) > 0 && len(repos) < store.RepoListMost
 }
 
 func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {

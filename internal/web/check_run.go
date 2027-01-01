@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -447,8 +448,12 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 			in.SetupStep = cleanupApp(s.queue(), ans.Repo, ans.PR, ans.Head, setupFailed)
 		}
 	}
-	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
+	if !ans.Allowed {
+		in.ChangesAsked = s.changesHeld(ans)
+	}
+	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent && !in.ChangesAsked {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
+		in.ReviewerReading = reviewerReading(s.Events, s.Now(), ans.Repo, ans.PR, ans.Head)
 	}
 	c := checkmsg.Build(in)
 	kindsCheck(&c, ans)
@@ -530,6 +535,18 @@ func (s *Server) reviewerStarts(repo string) bool {
 	defer cancel()
 	all, err := s.Launch.Store.RepoLaunchers(ctx, repo)
 	return err == nil && slices.ContainsFunc(all, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleReviewer) })
+}
+
+// reviewerReading says whether a reviewer agent's run holds pull request
+// pr of repo at head: a start made for it, or a run handed it
+// (handout.go), that no verdict, push or end closed yet. It reads the
+// saved events only.
+func reviewerReading(log *events.Log, now time.Time, repo string, pr int, head string) bool {
+	if log == nil || head == "" {
+		return false
+	}
+	_, ok := dispatch.HandoutFor(dispatch.LiveHandouts(log.KeptLonger(repo), now), pr, head)
+	return ok
 }
 
 // emptySuites names the apps whose check suites on head have no checks

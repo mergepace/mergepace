@@ -1042,18 +1042,29 @@ well as agents'. Each
 copy also looks every minute for a **Success** decided on settings
 older than those in force, and checks that pull request again.
 
-- **Success:** the rules allow merging it now: "Ready to merge".
+- **Success:** the rules allow merging it now: "Ready to merge". Where
+  something the rules don't look at still stops it, the title says that
+  instead, and the check stays **Success**: "Waiting: it conflicts with
+  main" (GitHub can't merge it until the conflict is fixed) and "Waiting: a
+  reviewer asked for changes" (Mergepace merges nothing while changes are
+  asked). Where your rules ask for no review, its text says "Tests passed,
+  and your rules ask for no review here."
 - **In progress:** it waits for tests, an approval, a ready-for-review draft
   or a hold. The title says for what, and whether a person has to act:
   "Waiting: tests are running", "Waiting: a reviewer agent must approve"
   (where Mergepace can start a reviewer; elsewhere "Needs a person: start a
-  reviewer"), "Needs a person: approve it", "Needs a person: 1 of 2
+  reviewer"), "Waiting: a reviewer agent is reviewing it" (a reviewer's run
+  was started or handed it: "A reviewer agent is reading it."), "Waiting: a
+  reviewer asked for changes", "Needs a person: approve it", "Needs a person: 1 of 2
   approved", "Waiting: main is broken since 14:05 UTC", "Can't tell: main's
   tests couldn't be read". A pull request that conflicts with its base branch
   says "Waiting: it conflicts with main" instead of waiting for tests or a
   reviewer agent: it can't merge until main is merged into its branch and the
   conflict is fixed, and GitHub starts no pull request tests on it before
   that. `can_merge` says so under `needs` while it waits for tests.
+  Mergepace writes the check again when a reviewer that can start is added,
+  when a reviewer's run starts on it or is handed it, and when a reviewer
+  asks for changes: a burst of these makes one new check.
 - **Failure:** the rules don't allow merging it as it is. When tests are what
   stand in the way first, the title says so ("Blocked: tests failed",
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
@@ -1762,7 +1773,9 @@ change. Mergepace knows that revert only from its own records (the revert
 it saved for the commit that broke main, and its own note that it opened
 it by itself), never from a pull request's title, body or labels. A
 revert a person opened, with **Undo this merge** or on GitHub, waits like
-every other pull request.
+every other pull request. Where Mergepace merges the agents' work, the
+revert it opens says so: "Mergepace merges this when its tests pass. To
+stop it, close it now."; where people merge, it asks them to merge it.
 
 A server run without saved repository settings keeps the stop in memory
 only: **Merging** then offers no **Resume merging**, and a restart ends

@@ -54,7 +54,7 @@ func TestUntilFrom(t *testing.T) {
 		{"tonight", "", "-300", "2026-11-09T03:00:00Z"}, // 22:00 at UTC-5
 		{"tonight", "", "", "bad"},                      // 22:00 UTC has passed: never tomorrow's (#1575)
 		{"morning", "", "-300", "2026-11-09T14:00:00Z"},
-		{"morning", "", "60", "2026-11-10T08:00:00Z"}, // already 00:30 on the 9th at UTC+1
+		{"morning", "", "60", "2026-11-09T08:00:00Z"}, // 00:30 on the 9th at UTC+1: this morning, not a day later (#1787)
 		{"date", "2026-11-10T09:15", "120", "2026-11-10T07:15:00Z"},
 		{"date", "soon", "", "bad"},
 		{"later", "", "", "bad"},

@@ -576,15 +576,21 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 			return err
 		}
 		l.Sealed = sealed
-		if !ok {
-			return s.Launch.Store.SaveLauncher(ctx, *l)
-		}
-		if useChecked {
+		switch {
+		case !ok:
+			err = s.Launch.Store.SaveLauncher(ctx, *l)
+		case useChecked:
 			err = checker.AddLauncherChecked(ctx, *l, replaces)
-		} else {
+		default:
 			err = add.AddLauncher(ctx, *l)
 		}
-		if !errors.Is(err, store.ErrLauncherIDTaken) {
+		if err == nil && !l.Paused && l.ServesRole(launcher.RoleReviewer) {
+			// A reviewer that can start here: the checks that asked a
+			// person to start one say so no longer (#1806). One queued
+			// check per pull request, however many come.
+			s.queueRepoChecks(l.Repo)
+		}
+		if !ok || !errors.Is(err, store.ErrLauncherIDTaken) {
 			return err
 		}
 		if tries == 1 {

@@ -112,6 +112,9 @@ type ownTaskRow struct {
 	Priority                        int
 	Added, Changed, DoneAt          time.Time
 	By                              string
+	// Version is the task as saved (route.TaskVersion): an edit form sends
+	// it back, so a save over a change made meanwhile is refused.
+	Version string
 }
 
 // PathsLine is the paths for the list, comma-separated.
@@ -119,7 +122,7 @@ func (t ownTaskRow) PathsLine() string { return strings.Join(t.Paths, ", ") }
 
 // form is t as its edit form starts.
 func (t ownTaskRow) form() taskForm {
-	return taskForm{Ref: t.Ref, Title: t.Title, URL: t.URL, Paths: strings.Join(t.Paths, "\n"), What: t.What, DoneWhen: t.DoneWhen, Priority: t.Priority}
+	return taskForm{Ref: t.Ref, Title: t.Title, URL: t.URL, Paths: strings.Join(t.Paths, "\n"), What: t.What, DoneWhen: t.DoneWhen, Priority: t.Priority, Version: t.Version}
 }
 
 // taskFormData is what the "taskfields" template shows: the form of Kind
@@ -182,6 +185,11 @@ func (v *taskListView) Lines(s string) []string {
 type taskForm struct {
 	Ref, Title, URL, Paths, What, DoneWhen string
 	Priority                               int
+	// Version is the task as the form was opened on it (an edit).
+	Version string
+	// Now is what each field says now, for the fields that differ from
+	// what was typed after a save over someone else's change.
+	Now map[string]string
 	// Field is the first field refused (a route.TaskField… name), and Errs
 	// what to fix in each one refused.
 	Field string
@@ -190,6 +198,10 @@ type taskForm struct {
 	// fields has a value or was refused.
 	MoreOpen bool
 }
+
+// NowFor is what field says now, when a refused stale save found it
+// different from what was typed; "" else.
+func (f taskForm) NowFor(field string) string { return f.Now[field] }
 
 // ErrFor is the refusal of field, or "".
 func (f taskForm) ErrFor(field string) string { return f.Errs[field] }
@@ -308,7 +320,7 @@ func (s *Server) readTaskList(ctx context.Context, b *route.Builtin, repo string
 
 func ownTaskRowOf(t store.OwnTask) ownTaskRow {
 	return ownTaskRow{Ref: t.Ref, Title: t.Title, URL: t.URL, What: t.What, DoneWhen: t.DoneWhen, Paths: t.Paths, Priority: t.Priority,
-		Added: t.Order, Changed: t.Changed, DoneAt: t.DoneAt, By: t.By}
+		Added: t.Order, Changed: t.Changed, DoneAt: t.DoneAt, By: t.By, Version: route.TaskVersion(t)}
 }
 
 // taskFormOf reads an add or edit form. Paths are the ticked folders
@@ -322,6 +334,7 @@ func taskFormOf(r *http.Request) taskForm {
 		Paths:    pickedList(r, "paths"),
 		What:     r.PostFormValue("what"),
 		DoneWhen: r.PostFormValue("done_when"),
+		Version:  strings.TrimSpace(r.PostFormValue("version")),
 	}
 	if p := strings.TrimSpace(r.PostFormValue("priority")); p != "" {
 		if n, err := strconv.Atoi(p); err == nil {
@@ -404,7 +417,10 @@ func (s *Server) taskListAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 // taskListEdit is POST /r/{owner}/{name}/tasks/edit: a task's Save. Every
-// field is sent, so the task becomes what the form shows.
+// field is sent, so the task becomes what the form shows, but only if the
+// task is still as the form was opened on it (its version, compared inside
+// the store's update): else nothing is saved and the form comes back with
+// what was typed and what each field says now.
 func (s *Server) taskListEdit(w http.ResponseWriter, r *http.Request) {
 	repo, by, b, ok := s.taskListWrite(w, r)
 	if !ok {
@@ -420,9 +436,12 @@ func (s *Server) taskListEdit(w http.ResponseWriter, r *http.Request) {
 	if r.PostForm.Has("what") { // a form that didn't ask leaves it as it is
 		req.What = &f.What
 	}
-	if _, err := s.editOwnTask(r.Context(), b, repo, by, req); err != nil {
+	if err := editOwnTaskIf(r.Context(), s, b, repo, by, req, f.Version); err != nil {
 		v := &taskListView{Editing: f.Ref, Edit: f}
 		code := s.taskListRefused(repo, err, &v.Edit, &v.Problem)
+		if code == http.StatusConflict && route.IsTaskChanged(err) {
+			showWhatChanged(r.Context(), b, repo, &v.Edit)
+		}
 		if code == http.StatusNotFound {
 			v.Editing, v.Problem = "", msgTaskListGone
 		}
@@ -517,7 +536,7 @@ func (s *Server) taskListRefused(repo string, err error, f *taskForm, problem *s
 			}
 		}
 		switch all[0].Code {
-		case route.TaskConflict:
+		case route.TaskConflict, route.TaskChanged:
 			return http.StatusConflict
 		case route.TaskNotFound:
 			return http.StatusNotFound
@@ -576,4 +595,44 @@ func inTurn(list []route.Queued, q route.Queued, turn route.Turn) []route.Queued
 		at = len(list)
 	}
 	return slices.Insert(list, at, q)
+}
+
+// editOwnTaskIf is editOwnTask for a form opened on the task at version:
+// it changes nothing when the task is different by then.
+func editOwnTaskIf(ctx context.Context, s *Server, b *route.Builtin, repo, by string, req taskWriteBody, version string) error {
+	if req.CreatedAt != nil || req.plannerFieldsOnly(false) != nil || strings.TrimSpace(req.Ref) == "" {
+		_, err := s.editOwnTask(ctx, b, repo, by, req) // the same refusals
+		return err
+	}
+	return b.EditIf(ctx, repo, by, strings.TrimSpace(req.Ref), req.patch(), version)
+}
+
+// showWhatChanged is for a save refused because the task changed: f gets
+// the task's new version (saving again from there works) and, beside each
+// field that differs from what was typed, what it says now.
+func showWhatChanged(ctx context.Context, b *route.Builtin, repo string, f *taskForm) {
+	open, err := b.Store.OpenOwnTasks(ctx, repo, store.OwnTasksOpenMax)
+	i := slices.IndexFunc(open, func(t store.OwnTask) bool { return t.Ref == f.Ref })
+	if err != nil || i < 0 {
+		return // the form keeps what was typed; the page says it changed
+	}
+	cur := open[i]
+	f.Version = route.TaskVersion(cur)
+	f.Now = map[string]string{}
+	same := func(field, typed, now string) {
+		if strings.TrimSpace(typed) != strings.TrimSpace(now) {
+			f.Now[field] = now
+			f.refuse(field, "This changed: see what it says now.")
+		}
+	}
+	same(route.TaskFieldTitle, f.Title, cur.Title)
+	if f.What != "" || cur.What != "" {
+		same(route.TaskFieldWhat, f.What, cur.What)
+	}
+	same(route.TaskFieldPaths, strings.Join(f.paths(), "\n"), strings.Join(cur.Paths, "\n"))
+	same(route.TaskFieldDoneWhen, f.DoneWhen, cur.DoneWhen)
+	if f.Priority != cur.Priority {
+		f.Now[route.TaskFieldPriority] = route.PriorityWord(cur.Priority)
+		f.refuse(route.TaskFieldPriority, "This changed: see what it says now.")
+	}
 }
