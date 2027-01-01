@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/claudecode"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/savework"
 )
@@ -163,5 +165,111 @@ func TestALastSaveOfARunThatNeverCalledIn(t *testing.T) {
 	}
 	if list, err := holds.AccountHolds(context.Background(), []string{""}, nil); err != nil || len(list) != 0 {
 		t.Errorf("holds %v %v", list, err)
+	}
+}
+
+// unreadLaunchers is holdsLaunchers whose launchers can't be read.
+type unreadLaunchers struct{ holdsLaunchers }
+
+func (unreadLaunchers) RepoLaunchers(context.Context, string) ([]launcher.Launcher, error) {
+	return nil, errors.New("the database is down")
+}
+
+// savedStopWith is savedStopApp whose start s-7f3c01a9b2 went through
+// launcher l-1 of kind ("" : no such launcher is saved), with the kinds
+// claudecode (one provider) and "hook" (no provider Mergepace can tell).
+func savedStopWith(t *testing.T, kind string) (*Server, string, *interrupted.AccountMemory, string) {
+	t.Helper()
+	app, url, holds, claim, _ := savedStopApp(t)
+	kinds := new(launcher.Registry)
+	kinds.Register(&claudecode.Kind{})
+	kinds.Register(&launcher.Fake{KindName: "hook"})
+	app.Launch.Kinds = kinds
+	db := app.Launch.Store.(holdsLaunchers)
+	db.saved = map[string]launcher.Launcher{"l-2": {ID: "l-2", Repo: "acme/app", Kind: claudecode.Name, Role: launcher.RoleBuilder}}
+	if kind != "" {
+		db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: kind, Role: launcher.RoleBuilder}
+	}
+	return app, url, holds, savework.BranchFor("#6", claim.ID, claim.Granted)
+}
+
+// heldKeys is every hold of octo, by what it holds.
+func heldKeys(t *testing.T, holds *interrupted.AccountMemory) []interrupted.AccountKey {
+	t.Helper()
+	list, err := holds.AccountHolds(context.Background(), []string{"octo"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []interrupted.AccountKey
+	for _, h := range list {
+		out = append(out, h.Key())
+	}
+	return out
+}
+
+// A last save out of credits holds what a final report holds: the
+// provider's account of the launcher of the start Mergepace saved for the
+// claim, else that launcher alone; with the launcher gone or unreadable,
+// the whole login, as before. The message naming another start, launcher
+// or provider changes nothing (#1759).
+func TestALastSaveHoldsOnlyItsProvidersAccount(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, kind string
+		unread     bool
+		want       interrupted.AccountKey
+	}{
+		{"a launcher whose kind runs one provider", claudecode.Name, false, interrupted.AccountKey{Account: "octo", Provider: "anthropic"}},
+		{"a launcher whose provider can't be told", "hook", false, interrupted.AccountKey{Account: "octo", Connection: "l-1"}},
+		{"a launcher that is gone", "", false, interrupted.AccountKey{Account: "octo"}},
+		{"launchers that can't be read", claudecode.Name, true, interrupted.AccountKey{Account: "octo"}},
+	} {
+		app, url, holds, branch := savedStopWith(t, c.kind)
+		if c.unread {
+			app.Launch.Store = unreadLaunchers{app.Launch.Store.(holdsLaunchers)}
+		}
+		savedPush(t, url, branch, "octo", saidStart, saidCredits, savework.LineStart+": s-00000000ff",
+			"Launcher: l-2", "Connection: l-2", "Provider: openai", "Stopped by: openai")
+		if got := heldKeys(t, holds); len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s: holds %+v, want only %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// A report and a last save about the same stop make one hold: the save
+// merges into the report's hold of the same scope, adds nothing beside one
+// of another scope (the report named its provider), and never holds again
+// once that stop's hold was freed (#1759).
+func TestAReportAndALastSaveMakeOneHold(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		provider string
+		freed    bool
+	}{
+		{"the same scope", "anthropic", false},
+		{"another scope", "openai", false},
+		{"freed", "anthropic", true},
+	} {
+		_, url, holds, branch := savedStopWith(t, claudecode.Name)
+		ctx := context.Background()
+		since := time.Now().Add(-time.Minute)
+		report := interrupted.AccountHold{Account: "octo", Provider: c.provider, Repo: "acme/app", Start: "s-7f3c01a9b2", Since: since, Launchers: []string{"l-1"}}
+		if _, err := holds.HoldAccount(ctx, report); err != nil {
+			t.Fatal(err)
+		}
+		if c.freed {
+			if _, err := holds.FreeAccount(ctx, report.Key(), since, since.Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		savedPush(t, url, branch, "octo", saidStart, saidCredits)
+		want := interrupted.AccountKey{Account: "octo", Provider: c.provider}
+		if got := heldKeys(t, holds); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: holds %+v, want only the report's %+v", c.name, got, want)
+		}
+		if h, _ := holds.HoldOf(want); h.Freed() != c.freed {
+			t.Errorf("%s: hold %+v", c.name, h)
+		}
 	}
 }
