@@ -9,7 +9,7 @@ Every detail is in [Changes and undo in detail](../reference/changes-in-detail.m
 
 ## Put a value back
 
-Admins press **Undo** on the newest change of a setting. If that lets more
+Admins press **Undo** on the newest change of a setting, or on any line about one house rule, document or skill: that puts back just that rule. If that lets more
 through, one sentence says what will happen, with the exact lines under
 **Details**. Press **Undo it**, or **Leave it**: until you choose, the change
 stays on, and closing the panel says so.

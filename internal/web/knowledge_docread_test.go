@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
 
 const (
@@ -41,6 +43,7 @@ func docReadSite(t *testing.T) *panelSite {
 	p.app.ReadDoc = docReads{
 		"https://docs.example.com/missing": fails("There is no page at this address."),
 		"https://docs.example.com/private": fails("The page isn't public: it needs a sign-in, so Mergepace can't read it."),
+		"https://docs.example.com/blank":   {Version: "v1", Text: " \n"},
 		"https://docs.example.com/long":    {Text: strings.Repeat("a", 100) + "\n\n" + sources.CutNote + "\n"},
 		oldPage:                            fails(moved),
 	}.read
@@ -57,7 +60,7 @@ func (p *panelSite) addDoc(address string) string {
 // and is added only when the person says so.
 func TestDocumentIsReadBeforeItIsAdded(t *testing.T) {
 	t.Parallel()
-	for name, why := range map[string]string{"missing": "There is no page at this address.", "private": "it needs a sign-in", "long": "It is longer than 200 KB, so agents would get only the start of it."} {
+	for name, why := range map[string]string{"missing": "There is no page at this address.", "private": "it needs a sign-in", "blank": "Mergepace found no text there, so agents would get only its title.", "long": "It is longer than 200 KB, so agents would get only the start of it."} {
 		p := docReadSite(t)
 		body := p.addDoc("https://docs.example.com/" + name)
 		wantIn(t, name, unescaped(body), "Nothing was saved yet. ", why, `value="https://docs.example.com/`+name+`"`, "Add anyway</button>")
@@ -69,6 +72,40 @@ func TestDocumentIsReadBeforeItIsAdded(t *testing.T) {
 	}
 	p := docReadSite(t)
 	wantIn(t, "one that can be read", unescaped(p.addDoc("https://docs.example.com/good")), "Saved: “good” → added")
+}
+
+// A link to a file on the code host is saved as that file, a page of an app as
+// that app's, and a document listed already says so.
+func TestDocumentLinksGoWhereTheyAreRead(t *testing.T) {
+	t.Parallel()
+	p := docReadSite(t)
+	page := "https://app.notion.com/p/Handbook-0123456789abcdef0123456789abcdef"
+	p.addDoc(page)
+	p.addDoc(p.app.webBase() + "/acme/app/blob/main/docs/rules.md")
+	p.addDoc("https://docs.example.com/good")
+	var got []string
+	for _, r := range agentSaved(t, p.app).AgentReferences {
+		got = append(got, r.Ref())
+	}
+	if want := "notion:" + page + " git:acme/app:docs/rules.md@main web:https://docs.example.com/good"; strings.Join(got, " ") != want {
+		t.Fatalf("saved %q, want %q", got, want)
+	}
+	wantIn(t, "twice", unescaped(p.addDoc("https://docs.example.com/good")), "Agents already get good: it is listed at this repository.")
+}
+
+// A document with no text reads "Empty" in the list and says why on its panel.
+func TestEmptyDocumentSaysSo(t *testing.T) {
+	t.Parallel()
+	p := docReadSite(t)
+	ref := agentrules.Reference{Source: "web", Address: newPage, Title: "Guide", AddedBy: "1"}
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{ref} }); err != nil {
+		t.Fatal(err)
+	}
+	p.app.Launch.Store = &fakeRefs{LauncherStore: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, repo: []store.StoredReference{{ID: 7, Reference: ref, Pinned: agentrules.Pinned{Pin: "e3b0c442", State: agentrules.StatePinned}}}}
+	list := p.open("docs2")
+	wantIn(t, "list", unescaped(list), ">Empty<", "Mergepace found no text in it")
+	id := regexp.MustCompile(`/panel/(doc\.[0-9a-f]+)`).FindStringSubmatch(list)[1]
+	wantIn(t, "panel", unescaped(p.open(id)), "Mergepace found no text in it")
 }
 
 // A page that moved offers its new address with one press, and nothing takes
@@ -146,4 +183,60 @@ func liveNow(t *testing.T, app *Server, c *http.Client, site string) string {
 
 func unescaped(body string) string {
 	return strings.NewReplacer("&#39;", "'", "&#34;", `"`, "&amp;", "&").Replace(body)
+}
+
+// Pages ticked in the picker are read before they are saved, as one whose
+// address is pasted is: those that can't be are named, with a way to add the
+// others alone, and each gets its own title.
+func TestPickedPagesAreReadBeforeTheyAreAdded(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.ReadDoc = docReads{
+		"ENG:7": {Version: "1", Title: "Runbook", Text: "Call Ann."},
+		"ENG:8": {Err: errors.New("Confluence has no page 8 in the space ENG that the token can see.")},
+	}.read
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"page confluence ENG:7", "page confluence ENG:8\tHolidays", "document acme/app:docs/a.md"}}
+	body := p.raw(http.MethodPost, "/rules/agent-rules", form)
+	wantIn(t, "one can't", unescaped(body), "Nothing was saved yet. Holidays: Confluence has no page 8", "Add the 2 others</button>", "Add anyway</button>")
+	if refs := agentSaved(t, p.app).AgentReferences; len(refs) != 0 {
+		t.Fatalf("saved %+v", refs)
+	}
+	path, rest := panelButton(t, body, "Add the 2 others")
+	wantIn(t, "the others", p.raw(http.MethodPost, path, rawForm(rest)), "Saved:")
+	if refs := agentSaved(t, p.app).AgentReferences; len(refs) != 2 || refs[0].Title != "Runbook" {
+		t.Errorf("saved %+v", refs)
+	}
+}
+
+// Read it again now reads the saved document at once and says what came of
+// it, beside the text agents get; only for someone who may change it.
+func TestReadADocumentAgainNow(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	page := agentrules.Reference{Source: "web", Address: "https://docs.example.com/guide", Title: "Guide"}
+	form := url.Values{"action": {"add_doc"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "address": {page.Address}, "where": {"any"}}
+	wantIn(t, "added", p.raw(http.MethodPost, "/rules/agent-rules", form), "Saved:")
+	ref := agentSaved(t, p.app).AgentReferences[0]
+	saved := store.StoredReference{ID: 7, Reference: ref, LastGood: p.app.Now(), Pinned: agentrules.Pinned{Pin: "v1", PinnedText: "The old <b>text</b>", State: agentrules.StatePinned}}
+	p.app.Launch.Store = &fakeRefs{repo: []store.StoredReference{saved}}
+	now, asked := saved, []int64{}
+	now.Pin = "v2"
+	p.app.ReadAgain = func(_ context.Context, id int64) (store.StoredReference, bool, error) {
+		asked = append(asked, id)
+		return now, true, nil
+	}
+	id := knowledge.DocKey(ref)
+	wantIn(t, "panel", unescaped(p.open(id)), "Read it again now</button>", "See the text agents get", "The old <b>text</b>")
+	again := url.Values{"action": {agentRulesReadAgain}, "doc": {"7"}, "doc_at": {"0"}}
+	wantIn(t, "again", unescaped(p.raw(http.MethodPost, "/rules/agent-rules", again)), "agents get the new text now.")
+	now.Problem = "the page answered 503."
+	wantIn(t, "still down", unescaped(p.raw(http.MethodPost, "/rules/agent-rules", again)), "still can't be read.")
+	again.Set("doc", "8")
+	wantIn(t, "another one", unescaped(p.raw(http.MethodPost, "/rules/agent-rules", again)), "isn't listed any more")
+	p.setPerm("write")
+	again.Set("doc", "7")
+	p.raw(http.MethodPost, "/rules/agent-rules", again)
+	if len(asked) != 2 {
+		t.Errorf("read %v", asked)
+	}
 }

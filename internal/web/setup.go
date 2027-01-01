@@ -747,6 +747,9 @@ type setupData struct {
 	// Both make steps 4 and 6 done when the first run didn't see it
 	// (#3747).
 	Worked, Team bool
+	// Landing, Merged: the path without tasks is on, and a pull request
+	// already merged through Mergepace (setupcheck.StepFacts).
+	Landing, Merged bool
 	// NoModes: this server keeps no settings, so there is no mode to pick
 	// and the last step isn't one.
 	NoModes bool
@@ -1032,6 +1035,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
 		sd.NoModes = s.Settings == nil
+		sd.Landing, sd.Merged = s.landingNow(r.Context(), repo) != "", setupMerged(s.Events, repo)
 		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
 	}
 	if isHX(r) { // the row behind the panel says what is left now
@@ -1359,12 +1363,16 @@ func (s *Server) putOff(ctx context.Context, repo string) []string {
 // repository known to run no tests has one more, "Run your tests" (#609).
 type setupStep struct {
 	uiMsg
+	// ID is the step's id in setupcheck's order and need rules (#1794).
+	ID             string
 	N              int
 	Title, Detail  string
 	Done, Optional bool
 	// Note: the step can't be done here (the host's plan doesn't allow it):
 	// it says so, is neither done nor to do, and never holds Set up open.
 	Note bool
+	// Warn is what doing the step now would do, shown under its card.
+	Warn string
 	// Unread: whether it is done isn't known yet, so it isn't one to do.
 	Unread bool
 	// Row is the check's card; nil for a step with no check of its own.
@@ -1414,26 +1422,26 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	planNote := byKey[setupcheck.KeyRequired] != nil && byKey[setupcheck.KeyRequired].Plan
 	home := func(path, text string) []setupLink { return []setupLink{{Text: text, Href: "/r/" + repo + path}} }
 	steps := []setupStep{
-		{Title: "Connect a repository", Row: byKey[setupcheck.KeyInstalled], Done: done(setupcheck.KeyInstalled), Unread: unread(setupcheck.KeyInstalled),
+		{ID: setupcheck.StepConnect, Title: "Connect a repository", Row: byKey[setupcheck.KeyInstalled], Done: done(setupcheck.KeyInstalled), Unread: unread(setupcheck.KeyInstalled),
 			Detail: "Install Mergepace on the repository so it can read pull requests and tests."},
-		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Unread: unread(setupcheck.KeyTaskLabel),
+		{ID: setupcheck.StepTasks, Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Unread: unread(setupcheck.KeyTaskLabel),
 			// A label that is gone is to do again, whatever was done before.
 			Done:   done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn && !(byKey[setupcheck.KeyTaskLabel] != nil && labelMissing(byKey[setupcheck.KeyTaskLabel].Row))),
 			Detail: "Pick the label that makes an issue a task for agents."},
-		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote, Unread: unread(setupcheck.KeyRequired),
+		{ID: setupcheck.StepMerge, Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote, Unread: unread(setupcheck.KeyRequired),
 			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/merging?open=who", "Change who may merge")},
-		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked, Unread: fr == nil,
+		{ID: setupcheck.StepWho, Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked, Unread: fr == nil,
 			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents?open=z_team", "Pick who works here")},
-		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent), Unread: unread(setupcheck.KeyAgent),
+		{ID: setupcheck.StepAgent, Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent), Unread: unread(setupcheck.KeyAgent),
 			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?open=addagent", "Add an agent")},
-		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked, Unread: fr == nil,
+		{ID: setupcheck.StepFirstTask, Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked, Unread: fr == nil,
 			Detail: "Label an issue so an agent can take it.", Links: []setupLink{{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(repo)}}},
-		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true, Unread: unread(setupcheck.KeyUsageReport),
+		{ID: setupcheck.StepUsage, Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true, Unread: unread(setupcheck.KeyUsageReport),
 			Detail: "See how much your agents use."},
-		{Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
+		{ID: setupcheck.StepReviewers, Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
 			Done: byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers), Unread: unread(setupcheck.KeyReviewers),
 			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?open=addagent", "Pick another account")},
-		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks), Unread: unread(keyAgentsTakeTasks),
+		{ID: setupcheck.StepMode, Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks), Unread: unread(keyAgentsTakeTasks),
 			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/merging?open=who", "Change what Mergepace does")},
 	}
 	if d.NoModes {
@@ -1442,7 +1450,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	// Only a server that can save work has the step (saveWorkRow).
 	if row := byKey[keySaveWork]; row != nil {
 		at := slices.IndexFunc(steps, func(st setupStep) bool { return st.Title == "Usage reports" }) + 1
-		steps = slices.Insert(steps, at, setupStep{Title: "Saved work", Row: row, Done: done(keySaveWork), Optional: true, Unread: unread(keySaveWork)})
+		steps = slices.Insert(steps, at, setupStep{ID: setupcheck.StepSaved, Title: "Saved work", Row: row, Done: done(keySaveWork), Optional: true, Unread: unread(keySaveWork)})
 	}
 	// Nothing merges in a repository that runs no tests, so running them is a
 	// step there, after who may merge, until they do (#609).
@@ -1450,11 +1458,27 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		card := *byKey[setupcheck.KeyTests]
 		title := card.Title
 		card.Title = "" // the step's title is the heading
-		steps = slices.Insert(steps, 3, setupStep{Title: title, Row: &card})
+		steps = slices.Insert(steps, 3, setupStep{ID: setupcheck.StepTests, Title: title, Row: &card})
 	}
+	facts := setupcheck.StepFacts{NoTests: noTests, Landing: d.Landing, Merged: d.Merged,
+		TasksOn: done(setupcheck.KeyTaskLabel) || fr != nil && fr.TasksOn}
+	order := setupcheck.Order(stepIDs(steps))
+	for i := range steps {
+		steps[i].Optional = steps[i].Optional || facts.Optional(steps[i].ID)
+	}
+	// Needed steps in order, then the optional ones under them.
+	slices.SortStableFunc(steps, func(a, b setupStep) int {
+		if a.Optional != b.Optional {
+			return map[bool]int{false: -1, true: 1}[a.Optional]
+		}
+		return slices.Index(order, a.ID) - slices.Index(order, b.ID)
+	})
 	for i := range steps {
 		st := &steps[i]
 		st.N = i + 1
+		if st.ID == setupcheck.StepMerge && !st.Done {
+			st.Warn = facts.RequireWarning()
+		}
 		if st.Note {
 			st.Links = nil
 		}
@@ -1464,10 +1488,36 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 			st.Links = nil
 		}
 	}
+	// Every button is outlined, the page's one filled button aside.
+	outline := func() {
+		for _, list := range [][]setupRow{d.Todo, d.Done, d.Optional} {
+			for j := range list {
+				for k := range list[j].Links {
+					list[j].Links[k].Primary = false
+				}
+			}
+		}
+		for j := range steps {
+			if r := steps[j].Row; r != nil {
+				for k := range r.Links {
+					r.Links[k].Primary = false
+				}
+			}
+		}
+	}
 	if fill {
 		for i := range steps {
 			st := &steps[i]
 			if st.Done || st.Optional || st.Note {
+				continue
+			}
+			// A step still being checked keeps the filled button for itself:
+			// no later button is filled meanwhile, so none jumps (#1794).
+			if st.Unread && st.Row != nil {
+				outline()
+				break
+			}
+			if st.ID == setupcheck.StepMerge && !facts.RequireOffered() {
 				continue
 			}
 			var first *setupLink
@@ -1478,21 +1528,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 				first = &st.Links[0]
 			}
 			if first != nil && first.Confirm == "" {
-				// Every other button is outlined: this is the page's one.
-				for _, list := range [][]setupRow{d.Todo, d.Done, d.Optional} {
-					for j := range list {
-						for k := range list[j].Links {
-							list[j].Links[k].Primary = false
-						}
-					}
-				}
-				for j := range steps {
-					if r := steps[j].Row; r != nil {
-						for k := range r.Links {
-							r.Links[k].Primary = false
-						}
-					}
-				}
+				outline() // this is the page's one
 				first.Primary = true
 			}
 			break
@@ -1518,6 +1554,25 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	d.Todo, d.Done, d.Optional = keep(d.Todo), keep(d.Done), keep(d.Optional)
 	d.Count = setupCountOf(d.Flow, d.Todo)
 	d.Progress = d.StepsLine()
+}
+
+// stepIDs are the ids of steps, in their order.
+func stepIDs(steps []setupStep) []string {
+	ids := make([]string, len(steps))
+	for i, st := range steps {
+		ids[i] = st.ID
+	}
+	return ids
+}
+
+// setupMerged says whether a pull request already merged through Mergepace
+// in repo, from the events log (no read of the code host).
+func setupMerged(log *events.Log, repo string) bool {
+	f := firstFacts{repo: repo}
+	if log != nil {
+		f.readEvents(log.Recent(repo, events.KeepPerRepo))
+	}
+	return !f.merged.IsZero()
 }
 
 // noTestRun says whether the rows show for certain that the repository runs
@@ -1849,7 +1904,7 @@ func (st setupStep) StatePill() *uiPill {
 	case st.Done:
 		return &uiPill{Text: "✓ Done", Tone: toneOK}
 	case st.Unread:
-		return &uiPill{Text: "Still reading"}
+		return &uiPill{Text: "Checking…"}
 	}
 	return &uiPill{Text: "To do", Tone: toneWarn}
 }

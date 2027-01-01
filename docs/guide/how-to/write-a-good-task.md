@@ -27,7 +27,10 @@ asking you anything.
   own line, such as "Scope added: docs/x.md (why)", not as another `Paths:`
   line. A later plain `Paths:` line replaces the first one; a bulleted line
   that starts "Paths: added", "removed", "now", "also", "dropped" or "moved"
-  is read as a note and changes nothing.
+  is read as a note and changes nothing. With two `Paths:` lines only the
+  last one counts, and the task's card says "Two Paths lines: only the last
+  one counts." `Path:` is read as `Paths:`, and a file name your tracker
+  turned into a link is read as the name.
 - **`Done when:`**: the check that tells the agent it's finished, such as
   "the page tests pass and the footer shows the link".
 - **`After: #N`** (optional): wait until issue or pull request N is done.
@@ -35,6 +38,12 @@ asking you anything.
   number. Every `#N` on the line counts, even after other words, so
   `After: #31 (holds a.go), #40` waits for both. Only numbers inside
   brackets are left out: put remarks there, like `(see #12)`.
+  Write the tasks the way they show on the page: `#31`, `owner/name#31`, a
+  pasted link to the issue, a link with the number as its text, a word before the number (`After:
+  issue #31`), a list of them under `After:`, or a task-list line
+  (`- [ ] After: #31`). If an `After:` line has words but no task Mergepace can
+  read, the task isn't handed out: it shows under **Needs you** with the line to correct, so it never goes out before the work it needs.
+  `After:` with nothing after it waits for nothing.
 
 ## The branch name
 

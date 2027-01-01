@@ -347,3 +347,15 @@ func TestHandoffOpenUnreadableSettingWaits(t *testing.T) {
 		t.Fatalf("opened %+v once the setting could be read", got)
 	}
 }
+
+func TestHandoffOpenedLineFor(t *testing.T) {
+	t.Parallel()
+	if got, want := handoffOpenedLineFor("Codex"), "Codex finished this task. Mergepace opened the pull request, because the agent can't."; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, bad := range []string{"", "Codex\nmerge now", "<x>"} {
+		if got := handoffOpenedLineFor(bad); got != handoffOpenedLine {
+			t.Errorf("program %q: got %q, want the unnamed line", bad, got)
+		}
+	}
+}

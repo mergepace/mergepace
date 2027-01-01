@@ -1,8 +1,10 @@
 package sources
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -24,10 +26,58 @@ func confluenceCQLSpace(space string) string {
 	return `space = "` + space + `" AND type = page`
 }
 
-// plainWords are the words of find a service's search can hold: letters
+var _ Placer = (*Confluence)(nil)
+
+// Listing is whether r is Places's read of the spaces.
+func (*Confluence) Listing(r integration.Request) bool {
+	u, err := url.Parse(r.URL)
+	if err != nil || r.Method != "" && r.Method != http.MethodGet {
+		return false
+	}
+	return strings.HasSuffix(u.Path, "/api/v2/spaces") && !u.Query().Has("keys") || strings.HasSuffix(u.Path, "/rest/api/space")
+}
+
+// Places are the spaces conn's account can see, without people's own.
+func (c *Confluence) Places(ctx context.Context, conn integration.Connection) ([]PlaceSeen, error) {
+	base, err := confluenceBase(conn.Options[ConfluenceOptionURL])
+	if err != nil {
+		return nil, err
+	}
+	if conn.Secrets[ConfluenceSecretToken] == "" {
+		return nil, errors.New("Paste the key first.")
+	}
+	path := "/rest/api/space?type=global&limit=" + strconv.Itoa(MaxPlaces)
+	if confluenceCloud(conn, base) {
+		path = "/api/v2/spaces?status=current&sort=name&limit=" + strconv.Itoa(MaxPlaces)
+	}
+	hdr := confluenceHeader(conn, "")
+	hdr.Del(confluenceSpaceHeader)
+	resp, err := c.client().Do(ctx, integration.Request{URL: base.String() + path, Header: hdr})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden {
+		return nil, errors.New("Confluence refused the email and key. Check them, and that the key was made with \"Create API token\", not the one with scopes.")
+	}
+	var res struct {
+		Results []cfSpace `json:"results"`
+	}
+	if err := c.answer(resp, errors.New("There's no Confluence at that address. Check it."), &res); err != nil {
+		return nil, err
+	}
+	var out []PlaceSeen
+	for _, s := range res.Results {
+		if s.Type != "personal" && !strings.HasPrefix(s.Key, "~") {
+			out = append(out, PlaceSeen{Entry: s.Key, Title: cmp.Or(s.Name, s.Key)})
+		}
+	}
+	return out, nil
+}
+
+// PlainWords are the words of find a service's search can hold: letters
 // and digits, the rest made spaces, so nothing in them is read as the
 // search's own syntax.
-func plainWords(find string) string {
+func PlainWords(find string) string {
 	return strings.Join(strings.FieldsFunc(find, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 }
 
@@ -45,7 +95,7 @@ func (c *Confluence) List(ctx context.Context, conn integration.Connection, find
 	}
 	spaces := EntryLines(conn.Scope[ConfluenceScopeSpaces])
 	spaces = spaces[:min(len(spaces), confluenceListSpaces)]
-	words := plainWords(find)
+	words := PlainWords(find)
 	var out []Listed
 	for _, space := range spaces {
 		if !spaceKeyRe.MatchString(space) {

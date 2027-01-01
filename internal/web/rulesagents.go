@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"path"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -133,6 +135,8 @@ type refRow struct {
 	ChangesNote string
 	NotRead     bool      // nothing read yet
 	Size        int       // characters of the pinned text, 0 while none is saved
+	Text        string    // the pinned text
+	Empty       bool      // it was read, and there is no text in it
 	Added       time.Time // when it was listed; zero when not known
 	Removed     bool      // Remove this document was ticked in a form shown again
 	// Skill is set for a skill (skills.go): its name, when, the roles it
@@ -151,6 +155,8 @@ type sourceChoice struct{ Name, Title, Hint string }
 
 // agentRulesView is the section, at any level.
 type agentRulesView struct {
+	// Again shows the form again as it was filled in: it asks for more.
+	Again bool
 	// AboveRules are the rules from the levels above that the viewer may
 	// see, principles left out, and HiddenAbove the levels whose rules they
 	// may not. RefsShown says they may see the references. For a repository's
@@ -381,7 +387,8 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 		if st, ok := byKey[r.Key()]; ok {
 			row.ID, row.Pin, row.PinShown, row.LastRead, row.Added = st.ID, st.Pin, shortPin(st.Pin), st.LastGood, st.AddedAt
 			row.NotRead = st.Pin == ""
-			row.Size = len([]rune(st.PinnedText))
+			row.Size, row.Text = len([]rune(st.PinnedText)), st.PinnedText
+			row.Empty = st.Pin != "" && strings.TrimSpace(st.PinnedText) == ""
 			row.Problem = st.Problem
 			if row.Skill {
 				row.Scripts = skillScripts(st.PinnedText)
@@ -893,15 +900,44 @@ type agentRulesForm struct {
 	// changed the one that has another one now (readChanged).
 	refAddress map[int]string
 	changed    *agentrules.Reference
+	// connected says that the form connected the document's app first.
+	connected string
 	// widen is "Let it read this document" for the document it adds, when
 	// the workspace's connection may not read it yet (docwiden.go).
 	widen *docWiden
 }
 
+// docLinks puts each document's address posted in form in the form it is read
+// by: a link to a file on the code host (file says which one it names) is that
+// file, and the address of a page in an app is read by that app's source, never
+// as a web page.
+func docLinks(form url.Values, file func(link string) (string, bool)) {
+	for name, v := range form {
+		if len(v) != 1 || name != knowledge.AddressField && name != "new_ref_address" && !strings.HasPrefix(name, "ref_address.") {
+			continue
+		}
+		at, isFile := file(v[0])
+		if isFile {
+			v[0] = at
+		}
+		if name != "new_ref_address" || form.Get("new_ref_source") != "web" {
+			continue
+		}
+		if app, ok := sources.AppOf(v[0]); ok {
+			form.Set("new_ref_source", app.Name())
+		} else if isFile {
+			form.Set("new_ref_source", "git")
+		}
+	}
+}
+
 // readAgentRulesForm reads the posted form: rule fields are named by their
 // place in the saved list (rule_title.3), so a removed or reordered list
 // never mixes them up (the version catches a list that changed).
-func readAgentRulesForm(r *http.Request) agentRulesForm {
+//
+// A link in it to a file on the code host is read as that file (docLinks).
+func readAgentRulesForm(s *Server, r *http.Request) agentRulesForm {
+	docLinks(r.PostForm, hostWeb(s.webBase()).FileAt)
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
@@ -1152,7 +1188,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 	case v.Unchanged:
 		res.Note = levelUnchanged
 	}
-	if v.Problem != "" || len(v.Looser) > 0 || v.Stale && strings.HasPrefix(r.PostFormValue("action"), agentRulesAdd) { // nothing typed is lost
+	if v.Again || v.Problem != "" || len(v.Looser) > 0 || v.Stale && strings.HasPrefix(r.PostFormValue("action"), agentRulesAdd) { // nothing typed is lost
 		res.Posted = r.PostForm
 	}
 	if len(v.UndoFields) > 0 {
@@ -1221,7 +1257,7 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostFormValue("action")
-	f := readAgentRulesForm(r)
+	f := readAgentRulesForm(s, r)
 	if f.acceptID != 0 {
 		action = agentRulesAccept
 	}
@@ -1260,6 +1296,8 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case agentRulesAccept:
 		s.acceptReference(w, r, repo, f)
+	case agentRulesReadAgain:
+		readAgain(s, w, r, repo, problem)
 	case agentRulesSave:
 		f.changed = changedDoc(settingsNow(r.Context(), s, repo).AgentReferences, f.refAddress, repo)
 		s.saveAgentRulesForm(w, r, repo, f, problem)
@@ -1283,7 +1321,12 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.newRef = &ref
-		s.saveAgentRulesForm(w, r, repo, f, problem)
+		connected, ok := connectFirst(s, w, r, repo, ref)
+		if !ok {
+			return
+		}
+		f.connected = connected
+		s.saveAgentRulesForm(w, r, repo, f, func(code int, msg string) { problem(code, connected+msg) })
 	case agentRulesAddDocs:
 		f.newRefs = knowledge.PickedDocs(r.PostForm)
 		if len(f.newRefs) == 0 {
@@ -1400,32 +1443,92 @@ const anywayField = "anyway"
 // docReadWait bounds the one read of a document before it is saved.
 const docReadWait = 15 * time.Second
 
-// cantReadDoc reads ref once before the form on r saves it: why agents
-// wouldn't get it, or not all of it, and the ways on. "" when it can be read,
-// when nothing here reads it yet (asks: the connection is asked about first),
-// and when the person said to save it anyway or puts it back.
-func cantReadDoc(s *Server, r *http.Request, repo string, ref agentrules.Reference, asks bool) (why string, ways []*uiAction) {
-	src, ok := sources.Default.Lookup(ref.Source)
-	if s.ReadDoc == nil || asks || !ok || src.Check(ref.Address) != nil || r.PostFormValue(anywayField) != "" || r.PostFormValue(undoingField) != "" {
-		return "", nil
+// agentRulesReadAgain reads one of the repository's documents now, rather than
+// at its next daily read, so an edit reaches agents at once.
+const agentRulesReadAgain = "read_again"
+
+// readAgain is the press of Read it again now.
+func readAgain(s *Server, w http.ResponseWriter, r *http.Request, repo string, problem func(int, string)) {
+	id, _ := strconv.ParseInt(r.PostFormValue("doc"), 10, 64)
+	db := s.referenceStore()
+	if db == nil || s.ReadAgain == nil {
+		problem(http.StatusServiceUnavailable, "Documents can't be read just now. Try again in a minute.")
+		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), docReadWait)
+	saved, err := db.References(r.Context(), store.RefLevelRepository, repo)
+	if err != nil {
+		problem(http.StatusServiceUnavailable, "Documents can't be read just now. Try again in a minute.")
+		return
+	}
+	i := slices.IndexFunc(saved, func(x store.StoredReference) bool { return x.ID == id })
+	if i < 0 {
+		problem(http.StatusConflict, "This document isn't listed any more. Reload the page.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*docReadWait)
 	defer cancel()
-	got := s.ReadDoc(ctx, store.StoredReference{Level: store.RefLevelRepository, Repo: strings.ToLower(repo), Org: ownerOf(repo), Reference: ref})
-	again := func(label string, change ...string) *uiAction {
-		a := &uiAction{Label: label, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel"}
-		for _, name := range slices.Sorted(maps.Keys(r.PostForm)) {
-			for _, v := range r.PostForm[name] {
-				if name == change[0] {
-					v = change[1]
-				}
+	now, read, err := s.ReadAgain(ctx, id)
+	said := "Read again. Nothing changed in it."
+	switch {
+	case err != nil || !read:
+		problem(http.StatusServiceUnavailable, "It couldn't be read again just now: another read of it may be running. Try again in a minute.")
+		return
+	case now.Problem != "":
+		said = "It was asked for again, and still can't be read."
+	case now.HeldPin != "" && now.HeldPin != saved[i].HeldPin:
+		said = "Read again: a new version waits for you to accept it."
+	case now.Pin != saved[i].Pin:
+		said = "Read again: agents get the new text now."
+	}
+	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) { v.Saved = said })
+}
+
+// readBefore reads ref once before the form on r saves it. asked is false
+// when nothing here reads it yet, and when the person said to save it anyway
+// or puts it back.
+func readBefore(ctx context.Context, s *Server, r *http.Request, repo string, ref agentrules.Reference) (got agentrules.Read, why string, asked bool) {
+	src, ok := sources.Default.Lookup(ref.Source)
+	if s.ReadDoc == nil || !ok || src.Check(ref.Address) != nil || r.PostFormValue(anywayField) != "" || r.PostFormValue(undoingField) != "" {
+		return got, "", false
+	}
+	got = s.ReadDoc(ctx, store.StoredReference{Level: store.RefLevelRepository, Repo: strings.ToLower(repo), Org: ownerOf(repo), Reference: ref})
+	switch {
+	case got.Err != nil:
+		why = got.Err.Error()
+	case strings.TrimSpace(got.Text) == "" && !ref.IsSkill():
+		why = "Mergepace found no text there, so agents would get only its title. If the page is in an app, such as your team's wiki, pick that app here."
+	case strings.HasSuffix(strings.TrimSpace(got.Text), sources.CutNote):
+		why = "It is longer than " + strconv.Itoa(sources.MaxDocBytes/1024) + " KB, so agents would get only the start of it."
+	}
+	return got, why, true
+}
+
+// againWith is a press that sends the form on r again, each value as change
+// gives it (false leaves it out), with more added.
+func againWith(r *http.Request, repo, label string, change func(name, value string) (string, bool), more ...uiField) *uiAction {
+	a := &uiAction{Label: label, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel"}
+	for _, name := range slices.Sorted(maps.Keys(r.PostForm)) {
+		for _, v := range r.PostForm[name] {
+			if v, keep := change(name, v); keep {
 				a.Fields = append(a.Fields, uiField{Name: name, Value: v})
 			}
 		}
-		if change[0] == anywayField {
-			a.Fields = append(a.Fields, uiField{Name: anywayField, Value: "1"})
-		}
-		return a
+	}
+	a.Fields = append(a.Fields, more...)
+	return a
+}
+
+func asSent(_, value string) (string, bool) { return value, true }
+
+// cantReadDoc reads ref once before the form on r saves it: its own title,
+// and why agents wouldn't get it, or not all of it, with the ways on; "" when
+// it can be read (readBefore).
+func cantReadDoc(s *Server, r *http.Request, repo string, ref agentrules.Reference) (title, why string, ways []*uiAction) {
+	ctx, cancel := context.WithTimeout(r.Context(), docReadWait)
+	defer cancel()
+	got, why, _ := readBefore(ctx, s, r, repo, ref)
+	if why == "" {
+		return got.Title, "", nil
 	}
 	label, field := "Add anyway", knowledge.AddressField
 	if r.PostFormValue("action") == agentRulesSave {
@@ -1436,18 +1539,66 @@ func cantReadDoc(s *Server, r *http.Request, repo string, ref agentrules.Referen
 			}
 		}
 	}
-	switch {
-	case got.Err != nil:
-		why = got.Err.Error()
-		if to := sources.MovedTo(why); to != "" {
-			ways = append(ways, again("Use the new address", field, to))
+	if to := sources.MovedTo(why); got.Err != nil && to != "" {
+		ways = append(ways, againWith(r, repo, "Use the new address", func(name, value string) (string, bool) {
+			if name == field {
+				value = to
+			}
+			return value, true
+		}))
+	}
+	return "", why, append(ways, againWith(r, repo, label, asSent, uiField{Name: anywayField, Value: "1"}))
+}
+
+// pickedReads is how many ticked pages are read at a time before they are
+// saved.
+const pickedReads = 4
+
+// cantReadPicked is cantReadDoc for the pages of connected apps among refs,
+// the ticked ones, which get their own titles: a page ticked in the picker is
+// checked as one whose address is pasted.
+func cantReadPicked(s *Server, r *http.Request, repo string, refs []agentrules.Reference) (why string, ways []*uiAction) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*docReadWait)
+	defer cancel()
+	whys := make([]string, len(refs))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, pickedReads)
+	for i := range refs {
+		if refs[i].Source == "git" {
+			continue // listed from the files Mergepace read
 		}
-	case strings.HasSuffix(strings.TrimSpace(got.Text), sources.CutNote):
-		why = "It is longer than " + strconv.Itoa(sources.MaxDocBytes/1024) + " KB, so agents would get only the start of it."
-	default:
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			got, why, _ := readBefore(ctx, s, r, repo, refs[i])
+			refs[i], whys[i] = knowledge.Named(refs[i], got.Title), why
+		})
+	}
+	wg.Wait()
+	bad := map[string]bool{}
+	first := -1
+	for i, w := range whys {
+		if w != "" {
+			bad[refs[i].Source+" "+refs[i].Address] = true
+			if first < 0 {
+				first = i
+			}
+		}
+	}
+	if first < 0 {
 		return "", nil
 	}
-	return why, append(ways, again(label, anywayField, ""))
+	if left := len(refs) - len(bad); left > 0 {
+		ways = append(ways, againWith(r, repo, "Add the "+plural(left, "other", "others"), func(name, value string) (string, bool) {
+			one := knowledge.PickedDocs(url.Values{knowledge.PickField: {value}})
+			return value, name != knowledge.PickField || len(one) == 0 || !bad[one[0].Source+" "+one[0].Address]
+		}))
+	}
+	why = refs[first].Title + ": " + whys[first]
+	if len(bad) > 1 {
+		why = plural(len(bad), "page", "pages") + " can't be read. " + why
+	}
+	return why, append(ways, againWith(r, repo, "Add anyway", asSent, uiField{Name: anywayField, Value: "1"}))
 }
 
 // saveAgentRulesForm saves the rules and references as posted.
@@ -1474,6 +1625,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		problem(code, "Nothing was saved. "+why)
 		return
 	}
+	notYet := func(why string, ways []*uiAction) {
+		s.agentRulesShow(w, r, repo, http.StatusUnprocessableEntity, func(v *agentRulesView) { v.Problem, v.Ways = f.connected+"Nothing was saved yet. "+why, ways })
+	}
 	if ref, ok := f.newDoc(); ok {
 		levelID, slug := repoWorkspace(r.Context(), s, repo)
 		d, ok := widenOrRefuse(docWidenStep(r.Context(), s, r, ref, levelID, slug, repo))(problem)
@@ -1481,10 +1635,20 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		f.widen = d
-		if why, ways := cantReadDoc(s, r, repo, ref, d != nil); why != "" {
-			s.agentRulesShow(w, r, repo, http.StatusUnprocessableEntity, func(v *agentRulesView) { v.Problem, v.Ways = "Nothing was saved yet. "+why, ways })
-			return
+		if d == nil { // else the connection is asked about first
+			title, why, ways := cantReadDoc(s, r, repo, ref)
+			if why != "" {
+				notYet(why, ways)
+				return
+			}
+			if f.newRef != nil {
+				*f.newRef = knowledge.Named(*f.newRef, title)
+			}
 		}
+	}
+	if why, ways := cantReadPicked(s, r, repo, f.newRefs); why != "" {
+		notYet(why, ways)
+		return
 	}
 	by, at := s.user(r), s.Now().UTC()
 	const (
@@ -1709,13 +1873,17 @@ func skillRolesText(roles []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
-// skillScripts are the files of a skill's saved text (its folder's
-// documents, referenceDocs) that aren't its SKILL.md or Markdown
-// (agentrules.HasScripts); nil when there are none or nothing was read.
+// skillScripts are the files of a skill's saved text (sources.EncodeSkill)
+// that aren't its SKILL.md or Markdown (agentrules.HasScripts); nil when
+// there are none or nothing was read.
 func skillScripts(text string) []string {
-	names, _, ok := referenceDocs(text)
-	if !ok {
+	files, err := sources.DecodeSkill(text)
+	if err != nil {
 		return nil
+	}
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = f.Path
 	}
 	return agentrules.HasScripts(names)
 }

@@ -405,3 +405,17 @@ func TestReaderGroupRoles(t *testing.T) {
 		}
 	}
 }
+
+// The message names the workspace's Knowledge › Documents, in the words of
+// RefusedError (#1653).
+func TestLeftErrorNamesKnowledgeDocuments(t *testing.T) {
+	t.Parallel()
+	for _, e := range []error{docconnect.LeftError("Notion"), docconnect.RefusedError("Notion")} {
+		if !strings.Contains(e.Error(), "the workspace's Knowledge › Documents") {
+			t.Errorf("error = %q", e)
+		}
+	}
+	if strings.Contains(docconnect.LeftError("Notion").Error(), "Defaults") {
+		t.Error("still names Defaults")
+	}
+}

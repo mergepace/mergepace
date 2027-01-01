@@ -91,6 +91,12 @@ type Input struct {
 	// Held: changes are asked on the head, so nothing merges it though the
 	// rules allow it (#881).
 	Held bool
+	// ChangesAsked: a review that counts asks for changes on the head,
+	// whether or not the rules allow it.
+	ChangesAsked bool
+	// ReviewerReading: a reviewer agent's run was handed the head and
+	// reads it now.
+	ReviewerReading bool
 	// MergesItself: Mergepace merges it itself once it is ready (the same
 	// predicate as its own merge). Anything not read is false.
 	MergesItself bool
@@ -160,16 +166,16 @@ func build(in Input) Check {
 		if in.MergesItself {
 			m.Next = "Nothing to do. Mergepace merges it."
 		}
+		// The title says what is true now; the conclusion stays what the
+		// rules decided, so what may merge doesn't change (#1806).
 		if in.ConflictsWith != "" {
 			// The rules allow it, but the code host can't merge it.
-			m.Next = conflict(in).Next
+			m = conflict(in)
 		}
 		if in.Held {
-			// The rules allow it, and the check says so, but neither
-			// Mergepace nor can_merge merges it while changes are asked.
-			m.What = "rules met, but changes were asked"
-			m.Why = "A reviewer asked for changes on this commit. Mergepace doesn't merge it yet."
-			m.Next = "The agent that built it pushes a fix."
+			// The rules allow it, but neither Mergepace nor can_merge
+			// merges it while changes are asked.
+			m = changesAsked
 		}
 		return Check{Status: "completed", Conclusion: "success", Message: m}
 	case in.Draft:
@@ -194,6 +200,12 @@ func build(in Input) Check {
 	}
 	return waiting(Wait(in))
 }
+
+// changesAsked is the check's words for a head a reviewer asked changes
+// on.
+var changesAsked = message.Message{State: message.Waiting, What: "a reviewer asked for changes",
+	Why:  "A reviewer asked for changes on this commit. Mergepace doesn't merge it yet.",
+	Next: "The agent that built it pushes a fix."}
 
 // conflictHolds says a merge conflict is what holds the head: it waits for
 // tests, which may never start on it, or for a reviewer agent, who would
@@ -300,7 +312,7 @@ func ReadyWhy(o mergerule.Outcome, passed bool) string {
 		}
 		return "A person approved it and " + tests + "."
 	}
-	return strings.ToUpper(tests[:1]) + tests[1:] + ", and the rules let an agent merge it."
+	return strings.ToUpper(tests[:1]) + tests[1:] + ", and your rules ask for no review here."
 }
 
 // Wait is the check's words for a head that waits on what its rule asks:
@@ -314,6 +326,9 @@ func Wait(in Input) message.Message {
 		return message.Message{State: message.Waiting, What: "the agent must report its checks",
 			Why:  "These rules need the agent's own checks to pass on the latest commit.",
 			Next: "The agent that built it reports the checks it ran."}
+	}
+	if in.ChangesAsked {
+		return changesAsked
 	}
 	if in.AlertsHold && !(in.Outcome.Kind == mergerule.ReviewerAgent && in.ReviewerStarts) { // one that starts reads it anyway
 		return message.Message{State: message.NeedsPerson, What: "turn on security alerts",
@@ -330,6 +345,16 @@ func Wait(in Input) message.Message {
 			m.What = fmt.Sprintf("reviewer agents, %d of %d approved", in.Reviewers, need)
 			m.Why = fmt.Sprintf("The rule %s needs %d reviewer agents to approve.", name, need)
 			m.Next = "Nothing to do. Mergepace starts reviewer agents."
+		}
+		if in.ReviewerReading {
+			m.What = "a reviewer agent is reviewing it"
+			m.Why = "A reviewer agent is reading it."
+			m.Next = "Nothing to do. Mergepace checks again when it gives its verdict."
+			if need > 1 {
+				m.What = fmt.Sprintf("reviewer agents, %d of %d approved", in.Reviewers, need)
+				m.Why = fmt.Sprintf("A reviewer agent is reading it. The rule %s needs %d reviewer agents to approve.", name, need)
+			}
+			return m
 		}
 		if !in.ReviewerStarts {
 			m.State, m.What = message.NeedsPerson, "start a reviewer"
@@ -390,7 +415,7 @@ func Facts(in Input) []message.Fact {
 			out = append(out, message.Fact{Mark: mark, Text: fmt.Sprintf("Approvals: %d of %d", min(got, need), need)})
 		}
 	}
-	if in.Held {
+	if in.Held || in.ChangesAsked {
 		out = append(out, message.Fact{Mark: '!', Text: "Changes asked on the latest commit"})
 	}
 	if in.ConflictsWith != "" {

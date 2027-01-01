@@ -92,7 +92,7 @@ func TestNotConnectedLines(t *testing.T) {
 	t.Parallel()
 	all := sources.Default.All()
 	got := docconnect.NotConnectedLines(all, func(sources.DocSource) bool { return false }, "repository", []string{"web", "confluence"}, "")
-	if !reflect.DeepEqual(got, []docconnect.NotConnected{{Text: "Confluence isn't connected for this repository.", Ask: docconnect.AskAdmin}}) {
+	if !reflect.DeepEqual(got, []docconnect.NotConnected{{Text: "Confluence isn't connected for this repository.", Ask: docconnect.AskAdmin, Source: "confluence"}}) {
 		t.Errorf("lines: %+v", got)
 	}
 	got = docconnect.NotConnectedLines(all, func(sources.DocSource) bool { return false }, "workspace", []string{"confluence"}, "/w/acme/settings#documents")

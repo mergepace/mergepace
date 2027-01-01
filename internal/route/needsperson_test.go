@@ -966,7 +966,9 @@ func TestNeedsPersonClaimOwnPaths(t *testing.T) {
 		{"leaves the allowed folder", config.IdeasDecide, allowed40, "#40", []string{".github/../AGENTS.md"}, "isn't in #40's Paths line"},
 		{"plain code under a free ref", config.IdeasDecide, nil, "fix-login", []string{"internal/y/y.go"}, ""},
 		{"ask: AGENTS.md under a free ref", config.IdeasAsk, nil, "my-own-work", []string{"AGENTS.md"}, ""},
-		{"ask: CI under a safe listed task", config.IdeasAsk, nil, "#42", []string{".github/**"}, ""},
+		// Under ask the claim is granted, without the CI files: add_files'
+		// rule leaves them out of a listed task's claim (claimfiles.go).
+		{"ask: CI under a safe listed task", config.IdeasAsk, nil, "#42", []string{"internal/x/x.go", ".github/**"}, ""},
 	} {
 		r := ideasRouter(t, ideasFake(), c.ideas)
 		r.TaskAllows = c.allows

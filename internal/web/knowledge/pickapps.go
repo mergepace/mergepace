@@ -68,7 +68,7 @@ func ListPages(ctx context.Context, pl PagePlace, q url.Values, had map[string]s
 		l.Say, l.Wait, l.Plain = Reading(in, app.Title), pl.Ask(in, find, false), pl.Ask(in, find, true)
 		return l
 	}
-	got := pl.Pages.List(ctx, lister, pl.Where(), find, PickMost)
+	got := pl.Pages.List(ctx, lister, pl.Where(), find, sources.MaxListed)
 	switch {
 	case got.NotConnected:
 		return notConnected(pl, l, app, find, " any more")
@@ -76,7 +76,7 @@ func ListPages(ctx context.Context, pl PagePlace, q url.Values, had map[string]s
 		l.Say = got.Err.Error()
 		return l
 	}
-	l.Rows = append(l.Rows, PageRows(name, got.Pages, q, had)...)
+	l.Rows = append(l.Rows, PageRows(name, got.Pages[:min(len(got.Pages), PickMost)], q, had)...)
 	l.Say = PagesCounted(len(got.Pages), PickMost, find)
 	return l
 }

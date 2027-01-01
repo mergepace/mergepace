@@ -125,6 +125,10 @@ type addAgentsData struct {
 	// ModelKeyHref is where a key for the AI helper is added (the
 	// workspace's model-key page), "" when the repository isn't known.
 	ModelKeyHref string
+	// FromStart is set when the panel was opened from the first setup
+	// (?from=start): the steps to go back to, and on to once an agent is
+	// connected (firstRunBack).
+	FromStart *firstRunBack
 	// OtherOpen is true when the page was opened for one of the other ways
 	// (a link with where, role or the CI choices), so its steps show.
 	OtherOpen bool
@@ -406,7 +410,7 @@ func switchedAgents(s *Server) []agentswitch.Agent {
 
 // allNamedAgents is every agent namedAgents may name.
 func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
-	routine := uiChoice{Value: a.Routine.ID, Title: "A scheduled routine", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
+	routine := uiChoice{Value: a.Routine.ID, Title: "A routine on claude.ai", Line: a.Routine.Tile() + ": started when there is work.", Icon: "clock"}
 	var machine, signIn []uiChoice
 	// An agent a person signs in acts as their account, which their builders
 	// use too: its review of their work doesn't count, so it isn't offered.
@@ -499,6 +503,7 @@ func pickNamed(names []namedAgent, q url.Values, form, made string) (*namedAgent
 // addNames fills a's "Which agent?", the one picked, where it runs and the
 // steps that aren't a form's.
 func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.Values) {
+	a.FromStart = firstRunBackFor(s, r, d.Repo, q)
 	if a.Routine == nil {
 		return
 	}
@@ -953,6 +958,8 @@ type routineForm struct {
 type sheetStep struct {
 	N           int
 	Title, Text string
+	// Acts are the step's acts, one a line, with the repository filled in.
+	Acts []string
 	// Address is the connector's address a status step shows ("" when
 	// this server has none).
 	Address string
@@ -1085,6 +1092,9 @@ func (s *Server) sheetStepsOf(ctx context.Context, d *pageData, k formKind, f *r
 	var out []sheetStep
 	for i, st := range steps {
 		ss := sheetStep{N: i + 1, Title: st.Title, Text: st.Text, Open: st.Open, Test: st.Test}
+		for _, a := range st.Acts {
+			ss.Acts = append(ss.Acts, strings.ReplaceAll(a, "{repo}", cmp.Or(d.Repo, "your repository")))
+		}
 		if f.NoTest && st.Title == "Save and test" {
 			// The form saves a launcher at an organization or project and
 			// has no test, as its button says (#6306).

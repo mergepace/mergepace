@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"mime"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/mergepace/mergepace/internal/integration"
 )
@@ -96,7 +94,8 @@ func (w *Web) Read(ctx context.Context, address string) (Doc, error) {
 	var title, text string
 	switch kind {
 	case "", "text/html", "application/xhtml+xml":
-		title, text = HTMLToText(body)
+		at, _ := url.Parse(address)
+		title, text = htmlToText(body, at)
 	case "text/plain", "text/markdown":
 		text = strings.TrimSpace(body)
 	default:
@@ -142,131 +141,4 @@ func MovedTo(problem string) string {
 		return ""
 	}
 	return to
-}
-
-// skipped are the elements whose content isn't part of the page's text.
-var skipped = map[string]bool{"script": true, "style": true, "noscript": true, "svg": true, "template": true}
-
-// blocks are the elements that start a new line.
-var blocks = map[string]bool{"p": true, "div": true, "br": true, "section": true, "article": true, "header": true, "footer": true,
-	"main": true, "nav": true, "ul": true, "ol": true, "table": true, "tr": true, "pre": true, "blockquote": true, "hr": true, "li": true,
-	"h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true}
-
-// HTMLToText reduces an HTML page to its title and its text as Markdown:
-// headings as "#", list items as "-", paragraphs apart, no scripts or
-// styles. It reads the page as text and runs nothing in it.
-func HTMLToText(page string) (title, text string) {
-	var out strings.Builder
-	lower := strings.ToLower(page)
-	skip := ""
-	for i := 0; i < len(page); {
-		lt := strings.IndexByte(page[i:], '<')
-		if lt < 0 {
-			if skip == "" {
-				out.WriteString(html.UnescapeString(page[i:]))
-			}
-			break
-		}
-		if skip == "" {
-			out.WriteString(html.UnescapeString(page[i : i+lt]))
-		}
-		i += lt
-		if strings.HasPrefix(page[i:], "<!--") {
-			end := strings.Index(page[i+4:], "-->")
-			if end < 0 {
-				break
-			}
-			i += 4 + end + 3
-			continue
-		}
-		gt := tagEnd(page, i)
-		if gt < 0 {
-			break
-		}
-		tag := lower[i+1 : gt]
-		closing := strings.HasPrefix(tag, "/")
-		name := strings.TrimPrefix(tag, "/")
-		if n := strings.IndexFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }); n >= 0 {
-			name = name[:n]
-		}
-		i = gt + 1
-		switch {
-		case skip != "":
-			if closing && name == skip {
-				skip = ""
-			}
-		case name == "title" && !closing && title == "":
-			if end := strings.Index(lower[i:], "</title"); end >= 0 {
-				title = strings.Join(strings.Fields(html.UnescapeString(page[i:i+end])), " ")
-			}
-			skip = "title"
-			if end := strings.Index(lower[i:], "</title"); end >= 0 {
-				i += end
-			}
-		case skipped[name] && !closing:
-			skip = name
-			// Jump to the closing tag: a script's text may hold "<" and quotes.
-			if end := strings.Index(lower[i:], "</"+name); end >= 0 {
-				i += end
-			} else {
-				i = len(page)
-			}
-		case len(name) == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6':
-			out.WriteString("\n" + gap + "\n")
-			if !closing {
-				out.WriteString(strings.Repeat("#", int(name[1]-'0')) + " ")
-			}
-		case name == "li" && !closing:
-			out.WriteString("\n- ")
-		case blocks[name]:
-			out.WriteString("\n")
-			if name == "p" {
-				out.WriteString(gap + "\n")
-			}
-		}
-	}
-	return title, tidy(out.String())
-}
-
-// tagEnd is where the tag that starts at page[i] ends (its ">", not one
-// inside quotes), or -1.
-func tagEnd(page string, i int) int {
-	var quote byte
-	for j := i + 1; j < len(page); j++ {
-		switch c := page[j]; {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '>':
-			return j
-		}
-	}
-	return -1
-}
-
-// gap marks a paragraph break (a heading or a paragraph), as a line of its
-// own for tidy; other line breaks make no blank line.
-const gap = "\x00"
-
-// tidy squeezes spaces, trims each line and keeps a blank line only at a gap.
-func tidy(s string) string {
-	var out []string
-	blank := true
-	for _, line := range strings.Split(s, "\n") {
-		isGap := strings.Contains(line, gap)
-		line = strings.Join(strings.FieldsFunc(strings.ReplaceAll(line, gap, ""), unicode.IsSpace), " ")
-		if line == "" || line == "-" {
-			if isGap && !blank {
-				out = append(out, "")
-				blank = true
-			}
-			continue
-		}
-		out = append(out, line)
-		blank = false
-	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
 }

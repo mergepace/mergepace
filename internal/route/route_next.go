@@ -425,7 +425,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 		return Result{Status: Wait, Why: NoFreeTask, Reason: justReleasedReason(skipped), Skipped: skipped}, 0, nil
 	}
 	if people > 0 && people+stronger == len(skipped) {
-		return Result{Status: Wait, Why: NoFreeTask, Reason: "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths line can't be read must have it corrected on the issue, and one edited after it was labelled by someone without write access must be labelled again by a maintainer (each skip says which). Stop here.", Skipped: skipped}, 0, nil
+		return Result{Status: Wait, Why: NoFreeTask, Reason: needsPeopleReason, Skipped: skipped}, 0, nil
 	}
 	if done > 0 && done+stronger == len(skipped) {
 		return Result{Status: Wait, Why: NoFreeTask, Reason: "Every free task is already done by a merged pull request (each skip says which); close those issues. Stop here.", Skipped: skipped}, 0, nil
@@ -556,7 +556,7 @@ func (c *holdCtx) holdOf(t Task) hold {
 		return hold{class: heldDone, skip: Skip{Task: ref, With: reason, Kind: SkipDone}, waits: reason}
 	}
 	if t.PathsUnread != "" && !t.PathsUnread.Dropped() {
-		return hold{class: heldUnread, skip: Skip{Task: ref, With: "Paths line can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's Paths line to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
+		return hold{class: heldUnread, skip: Skip{Task: ref, With: unreadHead(t.PathsUnread) + " can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's " + t.PathsUnread.Line() + " to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
 	}
 	if tierAbove(t.Tier, c.maxTier) {
 		w := "needs a " + cmp.Or(t.Tier, TierStandard) + " agent"
@@ -785,32 +785,37 @@ func (r *Router) renewHeld(repo, agent, holder string) (Result, bool, error) {
 	return Result{}, false, nil
 }
 
-// cachedTask is the task ref with its number, title and link filled from
-// the last task list read for repo, when that list has it. It never calls
-// the git host, so a held task is still renewed while the host is down.
-// leaseID is the claim it is renewed under (the fix-main task names its
-// branch, FixMainBranch).
+// cachedTask is the task ref with its text filled from the last task list
+// read for repo, when that list has it: the same fields next_task gives
+// (listedText), for every task source (#1824). It never calls the git
+// host, so a held task is still renewed while the host is down. leaseID is
+// the claim it is renewed under (the fix-main task names its branch,
+// FixMainBranch).
 func (r *Router) cachedTask(repo, ref string, paths []string, leaseID string) *Task {
 	if ref == FixMainRef {
 		snap := r.cachedSnapshot(repo)
 		return r.fixMainTaskFor(repo, snap, r.fixBranch(repo, leaseID))
 	}
 	t := &Task{Ref: ref, Paths: paths}
-	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
-	if !strings.HasPrefix(ref, "#") || err != nil || n <= 0 {
-		return t
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, c := range r.tasks[strings.ToLower(repo)].tasks {
-		if c.Number == n {
-			t.Number, t.Title, t.URL, t.Tier = c.Number, c.Title, c.URL, c.Tier
-			t.DoneWhen, t.SourceName = c.DoneWhen, c.SourceName
-			t.Attached, t.AttachedBy = c.Attached, c.AttachedBy
+		if c.Ref == ref {
+			listedText(t, c)
 			break
 		}
 	}
 	return t
+}
+
+// listedText copies the fields of c, a task of the list, that tell an agent
+// what it is (its number, title, link, text, done-when, attached files,
+// source, order and tier) into t, keeping t's ref and paths.
+func listedText(t *Task, c Task) {
+	t.Number, t.Title, t.URL, t.Tier = c.Number, c.Title, c.URL, c.Tier
+	t.DoneWhen, t.Body, t.CheckText, t.SourceName = c.DoneWhen, c.Body, c.CheckText, c.SourceName
+	t.Attached, t.AttachedBy = c.Attached, c.AttachedBy
+	t.Order, t.Priority = c.Order, c.Priority
 }
 
 // riskyPaths is the risky-files list in force for repo: RiskyPaths, or
@@ -836,3 +841,6 @@ func (r *Router) CachedTier(repo, ref string) string {
 	}
 	return ""
 }
+
+// needsPeopleReason is the wait answer when every free task needs a person.
+const needsPeopleReason = "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths or After: line can't be read must have that line corrected on the issue, and one edited after it was labelled by someone without write access must be labelled again by a maintainer (each skip says which). Stop here."

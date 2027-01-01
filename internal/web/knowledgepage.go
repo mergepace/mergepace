@@ -385,6 +385,10 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 			row := v.Refs[i]
 			d.Waiting, d.Problem = row.Held && v.CanEdit, ref.Why(row.Problem)
 			d.Moved, row.Problem = sources.MovedTo(row.Problem), d.Problem
+			d.Empty = row.Pin != "" && row.Empty && d.Problem == ""
+			if slices.ContainsFunc(v.NotConnected, func(n docconnect.NotConnected) bool { return n.Source == ref.Source }) {
+				d.NotSent, row.Problem = row.SourceTitle, knowledge.NotSent(row.SourceTitle)
+			}
 			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit, ref.Stays() && ref.MustRead)
 			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, use, row.ID, row.Added, now)
 			d.SavedID, d.Added, d.Sent = row.ID, row.Added, knowledge.Sent(use, row.ID, row.Added, now)
@@ -408,9 +412,9 @@ func docPlace(ref agentrules.Reference) string {
 func docVersions(repo, id string, row refRow, mayEdit, stays bool) (rows []ui.Row, texts []ui.PanelText) {
 	now := ui.Row{Title: "The version agents get", Line: "Not read yet. Mergepace reads it soon."}
 	if !row.NotRead {
-		now.Line = "Pinned version " + row.PinShown + "."
+		now.Line = "Version " + row.PinShown + "."
 		if !row.LastRead.IsZero() {
-			now.Line, now.LineHTML = "", cells(cellText("Pinned version "+row.PinShown+", last read "), when(row.LastRead))
+			now.Line, now.LineHTML = "", cells(cellText("Read "), when(row.LastRead), cellText(". Version "+row.PinShown+"."))
 		}
 	}
 	if len(row.Scripts) > 0 {
@@ -418,10 +422,19 @@ func docVersions(repo, id string, row refRow, mayEdit, stays bool) (rows []ui.Ro
 	}
 	if row.Problem != "" {
 		now.Note = &uiNotice{Tone: toneWarn, Text: row.Problem}
+	} else if row.Empty {
+		now.Note = &uiNotice{Tone: toneWarn, Text: knowledge.NoText}
+	}
+	if mayEdit && row.ID != 0 && !row.Skill {
+		now.Action = &uiAction{Label: "Read it again now", Aria: "Read " + row.Title + " again now", Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel",
+			Fields: []uiField{{Name: "action", Value: agentRulesReadAgain}, {Name: "doc", Value: strconv.FormatInt(row.ID, 10)}, {Name: "doc_at", Value: strconv.Itoa(row.At)}}}
+		if strings.TrimSpace(row.Text) != "" {
+			texts = append(texts, ui.PanelText{Text: row.Text, Folded: true, Fold: "See the text agents get"})
+		}
 	}
 	rows = append(rows, now)
 	if !row.Held || !mayEdit {
-		return rows, nil
+		return rows, texts
 	}
 	changes := "changes=" + strconv.FormatInt(row.ID, 10)
 	showWords, takeWords := "Show changes", "Accept"
@@ -587,7 +600,7 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 			d.Files(p, c)
 		}
 	case "docs2", knowledge.AddressID:
-		docsPanel(ctx, k, d, base == knowledge.AddressID, p)
+		docsPanel(ctx, r, k, d, base == knowledge.AddressID, p)
 	case knowledge.DocID:
 		docs, _ := k.docs(ctx)
 		i := slices.IndexFunc(docs, func(x knowledge.Doc) bool { return x.ID == f.ID })
@@ -632,7 +645,7 @@ func scoped(base string) bool {
 // docsPanel lists the documents and skills, over the picker that adds some
 // from a repository's files; address is the panel that takes an address. A
 // server that can't list files has only that one, in the picker's place.
-func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, address bool, p *ui.Panel) {
+func docsPanel(ctx context.Context, r *http.Request, k *knowledgeRead, d knowledge.Desk, address bool, p *ui.Panel) {
 	v := k.view
 	if v == nil {
 		return
@@ -653,6 +666,7 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, address 
 	}
 	if address {
 		if d.May {
+			d.Connect = connectPanel(ctx, k.s, r, k.repo, d.Posted, p)
 			d.Address(p, from)
 		}
 		return
@@ -795,7 +809,7 @@ func docPick(k *knowledgeRead, d knowledge.Desk, docs []knowledge.Doc, p *ui.Pan
 		}
 	}
 	slices.Sort(repos[1:])
-	v.Apps = knowledge.AppOptions(knowledge.Apps(repoOffered(k.r.Context(), k.s, k.repo)), v.In)
+	v.Apps = knowledge.AppOptions(pickerApps(k.s, repoOffered(k.r.Context(), k.s, k.repo)), v.In)
 	if len(repos) > 1 || len(v.Apps) > 0 {
 		for _, repo := range repos {
 			v.Repos = append(v.Repos, ui.PanelOption{Value: repo, Text: repo, On: strings.EqualFold(repo, v.In)})

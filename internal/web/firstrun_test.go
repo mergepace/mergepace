@@ -260,10 +260,32 @@ func firstAppWith(t *testing.T, prep func(*Server)) (*httptest.Server, *Server, 
 	return site, s, h, files, setup
 }
 
-// pageOK gets u and fails unless it answers 200.
+// pageOK gets u and fails unless it answers 200. The install's return
+// address (/installed) answers with the lasting address of the screen
+// (installedHref): pageOK goes there, as a browser does.
 func pageOK(t *testing.T, c *http.Client, u string) string {
 	t.Helper()
-	code, body := get(t, c, u)
+	var code int
+	var body string
+	if strings.Contains(u, "/installed?setup_action=install") {
+		resp, err := c.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loc := resp.Header.Get("Location")
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusOK: // the question of which workspace: asked in place
+			code, body = resp.StatusCode, string(raw)
+		case resp.StatusCode == http.StatusSeeOther && strings.HasPrefix(loc, "/start?"):
+			code, body = get(t, c, strings.SplitN(u, "/installed?", 2)[0]+loc)
+		default:
+			t.Fatalf("%s: %d to %q, want the lasting address /start?…", u, resp.StatusCode, loc)
+		}
+	} else {
+		code, body = get(t, c, u)
+	}
 	if code != http.StatusOK {
 		t.Fatalf("%s: %d\n%s", u, code, body)
 	}
@@ -336,7 +358,16 @@ func TestInstalledRequestTurnsIntoInstalled(t *testing.T) {
 		t.Fatalf("still waiting\n%s", body)
 	}
 	h.installed.Store(true)
-	body = pageOK(t, browser, site.URL+"/start/part?waiting=1&had=")
+	// The check sends the page on to the lasting address, not a part of it.
+	resp, err := browser.Get(site.URL + "/start/part?waiting=1&had=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if to := resp.Header.Get("HX-Redirect"); resp.StatusCode != http.StatusNoContent || to != "/start?repo=acme%2Fapp&step=agent&installed=1" {
+		t.Fatalf("accepted: %d, HX-Redirect %q", resp.StatusCode, to)
+	}
+	body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent&installed=1")
 	if !strings.Contains(body, "Mergepace is installed on acme/app.") || strings.Contains(body, "waiting=1") {
 		t.Fatalf("accepted\n%s", body)
 	}
@@ -497,9 +528,16 @@ func TestInstalledNamesTheNewRepository(t *testing.T) {
 	if !strings.Contains(body, "Mergepace is installed on acme/two.") || strings.Contains(body, "installed on acme/app") {
 		t.Fatalf("the new repository should be named\n%s", body)
 	}
-	body = pageOK(t, browser, site.URL+"/start/part?waiting=1&"+had)
-	if !strings.Contains(body, "Mergepace is installed on acme/two.") {
-		t.Fatalf("the waiting check should name the new repository\n%s", body)
+	resp, err = browser.Get(site.URL + "/start/part?waiting=1&" + had)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if to := resp.Header.Get("HX-Redirect"); to != "/start?repo=acme%2Ftwo&step=agent&installed=1" {
+		t.Fatalf("the waiting check should lead to the new repository: %d %q", resp.StatusCode, to)
+	}
+	if body := pageOK(t, browser, site.URL+"/start?repo=acme%2Ftwo&step=agent&installed=1"); !strings.Contains(body, "Mergepace is installed on acme/two.") {
+		t.Fatalf("the lasting address should name the new repository\n%s", body)
 	}
 }
 
@@ -569,8 +607,9 @@ func TestInstalledListOverTheCap(t *testing.T) {
 	pageOK(t, browser, site.URL+"/") // 251 repositories listed
 	goesHome(t, browser, site.URL+"/installed?setup_action=install&installation_id=99")
 	pageOK(t, browser, site.URL+"/")
-	if body := pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7"); !strings.Contains(body, "Mergepace is installed on acme/app.") {
-		t.Fatalf("installation 7's first repository should be named\n%s", body)
+	// Many new repositories: step 1 asks which one first, from the first ones.
+	if body := pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7"); !strings.Contains(body, "Which one first?") || !strings.Contains(body, `value="acme/app"`) {
+		t.Fatalf("installation 7's first repository should be offered\n%s", body)
 	}
 }
 
@@ -1022,8 +1061,13 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 	h.installed.Store(true)
 	body = pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
 	if screenOf(body) != stepAgent || !strings.Contains(body, "Mergepace is installed on acme/app.") || !strings.Contains(body, "Step 2 of 4") ||
+		!strings.Contains(body, "How do your agents work today?") {
+		t.Fatalf("screen 2 asks first\n%s", body)
+	}
+	body = pageOK(t, browser, site.URL+"/start?repo=acme%2Fapp&step=agent&way=tasks")
+	if screenOf(body) != stepAgent || !strings.Contains(body, "Step 2 of 4") ||
 		!strings.Contains(body, `value="mergepace next --repo acme/app --agent builder-1"`) || !strings.Contains(body, "Waiting for your agent to connect…") ||
-		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
+		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;way=tasks"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
 		t.Fatalf("screen 2\n%s", body)
 	}
 
@@ -1324,14 +1368,13 @@ func TestFirstRunSetupShowsTheScreen(t *testing.T) {
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
 	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?open=setup")
-	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">Connect your first agent</h2>`) ||
-		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;inpage=1&amp;quiet=1"`) {
+	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">How do your agents work today?</h2>`) {
 		t.Fatalf("setup\n%s", body)
 	}
-	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<a class="button" href="/r/acme/app/agents?open=addagent">Pick your agent</a>`) {
+	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<button type="submit">Continue</button>`) {
 		t.Fatalf("%d filled buttons\n%s", n, body)
 	}
-	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&inpage=1&quiet=1")
+	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&way=tasks&inpage=1&quiet=1")
 	if strings.Contains(part, "<h1") || !strings.Contains(part, `<h2 id="first-run-title">`) || filledButton.MatchString(part) {
 		t.Fatalf("the check's answer on Setup\n%s", part)
 	}

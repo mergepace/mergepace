@@ -175,7 +175,7 @@ func TestUndoMergeOpensTheRevert(t *testing.T) {
 				t.Fatalf("revert asked as %v", v)
 			}
 			body, _ = v["body"].(string)
-			for _, want := range []string{"Undoes #7, merged by Mergepace. octo asked for it with Undo this merge on Mergepace.", "**Next:** merge this to undo it", "Merged by Mergepace on Thu 26 Nov, 10:00 UTC under \"Docs\"."} {
+			for _, want := range []string{"Undoes #7, merged by Mergepace. octo asked for it with Undo this merge on Mergepace.", "**Next:** Mergepace merges this when its tests pass. To stop it, close it now.", "Merged by Mergepace on Thu 26 Nov, 10:00 UTC under \"Docs\"."} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("body %q lacks %q", body, want)
 				}
@@ -306,6 +306,23 @@ func TestUndoBodyWithoutRule(t *testing.T) {
 	t.Parallel()
 	if got := undoBody(7, &undoView{Merged: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)}, undoAskedBy("someone on the pages")); !strings.Contains(got, "under \"not kept\".") || !strings.Contains(got, "someone on the pages asked for it with Undo this merge") {
 		t.Fatalf("body %q", got)
+	}
+}
+
+// Where Mergepace merges the revert by itself, its text says so and how
+// to stop it; where people merge, it keeps asking them to (#1806). Both
+// for a press and for the revert after main broke.
+func TestUndoBodySaysWhoMerges(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{undoAskedBy("octo"), ""} {
+		people := undoBody(7, &undoView{}, by)
+		if strings.Contains(people, undoMergesNext) || !strings.Contains(people, "**Next:** merge this to") {
+			t.Errorf("people merge (by %q): %q", by, people)
+		}
+		itself := undoBody(7, &undoView{MergesItself: true}, by)
+		if !strings.Contains(itself, "**Next:** "+undoMergesNext) || strings.Contains(itself, "merge this to") {
+			t.Errorf("Mergepace merges (by %q): %q", by, itself)
+		}
 	}
 }
 

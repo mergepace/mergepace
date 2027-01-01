@@ -13,8 +13,16 @@ An admin of the workspace connects it on the workspace's **Knowledge** page:
    repository there is no tab. Open `/w/your-workspace/defaults` on your
    Mergepace address, with your workspace's name from its page's address.)
 2. Under **Documents**, press **Connect** on Confluence.
-3. Fill in the address, the account email, the spaces and the token, tick
-   the repositories that may use it (or **Select all**), and press **Save**.
+3. Fill in the address, the account email and the token (the form links to
+   Atlassian's page that makes one: press **Create API token**, not the one
+   with scopes). Mergepace then lists the spaces that account can see: tick
+   those agents may read. Tick the repositories that may use it (or **Select
+   all**), and press **Connect**.
+
+Mergepace reads the spaces before it saves anything and says what it read.
+When it can't, nothing is saved, what you typed stays, and it says what to
+change. Taking a space or a repository off always works, also while Confluence
+is down. Or start from a page: [paste its link](pick-pages.md#paste-a-link-to-an-app-that-isnt-connected).
 
 Then Confluence shows in the list of documents in the workspace's house rules
 (**Knowledge › House rules for everyone**), and in each repository it may serve
@@ -25,7 +33,8 @@ workspace"): an admin gets a link to **Documents**, anyone else is asked to
 ask an admin of the workspace.
 
 To change the spaces or the repositories, press **Change**; leave the token
-empty to keep it. **Disconnect** says first how many documents in house rules stop being read. Only someone who may change the workspace's settings can
+empty to keep it. When a repository is taken off, it says how many of its
+documents stop being read. **Disconnect** says first how many documents in house rules stop being read. Only someone who may change the workspace's settings can
 connect it, give it more spaces or more repositories, or disconnect it.
 
 The same is possible through the API: someone who may change the
@@ -78,19 +87,28 @@ Pages can be picked by their titles instead of pasting links: see
 ## Address of a reference
 
 - A page's address, like
-  `https://acme.atlassian.net/wiki/spaces/ENG/pages/12345/Handbook`.
+  `https://acme.atlassian.net/wiki/spaces/ENG/pages/12345/Handbook`. The
+  address while you edit the page works too, and so does a space's start
+  page.
+- A short link (`https://acme.atlassian.net/wiki/x/D4AB`), when the connection
+  lists one space: the link doesn't say which space it is in.
 - The space and the page number, like `ENG:12345`.
 - Just the page number, when the connection lists one space.
 - Add `+` at the end (`ENG:12345+`) to read the page and its child pages too
   (at most 50, each under its own heading).
+- A folder has no text of its own: use the address of a page in it.
 
 ## What Mergepace reads
 
 - Each page is read through Mergepace's shared client for outside services:
   addresses on a private network are refused, redirects aren't followed, and
   a call that takes too long is given up.
-- The page as Confluence shows it becomes Markdown: headings, lists,
-  paragraphs and tables. Images and comments are dropped.
+- Pages on Atlassian Cloud are read through Confluence's current interface
+  (`/wiki/api/v2`), pages on a Confluence you run yourself through the one it
+  has (`/rest/api`).
+- The page as Confluence shows it becomes Markdown: headings, lists with their
+  numbers, tables, links and code blocks with their indentation. Images and
+  comments are dropped.
 - The text is data for the agent to read. It never changes a rule or a
   permission.
 - A document is cut at 200 KB (the text ends with "cut at 200 KB").

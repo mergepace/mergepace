@@ -51,16 +51,49 @@ func (f Files) Line(pattern string) (line string, none bool) {
 
 // Problem is why lines can't be saved over saved, "" when they can: one that
 // is new and names a place the repository doesn't have, which would look
-// saved and cover nothing. A line that starts with "**/" names no place, so
-// it may wait for its first file.
+// saved and cover nothing (Uncovered).
 func (f Files) Problem(lines, saved []string) string {
+	if l := f.Uncovered(lines, saved); l != "" {
+		return "Nothing was saved: " + NoFile(l)
+	}
+	return ""
+}
+
+// Uncovered is the first of lines that is new (not in saved) and covers none
+// of all files, "" when there is none. A line that starts with "**/" names no
+// place, so it may wait for its first file; "@" marks Mergepace's own lists.
+func (f Files) Uncovered(lines, saved []string) string {
 	for _, l := range lines {
 		if strings.HasPrefix(l, "**/") || strings.HasPrefix(l, "@") || slices.Contains(saved, l) {
 			continue
 		}
 		if _, none := f.Line(l); none {
-			return "Nothing was saved: " + wording.AtWord(l, 60) + " covers no file in this repository. Check the name. For a folder that isn't there yet, write **/ in front of it."
+			return l
 		}
 	}
 	return ""
+}
+
+// NoFile says that line covers no file, and what to do: every box that takes
+// files and folders refuses such a line with these words.
+func NoFile(line string) string {
+	return wording.AtWord(line, 60) + " covers no file in this repository. Check the name. For a folder that isn't there yet, write **/ in front of it."
+}
+
+// Lines says what each of patterns covers now, as Line does, "" while the
+// files aren't known; none is true when one of them covers none of all
+// files. With more than one, each is named first.
+func (f Files) Lines(patterns []string) (line string, none bool) {
+	var out []string
+	for _, p := range patterns {
+		l, n := f.Line(p)
+		none = none || n
+		if l != "" && len(patterns) > 1 {
+			l = wording.AtWord(p, 60) + ": " + l
+		}
+		if l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, " "), none
 }

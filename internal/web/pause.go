@@ -16,6 +16,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,6 +252,102 @@ type pauseErr struct {
 
 func (e *pauseErr) Error() string { return e.msg }
 
+// pauseAsk is a change that waits for a yes: the question is msg, Button says
+// what the yes does, and Fields are what the button sends (the same form,
+// with was naming the pause it is about now, or none). A change from a page
+// that knew another pause than the one in force is asked, never made.
+type pauseAsk struct {
+	pauseErr
+	Button string
+	Fields url.Values
+	// Ended: the pause the form was opened with ended. Otherwise Cur is the
+	// pause in force that the form didn't know. Until is the end asked for.
+	Ended bool
+	Cur   settings.Pause
+	Until time.Time
+}
+
+// pauseEnded is the answer to a change of a pause that has ended.
+func pauseEnded(until time.Time) *pauseAsk {
+	a := &pauseAsk{Ended: true, Until: until}
+	a.fill(quiethours.Clock{}, nil)
+	return a
+}
+
+// pauseAlready is the question when another pause than the form's is in force.
+func pauseAlready(cur *settings.Pause, until time.Time) *pauseAsk {
+	a := &pauseAsk{Cur: *cur, Until: until}
+	a.fill(quiethours.Clock{}, nil)
+	return a
+}
+
+// fill words the question on clock c and sets what its button sends: send
+// are the form's own fields (tz), kept so the yes is read in the same zone.
+func (a *pauseAsk) fill(c quiethours.Clock, send url.Values) {
+	a.code = http.StatusConflict
+	a.Fields = url.Values{"until": {untilNone}}
+	for _, k := range []string{"tz"} {
+		if v := send.Get(k); v != "" {
+			a.Fields.Set(k, v)
+		}
+	}
+	if !a.Until.IsZero() {
+		a.Fields.Set("until", untilDate)
+		a.Fields.Set("date", a.Until.In(zoneOf(c)).Format(datetimeLocal))
+	}
+	if a.Ended {
+		a.msg, a.Button = "Nothing was changed: the pause already ended. Pause again?", "Pause again"
+		a.Fields.Set("was", "")
+		return
+	}
+	by := cmp.Or(a.Cur.By, "someone")
+	cur := "until someone resumes"
+	if !a.Cur.Until.IsZero() {
+		cur = "until " + onClock(c, a.Cur.Until)
+	}
+	a.msg = fmt.Sprintf("Already paused %s by %s. Pause until someone resumes instead?", cur, by)
+	a.Button = "Pause until someone resumes"
+	if !a.Until.IsZero() {
+		a.msg = fmt.Sprintf("Already paused %s by %s. End it at %s instead?", cur, by, onClock(c, a.Until))
+		a.Button = "End it at " + onClock(c, a.Until)
+	}
+	a.Fields.Set("was", pauseWas(&a.Cur))
+}
+
+// pauseFrom is the pause a page form was opened with (pausePage): Given says
+// the form named one; Since is its start, zero when it was opened with none.
+// A change through the API or the connector gives none (zero pauseFrom).
+type pauseFrom struct {
+	Given bool
+	Since time.Time
+}
+
+// pauseWas is a pause's start as a form carries it, "" for none.
+func pauseWas(p *settings.Pause) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatInt(p.Since.UnixMilli(), 10)
+}
+
+// readWas is pauseWas read back: a form that names no pause gives zero.
+// ok false: the field can't be read, and nothing is changed.
+func readWas(v string) (from pauseFrom, ok bool) {
+	if v == "" {
+		return pauseFrom{Given: true}, true
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return pauseFrom{}, false
+	}
+	return pauseFrom{Given: true, Since: time.UnixMilli(n)}, true
+}
+
+// sameStart says whether the pause in force is the one the form was opened with.
+func (f pauseFrom) sameStart(p *settings.Pause) bool {
+	return !f.Since.IsZero() && p.Since.UnixMilli() == f.Since.UnixMilli()
+}
+
 // Who may change a pause.
 const (
 	// mayPauseBriefly: a key made for agents (a start or worker key,
@@ -274,7 +371,16 @@ const agentPauseNote = "pauses made by an agent's key end by themselves within a
 // it needs mayResume. With mayPauseBriefly, until is at most
 // agentPauseFor away (none or a later one becomes that), and a pause in
 // force is left as it is. It reports whether anything changed.
-func (s *Server) setPause(repo, who string, until time.Time, access int) (bool, error) {
+//
+// A page form passes from, which pause it was opened with: changing a pause that ended saves nothing, and ending
+// or moving one another person made, which the form didn't know, asks first
+// (pauseAsk). Without from.Given nothing is asked: the API's and the
+// connector's answers stay as they were.
+func (s *Server) setPause(repo, who string, until time.Time, access int, forms ...pauseFrom) (bool, error) {
+	var from pauseFrom
+	if len(forms) > 0 {
+		from = forms[0]
+	}
 	if s.Settings == nil {
 		return false, &pauseErr{http.StatusServiceUnavailable, "This server keeps no repository settings, so it can't pause. Whoever runs it sets up the database."}
 	}
@@ -304,6 +410,8 @@ func (s *Server) setPause(repo, who string, until time.Time, access int) (bool, 
 		was := st.Paused
 		cur := st.PausedAt(now)
 		switch {
+		case cur == nil && !from.Since.IsZero():
+			refused = pauseEnded(until)
 		case cur == nil:
 			st.Paused = &settings.Pause{By: who, Since: now, Until: until}
 		case cur.Until.Equal(until):
@@ -313,6 +421,8 @@ func (s *Server) setPause(repo, who string, until time.Time, access int) (bool, 
 			// ends it sooner nor makes it last longer.
 		case access < mayResume:
 			refused = &pauseErr{http.StatusForbidden, pauseWords(repo, cur) + " Only an admin can change until when it ends, on the repository's Today page."}
+		case from.Given && !from.sameStart(cur):
+			refused = pauseAlready(cur, until)
 		default:
 			p := *cur
 			p.Until = until
@@ -488,6 +598,10 @@ func untilFrom(choice, date string, zone *time.Location, now time.Time) (until t
 		t := at(local, tonightHour)
 		return t, t.After(now) // never tomorrow's without saying so (#1575)
 	case untilMorning:
+		// Before 9:00 it is this morning's, never a day later (#1787).
+		if local.Hour() < morningHour {
+			return at(local, morningHour), true
+		}
 		return at(local.AddDate(0, 0, 1), morningHour), true
 	case untilDate:
 		t, err := time.ParseInLocation(datetimeLocal, strings.TrimSpace(date), zone)
@@ -527,6 +641,16 @@ type pauseBanner struct {
 	Swap bool
 	// Clock is the viewer's, which the choices of Ends are written in.
 	Clock quiethours.Clock
+	// Ask is the question a change asked (Problem is its words), with its yes.
+	Ask *pauseAsk
+}
+
+// Was is the pause the block's forms were drawn for: what they send back as was.
+func (b pauseBanner) Was() string {
+	if !b.On {
+		return ""
+	}
+	return strconv.FormatInt(b.Since.UnixMilli(), 10)
 }
 
 // Ends are the ends "Change when it ends" offers, starting at the one set.
@@ -549,16 +673,25 @@ func (b pauseBanner) EndAt() string {
 func zoneOf(c quiethours.Clock) *time.Location { return cmp.Or(c.Zone, time.UTC) }
 
 // pauseUntils are the ends of a pause to pick on the clock c, each with the
-// day and time it means. Tonight is one until it has passed.
+// day and time it means, in this order: until a person resumes, an hour,
+// the morning (this one before 9:00, else tomorrow's), a day to pick, and
+// last 22:00 today while it is ahead.
 func pauseUntils(c quiethours.Clock) ui.Choices {
-	out := ui.Choices{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}}}
-	for _, o := range []ui.Choice{{Value: untilHour, Title: "In an hour"}, {Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}} {
+	morning := "Until tomorrow morning"
+	if zoneOf(c).String() != "" && c.At.In(zoneOf(c)).Hour() < morningHour {
+		morning = "Until this morning"
+	}
+	out := ui.Choices{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "Until I resume", On: true}}}
+	add := func(o ui.Choice) {
 		if t, ok := untilFrom(o.Value, "", zoneOf(c), c.At); ok {
 			o.Line = onClock(c, t)
 			out.Items = append(out.Items, o)
 		}
 	}
-	out.Items = append(out.Items, ui.Choice{Value: untilDate, Title: "A day I pick"})
+	add(ui.Choice{Value: untilHour, Title: "For an hour"})
+	add(ui.Choice{Value: untilMorning, Title: morning})
+	out.Items = append(out.Items, ui.Choice{Value: untilDate, Title: "Until a day I pick"})
+	add(ui.Choice{Value: untilTonight, Title: "Until 22:00 today"})
 	return out
 }
 
@@ -596,11 +729,9 @@ func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 			p.Locked = "Only the repository's admins can resume it. Ask one of them."
 			return
 		}
-		p.Cost = "Looser: merging and starting agents come back."
-		if b := s.pauseBannerFor(r, sp.repo, true); b != nil && b.Counted {
-			p.Cost = "Looser: merging and starting agents come back: " + plural(b.Ready, "pull request", "pull requests") + " can merge, and agents can start on " + plural(b.Tasks, "ready task", "ready tasks") + "."
-		}
+		p.Cost = resumeWords(s.pauseBannerFor(r, sp.repo, true))
 		p.Save = &ui.Action{Label: "Resume", Post: sp.base + "/resume", Fields: []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}}
+		pauseAskMain(r, sp, p)
 	default:
 		p.Row.Value = "Running"
 		if may, _, problem := s.pageAccess(ctx, r, sp.repo, false); !may {
@@ -608,8 +739,36 @@ func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p
 			return
 		}
 		p.About = "" // the form says what stops
-		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils(clockOf(r, s.Now()))})
+		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils(clockOf(r, s.Now())), "Was": ""})
+		pauseAskMain(r, sp, p)
 	}
+}
+
+// resumeWords says what starts again on Resume, with the counts when they
+// were read (b.Counted), in plain words.
+func resumeWords(b *pauseBanner) string {
+	if b != nil && b.Counted {
+		return "Merging and starting agents come back: " + plural(b.Ready, "pull request", "pull requests") + " can merge, and agents can start on " + plural(b.Tasks, "ready task", "ready tasks") + "."
+	}
+	return "Merging and starting agents come back."
+}
+
+// pauseAskKey carries the question a press of the panel asked (pauseAskFail)
+// to the panel that is drawn again.
+type pauseAskKey struct{}
+
+// pauseAskMain puts the yes of a question a press asked first in the panel,
+// as its filled button.
+func pauseAskMain(r *http.Request, sp panelSpot, p *ui.Panel) {
+	a, ok := r.Context().Value(pauseAskKey{}).(*pauseAsk)
+	if !ok {
+		return
+	}
+	fields := []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}
+	for _, k := range slices.Sorted(maps.Keys(a.Fields)) {
+		fields = append(fields, ui.Field{Name: k, Value: a.Fields.Get(k)})
+	}
+	p.Main = &ui.Action{Label: a.Button, Post: sp.base + "/pause", Fields: fields}
 }
 
 // pauseBannerFor is what repo's pages show about its pause for r's
@@ -735,13 +894,18 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 		s.pauseFail(w, r, repo, "Only people with write access to "+repo+" can pause it. Ask someone who has it.", http.StatusForbidden)
 		return
 	}
+	from, ok := readWas(r.PostFormValue("was"))
+	if !ok {
+		s.pauseFail(w, r, repo, "Reload the page and pick again: this form is out of date.", http.StatusUnprocessableEntity)
+		return
+	}
 	var until time.Time
 	zone, ok := pickedZone(r, r.PostFormValue("tz"))
 	if ok {
 		until, ok = untilFrom(r.PostFormValue("until"), r.PostFormValue("date"), zone, s.Now())
 	}
 	if !ok && r.PostFormValue("until") == untilTonight && zone != nil {
-		s.pauseFail(w, r, repo, "It is past 22:00, so tonight has passed. Pick another time.", http.StatusUnprocessableEntity)
+		s.pauseFail(w, r, repo, "It is past 22:00, so that time has passed. Pick another time.", http.StatusUnprocessableEntity)
 		return
 	}
 	if !ok {
@@ -753,13 +917,23 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 		s.pauseFail(w, r, repo, msg, http.StatusUnprocessableEntity)
 		return
 	}
+	if !until.IsZero() && !until.UTC().Truncate(time.Minute).After(s.Now()) {
+		s.pauseFail(w, r, repo, "Pick a time in the future.", http.StatusUnprocessableEntity)
+		return
+	}
 	// Changing "until" of a pause in force needs an admin: setPause
 	// refuses it otherwise, also when GitHub can't say.
 	access := mayPause
 	if admin, _ := s.mayEdit(r.Context(), r, repo); admin {
 		access = mayResume
 	}
-	if _, err := s.setPause(repo, pagePauseBy(login), until, access); err != nil {
+	if _, err := s.setPause(repo, pagePauseBy(login), until, access, from); err != nil {
+		var ask *pauseAsk
+		if errors.As(err, &ask) {
+			ask.fill(clockOf(r, s.Now()), r.PostForm)
+			pauseAskFail(s, w, r, repo, ask)
+			return
+		}
 		s.pauseFailErr(w, r, repo, err)
 		return
 	}
@@ -768,6 +942,38 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, repoPath(repo), http.StatusSeeOther)
+}
+
+// Headers a press in a panel answers a question with (panelAnswers): what the
+// yes button sends and says. They never reach the browser.
+const (
+	pauseAskFields = "X-Pause-Ask"
+	pauseAskButton = "X-Pause-Ask-Button"
+)
+
+// pauseAskFail answers a change that needs a yes: the question, with the button
+// that says yes, in the pause block for an htmx post, in the panel that asked,
+// and as plain text without script.
+func pauseAskFail(s *Server, w http.ResponseWriter, r *http.Request, repo string, a *pauseAsk) {
+	switch {
+	case pressedInPanel(r):
+		w.Header().Set(pauseAskFields, a.Fields.Encode())
+		w.Header().Set(pauseAskButton, a.Button)
+	case isHX(r):
+		pauseHXAsk(s, w, r, repo, a)
+		return
+	}
+	http.Error(w, a.msg+" Go back, then pick again.", a.code)
+}
+
+// pauseHXAsk is pauseHX with the question a change asks.
+func pauseHXAsk(s *Server, w http.ResponseWriter, r *http.Request, repo string, a *pauseAsk) {
+	b := s.pauseBannerFor(r, repo, fromOverview(r, repo))
+	if b == nil {
+		b = &pauseBanner{Repo: repo}
+	}
+	b.Problem, b.Ask = a.msg, a
+	s.renderHX(w, r, "repo", "pauseblock", b)
 }
 
 // resumePage is POST /r/{owner}/{name}/resume: "Resume" on the banner

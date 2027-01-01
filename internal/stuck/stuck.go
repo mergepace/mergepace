@@ -565,6 +565,7 @@ type UnreadPaths struct {
 	Ref   string // e.g. "#42"
 	Entry string // the entry that can't be read, as the issue has it
 	Fix   string // how to write it so it can be read (route's PathsUnread.Fix), or ""
+	After bool   // the line that can't be read is the After: line, not Paths
 	Since time.Time
 }
 

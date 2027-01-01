@@ -261,7 +261,7 @@ func unreadItems(f Facts) []Item {
 			break
 		}
 		out = append(out, Item{Kind: PathsUnread, Ref: u.Ref, Since: u.Since,
-			Why: fmt.Sprintf("%s isn't handed out: its Paths line can't be read (%s).", u.Ref, u.Entry),
+			Why: fmt.Sprintf("%s isn't handed out: its %s can't be read (%s).", u.Ref, unreadLine(u), u.Entry),
 			Fix: unreadFix(u)})
 	}
 	return out
@@ -271,9 +271,17 @@ func unreadItems(f Facts) []Item {
 // when the reason is known, else the entry to correct.
 func unreadFix(u UnreadPaths) string {
 	if u.Fix != "" {
-		return "Edit the issue's Paths line: " + u.Fix + "."
+		return "Edit the issue's " + unreadLine(u) + ": " + u.Fix + "."
 	}
-	return "Correct the issue's Paths line: " + u.Entry
+	return "Correct the issue's " + unreadLine(u) + ": " + u.Entry
+}
+
+// unreadLine names the line that can't be read.
+func unreadLine(u UnreadPaths) string {
+	if u.After {
+		return "After: line"
+	}
+	return "Paths line"
 }
 
 // notTaskItems are the waiting_not_task items: one for each set of issues

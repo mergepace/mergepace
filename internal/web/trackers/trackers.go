@@ -93,7 +93,7 @@ func Rows(p Page) []Row {
 func status(p Page, spec integration.Spec, conn *store.Connection) (text string, bad bool) {
 	for _, s := range spec.Secrets {
 		if _, ok := conn.SecretsSet[s.Key]; !ok {
-			return fmt.Sprintf("Its %s is missing, so its tasks can't be read. Paste it under Settings.", lowerFirst(s.Label)), true
+			return fmt.Sprintf("Its %s is missing, so its tasks can't be read. Paste it under Settings.", integration.InSentence(s.Label)), true
 		}
 	}
 	st, ok := p.State(spec.Name)
@@ -119,15 +119,6 @@ func sentence(s string) string {
 		s += "."
 	}
 	return s
-}
-
-// lowerFirst is a label inside a sentence; one that starts with an
-// abbreviation (API key) stays as it is.
-func lowerFirst(s string) string {
-	if len(s) > 1 && s[1] >= 'A' && s[1] <= 'Z' {
-		return s
-	}
-	return strings.ToLower(s[:min(1, len(s))]) + s[min(1, len(s)):]
 }
 
 // Missing is the label of the first thing a person still has to give: an

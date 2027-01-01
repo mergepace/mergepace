@@ -250,15 +250,17 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 	gone := s.AddersGone(ctx, repo, all)
 	off := agentsStopped(ctx, s, all, nil)
 	seen := map[string][]seenLauncher{}
+	titles := connTitles(all, func(k string) string { return s.kindTitle(k) })
 	for _, l := range all {
 		if l.Kind == launcher.KindWorker {
 			continue
 		}
 		// Role names every role it starts, as its Change form does (#843).
 		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: connRoles(l), Tier: launcher.TierOf(l), IsLauncher: true}
-		as.Title = connTitle(s.kindTitle(string(l.Kind)), l)
+		base := connTitle(s.kindTitle(string(l.Kind)), l)
+		as.Title = titles[l.ID]
 		as.SkillsTold = s.skillsTold(string(l.Kind))
-		as.Same = sameLauncher(seen, l, as.Title)
+		as.Same = sameLauncher(seen, l, base)
 		if l.RunsAs != "" {
 			as.Also = append(as.Also, "Runs as "+l.RunsAs)
 		}
@@ -421,6 +423,46 @@ func connTitle(kindTitle string, l launcher.Launcher) string {
 		return kindTitle + ": " + l.URL
 	}
 	return launcherTitle(kindTitle, l.URL)
+}
+
+// tierWords says a tier in plain words for a connection's name.
+var tierWords = map[string]string{"light": "easy tasks", "standard": "normal tasks", "strong": "hard tasks"}
+
+// connTitles names every non-worker launcher in all by its ID. A name two
+// connections share ("Claude Code") gets the tier it serves (", hard tasks",
+// ", normal tasks"), and a number after it where that isn't enough, so two
+// connections of one kind differ by themselves (#1800). A name no other
+// connection has stays as connTitle gives it.
+func connTitles(all []launcher.Launcher, kindTitle func(kind string) string) map[string]string {
+	base := map[string]string{}
+	count := map[string]int{}
+	for _, l := range all {
+		if l.Kind == launcher.KindWorker {
+			continue
+		}
+		t := connTitle(kindTitle(string(l.Kind)), l)
+		base[l.ID] = t
+		count[t]++
+	}
+	out := map[string]string{}
+	used := map[string]int{}
+	for _, l := range all {
+		t, ok := base[l.ID]
+		if !ok {
+			continue
+		}
+		if count[t] > 1 && t != "" {
+			if w := tierWords[launcher.TierOf(l)]; w != "" {
+				t += ", " + w
+			}
+		}
+		used[t]++
+		if n := used[t]; n > 1 {
+			t += " " + strconv.Itoa(n)
+		}
+		out[l.ID] = t
+	}
+	return out
 }
 
 // seenLauncher is a launcher noted by sameLauncher: its title and the

@@ -562,6 +562,9 @@ const maxTaskAdded = 200
 func useDatabase(app *web.Server, keeper *persister) {
 	keeper.conn.ensure()
 	keeper.useRequests(app)
+	app.ReadAgain = func(ctx context.Context, id int64) (store.StoredReference, bool, error) {
+		return keeper.refs.again(ctx, id)
+	}
 	app.AgentClaimed = keeper.agentClaimed
 	app.KeyClaimed = keeper.keyClaimed
 	app.TaskClaims = keeper.taskClaims

@@ -97,6 +97,36 @@ func firstRunHref(repo, step string) string {
 	return "/start?repo=" + url.QueryEscape(repo) + "&step=" + step
 }
 
+// The three ways step 2 asks about, as the address says which was picked
+// (?way=): nothing is saved by the pick.
+const (
+	wayOwn   = "own"   // agents already open pull requests: nothing to connect
+	wayTasks = "tasks" // Mergepace gives them tasks: connect one agent
+	wayNone  = "none"  // no coding agent yet: the guide
+)
+
+// firstWay is the pick ?way= names, or "" for none or anything else.
+func firstWay(v string) string {
+	switch v {
+	case wayOwn, wayTasks, wayNone:
+		return v
+	}
+	return ""
+}
+
+// firstWays is step 2's question: how the person's agents work today.
+func firstWays(fr *firstRun) {
+	fr.Poll = 0 // nothing is waited for until the person picks
+	fr.Title = "How do your agents work today?"
+	fr.Line = "Pick the one that fits. Nothing is saved, and you can come back and change it."
+	fr.Ways = &uiChoices{Name: "way", Label: "How your agents work today", Items: []uiChoice{
+		{Value: wayOwn, Title: "They already open pull requests", Line: "Mergepace merges the good ones. Nothing to connect."},
+		{Value: wayTasks, Title: "I want Mergepace to give them tasks", Line: "Connect one agent.", On: true},
+		{Value: wayNone, Title: "I don't have a coding agent yet", Line: "See how to get one."},
+	}}
+	fr.Guide = firstRunGuide
+}
+
 // firstRunGuide is the guide's page for the first run.
 const firstRunGuide = "/docs/getting-started"
 
@@ -175,9 +205,16 @@ type firstRun struct {
 	// Step 2: Line to copy, the agent that connected ("" while waiting),
 	// the next screen, the guide and step 1 (another repository).
 	Copy, Agent, NextHref, Guide, PickHref string
+	// Way is the pick at step 2 ("" before one; see firstWay). Ways is the
+	// question, and WaysHref the way back to it.
+	Way, WaysHref string
+	Ways          *uiChoices
 	// LandHref is step 2's second choice, and Land its screen.
 	LandHref string
 	Land     *firstLand
+	// AskAdmin is step 2 for someone who can't change the repository's
+	// settings: the request to send to an admin. nil for those who can.
+	AskAdmin *setupLink
 	// Step 3.
 	Careful *firstCareful
 	// Step 4: a card for each tab, and what to do first.
@@ -229,6 +266,9 @@ func (fr *firstRun) PartHref() string {
 		return "/start/part?waiting=1&had=" + fr.Had // marks: hex and commas only
 	}
 	u := "/start/part?repo=" + url.QueryEscape(fr.Repo) + "&open=" + fr.Open
+	if fr.Way != "" {
+		u += "&way=" + fr.Way
+	}
 	if !fr.Page {
 		u += "&inpage=1"
 	}
@@ -494,7 +534,15 @@ func (s *Server) firstRunSeenDone(repo string) bool {
 // firstRunState is firstRunFor without the steps left on Setup (Left).
 func (s *Server) firstRunState(ctx context.Context, r *http.Request, repo string) *firstRun {
 	f := s.firstRunFacts(ctx, repo)
-	fr := s.firstRunSteps(f, r.URL.Query().Get("step"))
+	asked, way := r.URL.Query().Get("step"), firstWay(r.URL.Query().Get("way"))
+	if asked == stepAgent && way == wayOwn {
+		asked = stepLand // "They already open pull requests": nothing to connect
+	}
+	fr := s.firstRunSteps(f, asked)
+	fr.Way = way
+	if way == wayOwn {
+		fr.WaysHref = firstRunHref(f.repo, stepAgent)
+	}
 	if fr.Done && !f.seenDone && repo != "" {
 		s.firstLabels.noteDone(repo)
 		s.note(ctx, repo, setupcheck.Noted{FirstRunDone: s.Now()}) // kept, so it never shows again
@@ -554,13 +602,27 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Line = "Mergepace hands each agent one task at a time and merges their pull requests when your rules allow it."
 		fr.Install = s.installURLCached()
 	case stepAgent:
+		if fr.Way == "" && !f.connected() {
+			firstWays(fr)
+			break
+		}
+		if fr.Way == wayNone {
+			fr.Poll = 0
+			fr.Title, fr.Line = "Get a coding agent first", "The guide shows how to get one and what to do when it runs. Come back here after."
+			fr.Guide, fr.WaysHref = firstRunGuide, firstRunHref(fr.Repo, stepAgent)
+			break
+		}
 		fr.Title = "Connect your first agent"
 		fr.Line = "Pick your agent by name, and its steps show what to paste."
+		fr.WaysHref = firstRunHref(fr.Repo, stepAgent)
 		fr.Copy = "mergepace next --repo " + fr.Repo + " --agent builder-1"
 		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
 		fr.PickHref, fr.LandHref = firstRunHref(fr.Repo, stepRepo), firstRunHref(fr.Repo, stepLand)
 		if f.agent != "" {
 			fr.Agent = shownName(f.agent)
+		}
+		if !s.firstCanEdit(ctx, r, fr.Repo) {
+			fr.AskAdmin = askAdminLink(s.webBase(), fr.Repo)
 		}
 	case stepCareful:
 		fr.Title = "How careful should it be?"
@@ -1050,9 +1112,23 @@ func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []strin
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
+	q := r.URL.Query()
+	installed := q.Get("installed") == "1" && repo != ""
+	if installed {
+		// Before the first run records its own events for repo, which
+		// would make it look known.
+		s.startWatching(ctx, repo)
+	}
 	fr := s.firstRunFor(ctx, r, repo)
+	if installed {
+		fr.Notice = "Mergepace is installed on " + repo + "."
+	}
 	if fr.Open == stepRepo {
 		fr.Pick = firstPick(mine, repo)
+		firstPickNew(fr, mine, q, repo)
+		if installed && q.Has("new") && fr.Pick != nil && fr.Title == "Which one first?" {
+			fr.Notice = "Mergepace is installed on your new repositories."
+		}
 	}
 	if answered != nil {
 		answered(fr)
@@ -1321,7 +1397,12 @@ func (s *Server) startPart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var home bool
-		if fr, home = s.waitingRun(ctx, r, mine, before); home {
+		var to string
+		if fr, to, home = s.waitingRun(ctx, r, mine, before); to != "" {
+			w.Header().Set("HX-Redirect", to)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		} else if home {
 			// Something changed that can't be named: the home page shows it.
 			w.Header().Set("HX-Redirect", "/")
 		}
@@ -1409,25 +1490,35 @@ func (k knownRepos) added(mine []string) (added []string, changed bool) {
 	return added, len(added) > 0
 }
 
+// parseMarkList reads a comma list of repoMark values (hex, 8 characters
+// each, at most firstHadMax); false for anything else.
+func parseMarkList(v string) (map[string]bool, bool) {
+	marks := map[string]bool{}
+	if v == "" {
+		return marks, true
+	}
+	list := strings.Split(v, ",")
+	if len(list) > firstHadMax {
+		return nil, false
+	}
+	for _, m := range list {
+		if len(m) != 8 || strings.Trim(m, "0123456789abcdef") != "" {
+			return nil, false
+		}
+		marks[m] = true
+	}
+	return marks, true
+}
+
 // parseBefore reads a waiting check's had= (marks) or have= (a number);
 // false for anything else.
 func parseBefore(q url.Values) (knownRepos, bool) {
 	if q.Has("had") {
-		k := knownRepos{marks: map[string]bool{}}
-		if v := q.Get("had"); v != "" {
-			list := strings.Split(v, ",")
-			if len(list) > firstHadMax {
-				return knownRepos{}, false
-			}
-			for _, m := range list {
-				if len(m) != 8 || strings.Trim(m, "0123456789abcdef") != "" {
-					return knownRepos{}, false
-				}
-				k.marks[m] = true
-			}
+		marks, ok := parseMarkList(q.Get("had"))
+		if !ok {
+			return knownRepos{}, false
 		}
-		k.n = len(k.marks)
-		return k, true
+		return knownRepos{marks: marks, n: len(marks)}, true
 	}
 	n, err := strconv.Atoi(q.Get("have"))
 	if err != nil || n < 0 {
@@ -1438,13 +1529,13 @@ func parseBefore(q url.Values) (knownRepos, bool) {
 
 // waitingRun is the first run while the organization's owner hasn't
 // accepted the install, before being what the person had when they asked.
-// Once a repository is new, it is the installed state, about that one;
-// home is true when there are more repositories but which is new can't be
+// Once a repository is new, there is no run to show: to is the lasting
+// address of the installed state (installedHref). home is true when there are more repositories but which is new can't be
 // told (the home page then shows them).
-func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string, before knownRepos) (fr *firstRun, home bool) {
+func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string, before knownRepos) (fr *firstRun, to string, home bool) {
 	added, changed := before.added(mine)
 	if len(added) > 0 {
-		return s.installedRun(ctx, r, added[0]), false
+		return nil, installedHref(added), false
 	}
 	fr = s.firstRunSteps(firstFacts{label: "agent-ready"}, "")
 	s.firstScreen(ctx, r, fr, firstFacts{})
@@ -1462,7 +1553,7 @@ func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string,
 	fr.Poll = int(firstRunPollOwner / time.Second)
 	fr.Notice = "Waiting for the organization's owner. " + hostName +
 		" sent them your request to install Mergepace. This page updates by itself once they accept."
-	return fr, changed
+	return fr, "", changed
 }
 
 // installedRun is the first run just after repo was installed, with the
@@ -1597,16 +1688,65 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 	}
 	d := s.page(r, pageData{Title: "Get started", Repos: mine})
 	if action == "install" {
-		d.First = s.installedRun(ctx, r, added[0])
-		if q, title := joinQuestion(ctx, s, r, added[0]); q != nil {
-			d.First.ask(q, title)
+		q, title := joinQuestion(ctx, s, r, added[0])
+		if q == nil {
+			// An address that survives Back and a reload.
+			http.Redirect(w, r, installedHref(added), http.StatusSeeOther)
+			return
 		}
+		d.First = s.installedRun(ctx, r, added[0])
+		d.First.ask(q, title)
 	} else {
 		// Asked for: wait from what the person sees now.
-		d.First, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax))
+		var to string
+		if d.First, to, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax)); to != "" {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
 	}
 	d.Repo = d.First.Repo
 	s.render(w, "home", "layout.html", d)
+}
+
+// installedHref is the lasting address of the first run just after the
+// install: step 1 to pick from when two or more repositories are new (new=
+// holds marks of them, never names), else step 2 for the one. installed=1
+// only says so in the notice.
+func installedHref(added []string) string {
+	if len(added) < 2 {
+		return firstRunHref(added[0], stepAgent) + "&installed=1"
+	}
+	list := added[:min(len(added), firstPickMax)]
+	marks := make([]string, len(list))
+	for i, m := range list {
+		marks[i] = repoMark(m)
+	}
+	return firstRunHref(added[0], stepRepo) + "&new=" + strings.Join(marks, ",") + "&installed=1"
+}
+
+// firstPickNew turns step 1's pick into "Which one first?" over the
+// repositories marked new (the install's), in mine's order. With fewer
+// than two of them it leaves the pick as it was.
+func firstPickNew(fr *firstRun, mine []string, q url.Values, repo string) {
+	marks, ok := parseMarkList(q.Get("new"))
+	if !ok || len(marks) == 0 {
+		return
+	}
+	var list []string
+	for _, m := range mine {
+		if marks[repoMark(m)] && len(list) < firstPickMax {
+			list = append(list, m)
+		}
+	}
+	if len(list) < 2 {
+		return
+	}
+	if !slices.Contains(list, repo) {
+		repo = list[0]
+	}
+	fr.Pick = firstPick(list, repo)
+	fr.Title = "Which one first?"
+	fr.Line = "The others only watch until you open them."
 }
 
 // newRepos are mine's repositories that installation id just added, in
@@ -1702,4 +1842,35 @@ func (s *Server) firstCanEdit(ctx context.Context, r *http.Request, repo string)
 	case <-ctx.Done():
 	}
 	return false
+}
+
+// askAdminLink is the line at step 2 for someone who can't connect an
+// agent themselves, with a link that opens a message to an admin.
+func askAdminLink(web, repo string) *setupLink {
+	v := url.Values{}
+	v.Set("subject", "Please connect an agent to "+repo+" in Mergepace")
+	v.Set("body", "Mergepace needs an admin of "+repo+" to connect an agent. Open "+web+firstRunHref(repo, stepAgent)+"&way=tasks and pick your agent.")
+	mail := url.URL{Scheme: "mailto", Opaque: "", RawQuery: strings.ReplaceAll(v.Encode(), "+", "%20")}
+	return &setupLink{Text: "Ask an admin of " + repo + " to connect an agent.", Href: mail.String()}
+}
+
+// firstRunBack is the Add an agent panel's way back to the first setup,
+// when it was opened from there (?from=start).
+type firstRunBack struct {
+	BackHref string
+	// NextHref is "Next: how careful", once an agent is connected.
+	NextHref string
+}
+
+// firstRunBackFor is the panel's way back for repo; nil when it wasn't
+// opened from the first setup.
+func firstRunBackFor(s *Server, r *http.Request, repo string, q url.Values) *firstRunBack {
+	if q.Get("from") != "start" || repo == "" || !s.firstRunOn() {
+		return nil
+	}
+	b := &firstRunBack{BackHref: firstRunHref(repo, stepAgent) + "&way=tasks"}
+	if s.firstRunFacts(r.Context(), repo).connected() {
+		b.NextHref = firstRunHref(repo, stepCareful)
+	}
+	return b
 }

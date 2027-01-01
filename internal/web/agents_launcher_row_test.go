@@ -231,3 +231,30 @@ func TestAgentsCountsComputersPausedAndNoNews(t *testing.T) {
 		t.Errorf("facts %+v, want 2 connections, 1 paused, 1 builder with no news and none working", f)
 	}
 }
+
+// #1800: two connections of one kind differ by themselves: the tier they
+// serve, then a number; a name nobody shares stays as it was.
+func TestConnTitlesTellSameKindApart(t *testing.T) {
+	t.Parallel()
+	kind := func(string) string { return "Claude Code" }
+	mk := func(id, tier, url string) launcher.Launcher {
+		return launcher.Launcher{ID: id, Kind: "webhook", Tier: tier, URL: url}
+	}
+	got := connTitles([]launcher.Launcher{
+		mk("a", "strong", "https://x.example.com/h"),
+		mk("b", "standard", "https://x.example.com/h"),
+		mk("c", "standard", "https://x.example.com/h"),
+		mk("d", "standard", "https://y.example.com/h"),
+	}, kind)
+	want := map[string]string{
+		"a": "Claude Code at x.example.com, hard tasks",
+		"b": "Claude Code at x.example.com, normal tasks",
+		"c": "Claude Code at x.example.com, normal tasks 2",
+		"d": "Claude Code at y.example.com",
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s = %q, want %q", id, got[id], w)
+		}
+	}
+}

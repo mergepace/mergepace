@@ -1621,7 +1621,7 @@ func mustReadDecideIn(cands []mustReadCand, refs []servedRef, files, claimed []s
 	for _, l := range lines {
 		r, c := l.Ref, byID[l.Ref.ID]
 		sr := from[c.id]
-		line := &mustReadLine{Version: r.Version, After: l.After, Part: cutWhenRead(sr.ref.IsSkill(), c.text)}
+		line := &mustReadLine{Version: r.Version, After: l.After, Part: cutWhenRead(sr.ref, c.text)}
 		rule := agentrules.Rule{Title: c.title, From: sr.out.From}
 		rule.ID, rule.WhenFails = mustReadIDPrefix+r.ID, choice
 		res := principles.Result{Outcome: principles.Pass}
@@ -1633,11 +1633,11 @@ func mustReadDecideIn(cands []mustReadCand, refs []servedRef, files, claimed []s
 	return out
 }
 
-// cutWhenRead is whether the part of text that counts as received (a
+// cutWhenRead is whether the part of ref's text that counts as received (a
 // document, a folder's first document, a skill's SKILL.md: receivedWhole)
 // is cut to sources.MaxDocBytes when it is served.
-func cutWhenRead(skill bool, text string) bool {
-	if skill {
+func cutWhenRead(ref agentrules.Reference, text string) bool {
+	if ref.IsSkill() {
 		files, err := sources.DecodeSkill(text)
 		if err != nil {
 			return false
@@ -1649,7 +1649,7 @@ func cutWhenRead(skill bool, text string) bool {
 		}
 		return false
 	}
-	if _, bodies, folder := referenceDocs(text); folder {
+	if _, bodies, folder := sources.FolderDocs(ref.Source, ref.Address, text); folder {
 		return len(bodies) > 0 && sources.CutText(bodies[0]) != bodies[0]
 	}
 	return sources.CutText(text) != text

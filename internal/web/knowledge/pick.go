@@ -96,7 +96,7 @@ func PickedDocs(form url.Values) (out []agentrules.Reference) {
 			if !ok {
 				continue
 			}
-			r = agentrules.Reference{Source: p.source, Address: p.address, Title: DocTitle(p.address)}
+			r = Named(agentrules.Reference{Source: p.source, Address: p.address, Title: DocTitle(p.address)}, p.title)
 		}
 		if r.Address == "" || slices.ContainsFunc(out, func(x agentrules.Reference) bool { return x.Source == r.Source && x.Address == r.Address }) {
 			continue
@@ -118,7 +118,11 @@ func Rows(repo string, found []docpick.Item, form url.Values, had map[string]str
 	for _, r := range PickedDocs(form) {
 		if r.Source != "git" {
 			p, _ := pickedPage(r.Source + " " + r.Address)
-			out = append(out, PickRow{Value: pageValue(r.Source, r.Address), Title: "A page in " + p.title, Line: r.Address, On: true})
+			row := PickRow{Value: pageValue(r.Source, r.Address, ""), Title: "A page in " + p.app, Line: r.Address, On: true}
+			if r.Title != DocTitle(r.Address) {
+				row.Value, row.Title, row.Line = pageValue(r.Source, r.Address, r.Title), r.Title, p.app+": "+r.Address
+			}
+			out = append(out, row)
 			continue
 		}
 		ticked[r.Address] = true

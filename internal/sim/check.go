@@ -2,7 +2,9 @@ package sim
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,6 +155,7 @@ func (s *runState) checkRound() {
 		w.hostLimited = w.hostLimited || s.budgetHeld(name)
 		var held []string
 		for _, h := range s.disp.Held(name) {
+			w.heldPR = append(w.heldPR, prsNamed(h.Why)...)
 			c := string(h.Code)
 			if c == "" {
 				c = heldCause(h.Why)
@@ -254,7 +257,7 @@ func (c *checker) round(repo string, now time.Time, w watched, running int, held
 			rw.prSince[pr] = now
 		}
 		key := fmt.Sprintf("pr%d", pr)
-		if now.Sub(since) > stallAfter && !excused(w, held, stop) {
+		if now.Sub(since) > stallAfter && !excused(pr, w, stop) {
 			fail(key, fmt.Sprintf("#%d is green and approved, and wasn't merged in %s, and nothing says why", pr, now.Sub(since).Round(time.Minute)))
 		}
 	}
@@ -276,12 +279,28 @@ func (c *checker) round(repo string, now time.Time, w watched, running int, held
 	}
 }
 
-// excused says whether something names why a green, approved pull request
-// isn't merged: main is red, merging is stopped (while the stop may still
-// last: invariant 3 holds it to its end), or the dispatcher holds with a
-// reason, or the code host refused Mergepace's own calls (budget).
-func excused(w watched, held []string, stop stopAnswer) bool {
-	return w.mainRed || w.hostLimited || stop.stopped || len(held) > 0
+// prNumber finds "#123" in a held line.
+var prNumber = regexp.MustCompile(`#(\d+)`)
+
+// prsNamed are the pull requests a held line names.
+func prsNamed(why string) []int {
+	var out []int
+	for _, m := range prNumber.FindAllStringSubmatch(why, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// excused says whether something names why this green, approved pull
+// request isn't merged: main is red, merging is stopped (while the stop may
+// still last: invariant 3 holds it to its end), a held line of the
+// dispatcher names this pull request, or the code host refused Mergepace's
+// own calls (budget). A held line about another pull request, or about no
+// pull request, excuses nothing (#1833).
+func excused(pr int, w watched, stop stopAnswer) bool {
+	return w.mainRed || w.hostLimited || stop.stopped || slices.Contains(w.heldPR, pr)
 }
 
 // stallError is returned by Run, with the report, when a check failed.

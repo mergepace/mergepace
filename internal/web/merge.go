@@ -62,11 +62,38 @@ func (e *closedError) Is(target error) bool { return target == errClosed }
 // or merged.
 var errSavedBranch = errors.New("opened from a saved branch")
 
+// tryMergedFor is how long after its merge a pull request can still be
+// tried on Customize's "Try it on a pull request" (#1790).
+const tryMergedFor = 30 * 24 * time.Hour
+
+type tryMergedKey struct{}
+
+// tryMergedCtx marks ctx as a try of the rules on a merged pull request:
+// decideMerge then judges one merged in the last tryMergedFor as if it were
+// open, and notes nothing about it (no since-when times, builders, holds or
+// late merges). Only a question that changes nothing asks this way.
+func tryMergedCtx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tryMergedKey{}, true)
+}
+
+// triesMerged says whether ctx is a try on a merged pull request.
+func triesMerged(ctx context.Context) bool {
+	on, _ := ctx.Value(tryMergedKey{}).(bool)
+	return on
+}
+
+// triedMerged says whether pr is a merged pull request that the try ctx
+// asks about judges (triesMerged): merged at most tryMergedFor before now.
+func triedMerged(ctx context.Context, pr github.PullDetail, now time.Time) bool {
+	return triesMerged(ctx) && pr.Merged && !pr.MergedAt.IsZero() && now.Sub(pr.MergedAt) <= tryMergedFor
+}
+
 // notJudged is why nothing is decided about pr of repo, or nil: it is no
-// longer open, or it is a saved branch's.
-func notJudged(repo string, pr github.PullDetail) error {
+// longer open (unless tried: a try on one merged lately, triedMerged), or it
+// is a saved branch's.
+func notJudged(repo string, pr github.PullDetail, tried bool) error {
 	switch {
-	case pr.State != "open" || pr.Merged:
+	case (pr.State != "open" || pr.Merged) && !tried:
 		return prClosed(pr)
 	case pr.Head.Repo != nil && fromSavedBranch(repo, pr.Head.Repo.FullName, pr.Head.Ref):
 		return errSavedBranch
@@ -360,8 +387,10 @@ type prWho struct {
 	// asked" lift the dispatcher's older hold on the head (changesHeld).
 	changesKnown bool
 	// changesAskedBy: who asked for the changes the stats reading found
-	// (changesAsked), so the hold names them.
-	changesAskedBy string
+	// (changesAsked), so the hold names them; changesAskedLine the first
+	// line of what they wrote (reviewLine), for the change's page (#1807).
+	changesAskedBy   string
+	changesAskedLine string
 	// approvalsUnchecked: approvals made through Mergepace may have been
 	// left out only because something they need couldn't be read just
 	// now (mergepaceApprovals' unchecked, #1750). They don't count (fail
@@ -608,10 +637,11 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if err != nil {
 		return mergerule.Facts{}, time.Time{}, err
 	}
-	if pr.State != "open" || pr.Merged {
+	tried := triedMerged(ctx, pr, s.Now())
+	if (pr.State != "open" || pr.Merged) && !tried {
 		s.noteLateAgentMerge(repo, pr, cfg)
 	}
-	if err := notJudged(repo, pr); err != nil {
+	if err := notJudged(repo, pr, tried); err != nil {
 		return mergerule.Facts{}, time.Time{}, err
 	}
 	who.said = prchecks.SaidIn(pr.Body)
@@ -1241,8 +1271,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 	}
 	asks = kept
-	var askedAt time.Time
-	f.ChangesAsked, askedAt, who.changesAskedBy = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
+	askedWith := changesAskedWith(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
@@ -1251,6 +1280,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 		return comments, commentsOK
 	})
+	f.ChangesAsked, who.changesAskedBy, who.changesAskedLine = askedWith.asked, askedWith.by, askedWith.line
+	askedAt := askedWith.at
 	who.changesKnown = f.ChangesAsked || changesAskedKnown(commentsOK && !unsure, comments, others, pr.Head.SHA)
 	if commentsOK {
 		asking, approving := verdictComments(comments, pr.Head.SHA, own, statsWriter)
@@ -1406,6 +1437,10 @@ type mergeAnswer struct {
 	changesAskedAt    time.Time
 	changesKnown      bool
 	changesAskedBy    string // who asked (changesAsked's by)
+	// changesAskedLine is the first line of what they wrote (reviewLine):
+	// outside text, quoted on the change's page as the reviewer's words,
+	// never acted on (#1807). Kept in memory only, with the verdict.
+	changesAskedLine string
 	// risky: the head touches a risky path (Policy.Risky), so its review
 	// and any fix need a strong agent (#82). alerts: the repository has
 	// open security alerts, or they couldn't be read (the alert line
@@ -2082,6 +2117,12 @@ func floorFacts(f mergerule.Facts, policy mergerule.Policy, serverTrusted []stri
 // repository with the same ID.
 func (s *Server) decideMerge(ctx context.Context, repo string, number int) (mergeAnswer, error) {
 	key := strings.ToLower(repo) + "#" + strconv.Itoa(number)
+	// A try on a merged pull request notes nothing and is kept apart: no
+	// other question ever takes its answer.
+	tried := triesMerged(ctx)
+	if tried {
+		key += "#try"
+	}
 	// The ID first: a decision kept for an earlier repository with this
 	// name isn't reused, and the rules are read for this ID only. Read
 	// without the caller's cancel (readRepoID has its own time limit): a
@@ -2161,6 +2202,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	// Merge checks are urgent: they go on while the git host's budget is
 	// kept for them (#573).
 	base := integration.WithPriority(integration.WithCaller(context.Background(), "merge check"), integration.Urgent)
+	if tried {
+		base = tryMergedCtx(base)
+	}
 	rctx, cancel := context.WithTimeout(base, 30*time.Second)
 	// The settings of the repository with this ID, read once for both the
 	// rules and who counts as an agent: none while its ID isn't known (an
@@ -2198,7 +2242,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	cancel()
 	// Who built it, for the hand-outs, the pace and notifications: only
 	// what this read found (a failed read forgets them: not known).
-	s.noteBuilders(repo, number, builtFor{repoID: rid.key(), head: f.Head, logins: who.built, ids: who.builtIDs}, who.builtKnown && err == nil, now)
+	if !tried {
+		s.noteBuilders(repo, number, builtFor{repoID: rid.key(), head: f.Head, logins: who.built, ids: who.builtIDs}, who.builtKnown && err == nil, now)
+	}
 	if undecidable(err) && f.Head != "" {
 		// prFactsWith sets f.Head and f.Draft before it reads reviews and
 		// claims, so this wrap always applies: without it the check would
@@ -2238,6 +2284,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			// which line and whose (projects design, "API and MCP").
 			ans.Why += " " + lineWords(ans.Decision, decidedBy) + ", from " + levels.SetName(rf.ref) + "."
 		}
+		// Why it waits for a review, naming the file or the rule, saved
+		// with the decision so the change's page shows it (#1807).
+		ans.Held = mergerule.HeldWhy(decidedBy, decidedFacts, ans.Decision)
 		if perr != nil { // replaced: say the defaults decided
 			ans.Why = replacedNote(perr) + ans.Why
 		}
@@ -2269,6 +2318,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
 		ans.landLabel, ans.fork = who.landLabel, who.fork
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
+		ans.changesAskedLine = who.changesAskedLine
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {
@@ -2301,10 +2351,12 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.ciFailed, ans.ciFailedMore = who.ciFailed, who.ciFailedMore
 		// Since when the conflict and stopped CI have been seen on this
 		// head: kept apart from the kept decision, which events drop.
-		ans.conflictAt, ans.ciStoppedAt, ans.allowedAt = s.firstSeen(repo, number, ans.Head, ans.conflict, f.CIState == github.ChecksStopped, ans.Allowed, who.ciStoppedFrom, now)
+		if !tried {
+			ans.conflictAt, ans.ciStoppedAt, ans.allowedAt = s.firstSeen(repo, number, ans.Head, ans.conflict, f.CIState == github.ChecksStopped, ans.Allowed, who.ciStoppedFrom, now)
+		}
 		// Only agent pull requests have a Timeline, so only theirs get a
 		// phase (and pr_phase rows).
-		if ans.byAgent {
+		if ans.byAgent && !tried {
 			ans.phase = stats.Phase(decidedFacts, decidedBy, ans.Decision, s.testsSeen(repo, now))
 		}
 		if f.CIState == github.ChecksStopped && !ans.Allowed {
@@ -2337,7 +2389,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			// (#2205).
 			ans.Why += " " + approvalsUncheckedWhy
 		}
-		if ans.Allowed && ans.Head != "" && !s.Events.SharedKnown(repo) {
+		if ans.Allowed && ans.Head != "" && !tried && !s.Events.SharedKnown(repo) {
 			// What the other server copies recorded lately (their
 			// merges, for the merges-per-hour cap, and their hand-outs)
 			// can't be read: nothing merges, for can_merge and
@@ -2407,7 +2459,7 @@ func (s *Server) levelsNotYet(ctx context.Context, repo string, number int, why 
 	if err != nil {
 		return mergeAnswer{}, err
 	}
-	if err := notJudged(repo, pr); err != nil {
+	if err := notJudged(repo, pr, triedMerged(ctx, pr, s.Now())); err != nil {
 		return mergeAnswer{}, err
 	}
 	text := why.Error()

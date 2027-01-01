@@ -107,6 +107,7 @@ func TestNotionAddresses(t *testing.T) {
 	n := &sources.Notion{}
 	for _, a := range []string{notionPage, notionDashd, strings.ToUpper(notionPage),
 		"https://www.notion.so/Handbook-" + notionPage + "?pvs=4", "https://notion.so/ws/Team-Rules-" + notionPage + "#frag",
+		"https://app.notion.com/p/Handbook-" + notionPage + "?pvs=4", "https://app.notion.com/p/Plans-" + strings.ReplaceAll(notionKid, "-", "") + "?p=" + notionPage,
 		"https://acme.notion.site/" + notionPage, notionPage + "+", "https://www.notion.so/Handbook-" + notionPage + " +"} {
 		if err := n.Check(a); err != nil {
 			t.Errorf("Check(%q) = %v", a, err)
@@ -357,6 +358,20 @@ func TestNotionFolderRefusesAPageNotUnderTheParent(t *testing.T) {
 	}
 }
 
+// A page is listed by the address people copy, and kept as the ID the scope
+// check compares.
+func TestNotionPagesAreSavedByID(t *testing.T) {
+	t.Parallel()
+	spec := (&sources.Notion{}).Spec()
+	scope, err := spec.CheckScope(map[string]string{"pages": "https://app.notion.com/p/Handbook-" + notionPage + "\n" + strings.ToUpper(notionKid)})
+	if err != nil || scope["pages"] != notionDashd+"\n"+notionKid {
+		t.Errorf("saved %q, err %v", scope["pages"], err)
+	}
+	if _, err := spec.CheckScope(map[string]string{"pages": "https://example.com/Handbook"}); err == nil {
+		t.Error("an address that isn't Notion's was saved")
+	}
+}
+
 // Within says, with no call, whether a page is one of the connection's, and
 // a page taken off the list is never read or served again.
 func TestNotionWithin(t *testing.T) {
@@ -418,7 +433,7 @@ func TestNotionTest(t *testing.T) {
 	notionFake(t, f, &seen)
 	n := &sources.Notion{Client: f.Client, Base: f.URL}
 	good := integration.Connection{Scope: map[string]string{"pages": notionDashd}, Secrets: map[string]string{"token": f.Secret}}
-	if msg, err := n.Test(context.Background(), good); err != nil || msg != "Read 1 of the connection's pages." {
+	if msg, err := n.Test(context.Background(), good); err != nil || msg != "Read 1 page: Team rules." {
 		t.Errorf("Test = %q, %v", msg, err)
 	}
 	noPages := integration.Connection{Secrets: map[string]string{"token": f.Secret}}
@@ -426,11 +441,11 @@ func TestNotionTest(t *testing.T) {
 		t.Errorf("no pages: %v", err)
 	}
 	noToken := integration.Connection{Scope: map[string]string{"pages": notionDashd}}
-	if _, err := n.Test(context.Background(), noToken); err == nil || !strings.Contains(err.Error(), "no token") {
+	if _, err := n.Test(context.Background(), noToken); err == nil || !strings.Contains(err.Error(), "no key") {
 		t.Errorf("no token: %v", err)
 	}
 	gone := integration.Connection{Scope: map[string]string{"pages": "ffffffff-ffff-ffff-ffff-ffffffffffff"}, Secrets: map[string]string{"token": f.Secret}}
-	if _, err := n.Test(context.Background(), gone); err == nil || !strings.Contains(err.Error(), "Share it with the integration") {
+	if _, err := n.Test(context.Background(), gone); err == nil || !strings.Contains(err.Error(), "Give the connection access to it") {
 		t.Errorf("a page nobody shared: %v", err)
 	}
 }
@@ -442,7 +457,7 @@ func TestNotionNotSharedSaysWhatToDo(t *testing.T) {
 	notionFake(t, f, &seen)
 	n := notionOn(f, "ffffffff-ffff-ffff-ffff-ffffffffffff")
 	_, err := n.Read(context.Background(), "ffffffffffffffffffffffffffffffff")
-	if err == nil || !strings.Contains(err.Error(), "Share it with the integration") {
+	if err == nil || !strings.Contains(err.Error(), "Give the connection access to it") {
 		t.Fatalf("a page nobody shared: %v", err)
 	}
 	if strings.Contains(err.Error(), "object_not_found") || strings.Contains(err.Error(), f.Secret) {

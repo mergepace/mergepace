@@ -60,8 +60,8 @@ and **Merged today**. Each card shows the task's title and one plain note:
 why it waits ("After #12 merges", "Waits for you to allow it"), which agent
 works on it and for how long, or where its pull request is. The colour on a
 card's top edge is its state: green moving, amber waiting, red needs you,
-grey not started. A card opens the task's page: the step it is at, **Done
-when**, its files, its ID, where it comes from and who added it, then what
+grey not started. A card opens the task's page: the step it is at, **What to
+do** and **Done when** (the writer's words, shown as text), its files, its ID, where it comes from and who added it, then what
 happened. A task on Mergepace's list has **Edit** and **Remove** there; any
 other links to its source. **Needs you** shows only the
 red cards; **Mine** only the tasks you last changed and the pull requests you
@@ -96,6 +96,14 @@ everywhere else:
   its task to be allowed;
 - **Hand out again** on a task set aside after too many review rounds, or
   given back twice with no pull request.
+
+An edit form is saved only if the task is still as it was when you opened it.
+If someone else saved it meanwhile (or you did, in another tab), nothing is
+saved: the form comes back with your text and, beside each field that differs,
+what it says now ("Nothing was saved: this task changed since you opened it.
+Your text is below, next to what it says now."). Press **Save** again to keep
+your text. Changes through the API, the connector's `edit_task` or the command
+line send only the fields they change, so two of them at once both stay.
 
 A card shows its priority when it isn't Normal. The limits are the API's
 (below); every field that breaks one says why next to it, all at once, what you
@@ -373,6 +381,18 @@ request, an `After:` line, a question or a file clash still waits, and the
 next free task goes out instead. Only the repository's admins can change the
 list. It is saved for the repository only, so it isn't in `.mergepace.yml`
 and an organization or project can't set or lock it.
+
+### How `After:` and `Paths:` lines are read
+
+People write them in many ways, and Mergepace reads what the page shows.
+`After:` takes `#8`, `owner/name#8`, a pasted link to an issue, `[#8](link)`,
+a word before the number (issue, task, ticket), a list under it and a
+task-list line (`- [ ] After: #8`). An `After:` line with words but no number
+that can be read holds the task for a person: **Needs you** shows the line to correct, so it is never handed out before the task it needs.
+`After:` with nothing after it means nothing. `Path:` is read as `Paths:`, and
+`[docs/a.md](link)` is read as `docs/a.md`. With two `Paths:` lines the last
+one counts, and the task's card says "Two Paths lines: only the last one
+counts."
 
 ### A pull request never waits for its own task
 

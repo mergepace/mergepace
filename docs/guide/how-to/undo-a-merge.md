@@ -33,7 +33,7 @@ change (a revert of a risky file still needs what risky files need).
 
 ## Undo by itself
 
-Set **Undo the merge?** to **Mergepace opens the undo** (**Merging › A merge
+Set **Undo the merge?** to **Mergepace opens a pull request that undoes it** (**Merging › A merge
 breaks main**, or `merge.auto_revert: true` in `.mergepace.yml`) and Mergepace
 opens the revert for you when a merge it made breaks main. It's off unless
 you turn it on, because it writes to your repository.

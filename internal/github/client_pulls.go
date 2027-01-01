@@ -190,11 +190,16 @@ type Run struct {
 	Kind string `json:"-"`
 }
 
-// GetRepo returns a repository's metadata.
+// GetRepo returns a repository's metadata. A caller that marked ctx with
+// ShareRecent shares one read with the others and may get an answer up to
+// 15 seconds old (sharedrepo.go); any other reads GitHub.
 func (c *Client) GetRepo(ctx context.Context, owner, name string) (Repo, error) {
-	var r Repo
-	err := c.get(ctx, repoPath(owner, name), &r)
-	return r, err
+	v, err := c.shared(ctx, c.sharedRepoKey(ctx, owner, name, "", false), func(ctx context.Context) (sharedValue, error) {
+		var r Repo
+		err := c.get(ctx, repoPath(owner, name), &r)
+		return sharedValue{repo: r}, err
+	})
+	return v.repo, err
 }
 
 // DefaultBranch returns a repository's default branch.

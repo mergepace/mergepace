@@ -99,6 +99,16 @@ await step("first run: install", async () => {
   await happens("install");
   await page.goto(env.E2E_FIRST_BASE + "/installed?setup_action=install&installation_id=7");
   await page.getByText("Mergepace is installed on acme/app.").waitFor();
+  // The address is one that survives a reload (and Back): step 2 again.
+  if (!page.url().includes("/start?repo=acme%2Fapp&step=agent")) throw new Error("after the install the address is " + page.url());
+  await page.reload();
+  await page.getByText("Step 2 of 4").waitFor();
+});
+await step("first run: say how the agents work", async () => {
+  await page.getByText("How do your agents work today?").waitFor();
+  await page.getByText("I want Mergepace to give them tasks").click();
+  await page.locator("button", { hasText: "Continue" }).click();
+  if (!page.url().includes("way=tasks")) throw new Error("the pick is not in the address: " + page.url());
 });
 await step("first run: connect an agent", async () => {
   await page.getByText("Waiting for your agent to connect…").waitFor();

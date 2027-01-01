@@ -69,6 +69,12 @@ func TestSmoke(t *testing.T) {
 	if rep.NextAnswers["assigned"] == 0 {
 		t.Errorf("no task was handed out:\n%s", text)
 	}
+	// With CI failing on some pushes, someone must be started to fix them
+	// (#1833: claims on the real clock made every given-back claim "just
+	// given back" for ever, and no run ever started a fixer).
+	if rep.AgentRuns["builder fix"] == 0 {
+		t.Errorf("pull requests had failing tests and no builder was started to fix one:\n%s", text)
+	}
 	// A red main is fixed, not left: it must not stay red for over 2
 	// simulated hours (a fixer's pull request that can't merge, or a lost
 	// fix branch, left it red for the rest of the run, #3068).

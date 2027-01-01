@@ -47,15 +47,28 @@
       <p class="actions"><button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this repository</button>{{with $.First.Install}} <a href="{{.}}" rel="noopener noreferrer">Add another repository ↗</a>{{end}}</p>
     </form>
     {{else}}{{if .Waiting}}<p class="hint">Nothing to do here meanwhile.</p>{{else}}<p>Install Mergepace on the repositories agents work on. {{hostName}} brings you back here.</p>
+    {{template "install-prep"}}
     {{with .Install}}<p class="actions"><a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.}}" rel="noopener noreferrer">Install on {{hostName}} ↗</a></p>{{end}}{{end}}{{end}}
   {{else if eq .Open "agent"}}
+    {{if .Ways}}<form method="get" action="/start">
+      <input type="hidden" name="repo" value="{{.Repo}}">
+      <input type="hidden" name="step" value="agent">
+      {{template "choices" .Ways}}
+      <p class="actions"><button type="submit"{{if not .Quiet}} class="primary"{{end}}>Continue</button></p>
+    </form>
+    {{else if eq .Way "none"}}
+    <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.Guide}}">Open the guide</a> <a href="{{.WaysHref}}">Back</a></p>
+    {{else}}
+    {{with .AskAdmin}}<div class="ui-notice" role="status"><p>{{.Text}} <a href="{{.Href}}">Send the request</a></p></div>{{end}}
     <p role="status">{{if .Agent}}{{.Agent}} is connected.{{else}}Waiting for your agent to connect…{{end}}</p>
-    <p class="actions">{{if .Agent}}<a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">Next</a> <a href="/r/{{.Repo}}/agents?open=addagent">Pick another agent</a>{{else}}<a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Pick your agent</a> <a href="{{.NextHref}}">My agent is running</a>{{end}} <a href="{{.Guide}}">Step-by-step guide</a> <a href="{{.PickHref}}">Another repository</a></p>
-    <details><summary>I run my own script</summary>
-    <p>Run this where your script starts. It asks for the next task each time. It needs the mergepace program, a name for each agent, this server's address in MERGEPACE_URL and an access key in MERGEPACE_TOKEN.</p>
+    <p class="actions">{{if .Agent}}<a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">Next</a> <a href="/r/{{.Repo}}/agents?open=addagent&amp;from=start">Pick another agent</a>{{else}}<a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent&amp;from=start">Pick your agent</a> <a href="{{.NextHref}}">My agent is running</a>{{end}} <a href="{{.WaysHref}}">Back</a></p>
+    <details class="ui-fold"><summary>My own script, the guide, another repository</summary>
+    <p><a href="{{.Guide}}">Step-by-step guide</a> · <a href="{{.PickHref}}">Another repository</a></p>
+    <p><strong>I run my own script.</strong> Run this where your script starts. It asks for the next task each time. It needs the mergepace program, a name for each agent, this server's address in MERGEPACE_URL and an access key in MERGEPACE_TOKEN.</p>
     {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your script" "Text" .Copy)}}
+    <p class="hint">It will say there's no task yet. That's right: it means the connection works.</p>
     </details>
-    <p><a class="button" href="{{.LandHref}}">My agents already open pull requests</a> <span class="hint">No agent or key to connect.</span></p>
+    {{end}}
   {{else if eq .Open "land"}}{{with .Land}}
     {{with .Problem}}<div class="ui-notice bad" role="alert" tabindex="-1" data-focus><p>{{localTimes .}}</p></div>{{end}}
     {{if not .On}}<form method="post" action="{{.Post}}" id="first-land" hx-boost="true">
@@ -65,6 +78,7 @@
       {{with .Now}}<p class="hint">Now: {{.}}. Pick one to change it, or leave it.</p>{{end}}
       {{with .Review}}<p class="hint">{{.}}</p>{{end}}
     </form>{{end}}
+    {{if eq $.First.Way "own"}}<p><a href="{{$.First.WaysHref}}">Back</a></p>{{end}}
     <h2>Tell your agents</h2>
     {{template "copyline" (dict "Block" true "Rows" 2 "ID" "first-land-line" "Label" "The line for your agents" "Text" .Agents "ButtonLabel" "Copy the line for your agents")}}
     <p><a href="/docs/how-to/land-any-pull-request">Where to put it</a></p>
@@ -94,6 +108,13 @@
   <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
 </section>
 {{end}}{{end}}
+
+{{/* What GitHub's two screens ask, said before Install on GitHub (#1791): what the permissions are for, true to docs/github-app.md, and which repositories to pick. */}}
+{{define "install-prep"}}<p>GitHub lists what Mergepace may do. It reads and writes code and pull requests to merge them.</p>
+    <details><summary>Why it asks for more</summary>
+    <ul><li>Administration: only to add the "Require Mergepace's check" rule when you press its button, and to read whether a branch must be up to date before merging.</li>
+    <li>Workflows: only to put the launcher's workflow file in a pull request when you press its button. Mergepace never merges that pull request.</li></ul></details>
+    <p class="hint">Not sure? Pick Only select repositories and start with one.</p>{{end}}
 
 {{/* The one question after installing (#756; firstrun.go's joinAsk): which workspace the code account joins, with the existing one picked; where adding it makes something looser, the "Looser:" list and its yes in place of the form. */}}
 {{define "join-ask"}}{{with .}}

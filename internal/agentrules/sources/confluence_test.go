@@ -36,24 +36,48 @@ func cfPageJSON(id, title, space string, version int, htmlBody string) map[strin
 	}
 }
 
+// cfCloudJSON is Cloud's answer for a page: its space is a number, and it
+// carries no key.
+func cfCloudJSON(id, title, spaceID string, version int, htmlBody string) map[string]any {
+	p := cfPageJSON(id, title, "", version, htmlBody)
+	delete(p, "space")
+	p["spaceId"] = spaceID
+	return p
+}
+
 func TestConfluenceConformance(t *testing.T) {
 	t.Parallel()
-	sourcetest.Run(t, sourcetest.Fixture{
-		Bad: []string{"", "not an address", "http://example.com/wiki/spaces/ENG/pages/1", "https://example.com/wiki/display/ENG/Home",
-			"ENG:abc", "ENG", "https://u:p@example.com/wiki/spaces/ENG/pages/1"},
-		New: func(t *testing.T, f *integrationtest.Fake) sourcetest.Setup {
-			return sourcetest.Setup{
-				Source:  &sources.Confluence{Client: f.Client, Connection: cfConn(f, "me@example.com")},
-				Address: f.URL + "/wiki/spaces/ENG/pages/12345/Handbook?m=" + f.Marker,
-				Render: func(text string) (string, []byte) {
-					h := fnv.New32a()
-					h.Write([]byte(text))
-					b, _ := json.Marshal(cfPageJSON("12345", "Handbook", "ENG", int(h.Sum32()%1000000), "<p>"+text+"</p>"))
-					return "application/json", b
+	for name, email := range map[string]string{"cloud": "me@example.com", "their own server": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sourcetest.Run(t, sourcetest.Fixture{
+				Bad: []string{"", "not an address", "http://example.com/wiki/spaces/ENG/pages/1", "https://example.com/wiki/display/ENG/Home",
+					"ENG:abc", "ENG", "https://u:p@example.com/wiki/spaces/ENG/pages/1"},
+				New: func(t *testing.T, f *integrationtest.Fake) sourcetest.Setup {
+					return sourcetest.Setup{
+						Source:  &sources.Confluence{Client: f.Client, Connection: cfConn(f, email)},
+						Address: f.URL + "/wiki/spaces/ENG/pages/12345/Handbook?m=" + f.Marker,
+						Serve: func(text string) http.HandlerFunc {
+							h := fnv.New32a()
+							h.Write([]byte(text))
+							version, body := int(h.Sum32()%1000000), "<p>"+text+"</p>"
+							return func(w http.ResponseWriter, r *http.Request) {
+								w.Header().Set("Content-Type", "application/json")
+								switch {
+								case email == "":
+									json.NewEncoder(w).Encode(cfPageJSON("12345", "Handbook", "ENG", version, body))
+								case strings.HasSuffix(r.URL.Path, "/api/v2/spaces"):
+									w.Write([]byte(`{"results":[{"id":"77","key":"ENG"}]}`))
+								default:
+									json.NewEncoder(w).Encode(cfCloudJSON("12345", "Handbook", "77", version, body))
+								}
+							}
+						},
+					}
 				},
-			}
-		},
-	})
+			})
+		})
+	}
 }
 
 func TestConfluenceRegistered(t *testing.T) {
@@ -86,12 +110,14 @@ func TestConfluenceCheck(t *testing.T) {
 	for _, ok := range []string{
 		"ENG:123", "ENG:123+", "123", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123/Title",
 		"https://acme.atlassian.net/wiki/spaces/ENG/pages/123+", "https://wiki.example.com/pages/viewpage.action?pageId=123",
+		"https://acme.atlassian.net/wiki/spaces/ENG/pages/edit-v2/123?draft=1", "https://acme.atlassian.net/wiki/spaces/ENG/overview?homepageId=123",
+		"https://acme.atlassian.net/wiki/spaces/ENG", "https://acme.atlassian.net/wiki/x/D4AB",
 	} {
 		if err := c.Check(ok); err != nil {
 			t.Errorf("Check(%q) = %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"https://acme.atlassian.net/wiki/spaces/ENG", "ENG:", ":12", "https://acme.atlassian.net/wiki/search?text=x"} {
+	for _, bad := range []string{"https://acme.atlassian.net/wiki/spaces/ENG/folder/12", "https://acme.atlassian.net/wiki/x/A", "ENG:", ":12", "https://acme.atlassian.net/wiki/search?text=x"} {
 		if c.Check(bad) == nil {
 			t.Errorf("Check(%q) accepted a bad address", bad)
 		}
@@ -159,8 +185,8 @@ func TestConfluenceConvertsTablesAndDropsImages(t *testing.T) {
 func TestConfluenceReadsPageWithVersionAndAuth(t *testing.T) {
 	t.Parallel()
 	s := &cfServer{pages: map[string]map[string]any{"7": cfPageJSON("7", "Rules", "ENG", 12, "<p>Be kind.</p>")}}
-	for _, tc := range []struct{ email, wantAuth string }{{"", "Bearer "}, {"me@example.com", "Basic "}} {
-		c, f := cfSetup(t, tc.email, s)
+	{
+		c, f := cfSetup(t, "", s)
 		doc, err := sources.Fetch(context.Background(), c, "ENG:7")
 		if err != nil {
 			t.Fatal(err)
@@ -169,7 +195,7 @@ func TestConfluenceReadsPageWithVersionAndAuth(t *testing.T) {
 			t.Errorf("doc %+v: want version 12, the page's version number", doc)
 		}
 		s.mu.Lock()
-		if !strings.HasPrefix(s.auth, tc.wantAuth) || s.space != "ENG" || strings.Contains(strings.Join(s.paths, " "), "search") {
+		if !strings.HasPrefix(s.auth, "Bearer ") || s.space != "ENG" || strings.Contains(strings.Join(s.paths, " "), "search") {
 			t.Errorf("auth %q space %q paths %v", s.auth, s.space, s.paths)
 		}
 		s.mu.Unlock()
@@ -258,7 +284,7 @@ func TestConfluenceTest(t *testing.T) {
 	c, f := cfSetup(t, "", s)
 	conn, _ := cfConn(f, "")(context.Background())
 	msg, err := c.Test(context.Background(), conn)
-	if err != nil || msg != "Read 2 of the connection's spaces." {
+	if err != nil || msg != "Read 2 spaces: ENG, OPS." {
 		t.Errorf("Test = %q, %v", msg, err)
 	}
 	conn.Scope = map[string]string{}
