@@ -925,9 +925,10 @@ func pagesSite(t *testing.T) (*panelSite, *integrationtest.Fake, *fakeConnection
 	if err != nil {
 		t.Fatal(err)
 	}
+	opened, _ := json.Marshal(map[string]string{"token": fake.Secret})
 	conns := &fakeConnections{rows: map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
 		Options: map[string]string{"url": fake.URL + "/wiki"}, Scope: map[string]string{"spaces": "ENG"}, Audience: store.ConnectionAudienceAdmins,
-		MayServe: []string{"acme/app"}, SealedSecret: sealer.Seal("c-1", `{"token":"`+fake.Secret+`"}`)}}}
+		MayServe: []string{"acme/app"}, SealedSecret: sealer.Seal("c-1", string(opened))}}}
 	settleBackground(t, p.app)
 	p.app.Connections, p.app.Launch.Sealer, p.app.pageClient = conns, sealer, fake.Client
 	p.app.Launch.Store = &fakeRefs{}
