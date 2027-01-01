@@ -276,3 +276,147 @@ func TestAccountMemoryKeepsEachProviderApart(t *testing.T) {
 		t.Fatalf("holds of octo: %+v", list)
 	}
 }
+
+// widenHolds is a memory with the hold a run's last save made for start
+// s-1 of connection l-many (no provider told, a try taken and its answer
+// kept), as the report that names the provider finds it (#1763).
+func widenHolds(t *testing.T) (*AccountMemory, AccountKey) {
+	t.Helper()
+	ctx := context.Background()
+	m := &AccountMemory{}
+	one := AccountKey{Account: "octo", Connection: "l-many"}
+	if _, err := m.HoldAccount(ctx, AccountHold{Account: "octo", Connection: "l-many", Repo: "o/r", Start: "s-1", Since: t0,
+		ResetsAt: t0.Add(2 * time.Hour), Launchers: []string{"l-many"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := m.TakeAccountTry(ctx, one, t0, time.Time{}, t0.Add(30*time.Minute)); !ok {
+		t.Fatal("no try")
+	}
+	_ = m.NoteAccountAnswer(ctx, one, t0, Answer{At: t0.Add(30 * time.Minute), Start: "s-2", Result: "failed", Detail: "Answered 402."})
+	_ = m.NoteAccountLaunchers(ctx, one, t0, []string{"l-kept"})
+	return m, one
+}
+
+// report is the final report of start that names provider acme, received
+// at at, with its reset (zero: none).
+func report(start string, at time.Time, resets time.Time) AccountHold {
+	return AccountHold{Account: "Octo", Provider: "acme", Repo: "o/r", Start: start, Since: at, ResetsAt: resets, Launchers: []string{"l-many"}}
+}
+
+// #1763: the report that names the provider of a stop whose last save held
+// one connection makes that hold the provider's: one is left, with the
+// earlier time, the later reset, the try, the answer and every launcher.
+func TestAReportWidensItsSavesHold(t *testing.T) {
+	t.Parallel()
+	m, one := widenHolds(t)
+	later := t0.Add(5 * time.Hour)
+	h, err := m.HoldAccount(context.Background(), report("S-1", t0.Add(10*time.Minute), later))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := AccountKey{Account: "octo", Provider: "acme"}
+	if _, ok := m.HoldOf(one); ok {
+		t.Fatal("the connection's hold is still there: two holds for one stop")
+	}
+	got, ok := m.HoldOf(acme)
+	if !ok || h.Key() != acme || !got.Since.Equal(t0) || !got.ResetsAt.Equal(later) || !got.TriedAt.Equal(t0.Add(30*time.Minute)) ||
+		len(got.Answers) != 1 || strings.Join(got.Launchers, ",") != "l-kept,l-many" || got.Freed() || got.Start != "s-1" {
+		t.Fatalf("hold kept: %+v, %v", got, ok)
+	}
+	if !got.Covers("l-many", "octo", "") || !got.Covers("l-other-acme", "octo", "acme") {
+		t.Fatal("the hold doesn't cover the connection and the provider's account")
+	}
+	// Read again, the report changes nothing.
+	if _, drop, changed := HoldStop(&got, report("s-1", t0.Add(10*time.Minute), later), nil); changed || len(drop) != 0 {
+		t.Fatal("the same report changed the hold again")
+	}
+}
+
+// #1763: with the provider's hold there already (another start's), the
+// connection's hold of the report's start is merged into it.
+func TestAReportWidensIntoTheProvidersHold(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, one := widenHolds(t)
+	acme := AccountKey{Account: "octo", Provider: "acme"}
+	if _, err := m.HoldAccount(ctx, AccountHold{Account: "octo", Provider: "acme", Repo: "o/web", Start: "s-0", Since: t0.Add(time.Minute), Launchers: []string{"l-one"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.HoldAccount(ctx, report("s-1", t0.Add(10*time.Minute), time.Time{})); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := m.AccountHolds(ctx, []string{"octo"}, nil)
+	if len(list) != 1 || list[0].Key() != acme {
+		t.Fatalf("holds: %+v", list)
+	}
+	got := list[0]
+	if !got.Since.Equal(t0) || got.Repo != "o/r" || !got.ResetsAt.Equal(t0.Add(2*time.Hour)) || !got.TriedAt.Equal(t0.Add(30*time.Minute)) ||
+		strings.Join(got.Launchers, ",") != "l-kept,l-many,l-one" || len(got.Answers) != 1 {
+		t.Fatalf("merged hold: %+v", got)
+	}
+	if _, ok := m.HoldOf(one); ok {
+		t.Fatal("the connection's hold is left")
+	}
+}
+
+// #1763: the report first and the save later still make one hold, and the
+// save's connection stays covered.
+func TestASaveAfterTheReportMakesNoHold(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var m AccountMemory
+	if _, err := m.HoldAccount(ctx, report("s-1", t0, time.Time{})); err != nil {
+		t.Fatal(err)
+	}
+	h, err := m.HoldAccount(ctx, AccountHold{Account: "octo", Connection: "l-many", Repo: "o/r", Start: "s-1", Since: t0.Add(time.Minute), Launchers: []string{"l-many"}})
+	if err != nil || h.Key() != (AccountKey{Account: "octo", Provider: "acme"}) {
+		t.Fatalf("save: %+v, %v", h, err)
+	}
+	if list, _ := m.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 1 || !list[0].Covers("l-many", "octo", "") {
+		t.Fatalf("holds: %+v", list)
+	}
+}
+
+// #1763: stops of different starts are never merged this way, and a hold
+// freed (its connection's run called in) isn't brought back by the older
+// stop's report, read once or again.
+func TestWidenKeepsOtherStartsAndFreedHolds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, one := widenHolds(t)
+	acme := AccountKey{Account: "octo", Provider: "acme"}
+	if _, err := m.HoldAccount(ctx, report("s-2", t0.Add(10*time.Minute), time.Time{})); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.HoldOf(one); !ok {
+		t.Fatal("another start's report took in the connection's hold")
+	}
+	m, one = widenHolds(t)
+	freed := t0.Add(40 * time.Minute)
+	if ok, _ := m.FreeAccount(ctx, one, t0, freed); !ok {
+		t.Fatal("not freed")
+	}
+	for range 2 {
+		if _, err := m.HoldAccount(ctx, report("s-1", t0.Add(time.Hour), time.Time{})); err != nil {
+			t.Fatal(err)
+		}
+		list, _ := m.AccountHolds(ctx, []string{"octo"}, nil)
+		if len(list) != 1 || list[0].Key() != acme || !list[0].FreedAt.Equal(freed) {
+			t.Fatalf("holds after the report: %+v", list)
+		}
+	}
+	// A provider's hold freed after the stop isn't brought back either.
+	m, _ = widenHolds(t)
+	if _, err := m.HoldAccount(ctx, AccountHold{Account: "octo", Provider: "acme", Repo: "o/r", Start: "s-0", Since: t0.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := m.FreeAccount(ctx, acme, t0.Add(-time.Hour), freed); !ok {
+		t.Fatal("acme not freed")
+	}
+	for range 2 {
+		_, _ = m.HoldAccount(ctx, report("s-1", t0.Add(time.Hour), time.Time{}))
+		if list, _ := m.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 1 || !list[0].FreedAt.Equal(freed) {
+			t.Fatalf("holds after the report: %+v", list)
+		}
+	}
+}

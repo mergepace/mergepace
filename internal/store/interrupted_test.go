@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -363,6 +364,182 @@ func TestAccountHoldSavedBeforeKeepsItsLogin(t *testing.T) {
 		t.Fatalf("free the old hold: %v, %v", ok, err)
 	}
 	if list, _ := db.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 2 {
+		t.Fatalf("holds: %+v", list)
+	}
+}
+
+// saveHold is the hold a run's last save makes for start of connection
+// l-many, whose provider can't be told (#1763).
+func saveHold(start string, at time.Time) interrupted.AccountHold {
+	return interrupted.AccountHold{Account: "octo", Connection: "l-many", Repo: "acme/app", Start: start, Since: at, Launchers: []string{"l-many"}}
+}
+
+// reportHold is the stop of start's final report, which names provider acme.
+func reportHold(start string, at time.Time) interrupted.AccountHold {
+	return interrupted.AccountHold{Account: "octo", Provider: "acme", Repo: "acme/app", Start: start, Since: at, Launchers: []string{"l-many"}}
+}
+
+// #1763: the report that names the provider takes in the hold of one
+// connection the same start's last save made, with its time, try and
+// launchers; the save after a report makes none; another start's hold is
+// left alone.
+func TestAccountHoldWidensTheSavesHold(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	one := interrupted.AccountKey{Account: "octo", Connection: "l-many"}
+	acme := interrupted.AccountKey{Account: "octo", Provider: "acme"}
+	if _, err := db.HoldAccount(ctx, saveHold("s-1", t0)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.TakeAccountTry(ctx, one, t0, time.Time{}, t0.Add(30*time.Minute)); err != nil || !ok {
+		t.Fatalf("try: %v, %v", ok, err)
+	}
+	if err := db.NoteAccountAnswer(ctx, one, t0, interrupted.Answer{At: t0.Add(30 * time.Minute), Result: "failed", Detail: "Answered 402."}); err != nil {
+		t.Fatal(err)
+	}
+	r := reportHold("s-1", t0.Add(10*time.Minute))
+	r.ResetsAt = t0.Add(5 * time.Hour)
+	h, err := db.HoldAccount(ctx, r)
+	if err != nil || h.Key() != acme {
+		t.Fatalf("report: %+v, %v", h, err)
+	}
+	list, err := db.AccountHolds(ctx, []string{"octo"}, nil)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("holds: %+v, %v", list, err)
+	}
+	got := list[0]
+	if got.Key() != acme || !got.Since.Equal(t0) || !got.ResetsAt.Equal(r.ResetsAt) || !got.TriedAt.Equal(t0.Add(30*time.Minute)) ||
+		len(got.Answers) != 1 || !slices.Equal(got.Launchers, []string{"l-many"}) || got.Freed() {
+		t.Fatalf("hold kept: %+v", got)
+	}
+	// The hold is found by its new time: a try, and a free, of it work.
+	if ok, err := db.FreeAccount(ctx, acme, t0, t0.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("free: %v, %v", ok, err)
+	}
+	// A save after the report makes no second hold, even once freed.
+	if h, err := db.HoldAccount(ctx, saveHold("s-1", t0.Add(11*time.Minute))); err != nil || h.Key() != acme {
+		t.Fatalf("a save after the report: %+v, %v", h, err)
+	}
+	// The report read again brings no freed hold back.
+	if h, err := db.HoldAccount(ctx, r); err != nil || !h.Freed() {
+		t.Fatalf("the report again: %+v, %v", h, err)
+	}
+	// Another start's report leaves a connection's hold alone.
+	if _, err := db.HoldAccount(ctx, saveHold("s-2", t0.Add(2*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.HoldAccount(ctx, reportHold("s-3", t0.Add(3*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := db.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 2 {
+		t.Fatalf("holds of two starts: %+v", list)
+	}
+}
+
+// #1763: two server copies keeping the same start's save and report at
+// once, in either order, leave one hold: the provider's, with the
+// connection's launcher; and with the provider's hold of another start
+// there already, both are merged into it (the save found by the report
+// saved before it).
+func TestAccountHoldWidensOnceAcrossCopies(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	acme := interrupted.AccountKey{Account: "octo", Provider: "acme"}
+	for i := range 6 {
+		at := t0.Add(time.Duration(i) * 24 * time.Hour)
+		start := fmt.Sprint("s-", i)
+		if i%2 == 1 { // the provider's hold of another start, still held
+			if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Provider: "acme", Repo: "acme/web", Start: "s-old", Since: at.Add(-time.Minute), Launchers: []string{"l-one"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := usage.Report{Repo: "acme/app", ReportID: "r" + start, StartID: start, Kind: "final", End: usage.EndPlanLimit,
+			Provider: "acme", Tokens: usage.Tokens{Read: num(1)}}
+		if _, _, err := db.AddUsageReport(ctx, r, UsageMeta{ReceivedAt: at.Add(time.Minute), Login: "octo"}); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		errs := make(chan error, 4)
+		for _, s := range []interrupted.AccountHold{saveHold(start, at), reportHold(start, at.Add(time.Minute)), saveHold(start, at), reportHold(start, at.Add(time.Minute))} {
+			wg.Go(func() {
+				_, err := db.HoldAccount(ctx, s)
+				errs <- err
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		list, err := db.AccountHolds(ctx, []string{"octo"}, nil)
+		if err != nil || len(list) != 1 || list[0].Key() != acme || list[0].Freed() || !slices.Contains(list[0].Launchers, "l-many") {
+			t.Fatalf("round %d: holds %+v, %v", i, list, err)
+		}
+		if i%2 == 1 && !slices.Contains(list[0].Launchers, "l-one") {
+			t.Fatalf("round %d: the provider's hold lost its launcher: %+v", i, list[0])
+		}
+		if ok, err := db.FreeAccount(ctx, acme, list[0].Since, at.Add(time.Hour)); err != nil || !ok {
+			t.Fatalf("round %d: free: %v, %v", i, ok, err)
+		}
+	}
+}
+
+// #1763: a widening that fails halfway changes nothing: the connection's
+// hold is kept as it was, so it is never free in between.
+func TestAccountHoldWidenFailingHalfwayKeepsTheHold(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	if _, err := db.HoldAccount(ctx, saveHold("s-1", t0)); err != nil {
+		t.Fatal(err)
+	}
+	// The connection's row can't be deleted: the write fails after the
+	// provider's hold is written.
+	if _, err := db.pool.Exec(ctx, `CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'refused'; END $$;
+		CREATE TRIGGER refuse_delete BEFORE DELETE ON account_holds FOR EACH ROW WHEN (OLD.connection <> '') EXECUTE FUNCTION refuse_delete()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.HoldAccount(ctx, reportHold("s-1", t0.Add(time.Minute))); err == nil {
+		t.Fatal("the widening didn't fail")
+	}
+	list, err := db.AccountHolds(ctx, []string{"octo"}, nil)
+	if err != nil || len(list) != 1 || list[0].Key() != (interrupted.AccountKey{Account: "octo", Connection: "l-many"}) || list[0].Freed() ||
+		!list[0].Covers("l-many", "octo", "") {
+		t.Fatalf("holds after the failure: %+v, %v", list, err)
+	}
+}
+
+// #1763: a report merged into its provider's hold of another start, and
+// the same start's last save read after it, still make one hold: the save
+// takes the provider its start's report named.
+func TestASaveAfterAMergedReportMakesNoHold(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)
+	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "octo", Provider: "acme", Repo: "acme/web", Start: "s-old", Since: t0}); err != nil {
+		t.Fatal(err)
+	}
+	r := usage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-1", Kind: "final", End: usage.EndPlanLimit, Provider: "acme", Tokens: usage.Tokens{Read: num(1)}}
+	if _, _, err := db.AddUsageReport(ctx, r, UsageMeta{ReceivedAt: t0.Add(time.Hour), Login: "octo"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.HoldAccount(ctx, reportHold("s-1", t0.Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	h, err := db.HoldAccount(ctx, saveHold("s-1", t0.Add(2*time.Hour)))
+	if err != nil || h.Key() != (interrupted.AccountKey{Account: "octo", Provider: "acme"}) {
+		t.Fatalf("save: %+v, %v", h, err)
+	}
+	if list, _ := db.AccountHolds(ctx, []string{"octo"}, nil); len(list) != 1 || !list[0].Covers("l-many", "octo", "") {
 		t.Fatalf("holds: %+v", list)
 	}
 }
