@@ -103,6 +103,8 @@ type prHost struct {
 	updated     []string
 	merges      []string // merge requests: "method sha"
 	mergeErr    int      // answer merges with this status (0: merged)
+	// state and mergedAt are #42's state ("": open) and, once merged, when.
+	state, mergedAt string
 	mergeMsg    string   // the message for mergeErr ("" is "Pull Request is not mergeable")
 	mergeFails  int      // with mergeMsg: answer only this many merges with it, then merge (0: always)
 	noMerge     string   // a merge method the repository doesn't allow (405)
@@ -289,7 +291,10 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 		if h.prUpdated != "none" {
 			opened += `"updated_at":"` + or(h.prUpdated, "2026-11-01T12:00:00Z") + `",`
 		}
-		io.WriteString(w, `{"number":42,`+opened+`"state":"open","draft":`+strconv.FormatBool(h.draft)+`,"additions":`+itoa(h.lines)+`,"deletions":0,"changed_files":`+itoa(h.changed)+`,"user":{"login":"`+or(h.author, "octo")+`"`+idField(h.authorID)+`},"body":`+strconv.Quote(h.body)+`,"head":{"ref":"`+or(h.ref, "claude/x")+`","sha":"abc123"`+jsonField("repo", h.headRepo)+`},"base":{"ref":"`+or(h.base, "main")+`","sha":"base123"`+jsonField("repo", h.baseRepo)+`},"labels":`+h.labelsJSON()+`}`)
+		if h.mergedAt != "" {
+			opened += `"merged":true,"merged_at":"` + h.mergedAt + `",`
+		}
+		io.WriteString(w, `{"number":42,`+opened+`"state":"`+or(h.state, "open")+`","draft":`+strconv.FormatBool(h.draft)+`,"additions":`+itoa(h.lines)+`,"deletions":0,"changed_files":`+itoa(h.changed)+`,"user":{"login":"`+or(h.author, "octo")+`"`+idField(h.authorID)+`},"body":`+strconv.Quote(h.body)+`,"head":{"ref":"`+or(h.ref, "claude/x")+`","sha":"abc123"`+jsonField("repo", h.headRepo)+`},"base":{"ref":"`+or(h.base, "main")+`","sha":"base123"`+jsonField("repo", h.baseRepo)+`},"labels":`+h.labelsJSON()+`}`)
 	case "/repos/acme/app/issues/42/timeline":
 		h.timelineReads++
 		switch h.timeline {
