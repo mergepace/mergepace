@@ -37,6 +37,7 @@
     <noscript><button type="submit">Show its steps</button></noscript>
   </form>{{end}}{{end}}
   {{if and .APIOn (not .TokensOn)}}<p role="note" class="note">This server has GitHub sign-in for agents turned off, so only agents that run commands can connect, using the server's shared key. {{if .Admin}}Turn sign-in on with the <code>MERGEPACE_TOKEN_KEY</code> setting.{{else}}If you need more, ask whoever runs this server to turn on access keys for each repository and sign-in with GitHub.{{end}}</p>{{end}}
+  {{if eq .Add.For "reviewer"}}<p class="hint">Only agents that can review here are named. One you sign in yourself acts as your account, so its review doesn't count on pull requests opened under it.</p>{{end}}
   {{if .Add.Alone}}<p>It reads text from strangers, so it gets this one job. Give it a sign-in that can only read your code: it never writes on {{hostName}}.</p>{{end}}
   <p class="hint">Agents ask Mergepace for their next task and get one whose files no one else is touching.</p>
   <p class="hint">An agent's own key stays on your computer or in your CI's secrets.{{with .Add.ModelKeyHref}} A key for the AI helper is added <a href="{{.}}">under AI helper</a>.{{end}}</p>

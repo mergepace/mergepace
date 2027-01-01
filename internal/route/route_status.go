@@ -470,6 +470,25 @@ func (r *Router) TaskPaths(repo, ref string) (paths []string, ok bool) {
 	return nil, false
 }
 
+// NoPathsKnown reports whether repo's ready task ref is known to name no
+// files: it has no Paths line (NoPathsLine) and nobody kept paths for it.
+// False while that can't be told: the task isn't on the list, its Paths line
+// or its kept paths can't be read, or the list can't. It reads the task list
+// again only when the cached one is too old (readTaskLists): every webhook
+// drops it, so a merge decision right after one finds none.
+func (r *Router) NoPathsKnown(ctx context.Context, repo, ref string) (bool, error) {
+	tasks, held, _, err := r.readTaskLists(ctx, repo, false)
+	if err != nil {
+		return false, hostErr(err)
+	}
+	for _, t := range append(slices.Clip(tasks), held...) {
+		if t.Ref == ref {
+			return t.NoPathsLine() && !t.keptUnread, nil
+		}
+	}
+	return false, nil
+}
+
 // OutsidePaths counts the files pull request p changes that none of paths
 // covers (events.Covers), out of all of them, for the pr_outside_paths
 // event. Files are counted by the entries the host lists (a rename once,

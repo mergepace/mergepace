@@ -2922,6 +2922,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	d.Stuck = append(d.Stuck, setAsideLines(d.Held, q.Tasks, d.Stuck)...)
 	d.Stuck = markOnIt(d.Stuck, s.Now())
 	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
+	d.Stuck = d.Over.withoutCauses(d.Stuck)
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)
 	d.Reached = s.budgetReachedRows(ctx, repo)
 	if chain, err := s.DispatchUsageChain(ctx, repo); err == nil {

@@ -466,7 +466,7 @@ func firstPanel(ctx context.Context, s *Server, r *http.Request, v *panelValues,
 // workRow says in row, of a feature of Work, what its own setting doesn't:
 // that issues are on, which trackers are connected, the order in words.
 func workRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
-	if v.sp.repo == "" {
+	if v.sp.repo == "" || v.unread { // its row says it can't be read
 		return
 	}
 	switch f.ID {

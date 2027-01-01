@@ -290,6 +290,10 @@ func (r *Router) withKept(ctx context.Context, repo string, tasks, held []Task) 
 		delete(r.kept, key)
 	}
 	r.mu.Unlock()
+	if err != nil {
+		markKeptUnread(tasks, kept)
+		markKeptUnread(held, kept)
+	}
 	if len(kept) == 0 {
 		return
 	}
@@ -298,6 +302,16 @@ func (r *Router) withKept(ctx context.Context, repo string, tasks, held []Task) 
 	if len(drop) > 0 && err == nil {
 		if err := r.KeptPaths.DropTaskPaths(ctx, repo, drop); err != nil {
 			r.logger().Warn("kept paths: drop", "repo", repo, "err", err)
+		}
+	}
+}
+
+// markKeptUnread marks the tasks with no Paths line that kept, all this copy
+// knows while the saved ones can't be read, has nothing for.
+func markKeptUnread(tasks []Task, kept map[string][]string) {
+	for i := range tasks {
+		if _, ok := kept[strings.ToLower(tasks[i].Ref)]; !ok && tasks[i].NoPathsLine() {
+			tasks[i].keptUnread = true
 		}
 	}
 }

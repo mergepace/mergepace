@@ -103,8 +103,8 @@ func TestNoAgentReviews(t *testing.T) {
 		ls          []launcher.Launcher
 		want        string
 	}{
-		"none":         {true, false, []launcher.Launcher{builder("a", false)}, "No reviewer agent is connected. Until there is one, a person approves each code change."},
-		"paused":       {true, false, []launcher.Launcher{held}, "The reviewer agent is paused. Until you resume it, a person approves each code change."},
+		"none":         {true, false, []launcher.Launcher{builder("a", false)}, "No reviewer agent is connected. Until there is one, a person approves each change your rules want reviewed."},
+		"paused":       {true, false, []launcher.Launcher{held}, "The reviewer agent is paused. Until you resume it, a person approves each change your rules want reviewed."},
 		"one":          {true, false, []launcher.Launcher{reviewer}, ""},
 		"comes itself": {true, true, nil, ""},
 		"never asked":  {false, false, nil, ""},
