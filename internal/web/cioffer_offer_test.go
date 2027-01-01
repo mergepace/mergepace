@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/actions"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -271,8 +272,8 @@ func TestCIOfferExpires(t *testing.T) {
 	app, db, _, _, o = offerApp(t)
 	o.Created = app.Now().Add(-ciOfferMaxAge - time.Minute)
 	db.put(o)
-	if state, _ := app.ciOfferState(ctx, "acme/app", "", false); state != "failed" {
-		t.Fatalf("state %q", state)
+	if lines := app.ciOfferState(ctx, "acme/app", "", false); len(lines) != 1 || !lines[0].Failed {
+		t.Fatalf("lines %+v", lines)
 	}
 }
 
@@ -314,7 +315,7 @@ func TestCIOfferWaitsForTheFileToChange(t *testing.T) {
 	ctx := context.Background()
 	app, db, files, _, o := offerApp(t)
 	files.files[workflowPath] = "an older file\n"
-	o.BaseSHA = app.ciBaseSHA(ctx, "acme/app")
+	o.BaseSHA = app.ciBaseSHA(ctx, "acme/app", actions.FileName)
 	if o.BaseSHA != fileSHA([]byte("an older file\n")) {
 		t.Fatalf("base %q", o.BaseSHA)
 	}

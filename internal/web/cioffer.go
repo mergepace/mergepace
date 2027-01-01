@@ -28,7 +28,6 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/launcher/actions"
 	"github.com/mergepace/mergepace/internal/launcher/startevent"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/orglimits"
@@ -36,15 +35,18 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// CIOfferStore keeps the "Add agents › CI" offers, one per repository.
-// *store.DB is one; the offers are off with a launcher store that isn't.
+// CIOfferStore keeps the "Add agents › CI" offers, one per repository and
+// workflow file (#1623). *store.DB is one; the offers are off with a
+// launcher store that isn't.
 type CIOfferStore interface {
 	SaveCIOffer(ctx context.Context, o store.CIOffer) error
-	CIOfferOf(ctx context.Context, repo string) (store.CIOffer, bool, error)
-	// TakeCIOffer deletes the offer made at created; only one caller (on
-	// any server copy) gets true, and only that one adds the launchers.
-	TakeCIOffer(ctx context.Context, repo string, created time.Time) (bool, error)
-	SetCIOfferFailed(ctx context.Context, repo string, created time.Time, why string) (bool, error)
+	// CIOffersOf is the repository's offers, oldest first.
+	CIOffersOf(ctx context.Context, repo string) ([]store.CIOffer, error)
+	// TakeCIOffer deletes the offer for workflow made at created; only one
+	// caller (on any server copy) gets true, and only that one adds the
+	// launchers.
+	TakeCIOffer(ctx context.Context, repo, workflow string, created time.Time) (bool, error)
+	SetCIOfferFailed(ctx context.Context, repo, workflow string, created time.Time, why string) (bool, error)
 }
 
 // keyCILauncher is the Setup row an offer that couldn't be added by
@@ -115,7 +117,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	q := url.Values{"where": {whereCI}, "ci_agent": {r.PostForm.Get("ci_agent")},
 		"ci_command": {r.PostForm.Get("ci_command")}, "ci_key": {r.PostForm.Get("ci_key")},
-		"ci_model": {r.PostForm.Get("ci_model")}, "ci_tier": ciTiers(r.PostForm["ci_tier"])}
+		"ci_model": {r.PostForm.Get("ci_model")}, "ci_file": {r.PostForm.Get("ci_file")}, "ci_tier": ciTiers(r.PostForm["ci_tier"])}
 	// The roles and tiers the page had go back as an Add link's role and
 	// tier, which the step reads (one role only: with both, the plan's
 	// defaults stay).
@@ -162,15 +164,15 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, id := s.userID(r)
-	o := store.CIOffer{Repo: repo, RepoHost: ref.Host, RepoID: ref.ID, Login: login, AccountID: id, Workflow: actions.FileName,
-		FileSHA: fileSHA([]byte(v.File)), BaseSHA: s.ciBaseSHA(r.Context(), repo), Roles: roles, Tiers: tiers, Created: s.Now().UTC()}
+	o := store.CIOffer{Repo: repo, RepoHost: ref.Host, RepoID: ref.ID, Login: login, AccountID: id, Workflow: v.FileName,
+		FileSHA: fileSHA([]byte(v.File)), BaseSHA: s.ciBaseSHA(r.Context(), repo, v.FileName), Roles: roles, Tiers: tiers, Created: s.Now().UTC()}
 	if err := offers.SaveCIOffer(r.Context(), o); err != nil {
 		s.Log.Warn("ci launcher: saving the offer", "repo", repo, "err", err)
 		s.ciFileFail(w, r, repo, q, true, tryAgainText("Couldn't save that Mergepace should add the connection", "Nothing was opened"), http.StatusServiceUnavailable)
 		return
 	}
-	s.ciChecks.setFailed(repo, false)
-	s.Log.Info("ci launcher: offered", "repo", repo, "by", login, "roles", strings.Join(roles, ","), "tiers", strings.Join(tiers, ","))
+	s.ciOffersOf(r.Context(), offers, repo) // the Setup badge, with this file's offer waiting again
+	s.Log.Info("ci launcher: offered", "repo", repo, "file", v.FileName, "by", login, "roles", strings.Join(roles, ","), "tiers", strings.Join(tiers, ","))
 	s.ciFileOpened(w, r, repo, q, v)
 }
 
@@ -182,7 +184,7 @@ func (s *Server) ciFileOpened(w http.ResponseWriter, r *http.Request, repo strin
 		s.ciFileGo(w, r, v.FileLink)
 		return
 	}
-	opened, err := s.openRepoChange(r.Context(), repo, ciWorkflowChange(v.File), s.user(r))
+	opened, err := s.openRepoChange(r.Context(), repo, ciWorkflowChange(v.File, v.FileName), s.user(r))
 	if err != nil {
 		problem := err.Error()
 		var stop *changeStop
@@ -245,11 +247,11 @@ func (s *Server) ciCardHX(w http.ResponseWriter, r *http.Request, repo string, q
 	return s.renderHX(w, r, "agents", "cicard", d)
 }
 
-// ciBaseSHA is the SHA-256 of the launcher's workflow file already on
+// ciBaseSHA is the SHA-256 of the workflow file named workflow already on
 // repo's default branch ("" when there's none, or it couldn't be read).
 // While that file is still there, the offer waits for the new one to
 // merge. "" is the strict answer: any other file then fails the offer.
-func (s *Server) ciBaseSHA(ctx context.Context, repo string) string {
+func (s *Server) ciBaseSHA(ctx context.Context, repo, workflow string) string {
 	if s.RepoFiles == nil {
 		return ""
 	}
@@ -260,7 +262,7 @@ func (s *Server) ciBaseSHA(ctx context.Context, repo string) string {
 	if err != nil {
 		return ""
 	}
-	b, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, workflowPath)
+	b, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, workflowPathOf(workflow))
 	if err != nil || !found {
 		return ""
 	}
@@ -487,40 +489,61 @@ func ciChanged(workflow string) string {
 // it, Setup shows "Add the connection" with ciWhyExpired.
 const ciOfferMaxAge = 30 * 24 * time.Hour
 
-// errCIOfferChanging is ciOfferOf's error when the offer kept being
-// replaced while it was read.
-var errCIOfferChanging = errors.New("the CI launcher offer kept changing while it was read")
+// errCIOfferChanging is ciOffersOf's error when the offers kept being
+// replaced while they were read.
+var errCIOfferChanging = errors.New("the CI launcher offers kept changing while they were read")
 
-// ciOfferOf reads repo's offer. One that waited more than ciOfferMaxAge is
-// marked failed (ciWhyExpired), and its state is noted for the Setup badge.
-// When a newer offer replaced it meanwhile, that one is read instead, so
-// one view never shows the old offer's reason.
-func (s *Server) ciOfferOf(ctx context.Context, offers CIOfferStore, repo string) (store.CIOffer, bool, error) {
+// ciOffersOf reads repo's offers, one per workflow file, oldest first. One
+// that waited more than ciOfferMaxAge is marked failed (ciWhyExpired), and
+// whether any is failed is noted for the Setup badge. When a newer offer
+// replaced one meanwhile, they are all read again, so one view never shows
+// the old offer's reason.
+func (s *Server) ciOffersOf(ctx context.Context, offers CIOfferStore, repo string) ([]store.CIOffer, error) {
 	for range 3 {
-		o, ok, err := offers.CIOfferOf(ctx, repo)
+		list, err := offers.CIOffersOf(ctx, repo)
 		if err != nil {
-			return o, ok, err
+			return nil, err
 		}
-		if !ok || o.Failed != "" || s.Now().Sub(o.Created) <= ciOfferMaxAge {
-			s.ciChecks.setFailed(repo, ok && o.Failed != "")
-			return o, ok, nil
-		}
-		saved, err := offers.SetCIOfferFailed(ctx, repo, o.Created, ciWhyExpired)
-		if err != nil {
-			// It is too old all the same (fail closed); the badge waits
-			// for a read that could save it.
-			s.Log.Warn("ci launcher: saving why it wasn't added", "repo", repo, "err", err)
+		replaced, unsaved := false, false
+		for i := range list {
+			o := &list[i]
+			if o.Failed != "" || s.Now().Sub(o.Created) <= ciOfferMaxAge {
+				continue
+			}
+			saved, err := offers.SetCIOfferFailed(ctx, repo, o.Workflow, o.Created, ciWhyExpired)
+			if err != nil {
+				// It is too old all the same (fail closed); the badge waits
+				// for a read that could save it.
+				s.Log.Warn("ci launcher: saving why it wasn't added", "repo", repo, "err", err)
+				o.Failed, unsaved = ciWhyExpired, true
+				continue
+			}
+			if !saved {
+				replaced = true // a newer offer replaced this one: read them again
+				break
+			}
 			o.Failed = ciWhyExpired
-			return o, ok, nil
 		}
-		if saved {
-			o.Failed = ciWhyExpired
-			s.ciChecks.setFailed(repo, true)
-			return o, ok, nil
+		if replaced {
+			continue
 		}
-		// A newer offer replaced this one: read that one.
+		if failed := slices.ContainsFunc(list, func(o store.CIOffer) bool { return o.Failed != "" }); failed || !unsaved {
+			s.ciChecks.setFailed(repo, failed)
+		}
+		return list, nil
 	}
-	return store.CIOffer{}, false, errCIOfferChanging
+	return nil, errCIOfferChanging
+}
+
+// ciFailedOffer is the first of list that couldn't be added by itself: the
+// one Setup's row shows and its buttons act on.
+func ciFailedOffer(list []store.CIOffer) (store.CIOffer, bool) {
+	for _, o := range list {
+		if o.Failed != "" {
+			return o, true
+		}
+	}
+	return store.CIOffer{}, false
 }
 
 // ciWhyPasses says whether why is a reason that passes by itself (a fact
@@ -534,25 +557,21 @@ func ciWhyPasses(why string) bool {
 	return false
 }
 
-// checkCIOffer adds repo's offered launchers once both changes have landed
-// on the default branch, the merged file is the one Mergepace made, and
-// whoever asked is still an admin. An offer that failed for a reason that
-// passes (ciWhyPasses) is checked the same way again, once per head. When
-// the file differs, the person isn't an admin any more, the offer is too
-// old, or adding fails, the offer is marked failed and Setup shows "Add
-// the launcher". While a
-// change hasn't landed (the file there is still the one from before the
-// offer), or a fact can't be read or saved, it waits (fail closed: nothing
-// is added). head is the default branch's head it looked at, "" when not
-// read or when something must be tried again at the same head (a database
-// error).
+// checkCIOffer adds repo's offered launchers, each offer's once both
+// changes have landed on the default branch (checkOneCIOffer). head is the
+// default branch's head it looked at, "" when not read or when something
+// must be tried again at the same head (a database error).
 func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 	offers := s.ciOffers()
 	if offers == nil || s.RepoFiles == nil {
 		return ""
 	}
-	o, ok, err := s.ciOfferOf(ctx, offers, repo)
-	if err != nil || !ok || (o.Failed != "" && !ciWhyPasses(o.Failed)) {
+	list, err := s.ciOffersOf(ctx, offers, repo)
+	if err != nil {
+		return ""
+	}
+	list = slices.DeleteFunc(list, func(o store.CIOffer) bool { return o.Failed != "" && !ciWhyPasses(o.Failed) })
+	if len(list) == 0 {
 		return ""
 	}
 	owner, name, _ := strings.Cut(repo, "/")
@@ -561,10 +580,9 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 		s.Log.Warn("ci launcher: couldn't read the default branch", "repo", repo, "err", err)
 		return ""
 	}
-	if o.Failed != "" && s.ciChecks.lookedAt(repo, head) {
-		// Failed for a reason that passes: tried again at most once per
-		// head, every check made again (fail closed).
-		return head
+	looked := s.ciChecks.lookedAt(repo, head)
+	if looked && !slices.ContainsFunc(list, func(o store.CIOffer) bool { return o.Failed == "" }) {
+		return head // each failed for a reason that passes, and was tried at this head
 	}
 	cfg, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, config.FileName)
 	if err != nil {
@@ -573,7 +591,36 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 	if !found || !config.RepoStartEvent(cfg) {
 		return head // the line hasn't landed yet
 	}
-	file, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, ".github/workflows/"+o.Workflow)
+	again := false
+	for _, o := range list {
+		if o.Failed != "" && looked {
+			// Failed for a reason that passes: tried again at most once per
+			// head, every check made again (fail closed).
+			continue
+		}
+		if s.checkOneCIOffer(ctx, offers, repo, head, o) == "" {
+			again = true
+		}
+	}
+	// The Setup badge, as the offers are now.
+	if _, err := s.ciOffersOf(ctx, offers, repo); err != nil || again {
+		return ""
+	}
+	return head
+}
+
+// checkOneCIOffer adds offer o's launchers once its file has landed on the
+// default branch at head (the start event is on there), the merged file is
+// the one Mergepace made, and whoever asked is still an admin. When the
+// file differs, the person isn't an admin any more, or adding fails, the
+// offer is marked failed and Setup shows "Add the connection". While the
+// file hasn't landed (or the file there is still the one from before the
+// offer), or a fact can't be read or saved, it waits (fail closed: nothing
+// is added). It answers head, or "" when it must be tried again even at
+// the same head.
+func (s *Server) checkOneCIOffer(ctx context.Context, offers CIOfferStore, repo, head string, o store.CIOffer) string {
+	owner, name, _ := strings.Cut(repo, "/")
+	file, found, err := s.RepoFiles.ReadFile(ctx, owner, name, head, workflowPathOf(o.Workflow))
 	if err != nil {
 		return ""
 	}
@@ -583,7 +630,7 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 	// fail marks the offer failed; "" when that couldn't be saved or a
 	// newer offer replaced this one (try again, even at the same head).
 	fail := func(why string) string {
-		saved, err := offers.SetCIOfferFailed(ctx, repo, o.Created, why)
+		saved, err := offers.SetCIOfferFailed(ctx, repo, o.Workflow, o.Created, why)
 		if err != nil {
 			s.Log.Warn("ci launcher: saving why it wasn't added", "repo", repo, "err", err)
 			return ""
@@ -591,8 +638,7 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 		if !saved {
 			return "" // a newer offer replaced this one: look at it next time
 		}
-		s.ciChecks.setFailed(repo, true)
-		s.Log.Info("ci launcher: not added by itself", "repo", repo, "why", why)
+		s.Log.Info("ci launcher: not added by itself", "repo", repo, "file", o.Workflow, "why", why)
 		return head
 	}
 	if sum := fileSHA(file); sum != o.FileSHA {
@@ -601,34 +647,12 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 		}
 		return fail(ciChanged(o.Workflow))
 	}
-	ref, ok := s.repoRef(ctx, repo)
-	if !ok {
-		return "" // try again later
+	if why, retry := s.ciOfferAsker(ctx, repo, o); retry {
+		return "" // try again later; nothing is added meanwhile
+	} else if why != "" {
+		return fail(why)
 	}
-	if ref.ID != "" {
-		// The server reads repository IDs: an offer saved without one
-		// can't be matched to this repository (fail closed).
-		if o.RepoID == "" {
-			return fail(ciWhyNoRepoID)
-		}
-		if ref.ID != o.RepoID || ref.Host != o.RepoHost {
-			return fail(ciWhyReplaced)
-		}
-	}
-	if s.Auth != nil {
-		if o.Login == "" {
-			return fail(ciWhyNoAsker)
-		}
-		perm, err := s.permission(ctx, o.Login, o.AccountID, repo, true)
-		if err != nil {
-			s.Log.Warn("ci launcher: couldn't check the admin", "repo", repo, "err", err)
-			return "" // try again later; nothing is added meanwhile
-		}
-		if perm != "admin" {
-			return fail(ciWhyNotAdmin)
-		}
-	}
-	taken, err := offers.TakeCIOffer(ctx, repo, o.Created)
+	taken, err := offers.TakeCIOffer(ctx, repo, o.Workflow, o.Created)
 	if err != nil {
 		s.Log.Warn("ci launcher: taking the offer", "repo", repo, "err", err)
 		return "" // try again, even at the same head
@@ -636,17 +660,50 @@ func (s *Server) checkCIOffer(ctx context.Context, repo string) (head string) {
 	if !taken {
 		return head // another copy took it, or a newer offer replaced it
 	}
-	s.ciChecks.setFailed(repo, false)
 	if err := s.addCILaunchers(ctx, repo, o, pagePauseBy(o.Login), o.AccountID); err != nil {
 		// Back for Setup, with why.
 		o.Failed = ciWhy(err)
 		if err := offers.SaveCIOffer(ctx, o); err != nil {
 			s.Log.Warn("ci launcher: saving why it wasn't added", "repo", repo, "err", err)
-			return head // the offer was taken: nothing more to try
 		}
-		s.ciChecks.setFailed(repo, true)
 	}
 	return head
+}
+
+// ciOfferAsker checks, as strictly as for the first file, that offer o is
+// still this repository's (same ID) and that whoever asked for it is still
+// its admin: why is the fixed reason it fails ("" when it holds), retry is
+// true when that couldn't be read just now (nothing is added meanwhile).
+func (s *Server) ciOfferAsker(ctx context.Context, repo string, o store.CIOffer) (why string, retry bool) {
+	ref, ok := s.repoRef(ctx, repo)
+	if !ok {
+		return "", true
+	}
+	if ref.ID != "" {
+		// The server reads repository IDs: an offer saved without one
+		// can't be matched to this repository (fail closed).
+		if o.RepoID == "" {
+			return ciWhyNoRepoID, false
+		}
+		if ref.ID != o.RepoID || ref.Host != o.RepoHost {
+			return ciWhyReplaced, false
+		}
+	}
+	if s.Auth == nil {
+		return "", false
+	}
+	if o.Login == "" {
+		return ciWhyNoAsker, false
+	}
+	perm, err := s.permission(ctx, o.Login, o.AccountID, repo, true)
+	if err != nil {
+		s.Log.Warn("ci launcher: couldn't check the admin", "repo", repo, "err", err)
+		return "", true
+	}
+	if perm != "admin" {
+		return ciWhyNotAdmin, false
+	}
+	return "", false
 }
 
 // ciAddError is why addCILaunchers added nothing more: a fixed reason
@@ -760,41 +817,52 @@ func (s *Server) addCILaunchers(ctx context.Context, repo string, o store.CIOffe
 	return nil
 }
 
-// ciOfferState is what the Agents screen's last CI step says about repo's
-// offer: "" (none), "waiting" (Mergepace adds the launcher once both
-// changes land) or "failed" (Setup shows "Add the connection"), and the roles
-// the saved offer adds. A waiting offer is checked in the background when
-// the start event is on at head (in case a push wasn't delivered).
-func (s *Server) ciOfferState(ctx context.Context, repo, head string, startEvent bool) (state string, roles []string) {
-	offers := s.ciOffers()
-	if offers == nil {
-		return "", nil
-	}
-	o, ok, err := s.ciOfferOf(ctx, offers, repo)
-	switch {
-	case err != nil || !ok:
-		return "", nil
-	case o.Failed != "":
-		if ciWhyPasses(o.Failed) {
-			s.checkCIOfferSoon(repo, head)
-		}
-		return "failed", o.Roles
-	}
-	if startEvent && head != "" {
-		s.checkCIOfferSoon(repo, head)
-	}
-	return "waiting", o.Roles
+// ciOfferLine is one saved offer as the Agents screen's CI steps show it:
+// its file, the roles it adds, and whether it couldn't be added by itself
+// (Setup shows "Add the connection").
+type ciOfferLine struct {
+	File   string
+	Roles  []string
+	Failed bool
 }
 
-// ciOfferRow is the Setup row of repo's offer that couldn't be added by
-// itself; ok is false when there's none.
+// ciOfferState is what the Agents screen's CI steps say about repo's
+// offers, one line per file. An offer waiting is checked in the background
+// when the start event is on at head (in case a push wasn't delivered).
+func (s *Server) ciOfferState(ctx context.Context, repo, head string, startEvent bool) []ciOfferLine {
+	offers := s.ciOffers()
+	if offers == nil {
+		return nil
+	}
+	list, err := s.ciOffersOf(ctx, offers, repo)
+	if err != nil {
+		return nil
+	}
+	var out []ciOfferLine
+	check := false
+	for _, o := range list {
+		out = append(out, ciOfferLine{File: o.Workflow, Roles: o.Roles, Failed: o.Failed != ""})
+		check = check || (o.Failed == "" && startEvent && head != "") || ciWhyPasses(o.Failed)
+	}
+	if check {
+		s.checkCIOfferSoon(repo, head)
+	}
+	return out
+}
+
+// ciOfferRow is the Setup row of repo's first offer that couldn't be added
+// by itself; ok is false when there's none.
 func (s *Server) ciOfferRow(ctx context.Context, repo string) (setupcheck.Row, bool) {
 	offers := s.ciOffers()
 	if offers == nil {
 		return setupcheck.Row{}, false
 	}
-	o, ok, err := s.ciOfferOf(ctx, offers, repo)
-	if err != nil || !ok || o.Failed == "" {
+	list, err := s.ciOffersOf(ctx, offers, repo)
+	if err != nil {
+		return setupcheck.Row{}, false
+	}
+	o, ok := ciFailedOffer(list)
+	if !ok {
 		return setupcheck.Row{}, false
 	}
 	roles := strings.Join(o.Roles, " and ")
@@ -804,9 +872,9 @@ func (s *Server) ciOfferRow(ctx context.Context, repo string) (setupcheck.Row, b
 	case o.Failed == ciWhyExpired:
 		// One next action: make the file again (Agents, In my CI).
 		row.Problem = ciProblemExpired
-		row.Detail = "Mergepace didn't add the connection for your CI by itself. " + o.Failed + " It would start " + roles + " agents."
+		row.Detail = "Mergepace didn't add the connection for " + o.Workflow + " in your CI by itself. " + o.Failed + " It would start " + roles + " agents."
 	case ciWhyPasses(o.Failed):
-		row.Detail = "Mergepace didn't add the connection for your CI by itself: " + o.Failed + " It tries again by itself when the default branch changes; you can also add it now. It starts " + roles + " agents."
+		row.Detail = "Mergepace didn't add the connection for " + o.Workflow + " in your CI by itself: " + o.Failed + " It tries again by itself when the default branch changes; you can also add it now. It starts " + roles + " agents."
 		row.Problem = ciProblemPasses
 	}
 	return row, true
@@ -820,7 +888,8 @@ func (s *Server) ciOfferFailed(repo string) bool {
 }
 
 // setupCILauncher is the Setup row's buttons for an admin (asked fresh by
-// setupAction): add the launcher now, by who (whoID their account ID, the
+// setupAction), on the offer the row shows (the first that failed, else the
+// oldest): add the launcher now, by who (whoID their account ID, the
 // signed-in account's, saved as launcher.Launcher.CreatedByID; 0 without
 // sign-in), re-reading the file and the start event (the person checked
 // the file), or drop the offer.
@@ -829,40 +898,42 @@ func (s *Server) setupCILauncher(ctx context.Context, repo, who string, whoID in
 	if offers == nil {
 		return http.StatusServiceUnavailable, launchersNoDB
 	}
-	o, ok, err := s.ciOfferOf(ctx, offers, repo)
-	switch {
-	case err != nil:
+	list, err := s.ciOffersOf(ctx, offers, repo)
+	if err != nil {
 		return http.StatusServiceUnavailable, launchersNoDBNow
+	}
+	o, ok := ciFailedOffer(list)
+	if !ok && len(list) > 0 {
+		o, ok = list[0], true
+	}
+	switch {
 	case !ok:
 		return 0, "" // already added or dropped: the page shows what is
 	case action == setupAddLauncher && o.Failed == ciWhyExpired:
 		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Agents."
 	}
-	taken, err := offers.TakeCIOffer(ctx, repo, o.Created)
+	taken, err := offers.TakeCIOffer(ctx, repo, o.Workflow, o.Created)
 	switch {
 	case err != nil:
 		return http.StatusServiceUnavailable, launchersNoDBNow
 	case !taken:
 		return 0, ""
 	}
-	s.ciChecks.setFailed(repo, false)
+	defer s.ciOffersOf(ctx, offers, repo) // the Setup badge, as the offers are now
 	if action == setupDropLauncher {
-		s.Log.Info("ci launcher: offer dropped", "repo", repo, "by", who)
+		s.Log.Info("ci launcher: offer dropped", "repo", repo, "file", o.Workflow, "by", who)
 		return 0, ""
 	}
 	if err := s.addCILaunchers(ctx, repo, o, pagePauseBy(who), whoID); err != nil {
 		o.Failed = ciWhy(err)
 		if err := offers.SaveCIOffer(ctx, o); err != nil {
 			s.Log.Warn("ci launcher: saving why it wasn't added", "repo", repo, "err", err)
-		} else {
-			s.ciChecks.setFailed(repo, true)
-			if ciWhyPasses(o.Failed) && s.RepoFiles != nil {
-				// Record the head, as the automatic retry does, so the
-				// next Setup view doesn't try this reason again at it.
-				owner, name, _ := strings.Cut(repo, "/")
-				if _, head, err := s.RepoFiles.DefaultHead(ctx, owner, name); err == nil {
-					s.ciChecks.noteHead(repo, head)
-				}
+		} else if ciWhyPasses(o.Failed) && s.RepoFiles != nil {
+			// Record the head, as the automatic retry does, so the next
+			// Setup view doesn't try this reason again at it.
+			owner, name, _ := strings.Cut(repo, "/")
+			if _, head, err := s.RepoFiles.DefaultHead(ctx, owner, name); err == nil {
+				s.ciChecks.noteHead(repo, head)
 			}
 		}
 		return http.StatusUnprocessableEntity, o.Failed

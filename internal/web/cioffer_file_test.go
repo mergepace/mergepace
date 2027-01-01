@@ -79,9 +79,9 @@ func TestCIOfferReplacedWhileExpiringReadsTheNewer(t *testing.T) {
 	o.Created = app.Now().Add(-ciOfferMaxAge - time.Minute)
 	db.put(o)
 	db.newer = &newer
-	got, ok, err := app.ciOfferOf(ctx, db, "acme/app")
-	if err != nil || !ok || got.Failed != "" || got.FileSHA != "newer" {
-		t.Fatalf("read %+v %v %v, want the newer offer, not failed", got, ok, err)
+	list, err := app.ciOffersOf(ctx, db, "acme/app")
+	if err != nil || len(list) != 1 || list[0].Failed != "" || list[0].FileSHA != "newer" {
+		t.Fatalf("read %+v %v, want the newer offer, not failed", list, err)
 	}
 	if app.ciOfferFailed("acme/app") {
 		t.Fatal("badge counts the replaced offer")
