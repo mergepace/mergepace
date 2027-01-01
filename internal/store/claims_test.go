@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/mergepace/mergepace/internal/testdb"
 )
@@ -300,9 +303,22 @@ func TestLockRenameContextEnds(t *testing.T) {
 // its listener on and many locks held, stay at 5 each: 20.
 func TestConnectionsOfFourCopies(t *testing.T) {
 	t.Parallel()
-	dbs := claimCopies(t, 4, false)
-	url := dbs[0].pool.p.Config().ConnString()
-	watch := openTest(t, url)
+	url := testdb.Fresh(t, SchemaKey(), buildTemplate)
+	// Every connection a copy dials (its pool, its locks and its listener)
+	// goes through one counter, so the test counts what the copies hold. The
+	// server's own list (pg_stat_activity) also shows a backend for a moment
+	// after its client closed it, which once made 21 of 20.
+	var live liveConns
+	dbs := make([]*DB, 4)
+	for i := range dbs {
+		db, err := openWith(context.Background(), url, live.dial(fmt.Sprint(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		dbs[i] = db
+	}
+	setBoth(t, dbs[0], false)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	for i, db := range dbs {
@@ -318,7 +334,10 @@ func TestConnectionsOfFourCopies(t *testing.T) {
 		defer unlock()
 		on := make(chan struct{})
 		var once sync.Once
-		go Listen(ctx, url, []string{HandoffChannel}, func(string, string) {}, func() { once.Do(func() { close(on) }) }, func(err error) { t.Log(err) })
+		go func() {
+			cfg := db.pool.p.Config().ConnConfig
+			listenOnce(ctx, cfg, []string{HandoffChannel}, func(string, string) {}, func() { once.Do(func() { close(on) }) }, func() {}) //nolint:errcheck // ends with the test
+		}()
 		<-on
 		for range db.pool.p.Config().MaxConns {
 			tx, err := db.pool.Begin(ctx)
@@ -328,20 +347,59 @@ func TestConnectionsOfFourCopies(t *testing.T) {
 			defer tx.Rollback(context.Background()) //nolint:errcheck
 		}
 	}
-	// Only connections the copies opened: the server's own workers (such as
-	// an autovacuum run on this database) also show in pg_stat_activity,
-	// and come and go on their own.
-	var n int
-	if err := watch.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-		WHERE datname = current_database() AND backend_type = 'client backend'
-		AND pid <> pg_backend_pid()`).Scan(&n); err != nil {
-		t.Fatal(err)
+	total := 0
+	for i := range dbs {
+		n := live.count(fmt.Sprint(i))
+		if n > 5 {
+			t.Errorf("server copy %d uses %d connections, want at most 5", i, n)
+		}
+		total += n
 	}
-	if n > 20 {
-		t.Fatalf("four server copies use %d connections, want at most 20", n)
+	if total > 20 {
+		t.Fatalf("four server copies use %d connections, want at most 20", total)
 	}
-	t.Logf("%d connections", n)
+	t.Logf("%d connections", total)
 }
+
+// liveConns counts the connections dialled through it that aren't closed,
+// by the name of the copy that dialled them.
+type liveConns struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (l *liveConns) count(name string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.n[name]
+}
+
+func (l *liveConns) dial(name string) pgconn.DialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := (&net.Dialer{KeepAlive: 5 * time.Minute}).DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		if l.n == nil {
+			l.n = map[string]int{}
+		}
+		l.n[name]++
+		l.mu.Unlock()
+		return &countedConn{Conn: c, done: sync.OnceFunc(func() {
+			l.mu.Lock()
+			l.n[name]--
+			l.mu.Unlock()
+		})}, nil
+	}
+}
+
+type countedConn struct {
+	net.Conn
+	done func()
+}
+
+func (c *countedConn) Close() error { c.done(); return c.Conn.Close() }
 
 // fakeClaims is the claims' database in memory, on the test's clock.
 type fakeClaims struct {
