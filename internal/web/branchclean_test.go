@@ -190,3 +190,27 @@ func TestLeftoverJobHostWithoutBranches(t *testing.T) {
 
 // noBranches is a host without codehost.BranchLister.
 type noBranches struct{ codehost.Host }
+
+// Turning it on at a repository answers what it would delete, from the
+// saved look, among its "Looser:" lines; turning it off adds nothing.
+func TestLeftoverConfirmationListsBranches(t *testing.T) {
+	t.Parallel()
+	st := &memLeftovers{}
+	at := time.Now().Add(-2 * time.Hour)
+	st.look = &branchclean.Look{At: at, Count: 1, Branches: []branchclean.Leftover{{Branch: "feat/12-x", NeverMerged: branchclean.Yes}}}
+	app := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now, BranchPushes: st}
+	h, _ := levelsAPIServer(t, app)
+	const url = "/api/v1/levels/settings/leftover_branches?repo=acme/app"
+	code, out, _ := levelsCall(t, h, http.MethodPut, url, putBody(t, config.Leftover7, 0))
+	if code != http.StatusOK {
+		t.Fatalf("turning it on: %d %v", code, out)
+	}
+	got := looserOf(out)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Looser: Mergepace deletes agents' branches") ||
+		!strings.Contains(got[1], "would delete 1 leftover branch now") || !strings.Contains(got[1], "feat/12-x (has commits that never merged)") {
+		t.Errorf("turning it on: looser %q", got)
+	}
+	if code, out, _ := levelsCall(t, h, http.MethodPut, url, putBody(t, config.LeftoverOff, 1)); code != http.StatusOK || out["looser"] != nil {
+		t.Errorf("turning it off: %d %v", code, out)
+	}
+}

@@ -560,6 +560,23 @@ the small script that does it.
 save_work: on
 ```
 
+### leftover_branches
+
+Whether Mergepace deletes agents' branches that were left over once their
+task ended: a branch that never got a pull request, one pushed to again after
+its pull request merged, or the `<branch>-2` a builder pushed when the name
+was taken. Your code host deletes a branch when its pull request merges, and
+Mergepace already deletes its own `mergepace/` branches; nothing else deleted
+these.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `leftover_branches` | `off`, `on`, `30 days`, `14 days` or `7 days` | `off` | How long after its last push an agent's leftover branch is deleted; `on` is `7 days`. A branch is deleted only when all of this holds: its name is one your agents' branch names make (`agents.branch_name`, with `-2`, `-3`, … after it), its task's issue is closed, no open pull request comes from it or goes into it, no claim is live on its task, and its last push is older than the wait. If Mergepace can't read one of these, the branch stays. The default branch, protected branches, a person's branches (names your agents don't make), branches of forks and a branch whose issue is open are never deleted. Its head is read again right before the delete, so a push in between keeps it. Each delete is in the history (`branch_deleted`) with the branch's name and last commit, so it can be made again, and marked when that commit never merged. Mergepace looks at a repository's branches on its own pace (about every 6 hours while it is on, once a day while it is off, never while a repository is quiet), and deletes at most 20 in one look. Turning it on asks "Looser:" first and lists what it would delete now, from its last look, marking branches with commits that never merged. In the server's file, this is what every repository starts from; a workspace or a repository sets its own with the [settings API](agent-tools-and-api.md) (`/api/v1/levels/settings/leftover_branches`). Off is stricter, then a longer wait: under a `stricter` lock lower levels can only turn it off or wait longer. Any other value is refused, and a saved value Mergepace can't read counts as `off`. It needs a database and a code host that can list and delete branches (GitHub today); on any other, it does nothing and says so. A repository's own file can't set it: only the server's file and the app do. |
+
+```yaml
+leftover_branches: on
+```
+
 ### triage and triage_daily
 
 One more agent Mergepace can start: the **triage agent**. When someone
@@ -773,7 +790,7 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
 | `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `kinds`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
-| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `prompts.about_code`, `save_work`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `merge.trains_at_once`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `prompts.about_code` and `save_work`, only turn it `off`; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `merge.trains_at_once`, only lower it; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
+| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `prompts.about_code`, `save_work`, `leftover_branches`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `merge.trains_at_once`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `prompts.about_code` and `save_work`, only turn it `off`; for `leftover_branches`, only turn it `off` or wait longer; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `merge.trains_at_once`, only lower it; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
 it does know.
