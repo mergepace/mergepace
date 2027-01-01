@@ -797,9 +797,10 @@ func fillWorkspaceKnowledge(ctx context.Context, s *Server, r *http.Request, v *
 	k.All = q.Get("all") != ""
 	own := s.repeatedOwn(at.repos)
 	added := make([]wspages.Added, 0, len(at.repos))
+	used := receiptUses(ctx, s, at.repos) // one query for every repository the person sees
 	for _, repo := range at.repos {
 		o := own[repo]
-		a := wspages.Added{Name: repo, Docs: len(o.refs), Href: knowledgePath(repo)}
+		a := wspages.Added{Name: repo, Docs: len(o.refs), Href: knowledgePath(repo), Sent: used[strings.ToLower(repo)].Runs}
 		for _, b := range o.rules {
 			if !b.IsPrinciple() {
 				a.Rules++

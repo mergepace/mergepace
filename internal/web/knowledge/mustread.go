@@ -1,32 +1,8 @@
 package knowledge
 
 import (
-	"fmt"
-
 	"github.com/mergepace/mergepace/internal/agentrules"
-	"github.com/mergepace/mergepace/internal/wording"
 )
-
-// Often is what a must-read costs, in words: its size (about a quarter
-// of a token to a character, as everywhere here) and how many runs got it in
-// the last 30 days. "" when neither is known.
-func Often(size int, runs map[int64]int, id int64) string {
-	var out string
-	if size > 0 {
-		out = fmt.Sprintf("About %s tokens each time it is sent.", wording.Thousands((size+3)/4))
-	}
-	if runs != nil {
-		n := runs[id]
-		if out != "" {
-			out += " "
-		}
-		if n == 0 {
-			return out + "Not sent in the last 30 days."
-		}
-		out += "Sent with " + wording.Count(n, "task", "tasks") + " in the last 30 days."
-	}
-	return out
-}
 
 // FollowNow says, in words, which must-read references went from "Stay on"
 // a version to "Follow the source" in a save (docs/design/mustread): from

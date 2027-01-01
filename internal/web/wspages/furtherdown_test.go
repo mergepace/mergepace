@@ -114,3 +114,15 @@ func TestKnowledgeTab(t *testing.T) {
 		}
 	}
 }
+
+// A repository's line says how many tasks got its documents only when that
+// is known: a 0 never shows.
+func TestAddedLineSaysSent(t *testing.T) {
+	t.Parallel()
+	if got := (Added{Rules: 1, Sent: 12}).Line(); got != "1 rule. Documents and skills went with 12 tasks in the last 30 days." {
+		t.Errorf("line: %q", got)
+	}
+	if got := (Added{Rules: 1}).Line(); strings.Contains(got, "tasks") || strings.Contains(got, "0") {
+		t.Errorf("unknown sent shown: %q", got)
+	}
+}
