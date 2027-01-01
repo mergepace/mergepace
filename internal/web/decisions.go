@@ -613,13 +613,34 @@ func workspaceDecisions(ctx context.Context, s *Server, v *levelPage) ([]decisio
 	return list, noDatabase(err)
 }
 
-// workspaceDecisionsCount is the Decisions row's value: how many stand.
+// workspaceDecisionCounter is a workspaceDecisionStore that counts the
+// decisions that stand in the database (store.DB), so struck ones never hide
+// standing ones behind the page's list limit.
+type workspaceDecisionCounter interface {
+	CountWorkspaceDecisions(ctx context.Context, ws string) (int, error)
+}
+
+// workspaceDecisionsCount is the Decisions row's value: how many stand,
+// counted in the store, not in the listed newest ones, where many struck
+// decisions would push standing ones out of the list.
 func workspaceDecisionsCount(ctx context.Context, s *Server, v *levelPage) string {
+	var n int
+	if ds, err := workspaceDecisionStoreOf(s); v.at.mo != nil && err == nil {
+		if c, ok := ds.(workspaceDecisionCounter); ok {
+			if n, err = c.CountWorkspaceDecisions(ctx, v.at.mo.org.ID); err != nil {
+				return ""
+			}
+			return decisionsCountWords(n)
+		}
+	}
 	list, err := workspaceDecisions(ctx, s, v)
 	if err != nil {
 		return ""
 	}
-	n := decisions.Standing(list)
+	return decisionsCountWords(decisions.Standing(list))
+}
+
+func decisionsCountWords(n int) string {
 	if n == 0 {
 		return "None yet"
 	}

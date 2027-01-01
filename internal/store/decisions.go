@@ -217,6 +217,20 @@ func (db *DB) WorkspaceDecisions(ctx context.Context, ws string, limit int) ([]d
 	return db.decisionsAt(ctx, workspaceDecisions(ws), limit)
 }
 
+// CountWorkspaceDecisions is how many of the workspace with ID ws's
+// decisions stand (are not struck). It counts in the database, so a
+// workspace with many struck decisions still counts every standing one; an
+// ID that isn't one counts none.
+func (db *DB) CountWorkspaceDecisions(ctx context.Context, ws string) (int, error) {
+	if !isUUID(strings.TrimSpace(ws)) {
+		return 0, nil
+	}
+	at := workspaceDecisions(ws)
+	var n int
+	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM decisions WHERE `+at.where+` AND struck_at IS NULL`, at.key).Scan(&n)
+	return n, err
+}
+
 // AccountWorkspaceDecisions is WorkspaceDecisions for the workspace the
 // code account ownerID on host is linked to now, with that workspace's
 // name: what a repository of that account's agents get beside its own.
