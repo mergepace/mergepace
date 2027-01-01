@@ -26,6 +26,10 @@ func ParseAfterRefs(body string) []string { return taskhelp.ParseAfterRefs(body)
 // refs, which ParseAfterRefs would cut: such a task is not handed out.
 func tooManyAfterRefs(body string) bool { return taskhelp.TooManyAfterRefs(body) }
 
+// PathsLines is how many Paths lines the text has. With more than one only
+// the last counts, which the task's card and page say.
+func PathsLines(body string) int { return taskhelp.PathsLines(body) }
+
 // SetAfter reads the After: lines of text, the task's whole text from its
 // source, into t. A source calls it for every task it makes.
 func (t *Task) SetAfter(text string) {

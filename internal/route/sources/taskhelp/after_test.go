@@ -41,3 +41,75 @@ func TestParseAfterRefsCap(t *testing.T) {
 		t.Error("TooManyAfterRefs does not tell more than the cap from fewer")
 	}
 }
+
+func TestParseAfterRefsAsPeopleWriteThem(t *testing.T) {
+	t.Parallel()
+	link := "https://github.com/acme/app/issues/8"
+	cases := map[string]struct {
+		body string
+		want []string
+	}{
+		"pasted link":         {"After: " + link, []string{"#8"}},
+		"markdown link":       {"After: [#8](" + link + ")", []string{"#8"}},
+		"gitlab link":         {"After: https://gitlab.example/g/p/-/issues/8", []string{"#8"}},
+		"angle link":          {"After: <" + link + ">", []string{"#8"}},
+		"two links":           {"After: [#8](" + link + "), [#9](https://github.com/acme/app/issues/9)", []string{"#8", "#9"}},
+		"word before":         {"After: issue #8", []string{"#8"}},
+		"task and ticket":     {"After: task #8, ticket #9", []string{"#8", "#9"}},
+		"list under":          {"After:\n- #8\n- [#9](https://github.com/a/b/issues/9)\n\nText", []string{"#8", "#9"}},
+		"star list":           {"**After:**\n* #8\n* #9", []string{"#8", "#9"}},
+		"task list line":      {"- [ ] After: #8", []string{"#8"}},
+		"checked task line":   {"- [x] Depends on: #8", []string{"#8"}},
+		"other repo ref":      {"After: acme/app#8", []string{"acme/app#8"}},
+		"word only":           {"After:", nil},
+		"word only then text": {"After:\n\nSome text", nil},
+		"none":                {"After: none", nil},
+		"link in note":        {"After: #8 (see " + link + ")", []string{"#8"}},
+		"no colon sentence":   {"After the fix lands, tell me", nil},
+	}
+	for name, c := range cases {
+		got, bad := ParseAfterChecked(c.body)
+		if !slices.Equal(got, c.want) || bad != "" {
+			t.Errorf("%s: got %v (unread %q), want %v", name, got, bad, c.want)
+		}
+	}
+}
+
+func TestParseAfterCheckedSaysWhatItCouldNotRead(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ body, want string }{
+		"words only":       {"After: the migration lands", "the migration lands"},
+		"bad list item":    {"After:\n- soon", "soon"},
+		"first is bad":     {"After: soon, #8", "soon, #8"},
+		"noise word alone": {"Depends on: issue", ""},
+		"later word":       {"After: #8, soon", ""},
+		"no colon":         {"After the migration lands", ""},
+	} {
+		if _, bad := ParseAfterChecked(c.body); bad != c.want {
+			t.Errorf("%s: unread %q, want %q", name, bad, c.want)
+		}
+	}
+	if u := AfterUnread("x"); !u.IsAfter() || u.Dropped() || u.Entry() != "x" || AfterUnread("") != "" {
+		t.Errorf("AfterUnread marks wrongly: %q", u)
+	}
+}
+
+func FuzzParseAfterChecked(f *testing.F) {
+	for _, s := range []string{"After: #1", "After:\n- #2\n- [x](http://a/issues/3)", "- [ ] After: <https://a/pull/4>", "After: [", "After: ((((", "After: [a](http://", "**After:**"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, body string) {
+		refs, bad := ParseAfterChecked(body)
+		seen := map[string]bool{}
+		for _, r := range refs {
+			if r == "" || len(r) > maxExtRef || seen[r] {
+				t.Fatalf("ref %q is empty, too long or repeated", r)
+			}
+			seen[r] = true
+		}
+		if len(bad) > maxExtRef {
+			t.Fatalf("unread text too long: %d", len(bad))
+		}
+		ParseAfterRefs(body)
+	})
+}
