@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"html"
 	"io"
 	"net/http"
@@ -11,15 +10,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
-	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
-	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
@@ -909,33 +905,14 @@ func (l slugLevels) ReadChain(ctx context.Context, r store.Repository) (store.St
 func pagesSite(t *testing.T) (*panelSite, *integrationtest.Fake, *fakeConnections, func() int) {
 	t.Helper()
 	p, _ := pickSite(t, "docs/a.md")
-	var mu sync.Mutex
-	calls := 0
-	fake := integrationtest.Start(t, (&sources.Confluence{}).Spec())
-	fake.Serve(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls++
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{
-			map[string]any{"id": "7", "title": "Runbook", "space": map[string]any{"key": "ENG"}},
-			map[string]any{"id": "9", "title": "Salaries", "space": map[string]any{"key": "HR"}}}})
-	})
-	sealer, err := secret.NewSealer(testKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	opened, _ := json.Marshal(map[string]string{"token": fake.Secret})
-	conns := &fakeConnections{rows: map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
-		Options: map[string]string{"url": fake.URL + "/wiki"}, Scope: map[string]string{"spaces": "ENG"}, Audience: store.ConnectionAudienceAdmins,
-		MayServe: []string{"acme/app"}, SealedSecret: sealer.Seal("c-1", string(opened))}}}
+	fake, conns, sealer, calls := confluenceConnected(t, "github.com:5", []string{"acme/app"}, confluenceAnswer)
 	settleBackground(t, p.app)
 	p.app.Connections, p.app.Launch.Sealer, p.app.pageClient = conns, sealer, fake.Client
 	p.app.Launch.Store = &fakeRefs{}
 	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return slugLevels{p.hl} })
 	p.app.LevelsChanged()
 	p.app.keepRepoFacts("acme/app", true, 5)
-	return p, fake, conns, func() int { mu.Lock(); defer mu.Unlock(); return calls }
+	return p, fake, conns, calls
 }
 
 // Pages are picked from a connected app: the panel offers it without asking

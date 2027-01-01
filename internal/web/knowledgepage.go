@@ -855,18 +855,18 @@ func pickAsk(repo, in, find string, plain bool) string {
 }
 
 // pageList is the picker's list of the pages of the app name that its
-// workspace's connection may read for this repository (pickPages, with
+// workspace's connection may read for this repository (knowledge.ListPages, with
 // the repository as the place).
 func pageList(k *knowledgeRead, q url.Values, had map[string]string, name string, read bool) knowledge.PickList {
 	ctx := k.r.Context()
-	pl := pagePlace{offered: repoOffered(ctx, k.s, k.repo), here: k.repo, org: ownerOf(k.repo), by: k.s.user(k.r),
-		where: func() docconnect.Place {
+	pl := knowledge.PagePlace{Offered: repoOffered(ctx, k.s, k.repo), Here: k.repo, Pages: pagesFor(k.s, ownerOf(k.repo), k.s.user(k.r)),
+		Where: func() docconnect.Place {
 			workspace, _ := repoWorkspace(ctx, k.s, k.repo)
 			return docconnect.Place{Workspace: workspace, Repo: k.repo, Private: isPrivate(integration.WithCaller(ctx, "page picker"), k.s, k.repo)}
 		},
-		ask:     func(in, find string, plain bool) string { return pickAsk(k.repo, in, find, plain) },
-		connect: func(label, name string) *ui.Action { return pageConnect(ctx, k, label, name) }}
-	return pickPages(ctx, k.s, pl, q, had, name, read, knowledge.Rows(k.repo, nil, q, had))
+		Ask:     func(in, find string, plain bool) string { return pickAsk(k.repo, in, find, plain) },
+		Connect: func(label, name string) *ui.Action { return pageConnect(ctx, k, label, name) }}
+	return knowledge.ListPages(ctx, pl, q, had, name, read, knowledge.Rows(k.repo, nil, q, had))
 }
 
 // pageConnect is the way to connecting the app name on the workspace's

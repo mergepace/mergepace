@@ -20,15 +20,15 @@ import (
 // levelDocsPanel is the documents panel of acme's own rules.
 const levelDocsPanel = "/w/acme/knowledge?open=docs2"
 
-// levelPagesSite is the workspace page site with acme's own Confluence
-// connected (no repository named), on a fake that answers with serve; its
-// log goes to the buffer returned, and calls counts what the app was asked.
-func levelPagesSite(t *testing.T, serve http.HandlerFunc) (o *levelPageSite, conns *fakeConnections, log *lockedBuffer, calls func() int) {
+// confluenceConnected is a Confluence fake that answers with serve, and a
+// workspace connection to it for levelID that reads space ENG and serves
+// mayServe (none: only the workspace's own rules); calls counts what the
+// fake was asked.
+func confluenceConnected(t *testing.T, levelID string, mayServe []string, serve http.HandlerFunc) (fake *integrationtest.Fake, conns *fakeConnections, sealer *secret.Sealer, calls func() int) {
 	t.Helper()
-	o = newLevelPageSite(t)
 	var mu sync.Mutex
 	n := 0
-	fake := integrationtest.Start(t, (&sources.Confluence{}).Spec())
+	fake = integrationtest.Start(t, (&sources.Confluence{}).Spec())
 	fake.Serve(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		n++
@@ -40,15 +40,25 @@ func levelPagesSite(t *testing.T, serve http.HandlerFunc) (o *levelPageSite, con
 		t.Fatal(err)
 	}
 	opened, _ := json.Marshal(map[string]string{"token": fake.Secret})
-	conns = &fakeConnections{rows: map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: apiOrg.ID, Integration: "confluence",
+	conns = &fakeConnections{rows: map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: levelID, Integration: "confluence",
 		Options: map[string]string{"url": fake.URL + "/wiki"}, Scope: map[string]string{"spaces": "ENG"}, Audience: store.ConnectionAudienceAdmins,
-		SealedSecret: sealer.Seal("c-1", string(opened))}}}
+		MayServe: mayServe, SealedSecret: sealer.Seal("c-1", string(opened))}}}
+	return fake, conns, sealer, func() int { mu.Lock(); defer mu.Unlock(); return n }
+}
+
+// levelPagesSite is the workspace page site with acme's own Confluence
+// connected (no repository named), on a fake that answers with serve; its
+// log goes to the buffer returned, and calls counts what the app was asked.
+func levelPagesSite(t *testing.T, serve http.HandlerFunc) (o *levelPageSite, conns *fakeConnections, log *lockedBuffer, calls func() int) {
+	t.Helper()
+	o = newLevelPageSite(t)
+	fake, conns, sealer, calls := confluenceConnected(t, apiOrg.ID, nil, serve)
 	log = &lockedBuffer{}
 	settleBackground(t, o.app)
 	o.app.Connections, o.app.Launch.Sealer, o.app.pageClient = conns, sealer, fake.Client
 	o.app.Launch.Store = &refsDB{}
 	o.app.Log = slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return o, conns, log, func() int { mu.Lock(); defer mu.Unlock(); return n }
+	return o, conns, log, calls
 }
 
 // confluenceAnswer answers a search with the page "Runbook" in ENG, and one
