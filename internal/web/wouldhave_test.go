@@ -220,7 +220,10 @@ func TestReportWouldHaveSection(t *testing.T) {
 	srv, app, h, c := signedInMergeSite(t)
 	// The clock is set before the first visit: a visit's background read
 	// reads app.Now, so the test moves the clock (add) instead of replacing it.
-	clk := newClock(app.Now().UTC()).set(app)
+	// One fixed date for the app and the router, so no step reads the real
+	// clock and midnight UTC can't fall inside the test.
+	clk := newClock(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)).set(app)
+	app.Router.Now = clk.now
 	page := func() string {
 		t.Helper()
 		// A visit whose kept role ran out is drawn before the role is read
