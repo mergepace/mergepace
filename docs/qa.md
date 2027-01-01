@@ -58,3 +58,36 @@ say, in plain words:
 - how to reach a test account, by where the agent finds it, never the
   password itself;
 - known problems, so it doesn't file them again.
+
+## Start it
+
+The **Try the app** reviewer starts your app from a pull request's exact
+commit, in its own workspace, and uses the change before it merges (see
+[Try the app](prompts.md#try-the-app)). It needs this part to know how:
+
+- the steps to start the app, one a line, as you would type them;
+- how to tell it is ready (a page that answers, a line it prints);
+- the test data it uses, never a live service.
+
+For example:
+
+```markdown
+## Start it
+
+1. Copy `.env.example` to `.env`; it points at the test database.
+2. Run the start command your README names.
+3. It is ready when `http://127.0.0.1:8080/health` answers "ok".
+```
+
+It reads this part from your default branch, never from the pull request,
+so a change can't alter how it is tried. Mergepace names no language,
+framework or command, and guesses none: with no "Start it" steps the
+reviewer says "Couldn't try it" and holds nothing. If the steps point at a
+live service, it stops and says so.
+
+Turn it on under **Agents › Reviewers › Kinds of work**, **Add one**, then
+**Try the app**. It is advice only: it writes one comment for each commit
+it tries (what it tried, how it got the app, and for each problem the
+steps, what it expected and what it saw) and holds nothing. It starts only
+after the tests passed, and never on a pull request from another
+repository (a fork).
