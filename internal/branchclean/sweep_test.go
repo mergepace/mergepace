@@ -66,9 +66,11 @@ func (h *fakeHost) MergedAt(_ context.Context, _, branch, head string) (bool, er
 
 func (h *fakeHost) DeleteBranch(_ context.Context, _, branch string) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.deleted = append(h.deleted, branch)
-	h.branches = slices.DeleteFunc(h.branches, func(b codehost.Branch) bool { return b.Name == branch })
+	if i := slices.IndexFunc(h.branches, func(b codehost.Branch) bool { return b.Name == branch }); i >= 0 {
+		h.branches = slices.Delete(h.branches, i, i+1)
+	}
+	h.mu.Unlock()
 	return nil
 }
 

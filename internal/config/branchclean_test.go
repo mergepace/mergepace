@@ -8,12 +8,11 @@ import (
 
 func TestCleanLeftover(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{
-		"": LeftoverOff, "off": LeftoverOff, "On": Leftover7, " 7  DAYS ": Leftover7,
-		"14 days": Leftover14, "30 days": Leftover30, "3 days": LeftoverOff, "yes": LeftoverOff,
-	} {
-		if got := CleanLeftover(in); got != want {
-			t.Errorf("CleanLeftover(%q) = %q, want %q", in, got, want)
+	cases := [][2]string{{"", LeftoverOff}, {"off", LeftoverOff}, {"On", Leftover7}, {" 7  DAYS ", Leftover7},
+		{"14 days", Leftover14}, {"30 days", Leftover30}, {"3 days", LeftoverOff}, {"yes", LeftoverOff}}
+	for _, c := range cases {
+		if got := CleanLeftover(c[0]); got != c[1] {
+			t.Errorf("%q reads as %q, want %q", c[0], got, c[1])
 		}
 	}
 	if LeftoverWait("on") != 7*24*time.Hour || LeftoverWait("off") != 0 || LeftoverWait("nonsense") != 0 {

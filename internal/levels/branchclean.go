@@ -30,11 +30,13 @@ func leftoverDef() Def {
 // leftoverLines adds the lines of a change of LeftoverBranches, each side
 // as Mergepace reads it (not set is off).
 func leftoverLines(c *change, d Def, b, a Resolved) {
-	read := func(r Resolved) string {
-		v, _ := r.Value.(string)
-		return config.CleanLeftover(v)
-	}
-	switchLines(c, d, read(b), read(a), config.LeftoverLooser)
+	switchLines(c, d, leftoverOf(b), leftoverOf(a), config.LeftoverLooser)
+}
+
+// leftoverOf is r's value as Mergepace reads it.
+func leftoverOf(r Resolved) string {
+	v, _ := r.Value.(string)
+	return config.CleanLeftover(v)
 }
 
 // LeftoverWait is how long after its last push an agent's leftover branch
