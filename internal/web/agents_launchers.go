@@ -278,7 +278,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 			if launcher.HasOwnFix(l.Broken) {
 				fix = launcherRetestText
 			}
-			as.Detail = joinDetail(as.Detail+". "+strings.TrimSuffix(launcher.CleanReason(l.Broken), "."), fix)
+			as.Detail = joinDetail(as.Detail+". "+strings.TrimSuffix(launcher.CleanReason(brokenWhy(s, l)), "."), fix)
 		case ok && now.Sub(f.At) < startedAgainShown:
 			as.Status, as.LastSeen = statusStartedAgain, f.At
 			as.Detail = "Started again at " + pastClock(f.At, now) + ": its test run called Mergepace"
@@ -530,6 +530,15 @@ func (s *Server) approvalKeyLine(l launcher.Launcher) (line string, fix bool) {
 	return "", false
 }
 
+// brokenWhy is why launcher l stopped, with the fix in its kind's own words
+// where it has some (launcher.ReasonFor).
+func brokenWhy(s *Server, l launcher.Launcher) string {
+	if kind, ok := s.Launch.kindFor(l.Kind); ok {
+		return launcher.ReasonFor(kind, l.Broken)
+	}
+	return l.Broken
+}
+
 // startOutcomer is the store's read of what a launcher answered a start
 // (store.DB has it): the cause a failed test shows.
 type startOutcomer interface {
@@ -556,6 +565,8 @@ func launcherTestRow(id string, starts []launcher.Start, now time.Time, detailOf
 	switch {
 	case last == nil:
 		return statusNotTested, "Press Test to check that it reaches your agent.", time.Time{}
+	case launcher.CheckingCode(*last, now):
+		return statusTesting, "It called back at " + pastClock(last.CalledIn, now) + " and is opening the code. This page updates when it has.", last.At
 	case !last.CalledIn.IsZero():
 		return statusConnected, "It called back at " + pastClock(last.CalledIn, now) + ".", last.CalledIn
 	case last.Result == launcher.ResultFailed || last.Result == launcher.ResultLimited:

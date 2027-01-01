@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/ownrepos"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/runend"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -1209,15 +1210,18 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				"The answer is the start's repository, role, tier, why it was started (numbers and refs only) and role_text: " +
 				"your instructions, to follow exactly. Each start answers once, to its first caller; anyone else is told it is taken. " +
 				"If there's no start ID, or start_info refuses, stop. A reviewer run that gets no approval_key is told why in " +
-				"approval_key_missing.",
+				"approval_key_missing. Call it again with end as your run's last call: done when you are finished (your place is free at once), " +
+				"no_code when you can't open the repository's code (your connection stops, and a person is told what to fix).",
 			InputSchema: obj(map[string]any{
 				"start_id": map[string]any{"type": "string", "maxLength": 34, "description": "The start ID at the end of the message that started you, e.g. s-7f3c01a9b2."},
 				"repo":     map[string]any{"type": "string", "maxLength": 201, "description": "Repository as owner/name. Optional: needed only when several of yours have a start with this ID."},
+				"end":      map[string]any{"type": "string", "enum": runend.Ends, "description": "Leave it out to get your instructions. Your run's last call: done when you are finished, no_code when you can't open the repository's code."},
 			}, "start_id"),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var a struct {
 					StartID string `json:"start_id"`
 					Repo    string
+					End     string
 				}
 				if err := decode(args, &a); err != nil {
 					return nil, err
@@ -1241,8 +1245,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 					// stop (#2447); the caller is still told it's missing.
 					s.noteNoAccess(ctx, repo, id)
 				}
-				var ans startInfoAnswer
-				if err == nil {
+				var ans any
+				switch end := strings.TrimSpace(a.End); {
+				case err != nil:
+				case end != "":
+					ans, err = endSaid(ctx, s, st, lease.AccountHolder(u.ID), end)
+				default:
 					ans, err = s.startInfo(ctx, st, lease.AccountHolder(u.ID), u.Login)
 				}
 				var se *startInfoErr

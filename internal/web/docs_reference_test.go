@@ -156,6 +156,7 @@ func TestReferenceAPIPaths(t *testing.T) {
 	known := map[string]bool{
 		// Registered apart from apiMethods (api.go apiRoutes).
 		"/api/v1/starts/{start_id}":               true,
+		"/api/v1/starts/{start_id}/end":           true,
 		"/api/v1/references/{id}":                 true,
 		"/api/v1/repos/{owner}/{name}/agent-plan": true,
 		"/api/v1/notifications":                   true,

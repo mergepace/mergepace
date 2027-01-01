@@ -77,6 +77,9 @@ func StartIDFromAgent(name string) (base, startID string, ok bool) {
 // for credits (CreditsTryNote) that didn't call in. Pass only that launcher's
 // starts, in any order.
 //
+// One run that called in and couldn't open the code (RefusedNoCode) is
+// enough, whatever its age: none of the launcher's runs can work.
+//
 // The reason is BrokenReason, or, when start_info refused every one of
 // those starts' runs (#2447), RefusedReason for the newest one's refusal:
 // the runs did call, and the refusal says what to fix.
@@ -87,6 +90,8 @@ func Broken(starts []Start, now time.Time) (bool, string) {
 	var newest Start
 	for _, s := range ss {
 		switch {
+		case s.Refused == RefusedNoCode:
+			return true, NoCodeReason
 		case !s.CalledIn.IsZero():
 			return false, ""
 		case s.Result != ResultSent && s.Result != ResultPending:
@@ -113,6 +118,29 @@ func Broken(starts []Start, now time.Time) (bool, string) {
 	return false, ""
 }
 
+// NoCodeReason is the reason saved on a launcher whose run called Mergepace
+// and couldn't open the repository's code (RefusedNoCode), with the fix in
+// words that hold for every kind (NoCodeFixOf has a kind's own). Like every
+// reason, it names no repository.
+const NoCodeReason = "Its runs call Mergepace but can't open the repository's code. Fix: give the agent this repository where it is set up."
+
+// NoCodeFixer is a Kind that says where a person gives its agent the
+// repository.
+type NoCodeFixer interface {
+	// NoCodeFix is the one thing to do, in a sentence or two.
+	NoCodeFix() string
+}
+
+// ReasonFor is broken reason as kind k's people read it: NoCodeReason with
+// the kind's own fix, any other reason as it is.
+func ReasonFor(k Kind, reason string) string {
+	if f, ok := k.(NoCodeFixer); ok && reason == NoCodeReason {
+		lead, _, _ := strings.Cut(NoCodeReason, " Fix: ")
+		return lead + " Fix: " + f.NoCodeFix()
+	}
+	return reason
+}
+
 // refusedLead starts every RefusedReason.
 const refusedLead = "Its last 3 starts were refused: "
 
@@ -130,6 +158,8 @@ func RefusedReason(r Refusal) string {
 		return refusedLead + "the run asked for its start more than 3 hours after it was made. Fix: check that the agent runs as soon as it is started."
 	case RefusedTaken:
 		return refusedLead + "another run had already taken the start. Fix: check that each start goes to one run only."
+	case RefusedNoCode:
+		return NoCodeReason
 	}
 	return BrokenReason
 }
@@ -137,7 +167,7 @@ func RefusedReason(r Refusal) string {
 // HasOwnFix says whether a launcher's broken reason already names its fix
 // (a RefusedReason), so a page adds only how to check it again.
 func HasOwnFix(reason string) bool {
-	return strings.HasPrefix(reason, refusedLead)
+	return strings.HasPrefix(reason, refusedLead) || reason == NoCodeReason
 }
 
 // TestRule is the rule of a Test start (by a person pressing Test, or a
@@ -147,13 +177,35 @@ const TestRule = "test"
 // FixedByTest says whether a broken launcher works again: its newest
 // start, among starts (only that launcher's, in any order), is a Test
 // start (TestRule) that called Mergepace. A broken launcher makes no other
-// start, so a newer one that didn't call in yet keeps it broken.
-func FixedByTest(starts []Start) bool {
+// start, so a newer one that didn't call in yet keeps it broken. One whose
+// runs couldn't open the code (broken is NoCodeReason) works again only once
+// such a run has also ended and didn't say so again (TestPassed).
+func FixedByTest(starts []Start, broken string) bool {
 	var newest *Start
 	for i := range starts {
 		if newest == nil || starts[i].At.After(newest.At) {
 			newest = &starts[i]
 		}
 	}
-	return newest != nil && newest.Rule == TestRule && !newest.CalledIn.IsZero()
+	return newest != nil && TestPassed(*newest, broken)
+}
+
+// TestPassed says whether s is a Test start that shows its launcher, broken
+// for the reason broken ("" when it isn't), works.
+func TestPassed(s Start, broken string) bool {
+	if s.Rule != TestRule || s.CalledIn.IsZero() || s.Refused == RefusedNoCode {
+		return false
+	}
+	return broken != NoCodeReason || !s.Ended.IsZero()
+}
+
+// CodeCheck is how long after its call-in a Test start's run has to say
+// whether it can open the code; one that says nothing counts as before, by
+// its call-in alone.
+const CodeCheck = 5 * time.Minute
+
+// CheckingCode says whether s is a Test start whose run called in and is
+// still opening the code at now.
+func CheckingCode(s Start, now time.Time) bool {
+	return s.Rule == TestRule && !s.CalledIn.IsZero() && s.Ended.IsZero() && s.Refused == "" && now.Sub(s.CalledIn) < CodeCheck
 }

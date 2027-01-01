@@ -92,6 +92,7 @@ type Router struct {
 	onHandoffs atomic.Pointer[func(string, []Handoff, time.Time)]
 	fixers     map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
 	ready      map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
+	lent       map[string]string        // the claim a person's own agent got on the place kept for a fix, by repository (filesbusy.go)
 	Src        Source
 	// SourceOf, when set, gives the reader of a repository on another code
 	// host than Src's; nil from it (or no SourceOf) reads with Src. Every read

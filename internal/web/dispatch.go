@@ -1368,6 +1368,17 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		f.CIFailing = s.markNotMine(repo, f, s.notMineOtherPRs(ctx, repo)) // from saved facts only (#6201)
 	}
+	// A pull request whose task another one did gets no agent: it isn't
+	// needed. Unread, every one stays, as before.
+	if s.Router != nil {
+		done, err := s.Router.DoneElsewhere(ctx, repo)
+		if err != nil {
+			s.Log.Warn("dispatch: couldn't read which pull requests' tasks others did; trying next time", "repo", repo, "err", err)
+		}
+		notNeeded := func(pr int) bool { return done[pr].By > 0 }
+		f.DropPulls(notNeeded)
+		watched = slices.DeleteFunc(watched, func(w watchdogPull) bool { return notNeeded(w.pr) })
+	}
 	f.NoChanges = s.noChangesPRs(ctx, repo, owner, name, f, open, rereadCI)
 	f.CIHold = s.ciHold(stuckList.Any, repo, evs)
 	if rereadCI {

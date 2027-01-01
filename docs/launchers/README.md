@@ -827,6 +827,17 @@ start already taken by another run, and a run asking more than 3 hours
 after its start. If only some of the 3 were refused, the reason stays
 "never called Mergepace".
 
+One run is enough when it says itself that it can't open the repository's
+code (`start_info` with `end` set to `no_code`, in any role): no run of that
+launcher can work. Its reason then is `"Its runs call Mergepace but can't
+open the repository's code. Fix: give the agent this repository where it is
+set up."`, in the words of the service it runs on where Mergepace knows them.
+Only a test whose run opened the code makes such a launcher work again; a
+test that only calls in doesn't.
+
+A repository's own launchers that stopped also show on **Today** under
+**Needs you**, with the same fix.
+
 To check a broken launcher, fix what's wrong on its side (an expired token,
 a disabled task, a receiver that's down), then press **Test** on its row
 on the repository's Agents page (repository admins). You don't have to:

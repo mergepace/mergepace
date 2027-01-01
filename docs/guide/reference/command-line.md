@@ -166,6 +166,10 @@ mergepace start-info s-7f3c01a9b2
 The start ID comes from the end of the message that started the run.
 Default: `MERGEPACE_START_ID` (the worker sets it).
 
+`--end done` is the run's last call: its work is finished, and its place is
+free at once. `--end no_code` says that it can't open the repository's code:
+Mergepace stops its connection and says what to fix.
+
 | Flag | What it does |
 |---|---|
 | `--repo` | The repository as `owner/name`, only needed when several of yours have this start ID. Default: `MERGEPACE_REPO`. |

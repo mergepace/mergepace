@@ -418,7 +418,7 @@ func TestFindTaskDoneElsewhere(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("items %+v, want one task_done_elsewhere", got)
 	}
-	if i := got[0]; i.Ref != "PR #2688" || i.Fix != "#2688's task #155 was done by #2682. Close it, or push again if it adds something." {
+	if i := got[0]; i.Ref != "PR #2688" || !strings.HasPrefix(i.Why, "Not needed: #2682 already did its task #155.") || !strings.HasPrefix(i.Fix, "Close #2688. If it adds something, ") {
 		t.Errorf("item %+v, want PR #2688 with the fix line", i)
 	}
 }

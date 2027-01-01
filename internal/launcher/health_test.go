@@ -226,3 +226,37 @@ func TestBrokenRefusedNamesNoRepository(t *testing.T) {
 		}
 	}
 }
+
+// One run that couldn't open the code stops its launcher at once, and only a
+// Test whose run ended without saying so again starts it.
+func TestNoCodeStopsAtOnce(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	run := Start{At: now.Add(-time.Minute), Rule: "review", Result: ResultSent, CalledIn: now.Add(-30 * time.Second), Refused: RefusedNoCode}
+	if broken, why := Broken([]Start{run}, now); !broken || why != NoCodeReason || !HasOwnFix(why) {
+		t.Fatalf("after a run with no code: %v %q", broken, why)
+	}
+	test := Start{At: now, Rule: TestRule, Result: ResultSent, CalledIn: now.Add(time.Second)}
+	if FixedByTest([]Start{run, test}, NoCodeReason) {
+		t.Error("a Test that only called in counts as fixed")
+	}
+	if !FixedByTest([]Start{run, test}, BrokenReason) {
+		t.Error("for another reason, its call-in is enough")
+	}
+	if !CheckingCode(test, now.Add(time.Minute)) || CheckingCode(test, now.Add(CodeCheck+time.Second)) || CheckingCode(run, now) {
+		t.Error("a Test checks the code from its call-in for CodeCheck, a work start never")
+	}
+	failed := test
+	failed.Refused, failed.Ended = RefusedNoCode, now.Add(time.Minute)
+	if FixedByTest([]Start{run, failed}, NoCodeReason) || FixedByTest([]Start{run, failed}, BrokenReason) {
+		t.Error("a Test that couldn't open the code counts as fixed")
+	}
+	passed := test
+	passed.Ended = now.Add(time.Minute)
+	if !FixedByTest([]Start{run, passed}, NoCodeReason) {
+		t.Error("a Test that opened the code doesn't count")
+	}
+	if broken, _ := Broken([]Start{run, passed}, now.Add(time.Hour)); broken {
+		t.Error("still broken after it")
+	}
+}

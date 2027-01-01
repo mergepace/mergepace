@@ -335,12 +335,12 @@ func TestEveryStartReason(t *testing.T) {
 		dispatch.RuleChecks:    "run the checks on its head commit and call report_checks",
 		dispatch.RuleFixMain:   "it gives you the mergepace:fix-main task",
 		dispatch.RuleNewWork:   "take new work.",
-		"test":                 "calling start_info was all it needed. Stop.",
+		"test":                 "run git ls-remote on the repository, or open one of its files. Then call start_info again",
 	}
 	reviewer := Reviewer("acme/app")
 	reviewerSays := map[dispatch.Rule]string{
 		dispatch.RuleReview: "Start with the pull request Mergepace started you for (start_info's why.pr)",
-		"test":              "why.rule is test), calling start_info was all it needed: stop",
+		"test":              "why.rule is test), check only that you can open the code",
 	}
 	builderLine := func(rule dispatch.Rule) string {
 		line := lineWith(builder, "\n- "+string(rule)+" ")
@@ -996,7 +996,7 @@ func TestRoleFilesShareNoLine(t *testing.T) {
 		}
 	}
 	// The test-start line stays in all three texts that had it.
-	const testStart = "If you were started for a test of your connection (start_info's why.rule is test), calling start_info was all it needed: stop."
+	const testStart = "If you were started for a test of your connection (start_info's why.rule is test), check only that you can open the code: "
 	for name, text := range map[string]string{"reviewer": Reviewer("acme/app"), "planner": Planner("acme/app", "", "", ""), "improver": Improver("acme/app"), "qa": QA("acme/app", qaExample), "security": Security("acme/app"), "triage": Triage("acme/app")} {
 		if !strings.Contains(text, testStart) {
 			t.Errorf("the %s text lost the test-start line", name)
@@ -1570,6 +1570,21 @@ func TestTryItText(t *testing.T) {
 	for _, tool := range []string{"npm ", "yarn", "go run", "docker", "python", "localhost", "rails", "django"} {
 		if strings.Contains(low, tool) {
 			t.Errorf("Try the app text names a language, framework or start command (%q): the repository's guide says how", tool)
+		}
+	}
+}
+
+// Every role's text says how a run ends its start, and what to do when it
+// can't open the code.
+func TestEveryRoleEndsItsRun(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{"builder": Builder("acme/app", ""), "builder in Hand out work": BuilderFor("acme/app", "", true), "reviewer": Reviewer("acme/app"),
+		"planner": Planner("acme/app", "", "", ""), "improver": Improver("acme/app"), "setup": Setup("acme/app"), "kind files": KindFiles("acme/app"), "qa": QA("acme/app", qaExample),
+		"security": Security("acme/app"), "triage": Triage("acme/app"), "one kind": ReviewKind("acme/app", kindExample), "try the app": TryIt("acme/app", tryItExample)} {
+		for _, want := range []string{"call start_info with your start ID and end no_code, and stop.", "call start_info with your start ID and end done. It frees your place for the next run at once.", "check only that you can open the code"} {
+			if strings.Count(text, want) != 1 {
+				t.Errorf("the %s text says %q %d times, want once", name, want, strings.Count(text, want))
+			}
 		}
 	}
 }
