@@ -18,7 +18,7 @@ import (
 )
 
 // "Undo this merge" (#1017; docs/design/trust, section 2): on a merge
-// Mergepace made, a person with write access asks the code host to open a
+// Mergepace made, or an agent made with Mergepace's yes (#1839), a person with write access asks the code host to open a
 // pull request that reverts it. The host writes the revert (its own revert
 // of the merged change, codehost.Reverter); Mergepace writes no code, and
 // the revert goes through the merge rules like any change. The buttons on
@@ -30,8 +30,9 @@ import (
 //     merge_undone and leads back to that page.
 //
 // Which merges Mergepace made is read from the saved audit entries
-// (merge_recorded): a merge without one, or whose entry says someone else
-// merged it, is refused. A second press finds the saved merge_undone and
+// (merge_recorded), and for an agent's merge the answer it got (can_merge):
+// a merge without an entry, one a person made, or an agent's without a kept
+// yes is refused. A second press finds the saved merge_undone and
 // links to the first revert instead of opening another.
 
 // undoLabel marks a revert opened through "Undo this merge", only where
@@ -66,6 +67,10 @@ type undoView struct {
 	Refused string
 	// Why is the pull request's why page, linked as "Why it merged".
 	Why string
+	// By is who merged it, in words ("Mergepace", "the agent octo/builder-1",
+	// "an agent"); ByAgent: an agent did, with Mergepace's yes.
+	By      string
+	ByAgent bool
 	// MergesItself: Mergepace merges the revert by itself once its tests
 	// pass (mergesHere), so its text says how to stop it instead.
 	MergesItself bool
@@ -96,7 +101,8 @@ func (s *Server) undoPage(w http.ResponseWriter, r *http.Request) {
 
 // undoMerge is POST /r/{owner}/{name}/undo/{n}: the button. Only a person
 // on the pages (not an access key), with write access asked fresh from
-// the code host when people sign in, and only for a merge Mergepace made.
+// the code host when people sign in, and only for a merge Mergepace made or
+// allowed.
 func (s *Server) undoMerge(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
 		http.Error(w, "Only a person on Mergepace's pages can undo a merge: access keys, the server-wide access key and the connector can't. Open the merge's page and press Undo this merge there.", http.StatusForbidden)
@@ -307,9 +313,10 @@ func (s *Server) hostBillingHint() string {
 }
 
 // undoFacts reads what is saved about pull request n's merge: its audit
-// entry, and the revert a press already opened. Without an entry saying
-// Mergepace merged it, Refused says so (fail closed: a merge Mergepace
-// can't show it made is never undone from here).
+// entry, the agent's answer before it and the revert a press already
+// opened. Without an entry saying Mergepace merged it, or an agent merged it
+// with Mergepace's yes, Refused says so (fail closed: a merge Mergepace
+// can't show it allowed is never undone from here).
 func (s *Server) undoFacts(repo string, n int) *undoView {
 	host := s.wordsOf(repo)
 	v := &undoView{PR: n, Host: host.Title, words: host.Nouns, Why: whyPRPath(repo, n)}
@@ -321,7 +328,19 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 		v.Refused = historyReading
 		return v
 	}
-	var merge *events.Event
+	merge, yes := s.undoMergeEvents(v, repo, n, since)
+	if refused := undoRefusal(v, merge, yes); v.Revert == 0 {
+		v.Refused = refused
+	}
+	return v
+}
+
+// undoMergeEvents reads pull request n's saved events since since: the
+// revert a press (or the automatic revert) opened, into v.Revert; its
+// audit entry (merge_recorded, nil without one); and the newest answer an
+// agent got from can_merge on it up to that merge (nil when none is kept).
+func (s *Server) undoMergeEvents(v *undoView, repo string, n int, since time.Time) (merge, answer *events.Event) {
+	var asked []events.Event
 	for _, list := range [][]events.Event{s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)} {
 		for _, e := range list { // newest first
 			if e.PR != n || e.At.Before(since) {
@@ -336,20 +355,64 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 				if merge == nil {
 					merge = &e
 				}
+			case events.CanMerge:
+				asked = append(asked, e)
 			}
 		}
 	}
-	ref := v.Ref(n)
-	switch {
-	case v.Revert != 0:
-	case merge == nil:
-		v.Refused = "Mergepace has no record of merging " + ref + ", so it can't undo it here. To undo it, revert it on " + v.Host + "."
-	case events.ParseMerge(merge.Detail).By != events.MergedByMergepace():
-		v.Refused = "Mergepace didn't merge " + ref + ", so it can't undo it here. To undo it, revert it on " + v.Host + "."
-	default:
-		v.Merged, v.Rule = merge.At, events.ParseMerge(merge.Detail).Rule
+	if merge == nil {
+		return nil, nil
 	}
-	return v
+	for i := range asked {
+		e := asked[i]
+		if e.At.After(merge.At) {
+			continue
+		}
+		if answer == nil || e.At.After(answer.At) {
+			answer = &e
+		}
+	}
+	return merge, answer
+}
+
+// undoRefusal fills in who merged pull request v.PR and under which rule,
+// and says why it can't be undone here ("" when it can). It can when
+// Mergepace merged it, or an agent did with Mergepace's yes: its audit entry
+// says the merged commit was allowed and the last answer the agent got
+// before the merge (yes, a can_merge event) was yes. Where that answer isn't
+// kept any more, nothing is offered (fail closed).
+func undoRefusal(v *undoView, merge, yes *events.Event) string {
+	ref := v.Ref(v.PR)
+	if merge == nil {
+		return "Mergepace has no record of merging " + ref + ", so it can't undo it here. To undo it, revert it on " + v.Host + "."
+	}
+	m := events.ParseMerge(merge.Detail)
+	v.Merged, v.Rule = merge.At, m.Rule
+	allowed := m.Rule != "" && m.Rule != outsideRulesByPerson && m.Rule != outsideRulesByOther
+	switch m.By {
+	case events.MergedByMergepace():
+		v.By = "Mergepace"
+		return ""
+	case events.MergedByAgent():
+		v.ByAgent, v.By = true, "an agent"
+		if yes != nil && strings.TrimSpace(yes.Agent) != "" {
+			v.By = "the agent " + strings.TrimSpace(yes.Agent)
+		}
+		switch {
+		case !allowed:
+			return "An agent merged " + ref + " without Mergepace's yes, so it can't be undone here. To undo it, revert it on " + v.Host + "."
+		case yes == nil || !canMergeYes(yes.Detail):
+			return "An agent merged " + ref + ", and Mergepace no longer keeps the yes it gave, so it can't be undone here. To undo it, revert it on " + v.Host + "."
+		}
+		return ""
+	case events.MergedByPerson():
+		who := "A person"
+		if merge.Agent != "" {
+			who = merge.Agent
+		}
+		return who + " merged " + ref + " on " + v.Host + " without Mergepace's yes, so undo it there: open " + ref + " and revert it."
+	}
+	return "Mergepace didn't merge " + ref + ", so it can't undo it here. To undo it, revert it on " + v.Host + "."
 }
 
 // undoUnsupported is the answer on a code host that can't undo a merge.
@@ -489,10 +552,10 @@ func undoBody(n int, v *undoView, by string) string {
 	m := message.Message{
 		Why:    "Undoes " + ref + ", which broke `main`: tests passed before it merged and failed after.",
 		Next:   "merge this to get `main` working again, or close it if you fix it another way.",
-		Detail: []string{"Merged by Mergepace on " + v.Merged.UTC().Format("Mon 2 Jan, 15:04") + " UTC under \"" + rule + "\".", autoRevertLast},
+		Detail: []string{"Merged by " + cmp.Or(v.By, "Mergepace") + " on " + v.Merged.UTC().Format("Mon 2 Jan, 15:04") + " UTC under \"" + rule + "\".", autoRevertLast},
 	}
 	if by != "" {
-		m.Why = "Undoes " + ref + ", merged by Mergepace. " + by + "."
+		m.Why = "Undoes " + ref + ", merged by " + cmp.Or(v.By, "Mergepace") + ". " + by + "."
 		m.Next = "merge this to undo it, or close it to keep the change."
 		m.Detail = m.Detail[:1]
 	}
