@@ -129,7 +129,7 @@ func TestTrainGatherTakesTrainSize(t *testing.T) {
 		t.Error("the gather goes on after its train left")
 	}
 	gatherCheck(t, app, 7, true)
-	if got := gatherHeldWhy(app, 7); !strings.HasPrefix(got, "Waits for merge train #1") {
+	if got := gatherHeldWhy(app, 7); !strings.HasPrefix(got, "Waits for the tests of #1") {
 		t.Errorf("#7 held %q", got)
 	}
 }

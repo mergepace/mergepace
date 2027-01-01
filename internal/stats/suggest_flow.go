@@ -174,7 +174,7 @@ func catchUp(in SuggestInput) (Suggestion, bool) {
 	}
 	s.Kind = KindAsk
 	s.Sentence = fmt.Sprintf("Pull requests caught up with main %s times each, and each catch-up ran the tests again (%s of test machine time): "+
-		"test approved pull requests together in the merge train.", each, Duration(f.CatchUpMachine))
+		"test approved pull requests together.", each, Duration(f.CatchUpMachine))
 	return s, true
 }
 
@@ -310,12 +310,12 @@ func openLimitFull(in SuggestInput) (Suggestion, bool) {
 // trainSkipWhy says, per reason code, why no train formed and what to do;
 // it is also the action's page. A code not listed reads as unknown.
 var trainSkipWhy = map[string]struct{ Why, Do, Host, Anchor, Doc string }{
-	events.TrainSkipCI:       {"CI doesn't run on the train's branches", "make the CI file run on them", "", "", DocCI},
-	events.TrainSkipUpToDate: {"the code host wants branches up to date before merging", "turn that rule off for the default branch, or leave the train off", HostBranchSettings, "", ""},
-	events.TrainSkipHost:     {"the code host can't build a train's branch (its plan may not allow it on private repositories)", "check the code host's plan and the branch settings", HostBranchSettings, "", ""},
+	events.TrainSkipCI:       {"tests don't run on the branches for testing together", "make the CI file run on them", "", "", DocCI},
+	events.TrainSkipUpToDate: {"the code host wants branches up to date before merging", "turn that rule off for the default branch, or leave testing together off", HostBranchSettings, "", ""},
+	events.TrainSkipHost:     {"the code host can't build the branch for testing together (its plan may not allow it on private repositories)", "check the code host's plan and the branch settings", HostBranchSettings, "", ""},
 	events.TrainSkipUnread:   {"Mergepace couldn't read the base branch", "check Setup", "", AnchorTrain, ""},
-	events.TrainSkipNotBuilt: {"the train's branch couldn't be built", "check Setup", "", AnchorTrain, ""},
-	events.TrainSkipUnsaved:  {"the train couldn't be saved, so it ended", "check Setup", "", AnchorTrain, ""},
+	events.TrainSkipNotBuilt: {"the branch for testing together couldn't be built", "check Setup", "", AnchorTrain, ""},
+	events.TrainSkipUnsaved:  {"the group tested together couldn't be saved, so it ended", "check Setup", "", AnchorTrain, ""},
 }
 
 // Rule 22: the merge train is on, 3 or more times 2 or more approved pull
@@ -329,7 +329,7 @@ func trainIdle(in SuggestInput) (Suggestion, bool) {
 	best, n := events.TrainSkipUnknown, 0
 	nums := []Number{
 		{"Times pull requests waited together", strconv.Itoa(f.WaitedTogether)},
-		{"Merge trains formed", "0"},
+		{"Groups tested together", "0"},
 	}
 	for _, code := range events.TrainSkipCodes() {
 		c := f.TrainSkipped[code]
@@ -339,20 +339,20 @@ func trainIdle(in SuggestInput) (Suggestion, bool) {
 		if c > n {
 			best, n = code, c
 		}
-		nums = append(nums, Number{"No train: " + strings.ReplaceAll(code, "_", " "), strconv.Itoa(c)})
+		nums = append(nums, Number{"Not tested together: " + strings.ReplaceAll(code, "_", " "), strconv.Itoa(c)})
 	}
 	s := Suggestion{
 		ID: SuggestTrainIdle, Kind: KindAsk, Numbers: nums, Anchor: AnchorTrain,
-		Why: "Shown when the merge train is on, 3 or more times 2 or more approved pull requests waited together, and no train formed.",
+		Why: "Shown when testing together is on, 3 or more times 2 or more approved pull requests waited together, and none were tested together.",
 	}
 	if why, ok := trainSkipWhy[best]; ok && n > 0 {
-		s.Sentence = fmt.Sprintf("The merge train is on but never formed: %s. %s%s.", why.Why, strings.ToUpper(why.Do[:1]), why.Do[1:])
+		s.Sentence = fmt.Sprintf("Testing together is on but never happened: %s. %s%s.", why.Why, strings.ToUpper(why.Do[:1]), why.Do[1:])
 		if why.Anchor == "" {
 			s.Anchor = ""
 		}
 		s.HostLink, s.DocLink = why.Host, why.Doc
 	} else {
-		s.Sentence = fmt.Sprintf("The merge train is on but never formed while %d times approved pull requests waited together. Check Setup.", f.WaitedTogether)
+		s.Sentence = fmt.Sprintf("Testing together is on but never happened while %d times approved pull requests waited together. Check Setup.", f.WaitedTogether)
 	}
 	return s, true
 }

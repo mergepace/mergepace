@@ -119,7 +119,7 @@ func TestTrainFormingGetsNoLoneUpdate(t *testing.T) {
 	ready(app, 2)
 	running(t, mem)
 	for _, pr := range []int{1, 2} {
-		if ok, why := app.mayCatchUp("acme/app", pr, wants); ok || why != "In merge train #1" {
+		if ok, why := app.mayCatchUp("acme/app", pr, wants); ok || why != "Being tested together with others (group #1)" {
 			t.Errorf("#%d in the train: %v %q", pr, ok, why)
 		}
 	}
