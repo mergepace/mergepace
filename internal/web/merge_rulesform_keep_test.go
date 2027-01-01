@@ -11,16 +11,16 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
-// A list typed in a box splits at commas and line ends only, so a name with
+// A list typed in a box (splitList) splits at commas and line ends only, so a name with
 // spaces is one entry, and a list the page drew reads back the same (#1790).
-func TestRulesFormWordsKeepSpaces(t *testing.T) {
+func TestRulesFormListKeepsSpaces(t *testing.T) {
 	t.Parallel()
-	got := words(" my folder/, docs/**\nneeds review\r\n\n, ,web ")
+	got := splitList(" my folder/, docs/**\nneeds review\r\n\n, ,web ")
 	if want := []string{"my folder/", "docs/**", "needs review", "web"}; !slices.Equal(got, want) {
 		t.Fatalf("words = %q, want %q", got, want)
 	}
 	for _, list := range [][]string{{"my folder/**", "a b/c.go"}, {"x"}} {
-		if back := words(strings.Join(list, "\n")); !slices.Equal(back, list) {
+		if back := splitList(strings.Join(list, "\n")); !slices.Equal(back, list) {
 			t.Errorf("%q reads back as %q", list, back)
 		}
 	}

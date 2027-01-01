@@ -330,10 +330,10 @@ func (l *editLine) readList(r *http.Request, pre, k string, risky []string, file
 		out = append([]string{mergerule.RiskyMarker}, r.PostForm[pre+k+"_kept"]...)
 	}
 	for _, v := range r.PostForm[pre+k] {
-		out = append(out, words(v)...)
+		out = append(out, splitList(v)...)
 	}
 	raw := r.PostFormValue(pre + k + "_typed")
-	typed := words(raw)
+	typed := splitList(raw)
 	if k != condLabels {
 		typed = match.FolderPatterns(typed) // a folder is everything in it, as a ticked one
 		if bad := files.Uncovered(typed, out); bad != "" {

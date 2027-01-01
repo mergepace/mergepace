@@ -99,25 +99,25 @@ type prHost struct {
 	// unrequire makes a write to ruleset 5 leave nothing required, as
 	// Mergepace's own change to stop requiring its check does; without
 	// it a write marks the check required (the bypass tests).
-	unrequire   bool
-	updated     []string
-	merges      []string // merge requests: "method sha"
-	mergeErr    int      // answer merges with this status (0: merged)
+	unrequire bool
+	updated   []string
+	merges    []string // merge requests: "method sha"
+	mergeErr  int      // answer merges with this status (0: merged)
 	// state and mergedAt are #42's state ("": open) and, once merged, when.
 	state, mergedAt string
-	mergeMsg    string   // the message for mergeErr ("" is "Pull Request is not mergeable")
-	mergeFails  int      // with mergeMsg: answer only this many merges with it, then merge (0: always)
-	noMerge     string   // a merge method the repository doesn't allow (405)
-	draft       bool     // pull request 42 is a draft
-	author      string   // pull request 42's author ("" is octo)
-	authorID    int64    // its author's account ID (0 leaves it out)
-	headByID    int64    // the head commit's author's account ID (0 leaves it out)
-	committerID int64    // the head commit's committer's account ID (0 leaves it out)
-	ref         string   // its branch ("" is claude/x)
-	headRepo    string   // JSON of the pull request's head.repo ("" leaves it out)
-	baseRepo    string   // JSON of its base.repo ("" leaves it out)
-	labels      []string // pull request 42's labels (nil: docs)
-	base        string   // its base branch ("" is main)
+	mergeMsg        string   // the message for mergeErr ("" is "Pull Request is not mergeable")
+	mergeFails      int      // with mergeMsg: answer only this many merges with it, then merge (0: always)
+	noMerge         string   // a merge method the repository doesn't allow (405)
+	draft           bool     // pull request 42 is a draft
+	author          string   // pull request 42's author ("" is octo)
+	authorID        int64    // its author's account ID (0 leaves it out)
+	headByID        int64    // the head commit's author's account ID (0 leaves it out)
+	committerID     int64    // the head commit's committer's account ID (0 leaves it out)
+	ref             string   // its branch ("" is claude/x)
+	headRepo        string   // JSON of the pull request's head.repo ("" leaves it out)
+	baseRepo        string   // JSON of its base.repo ("" leaves it out)
+	labels          []string // pull request 42's labels (nil: docs)
+	base            string   // its base branch ("" is main)
 	// prUpdated is its updated_at ("" is 2026-11-01T12:00:00Z, "none"
 	// leaves it out).
 	prUpdated string

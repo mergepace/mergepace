@@ -42,7 +42,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		// What a typed pattern covers, while it is typed: from the kept
 		// files alone, with the admin answer Mergepace holds, so no key
 		// asks the code host anything (#1790).
-		s.customizeCount(w, r, repo, arg)
+		customizeCount(s, w, r, repo, arg)
 		return
 	}
 	// Admin access is checked fresh for every post, not only Save.
@@ -445,7 +445,7 @@ func listsSorted(p mergerule.Policy) mergerule.Policy {
 // code host: not the files (keptRepoFiles), nor who may edit (canEdit's
 // answer as held), so it can answer every pause in typing. It changes
 // nothing.
-func (s *Server) customizeCount(w http.ResponseWriter, r *http.Request, repo, arg string) {
+func customizeCount(s *Server, w http.ResponseWriter, r *http.Request, repo, arg string) {
 	n, kind, _ := strings.Cut(arg, ":")
 	i, err := strconv.Atoi(n)
 	if err != nil || i < 1 || i > mergerule.MaxRules || (kind != condTouches && kind != condOnly) {
@@ -473,7 +473,7 @@ type typedCount struct {
 // files: each pattern as it is saved (match.FolderPatterns), and the words a
 // Save refuses it with when one covers no file.
 func typedCovers(files panels.Files, raw string) (text string, bad bool) {
-	pats := match.FolderPatterns(words(raw))
+	pats := match.FolderPatterns(splitList(raw))
 	if l := files.Uncovered(pats, nil); l != "" {
 		return panels.NoFile(l), true
 	}
