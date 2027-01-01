@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -196,4 +197,47 @@ func quoteAll(keys []string) string {
 		q[i] = strconv.Quote(k)
 	}
 	return strings.Join(q, ", ")
+}
+
+// Kept is what is saved of a connection, for trying a form that changes it:
+// nothing for a new one. Its secrets never leave the server.
+type Kept struct{ Options, Secrets map[string]string }
+
+// SecretsFor are the secrets to try a form with before it is saved, or what
+// to paste. options and typed are the form's. A kept secret is never sent to
+// another address than the one it was given for.
+func (s Spec) SecretsFor(options, typed map[string]string, was Kept) (secrets map[string]string, problem string) {
+	moved := ""
+	for _, o := range s.Options {
+		now := cmp.Or(strings.TrimSpace(options[o.Key]), o.Default)
+		if o.Kind == OptionURL && !strings.EqualFold(strings.TrimRight(now, "/"), strings.TrimRight(was.Options[o.Key], "/")) {
+			moved = o.Label
+		}
+	}
+	signedIn := s.SignIn != nil && was.Secrets[s.SignIn.Secret] != "" && len(typed) == 0
+	out := map[string]string{}
+	for _, sec := range s.Secrets {
+		switch t, k := typed[sec.Key], was.Secrets[sec.Key]; {
+		case t != "":
+			out[sec.Key] = t
+		case k == "" && (sec.SignedIn || signedIn), sec.SignedIn && !signedIn:
+			// Made by a sign-in, or not needed beside one.
+		case k == "":
+			return nil, "Paste the " + InSentence(sec.Label) + "."
+		case moved != "":
+			return nil, fmt.Sprintf("The %s changed, so paste the %s too: a saved one is never sent to a new address.", InSentence(moved), InSentence(sec.Label))
+		default:
+			out[sec.Key] = k
+		}
+	}
+	return out, ""
+}
+
+// InSentence is a label inside a sentence: "Jira site" becomes "jira site",
+// and "API token" stays as it is.
+func InSentence(label string) string {
+	if len(label) > 1 && label[1] >= 'A' && label[1] <= 'Z' {
+		return label
+	}
+	return strings.ToLower(label[:min(1, len(label))]) + label[min(1, len(label)):]
 }

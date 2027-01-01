@@ -623,25 +623,9 @@ func tryTracker(s *Server) func(http.ResponseWriter, *http.Request, integrationC
 			writeErr(w, http.StatusUnprocessableEntity, c.spec.Title+" holds no tasks to read.")
 			return
 		}
-		for _, v := range form.Secrets {
-			if msg := checkSecretValue(v); msg != "" {
-				writeJSON(w, http.StatusOK, trackers.Tried{Message: msg})
-				return
-			}
-		}
-		conn, found, err := c.db.LevelConnection(r.Context(), c.levelKind(), c.levelID, c.spec.Name)
-		if err != nil {
-			s.dbProblem(w, c, "read", err)
+		g, was, _, ok := keptForTry(s, w, r, c, form.Secrets)
+		if !ok {
 			return
-		}
-		was := trackers.Saved{Options: conn.Options}
-		g := &integration.Guard{Spec: c.spec, Name: c.spec.Title + " for " + c.place(), Test: true, Now: s.Now}
-		if found {
-			if was.Secrets, err = openSecrets(r.Context(), c.sealer, conn); err != nil && !errors.Is(err, secret.ErrCantOpen) {
-				s.dbProblem(w, c, "open secrets", err)
-				return
-			}
-			g = levelGuard(s, c.spec, conn, g.Name, "", c.orgKey(), c.repo, "", c.who)
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), integrationTestWait)
 		defer cancel()
@@ -649,6 +633,34 @@ func tryTracker(s *Server) func(http.ResponseWriter, *http.Request, integrationC
 		out.Message = hideSecrets(hideSecrets(out.Message, form.Secrets), was.Secrets)
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+// keptForTry is what trying a form of c's integration needs: the guard its
+// calls are checked against, which logs them for a saved connection (found),
+// and what is saved. typed are the secrets in the form. It answers the call
+// itself, and ok is false, when it can't be tried.
+func keptForTry(s *Server, w http.ResponseWriter, r *http.Request, c integrationCall, typed map[string]string) (g *integration.Guard, was integration.Kept, found, ok bool) {
+	for _, v := range typed {
+		if msg := checkSecretValue(v); msg != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": msg})
+			return nil, was, false, false
+		}
+	}
+	conn, found, err := c.db.LevelConnection(r.Context(), c.levelKind(), c.levelID, c.spec.Name)
+	if err != nil {
+		s.dbProblem(w, c, "read", err)
+		return nil, was, false, false
+	}
+	was.Options = conn.Options
+	g = &integration.Guard{Spec: c.spec, Name: c.spec.Title + " for " + c.place(), Test: true, Now: s.Now}
+	if found {
+		if was.Secrets, err = openSecrets(r.Context(), c.sealer, conn); err != nil && !errors.Is(err, secret.ErrCantOpen) {
+			s.dbProblem(w, c, "open secrets", err)
+			return nil, was, false, false
+		}
+		g = levelGuard(s, c.spec, conn, g.Name, "", c.orgKey(), c.repo, "", c.who)
+	}
+	return g, was, found, true
 }
 
 // lookTracker answers what a tracker's form can find as it is filled in: the

@@ -39,12 +39,12 @@ func (*tool) Test(context.Context, integration.Connection) (string, error) { ret
 func TestTry(t *testing.T) {
 	t.Parallel()
 	web := []taskhelp.Place{{Key: "WEB"}}
-	saved := Saved{Options: map[string]string{"url": "https://tool.example"}, Secrets: map[string]string{"key": "old"}}
+	saved := integration.Kept{Options: map[string]string{"url": "https://tool.example"}, Secrets: map[string]string{"key": "old"}}
 	for _, c := range []struct {
 		name           string
 		look           bool
 		url, team, key string
-		was            Saved
+		was            integration.Kept
 		places         []taskhelp.Place
 		err            error
 		want           Tried
@@ -60,7 +60,7 @@ func TestTry(t *testing.T) {
 		{name: "the same address, written another way", url: "https://Tool.example/", team: "WEB", was: saved, want: Tried{OK: true, Message: "Read 2 open tasks from Tool.", Tasks: 2}, sent: "[old]"},
 		{name: "never to a new address", url: "https://other.example", team: "WEB", was: saved,
 			want: Tried{Message: "The site changed, so paste the API key too: a saved one is never sent to a new address."}},
-		{name: "a saved key that can't be opened", team: "WEB", was: Saved{Options: saved.Options}, want: Tried{Message: "Paste the API key."}},
+		{name: "a saved key that can't be opened", team: "WEB", was: integration.Kept{Options: saved.Options}, want: Tried{Message: "Paste the API key."}},
 	} {
 		tr := &tool{places: c.places, err: c.err}
 		typed := Typed{Options: map[string]string{"url": c.url, "team": c.team}, Secrets: map[string]string{}, Look: c.look}

@@ -73,7 +73,7 @@ func (s *SharePoint) List(ctx context.Context, conn integration.Connection, find
 			sites = append(sites, e)
 		}
 	}
-	words := plainWords(find)
+	words := PlainWords(find)
 	var out []Listed
 	for _, site := range sites[:min(len(sites), spListSites)] {
 		p := spDrivePath(site) + "children"

@@ -667,7 +667,7 @@ func levelDocPick(ctx context.Context, s *Server, r *http.Request, a *agentRules
 	}
 	base := strings.TrimSuffix(a.Post, "/rules")
 	pl := levelPagePlace(ctx, s, r, c, base)
-	apps := knowledge.Apps(pl.Offered)
+	apps := pickerApps(s, pl.Offered)
 	if len(apps) == 0 {
 		return nil
 	}

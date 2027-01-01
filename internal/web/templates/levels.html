@@ -268,7 +268,7 @@
 <p class="hint">{{.Work}}</p>
 {{end}}{{end}}
 
-{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. Above the form, what the connection may read, by title where a document on Rules is known, each with Remove (docwiden.go docsReads). */}}
+{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. The open form takes the place of the rows. It asks for the key first and then lists what that key can see, to tick (docsLook); Save tries it and saves nothing when it can't work (docsSave), saying why beside the button. Above the form, what the connection may read, by title where a document on Rules is known, each with Remove (docwiden.go docsReads). */}}
 {{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
 <section id="documents" aria-label="Documents">
   <p class="hint">{{.What}}</p>
@@ -278,22 +278,32 @@
   {{template "rows" .Rows}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   {{with .Form}}
+  {{if not .Connected}}<h3 tabindex="-1" data-focus>Connect {{.Title}}</h3>{{end}}
   {{if or .Reads .NoReads}}<h3>What {{.Title}} may read</h3>{{template "rows" .Reads}}{{with .NoReads}}<p class="hint">{{.}}</p>{{end}}{{end}}
-  <form method="post" action="{{.Post}}" id="{{.ID}}" hx-boost="true">
+  <form method="post" action="{{.Post}}" id="{{.ID}}" hx-post="{{.Post}}" hx-target="#docs-said" hx-swap="innerHTML" hx-sync="this:drop">
     <input type="hidden" name="act" value="docs-save">
     <input type="hidden" name="integration" value="{{.Name}}">
     {{with .Account}}{{template "choices" .}}{{end}}
     {{template "integration-fields" .Fields}}
+    {{if .Fields.Late}}<div class="docs-look"><div role="status" id="docs-seen" hx-post="{{.Post}}" hx-vals='{"act":"docs-look"}' hx-trigger="load, click from:#docs-look-again, change from:#{{.ID}} delay:200ms" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"></div>
+      <button type="button" class="secondary" id="docs-look-again">Look again</button></div>{{end}}
     <fieldset class="pick"><legend>Which repositories may use it</legend>
       {{if .Repos}}<p><label><input type="checkbox" name="all" value="1"> Select all</label></p>
       {{range .Repos}}<p><label><input type="checkbox" name="repo" value="{{.Name}}"{{if .Ticked}} checked{{end}}{{if .Locked}} disabled{{end}}> {{.Name}}{{with .Line}} <span class="hint">{{.}}</span>{{end}}</label></p>{{end}}
       {{else}}<p class="hint">{{.NoRepo}}</p>{{end}}
     </fieldset>
-    <p><button type="submit" class="primary">Save</button> <a class="button" href="{{.Back}}">Cancel</a></p>
+    <div id="docs-said" data-asks></div>
+    <p><button type="submit" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button> <a class="button" href="{{.Back}}">Cancel</a></p>
   </form>
   {{with .Remove}}<p>{{template "ui-action" .}}</p>{{end}}
   {{end}}
 </section>{{end}}{{end}}
+
+{{/* What a source's form finds with its key (docsLook), and the places to tick. */}}
+{{define "docs-look"}}{{if .Bad}}{{template "notice" (uiNotice "bad" .Text nil)}}{{else}}{{.Text}}{{end}}{{with .Place}}{{template "integration-field" .}}{{end}}{{end}}
+
+{{/* Why a source's form saved nothing, over its button. */}}
+{{define "docs-said"}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "bad" . nil)}}</div>{{end}}
 
 {{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}

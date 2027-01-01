@@ -591,7 +591,7 @@ func secretViews(spec integration.Spec, c *store.Connection) []secretView {
 			if set, ok := c.SecretsSet[sec.Key]; ok && c.SealedSecret != nil {
 				at := set.At
 				sv.Set, sv.SetAt, sv.SetBy = true, &at, set.By
-				sv.Status = "Set at " + at.UTC().Format("15:04 UTC on Jan 2") + " by " + set.By
+				sv.Status = "Saved by " + set.By + ", " + whenText(at)
 			}
 		}
 		out = append(out, sv)
@@ -1385,6 +1385,8 @@ type integrationAnswer struct {
 	Made    map[string]string `json:"made"`
 	Tasks   int               `json:"tasks"`
 	Places  []taskhelp.Place  `json:"places"`
+	// Seen are the places a documents' key can see (docconnect.Tried).
+	Seen []sources.PlaceSeen `json:"seen"`
 }
 
 // callIntegration makes a page's press through the integrations API's own
@@ -1554,6 +1556,8 @@ type fieldView struct {
 	Value                 string
 	// Picks are the values to pick from when each has a text of its own.
 	Picks []trackers.Choice
+	// Ticks are the entries of a list to tick, in place of typing them.
+	Ticks []docconnect.Tick
 	// Box is the field's own ID on the page, for an answer that draws it
 	// again (Swap).
 	Box  string

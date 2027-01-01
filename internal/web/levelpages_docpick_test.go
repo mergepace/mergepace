@@ -89,7 +89,7 @@ func TestLevelPickPages(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("list: %d\n%s", code, list)
 	}
-	wantIn(t, "list", list, "Runbook", `value="page confluence ENG:7"`, "1 found.")
+	wantIn(t, "list", list, "Runbook", "value=\"page confluence ENG:7\tRunbook\"", "1 found.")
 	wantNotIn(t, "list", list, "Salaries", "HR:9")
 	if n := calls(); n != 1 {
 		t.Fatalf("%d calls for one search, want 1", n)

@@ -66,8 +66,9 @@ func TestWatcherAway(t *testing.T) {
 		t.Fatalf("You're back notices: %d, want 1: %+v", back, items)
 	}
 	got, _ := app.Settings.Get("acme/app")
-	if !got.Paused.On(now) || got.ModeNow() != settings.ModeHandOut {
-		t.Errorf("something loosened: pause %+v, mode %s", got.Paused, got.ModeNow())
+	// Its pause ended by itself on the day picked; the mode stays.
+	if got.Paused.On(now) || got.ModeNow() != settings.ModeHandOut {
+		t.Errorf("pause %+v, mode %s: want the pause over and the mode kept", got.Paused, got.ModeNow())
 	}
 }
 

@@ -89,7 +89,7 @@ func TestStartOfOrgLauncherAcceptedByEveryTool(t *testing.T) {
 	app, _, clock := startCheckSite(t)
 	octo := connectorCtx("octo", 1)
 	call := mcpToolsOf(app)
-	if _, err := call(octo, "claim_task", `{"repo":"acme/app","agent":"b-s-00000000b1","task":"#5","paths":["a/**"]}`); err != nil {
+	if _, err := call(octo, "claim_task", `{"repo":"acme/app","agent":"b-s-00000000b1","task":"#5","paths":["a/x.go"]}`); err != nil {
 		t.Fatalf("claim_task: %v", err)
 	}
 	l, ok := app.Router.Leases.Find("acme/app", "octo/b-s-00000000b1", "#5", clock.Now())
@@ -131,7 +131,7 @@ func TestStartOfAnotherAccountsOrgLauncherRefusedByEveryTool(t *testing.T) {
 	want := "Start s-00000000c1 wasn't made by launchers l-multi, l-org-build and l-org-rev"
 	for _, c := range []struct{ name, args string }{
 		{"next_task", `{"repo":"acme/app","agent":"b-s-00000000c1"}`},
-		{"claim_task", `{"repo":"acme/app","agent":"b-s-00000000c1","task":"#5","paths":["a/**"]}`},
+		{"claim_task", `{"repo":"acme/app","agent":"b-s-00000000c1","task":"#5","paths":["a/x.go"]}`},
 		{"add_files", `{"lease_id":"` + l.ID + `","paths":["z2/a.go"]}`},
 		{"renew_claim", `{"lease_id":"` + l.ID + `"}`},
 		{"report_checks", `{"repo":"acme/app","agent":"b-s-00000000c1","pr":7,"head":"abc1234","checks":[{"name":"go vet","result":"passed"}]}`},

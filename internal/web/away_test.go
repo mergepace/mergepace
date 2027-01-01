@@ -1,6 +1,8 @@
 package web
 
 import (
+	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -181,4 +183,105 @@ func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 	if got := awaySaved(app).AwayLooser(app.Now()); len(got) != 0 {
 		t.Fatalf("AwayLooser after the yes button: %v; want none", got)
 	}
+}
+
+// The end of the day picked is the end of that day on the clock of the
+// person who left, also when the clocks change between now and then.
+func TestAwayUntilIsTheEndOfTheirDay(t *testing.T) {
+	t.Parallel()
+
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Skip("no zone data")
+	}
+	now := time.Date(2027, 3, 10, 15, 0, 0, 0, time.UTC) // before the clocks go forward on 14 March
+	for _, c := range []struct {
+		day  string
+		zone *time.Location
+		want time.Time
+	}{
+		{"2027-03-12", toronto, time.Date(2027, 3, 13, 4, 59, 0, 0, time.UTC)},   // UTC-5
+		{"2027-03-20", toronto, time.Date(2027, 3, 21, 3, 59, 0, 0, time.UTC)},   // UTC-4 by then
+		{"2027-03-20", time.UTC, time.Date(2027, 3, 20, 23, 59, 0, 0, time.UTC)}, // no zone: universal time
+		{"2027-03-20", time.FixedZone("", 10*3600), time.Date(2027, 3, 20, 13, 59, 0, 0, time.UTC)},
+	} {
+		got, ok := awayUntil(c.day, c.zone, now)
+		if !ok || !got.Equal(c.want) {
+			t.Errorf("awayUntil(%s, %v) = %v, %v; want %v", c.day, c.zone, got, ok, c.want)
+		}
+	}
+	// The last day allowed is cut to the latest moment allowed.
+	if got, _ := awayUntil(now.Add(settings.MaxAwayFor).Format(awayDay), time.UTC, now); !got.Equal(now.Add(settings.MaxAwayFor)) {
+		t.Errorf("last day = %v", got)
+	}
+}
+
+// Saving from a zone keeps it, says the day on that clock, pauses until
+// that day (not until somebody resumes) and the pause ends by itself.
+func TestAwayKeepsZoneAndPausesUntilTheDay(t *testing.T) {
+	t.Parallel()
+
+	site, app, c, _ := awaySite(t, "admin")
+	day := app.Now().UTC().AddDate(0, 0, 3).Format(awayDay)
+	if st, _ := postPage(t, c, site, "/r/acme/app/away", url.Values{"date": {day}, "pause": {"1"}, "tz": {"-300"}}); st != http.StatusSeeOther {
+		t.Fatalf("save: %d", st)
+	}
+	st := awaySaved(app)
+	end := st.Away.Ends()
+	if st.Away.Zone != "UTC-05:00" || end.UTC().Format("15:04") != "04:59" || end.Format(time.DateOnly) != app.Now().UTC().AddDate(0, 0, 4).Format(time.DateOnly) {
+		t.Fatalf("away %+v ends %v; want the end of %s at UTC-05:00", st.Away, end, day)
+	}
+	if !st.Paused.On(app.Now()) || !st.Paused.Until.Equal(end) {
+		t.Fatalf("pause %+v; want paused until %v", st.Paused, end)
+	}
+	if st.PausedAt(end) != nil {
+		t.Fatal("the pause outlived the day")
+	}
+	_, b := get(t, c, site+"/r/acme/app/today")
+	if !strings.Contains(b, "Away until "+end.In(st.Away.Location()).Format("Mon Jan 2")) {
+		t.Fatalf("the notice doesn't name the day on their clock:\n%.800s", b)
+	}
+}
+
+// The form says what the choice does and what stays, and the date it sends
+// comes with the browser's zone.
+func TestAwayFormWords(t *testing.T) {
+	t.Parallel()
+
+	site, _, c, _ := awaySite(t, "admin")
+	_, b := get(t, c, site+"/r/acme/app/today?away=1")
+	for _, want := range []string{"Pause everything while I&#39;m away: nothing starts or merges until you&#39;re back.", "These stay on until you press Go back to before.", `name="tz"`} {
+		if !strings.Contains(b, want) && !strings.Contains(strings.ReplaceAll(b, "&#39;", "'"), strings.ReplaceAll(want, "&#39;", "'")) {
+			t.Errorf("the form lacks %q", want)
+		}
+	}
+}
+
+// After every press in Go away's panel the page behind shows Pause, Resume
+// and the away lines as they are now, without a reload.
+func TestAwayPressesRefreshThePageBehind(t *testing.T) {
+	t.Parallel()
+
+	p := newPanelSite(t)
+	press := func(at string, form url.Values) string {
+		t.Helper()
+		form.Set("panel", "/r/acme/app/panel/away")
+		req, _ := http.NewRequest(http.MethodPost, p.srv.URL+"/r/acme/app/away"+at, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", p.srv.URL)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "panel")
+		req.Header.Set("HX-Current-URL", p.srv.URL+"/r/acme/app/today?open=away")
+		resp, err := p.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return html.UnescapeString(string(b))
+	}
+	day := p.app.Now().UTC().AddDate(0, 0, 3).Format(awayDay)
+	wantIn(t, "away", press("", url.Values{"date": {day}, "pause": {"1"}, "merge": {"1"}}), `id="pause-block" hx-swap-oob="true"`, "Resume", ">I'm back<")
+	wantIn(t, "back", press("/end", url.Values{}), "What you ticked before you left is still on:", "Resume", ">Go back to before<")
+	wantIn(t, "the yes button", press("/use", url.Values{}), `id="pause-open"`, `id="away-open"`)
 }
