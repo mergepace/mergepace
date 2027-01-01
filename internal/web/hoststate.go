@@ -44,14 +44,22 @@ type personReader interface {
 	AsPerson(ctx context.Context, login, token string) context.Context
 }
 
-// asPerson is ctx with the git host reads made for the person signed in
-// on r, with their own token, when a recent check found they can open repo
-// (auth's ReadToken); ctx unchanged otherwise (no sign-in, no check yet, a
-// source that reads only as the installation). The source still checks
-// that the installation reaches repo and reads it itself when the person's
-// read fails, and access answers never use the person's token, so only
-// whose limit pays for a read changes.
+// asPerson is ctx for a page's reads of repo: made for the person signed
+// in on r, with their own token, when a recent check found they can open
+// repo (auth's ReadToken); as the installation otherwise (no sign-in, no
+// check yet, a source that reads only as the installation). The source
+// still checks that the installation reaches repo and reads it itself when
+// the person's read fails, and access answers never use the person's
+// token, so only whose limit pays for a read changes.
+//
+// A page only shows what it reads, so ctx is also marked as fine with a
+// repository's metadata or a branch's head read up to 15 seconds ago with
+// the same access (github.ShareRecent): the parts of one page, and pages
+// opened together, share one read instead of each asking (#1832). Merges,
+// approvals, access checks and writes never start from here, so they read
+// fresh.
 func (s *Server) asPerson(ctx context.Context, r *http.Request, repo string) context.Context {
+	ctx = github.ShareRecent(ctx)
 	if s.Auth == nil || s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return ctx
 	}
@@ -593,4 +601,41 @@ func (s *Server) frameSetupState(ctx context.Context, repo string) (st setupStat
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return e.st, e.known
+}
+
+// repoForgetter drops the repository and branch answers a git host client
+// shares between page reads (github.Client.ForgetShared).
+type repoForgetter interface {
+	ForgetShared(owner, name, branch string)
+}
+
+// forgetShared drops what gh shares about the repositories a verified
+// delivery says changed (#1832): every answer about a repository that was
+// edited, renamed, transferred, deleted or made private or public (its old
+// name too), or that left the installation; a branch's head on a push to
+// it. Nothing from the delivery is kept.
+func forgetShared(gh repoForgetter, event string, p *webhookPayload) {
+	if gh == nil || p == nil {
+		return
+	}
+	forget := func(repo, branch string) {
+		if owner, name, ok := strings.Cut(repo, "/"); ok {
+			gh.ForgetShared(owner, name, branch)
+		}
+	}
+	switch event {
+	case "repository":
+		forget(repoName(p.Repository), "")
+		forget(p.Changes.oldName(p.Repository), "")
+	case "push":
+		if branch, ok := strings.CutPrefix(p.Ref, "refs/heads/"); ok && branch != "" {
+			forget(repoName(p.Repository), branch)
+		}
+	case "installation", "installation_repositories":
+		for _, list := range [][]repoRef{p.Repositories, p.RepositoriesRemoved} {
+			for _, r := range list {
+				forget(r.FullName, "")
+			}
+		}
+	}
 }
