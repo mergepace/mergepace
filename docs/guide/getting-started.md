@@ -89,7 +89,7 @@ a reload keeps it.
 
 For the second one, press **Pick your agent**. It opens **Agents › Add an agent**: pick your
 agent by its name. Its steps show what to copy and where to paste it, and the
-last one says whether it has connected. Claude Code with a scheduled routine
+last one says whether it has connected. Claude Code with a routine on claude.ai
 is the shortest way: there is nothing to install, and one routine can build
 and review ([the steps](how-to/claude-code.md)). The screen says **Waiting
 for your agent to connect…** and moves on by itself once the agent asks

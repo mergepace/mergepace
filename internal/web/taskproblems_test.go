@@ -115,3 +115,17 @@ func TestTaskProblemsNoPathsWithSuggestion(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// Two Paths lines: only the last one counts, and the card says so.
+func TestTaskProblemsTwoPathsLines(t *testing.T) {
+	t.Parallel()
+	s := problemServer(t, false)
+	two := goodBody + "Paths: README.md\nPaths: web/page.go\n"
+	got := s.taskProblems("acme/app", []route.Queued{queued(two, []string{"web/page.go"}, nil), queued(goodBody+"Paths: web/page.go\n", []string{"web/page.go"}, nil)}, nil)
+	if got == nil || !strings.Contains(lines(got[0]), "Two Paths lines: only the last one counts.") {
+		t.Fatalf("a task with two Paths lines: got %v", got)
+	}
+	if got[1] != nil {
+		t.Errorf("a task with one Paths line is flagged: %s", lines(got[1]))
+	}
+}

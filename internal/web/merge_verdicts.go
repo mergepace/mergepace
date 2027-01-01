@@ -132,18 +132,37 @@ func (s *Server) changesAskedFor() time.Duration {
 // the dispatcher holds the head for any asker who can write
 // (changeRequest), and a writer can show as an outsider (#524).
 func changesAsked(trustedAsks []codehost.Review, people []string, latest map[string]codehost.Review, late []codehost.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]codehost.Note, bool)) (asked bool, at time.Time, by string) {
+	a := changesAskedWith(trustedAsks, people, latest, late, head, own, writer, comments)
+	return a.asked, a.at, a.by
+}
+
+// verdictAsked is what changesAskedWith found: whether a counted reviewer
+// asks for changes, when and who, and line, the first line of what they
+// wrote (reviewLine: outside text, shown as their words, never acted on).
+type verdictAsked struct {
+	asked bool
+	at    time.Time
+	by    string
+	line  string
+}
+
+// changesAskedWith is changesAsked, with the first line of the verdict that
+// asks, so it is kept where the verdict is (#1807) and the change's page
+// quotes it with no read of its own.
+func changesAskedWith(trustedAsks []codehost.Review, people []string, latest map[string]codehost.Review, late []codehost.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]codehost.Note, bool)) verdictAsked {
+	var a verdictAsked
 	stands := func(r codehost.Review) bool {
 		cs, ok := comments()
 		return ok && !approvedLater(cs, r, head)
 	}
-	found := func(t time.Time, login string) {
-		if !asked || t.After(at) {
-			asked, at, by = true, t, login
+	found := func(t time.Time, login, body string) {
+		if !a.asked || t.After(a.at) {
+			a = verdictAsked{asked: true, at: t, by: login, line: reviewLine(body)}
 		}
 	}
 	for _, r := range trustedAsks {
-		if (!asked || r.At.After(at)) && stands(r) {
-			found(r.At, r.Login)
+		if (!a.asked || r.At.After(a.at)) && stands(r) {
+			found(r.At, r.Login, r.Body)
 		}
 	}
 	// The verdict comments come before the people's reviews: a comment
@@ -154,7 +173,7 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 	if cs, ok := comments(); ok {
 		c, yes, late := commentAskingFirst(cs, head, own, writer)
 		if yes {
-			found(c.At, c.Login)
+			found(c.At, c.Login, c.Body)
 		}
 		lateComments = late
 	}
@@ -168,7 +187,7 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 		reviews = append([]codehost.Review(nil), reviews...)
 		sort.SliceStable(reviews, func(i, j int) bool { return reviews[i].At.After(reviews[j].At) })
 		for _, r := range reviews {
-			if asked && !r.At.After(at) {
+			if a.asked && !r.At.After(a.at) {
 				break // newest first: no review left is newer than what is found
 			}
 			ok, checked := writer(r.Login)
@@ -176,7 +195,7 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 				continue // the cap is reached or the lookup failed: others may already be known
 			}
 			if ok && stands(r) {
-				found(r.At, r.Login)
+				found(r.At, r.Login, r.Body)
 			}
 		}
 	}
@@ -186,15 +205,50 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 	// (#2046): newest first, the first that a writer wrote asks, and none
 	// older than what is already found is looked up.
 	for _, c := range lateComments {
-		if asked && !c.At.After(at) {
+		if a.asked && !c.At.After(a.at) {
 			break
 		}
 		if ok, checked := writer(c.Login); ok && checked {
-			found(c.At, c.Login)
+			found(c.At, c.Login, c.Body)
 			break
 		}
 	}
-	return asked, at, by
+	return a
+}
+
+// reviewLineMax is how many characters of a review's first line are kept.
+const reviewLineMax = 160
+
+// reviewLine is the first line of a review's text that says something, as
+// plain text on one line (#1807): the verdict line itself ("Review on
+// <head>: Request changes"), headings' and lists' marks, emphasis and
+// rules left out, cut to reviewLineMax characters with "…". "" when there
+// is none. Outside text: the page shows it as the reviewer's words, never
+// as instructions, and nothing acts on it.
+func reviewLine(body string) string {
+	for _, l := range strings.Split(body, "\n") {
+		l = strings.Map(func(r rune) rune {
+			switch {
+			case r == '*' || r == '_' || r == '`':
+				return -1
+			case unicode.IsControl(r) || unicode.IsSpace(r):
+				return ' '
+			}
+			return r
+		}, l)
+		l = strings.TrimLeft(strings.TrimSpace(l), "#>-+ ")
+		l = strings.Join(strings.Fields(l), " ")
+		low := strings.ToLower(l)
+		if l == "" || strings.Trim(l, "-=~ ") == "" ||
+			strings.Contains(low, "review on ") && (strings.Contains(low, ": request changes") || strings.Contains(low, ": approve")) {
+			continue
+		}
+		if r := []rune(l); len(r) > reviewLineMax {
+			l = strings.TrimSpace(string(r[:reviewLineMax-1])) + "…"
+		}
+		return l
+	}
+	return ""
 }
 
 // approvedLater reports whether r's author wrote an unedited "Review on

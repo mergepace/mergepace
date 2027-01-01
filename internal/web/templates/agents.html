@@ -66,7 +66,7 @@
   {{if and .APIOn .Repo .Tab}}
   {{if not .Add.Routine}}
   <h3>One routine for every role</h3>
-  <p>Make one scheduled task in Claude Code on claude.ai and paste this line as its prompt. It serves {{.Add.RoutineServes}}. Mergepace starts it when there is work and tells each run what to do.</p>
+  <p>Make one routine on claude.ai and paste this line as its prompt. It serves {{.Add.RoutineServes}}. Mergepace starts it when there is work and tells each run what to do.</p>
   {{template "copyline" (dict "ID" "routine-line" "Label" "The line for the routine" "Text" .Add.RoutineLine)}}
   {{end}}
   {{with .Add.Routine}}{{if eq $.Add.How .ID}}<h3 id="{{.ID}}">{{.Tile}}</h3>
@@ -108,11 +108,11 @@
       <p>Instead of Mergepace starting your Claude Code tasks, GitHub can. Make two tasks on claude.ai, a builder and a reviewer. Each gets its own text below, not the one-line prompt: runs from GitHub events have no start ID, so that line would stop them at once. Each run still asks Mergepace what to do first, so a run with nothing to do stops at once.</p>
       <ol class="steps">
         <li>Install the <a href="https://github.com/apps/claude">Claude GitHub App</a> on {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.</li>
-        <li>On claude.ai, make a scheduled task for the builder. Paste this as its prompt, add the Mergepace connector and choose {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.
+        <li>On claude.ai, make a routine for the builder. Paste this as its prompt, add the Mergepace connector and choose {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.
           {{template "copyline" (dict "Rows" 6 "ID" "events-builder" "Label" "The builder's prompt" "Text" .Builder)}}</li>
-        <li>Make a second scheduled task for the reviewer. Paste this, add the connector and the repository.
+        <li>Make a second routine for the reviewer. Paste this, add the connector and the repository.
           {{template "copyline" (dict "Rows" 6 "ID" "events-reviewer" "Label" "The reviewer's prompt" "Text" .Reviewer)}}</li>
-        <li>In each task, open the menu next to its name, choose <strong>Edit</strong>, and in the <strong>Trigger</strong> row press <strong>+</strong> and choose <strong>GitHub event</strong>.</li>
+        <li>In each routine, open the menu next to its name, choose <strong>Edit</strong>, and in the <strong>Trigger</strong> row press <strong>+</strong> and choose <strong>GitHub event</strong>.</li>
         <li>Builder: add <em>Issue labeled</em> (the task label, <code>{{.Label}}</code>) and <em>Pull request closed</em>. Reviewer: add <em>Pull request opened</em> and <em>synchronize</em>, with <strong>Is draft</strong> equals <code>false</code>.</li>
         <li>Keep a <strong>Schedule</strong> trigger on each too (every hour for the builder, every 2 hours for the reviewer): GitHub events past the hourly limits are dropped. Press <strong>Save changes</strong>.</li>
       </ol>
@@ -309,6 +309,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{range $f.Steps}}
     <li id="{{$f.ID}}-step-{{.N}}"><strong>{{.Title}}</strong>
       {{with .Text}}<br>{{.}}{{end}}
+      {{with .Acts}}<ol class="acts">{{range .}}<li>{{.}}</li>{{end}}</ol>{{end}}
       {{if .Seen}}<br><span class="hint" role="status">Connector added ✓ as {{.Seen}}</span>{{else}}{{with .Address}}<br><span class="hint">Not added yet: add it first. Connector address: {{.}}</span>{{end}}{{end}}
       {{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value "Button" .Label)}}{{end}}
       {{with .Open}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}} ↗</a>{{end}}

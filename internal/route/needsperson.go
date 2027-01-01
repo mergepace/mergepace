@@ -575,7 +575,7 @@ func held(t Task) bool {
 func needsPersonSkip(t Task) Skip {
 	if t.PathsUnread != "" {
 		return Skip{Task: t.Ref, Kind: SkipNeedsPerson, heldKey: PathsKey(append(slices.Clone(t.Paths), "\x00"+string(t.PathsUnread))),
-			With: "Paths line can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's Paths line to be corrected (" + t.PathsUnread.Fix() + "): allowing it on Today won't release it."}
+			With: unreadHead(t.PathsUnread) + " can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's " + t.PathsUnread.Line() + " to be corrected (" + t.PathsUnread.Fix() + "): allowing it on Today won't release it."}
 	}
 	if t.plannerUnread {
 		return Skip{Task: t.Ref, With: plannerUnreadWith, Kind: SkipNeedsPerson, heldKey: PathsKey(t.Paths)}
@@ -681,7 +681,7 @@ func (r *Router) heldClaim(ctx context.Context, repo string, cfg config.Config, 
 // answer says to correct it instead.
 func needsPersonReason(t Task) string {
 	if t.PathsUnread != "" {
-		return t.Ref + " isn't handed out: its Paths line can't be read (" + t.PathsUnread.Entry() + "), so the files it reaches can't be told. The issue's Paths line must be corrected first (" + t.PathsUnread.Fix() + "); allowing it on Today won't release it. Pick another task, or stop."
+		return t.Ref + " isn't handed out: its " + t.PathsUnread.Line() + " can't be read (" + t.PathsUnread.Entry() + "), so the files it reaches can't be told. The issue's " + t.PathsUnread.Line() + " must be corrected first (" + t.PathsUnread.Fix() + "); allowing it on Today won't release it. Pick another task, or stop."
 	}
 	if t.plannerUnread {
 		return t.Ref + " isn't handed out yet: Mergepace couldn't read its record of writing this task for a planner run, so whether it still counts can't be told. A person with write access must allow it on the repository's Today page first, or it goes on once that record can be read again. Pick another task, or stop."

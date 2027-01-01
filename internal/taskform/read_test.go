@@ -157,3 +157,31 @@ func TestReadBoldLabelWithoutColon(t *testing.T) {
 		t.Errorf("a sentence was read as a label: %+v", got)
 	}
 }
+
+func TestReadAfterAndPathsAsPeopleWriteThem(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		text   string
+		after  []string
+		paths  []string
+		unread string
+		left   string
+	}{
+		"task list line": {"Why.\n\n- [ ] After: #8\n", []string{"#8"}, nil, "", ""},
+		"list under":     {"Why.\n\nAfter:\n- #8\n- #9\n", []string{"#8", "#9"}, nil, "", ""},
+		"Path: and link": {"Why.\n\nPath: [docs/a.md](http://a.md)\n", nil, []string{"docs/a.md"}, "", ""},
+		"unreadable":     {"Why.\n\nAfter: the migration lands\n", nil, nil, "\x01the migration lands", "After: the migration lands"},
+		"word only":      {"Why.\n\nAfter:\n", nil, nil, "", "After:"},
+		"paths come first": {"Why.\n\nPaths: and their _test.go files\nAfter: soon\n", nil, nil,
+			"and their _test.go files", "After: soon"},
+	} {
+		got := Read(c.text)
+		var paths []string
+		for _, p := range got.Paths {
+			paths = append(paths, p.Name)
+		}
+		if !reflect.DeepEqual(got.After, c.after) || !reflect.DeepEqual(paths, c.paths) || got.PathsUnread != c.unread || got.Unplaced != c.left {
+			t.Errorf("%s: after %v paths %v unread %q left %q; want %v %v %q %q", name, got.After, paths, got.PathsUnread, got.Unplaced, c.after, c.paths, c.unread, c.left)
+		}
+	}
+}

@@ -75,6 +75,19 @@ func Join(qs ...Question) Question {
 	return several
 }
 
+// Mode is the question of moving "Who merges" to mode (the setting's own
+// values: "hand_out_work" is People, "full" is Mergepace): it says who merges
+// after the change, not only that Mergepace does more.
+func Mode(mode string) Question {
+	switch mode {
+	case "hand_out_work":
+		return Question{Says: "Agents will start taking tasks. People still merge.", Do: "Give agents tasks", Keep: keepIt}
+	case "full":
+		return Question{Says: "Mergepace will merge what your rules allow, without asking you.", Do: "Let Mergepace merge", Keep: keepIt}
+	}
+	return Of("mode")
+}
+
 // Has reports whether name has words of its own.
 func Has(name string) bool { _, ok := words[name]; return ok }
 
@@ -176,7 +189,7 @@ var words = map[string]Question{
 	"must_read.not_received":           {Says: "Work may go on when an agent didn't get a must-read.", Do: "Let work go on"},
 	"save_work":                        {Says: "Mergepace will save unfinished work in your repository.", Do: "Save it there"},
 	"kinds":                            {Says: "Some kinds of work will get less review.", Do: "Ask for less review"},
-	"mergepace_merges":                 {Says: "Mergepace will merge what your rules allow.", Do: "Let Mergepace merge"},
+	"mergepace_merges":                 {Says: "Mergepace will merge what your rules allow, without asking you.", Do: "Let Mergepace merge"},
 	"merging.land":                     {Says: "Changes with no task will merge when they have a label.", Do: "Let them merge"},
 	"merging.standalone_folders":       {Says: "New files in these folders may merge without the newest main.", Do: "Change the folders"},
 	"merging.linked_folders":           {Says: "Changes in other folders may merge without the newest main.", Do: "Change the folders"},
@@ -197,7 +210,7 @@ var words = map[string]Question{
 	RemoveDocument:                     {Says: "Agents stop getting this document.", Do: "Remove it", Keep: "Keep the document"},
 	ChangeDocument:                     {Says: "Agents will get this document differently than now.", Do: "Change it"},
 	RemoveSkill:                        {Says: "Agents stop getting this skill.", Do: "Remove it", Keep: "Keep the skill"},
-	RemoveRule:                         {Says: "Agents stop getting this rule.", Do: "Remove it", Keep: "Keep the rule"},
+	RemoveRule:                         {Says: "Agents stop getting this rule, and Mergepace stops warning about it.", Do: "Remove it", Keep: "Keep it"},
 	ChangeRule:                         {Says: "Agents will be told this rule differently than now.", Do: "Change the rule"},
 	CheckedRule:                        {Says: "Changes this rule holds now may merge.", Do: "Change the rule", Keep: "Keep the rule"},
 	OnlyKnown:                          {Says: "Agents you haven't accepted will get work too.", Do: "Let them work", Keep: "Keep it on"},

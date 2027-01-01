@@ -100,7 +100,7 @@ func TestAgentsSheetPage(t *testing.T) {
 	has(t, page, `data-copy="routine-copy-2"`, "Open the routines ↗", "Starts: builders and reviewers", `aria-label="Which agent?"`)
 	// The card says what the Spec's tagline says, not its title, and the
 	// panel's title is the card's name, with no step count.
-	has(t, page, `<span class="choice-title">A scheduled routine</span><span class="choice-line">Test routine in the cloud: started when there is work.</span>`, `<h3 id="routine">Test routine in the cloud</h3>`)
+	has(t, page, `<span class="choice-title">A routine on claude.ai</span><span class="choice-line">Test routine in the cloud: started when there is work.</span>`, `<h3 id="routine">Test routine in the cloud</h3>`)
 	// The routine's card is the one picked to begin with.
 	if !strings.Contains(page, `value="routine" checked`) {
 		t.Errorf("the routine's card isn't picked:\n%s", page)

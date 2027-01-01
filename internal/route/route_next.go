@@ -425,7 +425,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 		return Result{Status: Wait, Why: NoFreeTask, Reason: justReleasedReason(skipped), Skipped: skipped}, 0, nil
 	}
 	if people > 0 && people+stronger == len(skipped) {
-		return Result{Status: Wait, Why: NoFreeTask, Reason: "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths line can't be read must have it corrected on the issue, and one edited after it was labelled by someone without write access must be labelled again by a maintainer (each skip says which). Stop here.", Skipped: skipped}, 0, nil
+		return Result{Status: Wait, Why: NoFreeTask, Reason: needsPeopleReason, Skipped: skipped}, 0, nil
 	}
 	if done > 0 && done+stronger == len(skipped) {
 		return Result{Status: Wait, Why: NoFreeTask, Reason: "Every free task is already done by a merged pull request (each skip says which); close those issues. Stop here.", Skipped: skipped}, 0, nil
@@ -556,7 +556,7 @@ func (c *holdCtx) holdOf(t Task) hold {
 		return hold{class: heldDone, skip: Skip{Task: ref, With: reason, Kind: SkipDone}, waits: reason}
 	}
 	if t.PathsUnread != "" && !t.PathsUnread.Dropped() {
-		return hold{class: heldUnread, skip: Skip{Task: ref, With: "Paths line can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's Paths line to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
+		return hold{class: heldUnread, skip: Skip{Task: ref, With: unreadHead(t.PathsUnread) + " can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's " + t.PathsUnread.Line() + " to be corrected: " + t.PathsUnread.Fix() + "."}, waits: NeedsFixWaits}
 	}
 	if tierAbove(t.Tier, c.maxTier) {
 		w := "needs a " + cmp.Or(t.Tier, TierStandard) + " agent"
@@ -841,3 +841,6 @@ func (r *Router) CachedTier(repo, ref string) string {
 	}
 	return ""
 }
+
+// needsPeopleReason is the wait answer when every free task needs a person.
+const needsPeopleReason = "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths or After: line can't be read must have that line corrected on the issue, and one edited after it was labelled by someone without write access must be labelled again by a maintainer (each skip says which). Stop here."

@@ -338,17 +338,16 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 	return out, nil
 }
 
-// priority maps Jira's default names to 0 to 3: Highest is 3, High 2, Medium
-// 1; Low, Lowest, no priority and a name Mergepace doesn't know are 0, so
-// they never raise a task.
+// priority maps Jira's default names to 0 to 3: Highest is 3, High 2.
+// Medium is Jira's default for every new issue, so it is normal, like Low,
+// Lowest, no priority and a name Mergepace doesn't know: 0, which never
+// raises a task.
 func priority(name string) int {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "highest", "blocker", "critical":
 		return 3
 	case "high", "major":
 		return 2
-	case "medium":
-		return 1
 	}
 	return 0
 }

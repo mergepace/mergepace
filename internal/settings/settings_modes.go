@@ -162,10 +162,11 @@ func ModeLooser(from, to string) []string {
 	a, b := ModeRank(from), ModeRank(to)
 	var out []string
 	if a < 1 && b >= 1 {
-		out = append(out, "Looser: Mergepace will hand out tasks to agents and start agents with this repository's launchers.")
+		out = append(out, "Looser: Mergepace gives agents tasks and starts them.")
 	}
 	if a < 2 && b >= 2 {
-		out = append(out, "Looser: Mergepace and agents will merge the pull requests the merge rules allow.")
+		out = append(out, "Looser: Mergepace merges the pull requests your rules allow, without asking you.",
+			"Looser: Mergepace may, without asking you: give a task to another agent, pause a connection, update a branch, run tests again, or start one more agent for a fix.")
 	}
 	return out
 }

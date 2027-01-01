@@ -16,6 +16,7 @@ const (
 	inHow
 	inNot
 	inPaths // after a Paths line: bullets under it still belong to it
+	inAfter // after an "After:" line with nothing after the colon: a list under it is its refs
 	inTail  // after the labelled parts: lines it can't place
 )
 
@@ -54,6 +55,9 @@ type reader struct {
 	design  string
 	extra   []string
 	left    []string // unplaced lines
+	// leftAfter: the last of left is an "After:" line with no refs of its own,
+	// which a list under it may still give.
+	leftAfter bool
 }
 
 func (r *reader) line(line string) {
@@ -74,8 +78,11 @@ func (r *reader) line(line string) {
 		r.block(&r.how, line)
 	case inNot:
 		r.block(&r.not, line)
-	case inPaths:
+	case inPaths, inAfter:
 		if listItem.MatchString(line) {
+			if r.sec == inAfter && r.leftAfter {
+				r.left, r.leftAfter = r.left[:len(r.left)-1], false
+			}
 			r.scan = append(r.scan, line)
 			return
 		}
@@ -106,8 +113,12 @@ func (r *reader) label(line, label, rest string) {
 	case labelAfter, labelDepends:
 		r.sec = inTail
 		r.scan = append(r.scan, line)
+		if strings.TrimSpace(rest) == "" {
+			r.sec = inAfter
+		}
 		if len(taskhelp.ParseAfterRefs(line)) == 0 {
 			r.left = append(r.left, strings.TrimSpace(line))
+			r.leftAfter = r.sec == inAfter
 		}
 	case labelDesign:
 		r.sec = inTail
@@ -186,6 +197,10 @@ func (r *reader) task() Task {
 	scan := strings.Join(r.scan, "\n")
 	names, unread := taskhelp.ParsePathsChecked(scan)
 	t.PathsUnread = string(unread)
+	if t.PathsUnread == "" { // an unreadable Paths line comes first
+		_, bad := taskhelp.ParseAfterChecked(scan)
+		t.PathsUnread = string(taskhelp.AfterUnread(bad))
+	}
 	for _, n := range names {
 		t.Paths = append(t.Paths, Path{Name: n, New: markedNew(scan, n)})
 	}

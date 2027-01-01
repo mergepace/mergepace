@@ -183,7 +183,7 @@ func modeNote(repo, was, mode string, err error) *proposalNote {
 	var need *errModeNeedsConfirm
 	switch {
 	case errors.As(err, &need):
-		return &proposalNote{Ask: &proposalAsk{Say: looser.Of(string(levels.Mode)), Post: post, Fields: []levelField{{"mode", mode}},
+		return &proposalNote{Ask: &proposalAsk{Say: looser.Mode(mode), Post: post, Fields: []levelField{{"mode", mode}},
 			Lines: need.lines, Confirm: looserKey(need.lines)}}
 	case err != nil:
 		return &proposalNote{Problem: err.Error()}
@@ -649,7 +649,7 @@ func (v *modeView) LooserUI(held string) *uiLooser {
 	}
 	use := uiPostAction("", repoPath(v.Repo)+"/mode", fields...)
 	use.Plain, use.Primary = true, true
-	return uiLooserAsk("mode-ask", use, &uiAction{Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...).In(looser.Of(string(levels.Mode)))
+	return uiLooserAsk("mode-ask", use, &uiAction{Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...).In(looser.Mode(v.Pick))
 }
 
 // modeChoice is one mode's button.
@@ -1072,7 +1072,7 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules?mode=saved#mode", http.StatusSeeOther)
 		return
 	case errors.As(err, &need):
-		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Say: looser.Of(string(levels.Mode)), Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Say: looser.Mode(mode), Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
 		return
 	case errors.As(err, &me):
 		answerMerging(s, w, r, repo, "who", me.code, panels.Result{Problem: me.msg})
