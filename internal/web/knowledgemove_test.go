@@ -7,9 +7,12 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
@@ -195,16 +198,26 @@ func TestMoveDocumentToEveryone(t *testing.T) {
 	}
 }
 
-// A decision recorded on a repository's page for everyone is the
-// workspace's own; one that answers this repository's question stays here.
-func TestDecisionForEveryone(t *testing.T) {
-	t.Parallel()
+// decisionScopeSite is wsDecisionSite with acme/app's Knowledge page, in
+// workspace FABRIKAM with acme/b, and the posts of its Decisions panel.
+func decisionScopeSite(t *testing.T) (*levelPageSite, *wsDecisionsFake) {
+	t.Helper()
 	o, f := wsDecisionSite(t)
 	o.app.Settings = &settings.Store{Base: config.Default()}
 	o.app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/b"}, nil }
 	mux := o.h.(*http.ServeMux)
 	mux.Handle("GET /r/{owner}/{name}/knowledge", o.app.ui(leanPage(o.app, drawKnowledge)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", o.app.settingsUI(o.app.recordDecisionPage))
+	mux.Handle("POST /r/{owner}/{name}/decisions/move", o.app.settingsUI(o.app.moveDecisionPage))
+	o.app.Events = &events.Log{} // before the first request
+	return o, f
+}
+
+// A decision recorded on a repository's page for everyone is the
+// workspace's own; one that answers this repository's question stays here.
+func TestDecisionForEveryone(t *testing.T) {
+	t.Parallel()
+	o, f := decisionScopeSite(t)
 	_, page := o.get("/r/acme/app/knowledge?open=dec")
 	wantIn(t, "decisions panel", page, "Who gets it?", "Only acme/app", "Everyone in FABRIKAM", "2 repositories.")
 
@@ -241,5 +254,145 @@ func TestAddDocumentForEveryone(t *testing.T) {
 	}
 	if after := settingsNow(t.Context(), o.app, "acme/app"); len(after.AgentReferences) != 1 {
 		t.Fatalf("the repository's documents changed: %+v", after.AgentReferences)
+	}
+}
+
+var decisionMoveForm = regexp.MustCompile(`(?s)<form[^>]*action="/r/acme/app/decisions/move"[^>]*>(.*?)</form>`)
+
+// decisionMoveFields is the fields of the first decision move (or its
+// Undo) on page.
+func decisionMoveFields(t *testing.T, page string) url.Values {
+	t.Helper()
+	m := decisionMoveForm.FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("no move of a decision on the page:\n%s", page)
+	}
+	form := url.Values{}
+	for _, f := range regexp.MustCompile(`name="([a-z_.]+)" value="([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
+		form.Add(f[1], f[2])
+	}
+	return form
+}
+
+// saveRepoDecision records one of acme/app's decisions in f, answering
+// issue.
+func saveRepoDecision(t *testing.T, f *wsDecisionsFake, text string, issue int) decisions.Decision {
+	t.Helper()
+	d, err := f.SaveDecision(context.Background(), decisions.Decision{Repo: "acme/app", Issue: issue, Text: text, Who: "alex",
+		When: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// #1752: Give it to everyone on one of the repository's decisions moves it
+// to the workspace in one save, keeping its words, issue, who and when;
+// who moved it is in the history. Its Undo moves it back in one save too,
+// and a second press of the same Undo moves nothing.
+func TestDecisionMoveToEveryoneAndUndo(t *testing.T) {
+	t.Parallel()
+	o, f := decisionScopeSite(t)
+	d := saveRepoDecision(t, f, "Use Postgres, not MySQL", 4)
+	_, page := o.get("/r/acme/app/knowledge?open=dec")
+	wantIn(t, "decisions panel", page, "Give it to everyone in FABRIKAM")
+	code, page := o.postHX("/r/acme/app/decisions/move", decisionMoveFields(t, page))
+	if code != http.StatusOK || !strings.Contains(page, "Moved the decision to everyone in FABRIKAM.") {
+		t.Fatalf("move: %d\n%s", code, page)
+	}
+	f.mu.Lock()
+	got, moves := f.rows[0], f.moves
+	f.mu.Unlock()
+	if moves != 1 || got.ID != d.ID || got.Workspace != fabrikamID || got.Repo != "" || got.Issue != 4 || got.Text != d.Text || got.Who != "alex" || !got.When.Equal(d.When) {
+		t.Fatalf("after %d moves: %+v", moves, got)
+	}
+	if ev := o.app.Events.Recent("acme/app", 10); len(ev) != 1 || ev[0].Agent != "octo" || !strings.Contains(ev[0].Detail, "Decision moved: Use Postgres, not MySQL (answers #4) (to everyone in FABRIKAM)") {
+		t.Fatalf("history: %+v", ev)
+	}
+
+	undo := decisionMoveFields(t, page)
+	if undo.Get(knowledge.MoveBack) == "" {
+		t.Fatalf("no Undo:\n%s", page)
+	}
+	code, page = o.postHX("/r/acme/app/decisions/move", undo)
+	if code != http.StatusOK || !strings.Contains(page, "Moved the decision back here from everyone in FABRIKAM.") {
+		t.Fatalf("undo: %d\n%s", code, page)
+	}
+	f.mu.Lock()
+	got, moves = f.rows[0], f.moves
+	f.mu.Unlock()
+	if moves != 2 || got.Workspace != "" || got.Repo != "acme/app" || got.Issue != 4 {
+		t.Fatalf("after the Undo: %+v", got)
+	}
+	code, page = o.post("/r/acme/app/decisions/move", undo) // without script, the page with the panel open
+	if code != http.StatusConflict || !strings.Contains(page, "struck or moved since you opened this") {
+		t.Fatalf("the same Undo again: %d\n%s", code, page)
+	}
+	if ev := o.app.Events.Recent("acme/app", 10); len(ev) != 2 {
+		t.Fatalf("history after the Undo: %+v", ev)
+	}
+}
+
+// #1752: a decision struck since the panel opened, or one over the limit
+// of the place it goes to, moves nothing, each saying what to do next.
+func TestDecisionMoveRefused(t *testing.T) {
+	t.Parallel()
+	o, f := decisionScopeSite(t)
+	saveRepoDecision(t, f, "Use Postgres", 0)
+	_, page := o.get("/r/acme/app/knowledge?open=dec")
+	form := decisionMoveFields(t, page)
+
+	f.mu.Lock()
+	f.full = true
+	f.mu.Unlock()
+	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusConflict ||
+		!strings.Contains(page, "Everyone in FABRIKAM already has 5,000 decisions, the most that is kept. Strike one there that no longer holds") {
+		t.Fatalf("full: %d\n%s", code, page)
+	}
+	f.mu.Lock()
+	f.full = false
+	f.rows[0] = f.rows[0].Strike("octo", f.rows[0].When)
+	f.mu.Unlock()
+	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusConflict || !strings.Contains(page, "struck or moved since you opened this. Close this") {
+		t.Fatalf("struck: %d\n%s", code, page)
+	}
+	if code, _ := o.post("/r/acme/app/decisions/move", url.Values{"id": {"x"}}); code != http.StatusBadRequest {
+		t.Fatalf("no id: %d", code)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.moves != 0 || f.rows[0].Workspace != "" {
+		t.Fatalf("a refused move moved: %+v", f.rows)
+	}
+}
+
+// #1752: someone with write access who may not change the workspace's
+// rules isn't offered the move, sees who to ask, and a post anyway moves
+// nothing. When whether they may can't be read at the save, nothing moves
+// either: the check is asked again, fresh, and in doubt it fails.
+func TestDecisionMoveNeedsTheWorkspacesAdmins(t *testing.T) {
+	t.Parallel()
+	o, f := decisionScopeSite(t)
+	d := saveRepoDecision(t, f, "Use Postgres", 0)
+	form := url.Values{"id": {itoa64(d.ID)}}
+
+	o.role(acmeMember, http.StatusOK)
+	o.perm("write")
+	_, page := o.get("/r/acme/app/knowledge?open=dec")
+	if strings.Contains(page, "Give it to everyone") || !strings.Contains(page, "Only acme/app gets it. To give it to everyone in FABRIKAM, ask") {
+		t.Fatalf("a member with write access:\n%s", page)
+	}
+	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusForbidden || !strings.Contains(page, "Nothing was moved") {
+		t.Fatalf("member: %d\n%s", code, page)
+	}
+	o.perm("admin")
+	o.role(acmeAdmin, http.StatusBadGateway) // the code host doesn't answer who may
+	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusServiceUnavailable || !strings.Contains(page, "Nothing was moved") {
+		t.Fatalf("not known: %d\n%s", code, page)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.moves != 0 {
+		t.Fatalf("a refused move moved: %+v", f.rows)
 	}
 }

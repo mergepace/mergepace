@@ -91,7 +91,7 @@ func StrikeForWorkspace(ctx context.Context, st WorkspaceStore, ws, id, who stri
 
 // ErrFull refuses a move to a place that already has MaxPerRepo decisions
 // standing: nothing standing is ever deleted to make room.
-var ErrFull = errors.New("nothing was moved: there are already 5,000 decisions there, the most that is kept. Strike one that no longer holds, then try again")
+var ErrFull = errors.New("nothing was moved: the most decisions that are kept are there already. Strike one that no longer holds, then try again")
 
 // Move is one decision moving between the repository Repo and the
 // workspace with ID Workspace: to the workspace, or back to Repo, at When.

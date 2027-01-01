@@ -291,11 +291,33 @@ func TestShownDecisionDropsMarksOnlyOnThePage(t *testing.T) {
 	if got, want := shownDecision(saved), "Keep both, re-run only when it is on"; got != want {
 		t.Errorf("shownDecision = %q, want %q", got, want)
 	}
-	row := decisionRow(decisionsPath("o/r")+"/strike", decisions.Decision{ID: 1, Text: saved, Who: "w"}, false)
+	row := decisionRow(decisionsPath("o/r")+"/strike", decisions.Decision{ID: 1, Text: saved, Who: "w"}, false, nil)
 	if row.Title != "Keep both, re-run only when it is on" {
 		t.Errorf("row title = %q", row.Title)
 	}
 	if saved != "Keep `both`, re-run only when it is on (my recommendation);" {
 		t.Error("saved text changed")
+	}
+}
+
+// #1752: a move is a line of its own in the history, leading back to the
+// Decisions panel; a workspace's decision moved from a repository doesn't
+// show that repository's issue number.
+func TestDecisionMovedHistoryAndRow(t *testing.T) {
+	t.Parallel()
+	got := changesOf(decisionMovedName + ": Use Postgres (to everyone in Acme)")
+	if len(got) != 1 || got[0].What != decisionMovedName || got[0].Change != "Use Postgres (to everyone in Acme)" {
+		t.Fatalf("history line: %+v", got)
+	}
+	if unsavedMoves[decisionMovedName] != "/knowledge?open=dec" {
+		t.Fatalf("leads to %q", unsavedMoves[decisionMovedName])
+	}
+	d := decisions.Decision{ID: 1, Issue: 4, Text: "Use Postgres", Who: "w"}
+	if row := decisionRow("/strike", d, false, nil); !strings.Contains(string(row.LineHTML), "answers #4") {
+		t.Errorf("a repository's: %q", row.LineHTML)
+	}
+	d.Workspace = "0192f0a0-0000-7000-8000-0000000000b1"
+	if row := decisionRow("/strike", d, false, nil); strings.Contains(string(row.LineHTML), "#4") {
+		t.Errorf("a workspace's: %q", row.LineHTML)
 	}
 }

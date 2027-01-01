@@ -21,6 +21,40 @@ type wsDecisionsFake struct {
 	*decisionsFake
 	accounts map[string]string // "host/ownerID" → workspace ID
 	names    map[string]string // workspace ID → name
+	// full refuses every move with decisions.ErrFull; moves counts the
+	// moves made (under mu).
+	full  bool
+	moves int
+}
+
+// MoveDecision is store.DB's: the same row changes place, with its issue,
+// who and when, while it stands where it moves from.
+func (f *wsDecisionsFake) MoveDecision(_ context.Context, m decisions.Move) (decisions.Decision, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return decisions.Decision{}, f.err
+	}
+	for i, d := range f.rows {
+		here := d.Workspace == "" && d.Repo == m.Repo
+		if m.Back {
+			here = d.Workspace == m.Workspace
+		}
+		if d.ID != m.ID || d.Struck != nil || !here {
+			continue
+		}
+		if f.full {
+			return decisions.Decision{}, decisions.ErrFull
+		}
+		d.Repo, d.Workspace = "", m.Workspace
+		if m.Back {
+			d.Repo, d.Workspace = m.Repo, ""
+		}
+		f.rows[i] = d
+		f.moves++
+		return d, nil
+	}
+	return decisions.Decision{}, decisions.ErrGone
 }
 
 func newWSDecisionsFake() *wsDecisionsFake {
@@ -344,6 +378,45 @@ func TestWorkspaceKnowledgeBoxOpensDecision(t *testing.T) {
 		}
 		if list, _ := f.WorkspaceDecisions(context.Background(), fabrikamID, 10); len(list) != 0 {
 			t.Fatalf("hx %v: saved before Record it: %+v", hx, list)
+		}
+	}
+}
+
+// #1752: a decision moved from a repository to its workspace reaches the
+// agents as the workspace's, marked so, and without the issue number it
+// answered in its repository. On a repository that isn't
+// private, still only a caller with write access there gets it.
+func TestMovedDecisionReachesAgents(t *testing.T) {
+	t.Parallel()
+	const ws = "0192f0a0-0000-7000-8000-0000000000b1"
+	ctx := connectorCtx("octo", 1)
+	for _, c := range []struct {
+		perm    string
+		private bool
+		want    string
+	}{
+		{"read", true, "Dates are UTC (workspace Acme)"},
+		{"read", false, ""},
+		{"write", false, "Dates are UTC (workspace Acme)"},
+	} {
+		app, _, _ := rulesLevelsApp(t, c.perm)
+		app.keepRepoFacts("acme/app", c.private, 5)
+		f := newWSDecisionsFake()
+		f.accounts["github.com/5"], f.names[ws] = ws, "Acme"
+		d, err := f.SaveDecision(context.Background(), decisions.Decision{Repo: "acme/app", Issue: 4, Text: "Dates are UTC", Who: "alex", When: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.MoveDecision(context.Background(), decisions.Move{ID: d.ID, Repo: "acme/app", Workspace: ws, When: d.When}); err != nil {
+			t.Fatal(err)
+		}
+		app.Launch.Store = f // before the first request
+		b := app.startDecisions(ctx, "acme/app")
+		if got := blockTexts(b); got != c.want {
+			t.Errorf("%s, private %v: %q, want %q", c.perm, c.private, got, c.want)
+		}
+		if b != nil && b.Decisions[0].Issue != 0 {
+			t.Errorf("%s, private %v: given the issue of the repository it came from: %+v", c.perm, c.private, b.Decisions[0])
 		}
 	}
 }

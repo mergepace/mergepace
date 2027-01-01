@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Decisions (#4937; docs/design/launch/README.md, "A ready-made team"
@@ -119,11 +120,12 @@ func (s *Server) RepoDecisions(ctx context.Context, repo string, limit int) ([]d
 // decisionsShown is the most decisions the page lists (the newest).
 const decisionsShown = 200
 
-// Names of the two audit lines (Rules › Recent changes), which lead back to
+// Names of the audit lines (Rules › Recent changes), which lead back to
 // this page instead of offering an Undo (unsavedMoves).
 const (
 	decisionRecordedName = "Decision recorded"
 	decisionStruckName   = "Decision struck"
+	decisionMovedName    = "Decision moved"
 )
 
 // decisionsPath is where decisions are recorded and struck; decisionsAt is
@@ -379,6 +381,10 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 		p.Note = "Decision replaced. It stays in the list, marked as replaced."
 	case "dismissed":
 		p.Note = "Suggestion dismissed. Nothing was recorded."
+	case "moved":
+		p.Note = "Decision moved. Agents of each repository in the workspace read it the next time they start."
+	case "movedback":
+		p.Note = "Decision moved back. Only this repository's agents get it now."
 	case "answer":
 		p.Note = s.answerDoneNotice(repo, q).Text
 	}
@@ -397,13 +403,18 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 			ask, open[q.Number] = append(ask, knowledge.Question{Number: q.Number, Text: q.Line}), true
 		}
 	}
+	if d.May && d.Scope.Workspace == "" {
+		// "Who gets it?" for someone with write access who isn't the
+		// repository's admin: what they may do, or who to ask.
+		d.Scope, _ = repoScope(ctx, s, r, repo)
+	}
 	var recorded []uiRow
 	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
 	if err != nil && p.Problem == "" {
 		p.Problem = sentenceOf(decisionProblem(err))
 	}
 	for _, x := range list {
-		recorded = append(recorded, decisionRow(decisionsPath(repo)+"/strike", x, d.May))
+		recorded = append(recorded, decisionRow(decisionsPath(repo)+"/strike", x, d.May, decisionMove(d.Scope, repo, x, false)))
 	}
 	d.Decisions(p, decisionSuggestionRows(ctx, s, repo, d.May, open), recorded, ask, len(list) >= decisionsShown)
 	if err != nil {
@@ -425,10 +436,13 @@ func shownDecision(text string) string {
 }
 
 // decisionRow is one decision as a row: its text, who and when, the issue
-// it answers, and Strike (posted to strike) while it stands.
-func decisionRow(strike string, d decisions.Decision, canWrite bool) uiRow {
+// it answers, and Strike (posted to strike) while it stands, after also
+// (Give it to everyone in a workspace, when not nil). A workspace's
+// decision moved from a repository keeps that repository's issue for its
+// Undo, but doesn't show it: the number means nothing in the others.
+func decisionRow(strike string, d decisions.Decision, canWrite bool, also *uiAction) uiRow {
 	line := cells(cellText(d.Who+" · "), when(d.When))
-	if d.Issue > 0 {
+	if d.Issue > 0 && d.Workspace == "" {
 		line += cellText(fmt.Sprintf(" · answers #%d", d.Issue))
 	}
 	row := uiRow{Title: shownDecision(d.Text), LineHTML: template.HTML(line), ID: "decision-" + strconv.FormatInt(d.ID, 10)}
@@ -439,6 +453,9 @@ func decisionRow(strike string, d decisions.Decision, canWrite bool) uiRow {
 	if canWrite {
 		row.Action = &uiAction{Label: "Strike", Post: strike, Danger: true, Target: "#panel",
 			Fields: []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}, Aria: "Strike this decision"}
+		if also != nil {
+			row.Also = []*uiAction{also}
+		}
 	}
 	return row
 }
@@ -708,7 +725,7 @@ func workspaceDecisionsPanel(ctx context.Context, s *Server, r *http.Request, v 
 	}
 	var recorded []uiRow
 	for _, x := range list {
-		recorded = append(recorded, decisionRow(base+"/"+orgTabDecisions+"/strike", x, d.May))
+		recorded = append(recorded, decisionRow(base+"/"+orgTabDecisions+"/strike", x, d.May, nil))
 	}
 	d.Decisions(p, nil, recorded, nil, len(list) >= wsDecisionsShown)
 	if err != nil {
@@ -742,4 +759,120 @@ func workspaceDecisionPlace(ctx context.Context, s *Server, r *http.Request, sp 
 		return "", http.StatusServiceUnavailable, doing + ". Mergepace can't tell just now which workspace this account is in. Try again in a minute."
 	}
 	return mo.org.ID, 0, ""
+}
+
+// Moving one of a repository's decisions to everyone in its workspace
+// (#1752; docs/design/knowledge/README.md, "Who gets it?"): one save
+// (store.DB.MoveDecision), with one Undo that moves it back. It keeps its
+// words, its issue, who recorded it and when; who moved it is in the
+// history (Decision moved). Only a person with write access to the
+// repository who may change the workspace's rules may, both asked again,
+// fresh, at the save: in doubt, nothing moves.
+
+// decisionMovePath is where a move, and its Undo, posts.
+func decisionMovePath(repo string) string { return decisionsPath(repo) + "/move" }
+
+// decisionMove is the press that moves d from repo to everyone in sc's
+// workspace, or back when back; nil when the person may not or d is
+// struck or already a workspace's.
+func decisionMove(sc knowledge.Scope, repo string, d decisions.Decision, back bool) *uiAction {
+	if d.Struck != nil || (d.Workspace != "") != back {
+		return nil
+	}
+	fields := []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}
+	if back {
+		fields = append(fields, uiField{Name: knowledge.MoveBack, Value: "1"})
+	}
+	return sc.Move("this decision", decisionMovePath(repo), fields...)
+}
+
+// decisionMover is the store that moves decisions (store.DB), or
+// ErrDecisionsNeedDatabase.
+func decisionMover(s *Server) (decisions.Mover, error) {
+	if m, ok := s.Launch.Store.(decisions.Mover); ok {
+		return m, nil
+	}
+	return nil, ErrDecisionsNeedDatabase
+}
+
+// moveDecisionPage is POST /r/{owner}/{name}/decisions/move: "Give it to
+// everyone in <workspace>" on one of the repository's decisions and, with
+// back, its Undo.
+func (s *Server) moveDecisionPage(w http.ResponseWriter, r *http.Request) {
+	repo, who, ok := s.decisionPerson(w, r, "Moving a decision", "move a decision")
+	if !ok {
+		return
+	}
+	back := r.PostFormValue(knowledge.MoveBack) != ""
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	problem := func(code int, msg string) {
+		if code == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "60")
+		}
+		answerDecision(s, w, r, repo, code, "", "", msg)
+	}
+	c, sc, code, why := forAllTarget(ctx, s, r, repo, "Nothing was moved")
+	if c == nil {
+		problem(code, why)
+		return
+	}
+	mo := s.levelWorkspaceOf(ctx, c)
+	if mo == nil || mo.org.ID == "" {
+		problem(http.StatusServiceUnavailable, "Nothing was moved: Mergepace can't tell just now which workspace "+repo+" is in. Try again in a minute.")
+		return
+	}
+	mv, err := decisionMover(s)
+	var d decisions.Decision
+	if err == nil {
+		d, err = decisions.MoveForWorkspace(ctx, mv, repo, mo.org.ID, r.PostFormValue("id"), back, s.Now())
+	}
+	if err != nil {
+		problem(moveDecisionFailed(s, repo, sc, back, err))
+		return
+	}
+	where := "everyone in " + sc.Workspace
+	summary := "Moved the decision to " + where + "."
+	if back {
+		summary = "Moved the decision back here from " + where + "."
+	}
+	to := " (to " + where + ")"
+	if back {
+		to = " (back to " + repo + " from " + where + ")"
+	}
+	s.decisionEvent(repo, who.Login, decisionMovedName+": "+decisionWords(d)+to)
+	if !isHX(r) {
+		done := "moved"
+		if back {
+			done = "movedback"
+		}
+		http.Redirect(w, r, decisionsAt(repo)+"&done="+done, http.StatusSeeOther)
+		return
+	}
+	res := panels.Result{Saved: "moved", Did: summary + " Agents read it the next time they start."}
+	if undo := decisionMove(sc, repo, d, !back); undo != nil {
+		res.UndoBy = &ui.Action{Post: undo.Post, Fields: undo.Fields}
+	}
+	answerKnowledge(s, w, r, repo, "dec", http.StatusOK, res)
+}
+
+// moveDecisionFailed is the code and the words of a move that failed with
+// err, each saying what to do next.
+func moveDecisionFailed(s *Server, repo string, sc knowledge.Scope, back bool, err error) (int, string) {
+	to := "Everyone in " + sc.Workspace
+	if back {
+		to = repo
+	}
+	switch {
+	case errors.Is(err, decisions.ErrUnknownID), errors.Is(err, decisions.ErrNoPlace):
+		return http.StatusBadRequest, "Nothing was moved: Mergepace didn't know which decision. Reload the page and try again."
+	case errors.Is(err, decisions.ErrGone):
+		return http.StatusConflict, "Nothing was moved: that decision was struck or moved since you opened this. Close this to see the list as it is now."
+	case errors.Is(err, decisions.ErrFull):
+		return http.StatusConflict, "Nothing was moved: " + to + " already has " + wording.Thousands(decisions.MaxPerRepo) + " decisions, the most that is kept. Strike one there that no longer holds, then try again."
+	case errors.Is(noDatabase(err), ErrDecisionsNeedDatabase):
+		return http.StatusServiceUnavailable, ErrDecisionsNeedDatabase.Error()
+	}
+	s.Log.Warn("decisions: couldn't move", "repo", repo, "err", err)
+	return http.StatusServiceUnavailable, "Nothing was moved. Mergepace couldn't save it just now: try again in a minute."
 }
