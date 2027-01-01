@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -301,6 +304,42 @@ func TestReviewKindTryItOnlyAfterTests(t *testing.T) {
 	for _, s := range Decide(f).Starts {
 		if s.Kind != "" {
 			t.Fatalf("a kind started for a head whose tests failed: %+v", s)
+		}
+	}
+}
+
+// Try the app waits while a preview of the head's exact commit is being
+// made (#1523), and only then: a ready or failed preview, one of an older
+// commit, one that didn't come within deploy.PreviewWait and none at all
+// start it at once (its run starts the app itself without an address). The
+// other kinds and the general reviewer never wait for it.
+func TestReviewKindTryItWaitsForPreview(t *testing.T) {
+	t.Parallel()
+	tryIt := reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "use it", Size: reviewkinds.SizeStandard, Advice: true}
+	f := kindsFacts("internal/auth/login.go")
+	f.Kinds = append(f.Kinds, tryIt)
+	f.Previews = map[int]deploy.Preview{7: {Repo: "acme/app", Commit: "AAA", State: deploy.PreviewBuilding, At: ago(10 * time.Minute)}}
+	d := Decide(f)
+	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Security" {
+		t.Fatalf("starts while the preview is made: %s", got)
+	}
+	want := PreviewWaitWhy(7, ago(10*time.Minute).Add(deploy.PreviewWait), now)
+	if !slices.ContainsFunc(d.Held, func(h Hold) bool { return h.Reason == HeldWaiting && h.PR == 7 && h.Why == want }) {
+		t.Fatalf("no hold says it waits for the preview: %+v", d.Held)
+	}
+	for name, p := range map[string]deploy.Preview{
+		"ready":         {Commit: "aaa", State: deploy.PreviewReady, URL: "https://pr-7.example.com", At: ago(time.Minute)},
+		"failed":        {Commit: "aaa", State: deploy.PreviewFailed, At: ago(time.Minute)},
+		"older commit":  {Commit: "zzz", State: deploy.PreviewBuilding, At: ago(time.Minute)},
+		"never came":    {Commit: "aaa", State: deploy.PreviewBuilding, At: ago(deploy.PreviewWait)},
+		"never started": {},
+	} {
+		f.Previews = map[int]deploy.Preview{7: p}
+		if name == "never started" {
+			f.Previews = nil
+		}
+		if got := strings.Join(kindsOf(Decide(f)), " "); got != "review: review_kind:Security review_kind:Try the app" {
+			t.Errorf("%s: %s", name, got)
 		}
 	}
 }

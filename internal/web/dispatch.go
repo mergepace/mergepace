@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -1230,6 +1232,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	if len(f.Kinds) > 0 {
 		kindChanges(f.WaitingReview, st.InFlight, open)
 		kindChanges(f.WaitingKinds, st.InFlight, open)
+		fillPreviews(ctx, s, &f) // Try the app waits for a preview being made (fillPreviews, #1523)
 	}
 	// A pull request whose task waits for an answer to a question gets no
 	// fixer (#895): the question label's tasks are read only when some pull
@@ -1456,4 +1459,25 @@ func reviewBlocks(direct int, q *route.Queue, pr int, pastWait bool) int {
 		return dispatchBlocksMax
 	}
 	return min(max(direct, q.PullChains[pr]), dispatchBlocksMax)
+}
+
+// fillPreviews sets f.Previews: the saved preview of each waiting head
+// (#1523), one read, only while Try the app is in force. A read that fails
+// leaves them out: the run starts, and starts the app itself, as with no
+// preview.
+func fillPreviews(ctx context.Context, s *Server, f *dispatch.RepoFacts) {
+	if !slices.ContainsFunc(f.Kinds, func(k reviewkinds.Kind) bool { return reviewkinds.IsTryIt(k.Name) }) {
+		return
+	}
+	heads := map[int]string{}
+	for _, w := range slices.Concat(f.WaitingReview, f.WaitingKinds) {
+		if _, seen := heads[w.PR]; !seen && w.Head != "" {
+			heads[w.PR] = w.Head
+		}
+	}
+	p, err := deploy.OfHeads(ctx, previewStore(s), f.Repo, heads)
+	if err != nil {
+		s.Log.Warn("previews: couldn't read the saved previews", "repo", f.Repo, "err", err)
+	}
+	f.Previews = p
 }

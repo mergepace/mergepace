@@ -2,12 +2,15 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/deploy"
 )
 
 // deployGitHub answers the deploy fact's reads from answers, by path
@@ -333,5 +336,47 @@ func TestDeployHostJobOrderDoesntDecide(t *testing.T) {
 	// is CI to come, so CI isn't done (list order isn't "needs").
 	if at, err := g.CIPassed(context.Background(), "acme/app", "abc1234", ""); err != nil || !at.IsZero() {
 		t.Fatalf("a queued job listed before the deploy job: %v %v", at, err)
+	}
+}
+
+// A deployment_status delivery is a preview of its deployment's exact
+// commit: building while it runs, ready at its environment's address once
+// it succeeded, failed when it failed. A production deploy, an inactive
+// status and a body without a deployment are no preview; the link to the
+// logs never counts as the address.
+func TestPreviewOfStatus(t *testing.T) {
+	t.Parallel()
+	sha := strings.Repeat("a1", 20)
+	body := func(state, envURL string, prod bool) string {
+		return fmt.Sprintf(`{"action":"created","deployment_status":{"state":%q,"environment_url":%q,"target_url":"https://ci.example.com/logs/1"},
+			"deployment":{"sha":%q,"ref":"feature","environment":"pr-7","production_environment":%v}}`, state, envURL, sha, prod)
+	}
+	cases := []struct {
+		name string
+		body string
+		want deploy.Report
+		ok   bool
+	}{
+		{"success", body("success", "https://pr-7.example.com", false), deploy.Report{Commit: sha, State: deploy.PreviewReady, URL: "https://pr-7.example.com", Environment: "pr-7"}, true},
+		{"success, no address", body("success", "", false), deploy.Report{Commit: sha, State: deploy.PreviewReady, Environment: "pr-7"}, true},
+		{"in progress", body("in_progress", "", false), deploy.Report{Commit: sha, State: deploy.PreviewBuilding, Environment: "pr-7"}, true},
+		{"queued", body("queued", "", false), deploy.Report{Commit: sha, State: deploy.PreviewBuilding, Environment: "pr-7"}, true},
+		{"failure", body("failure", "", false), deploy.Report{Commit: sha, State: deploy.PreviewFailed, Environment: "pr-7"}, true},
+		{"error", body("error", "", false), deploy.Report{Commit: sha, State: deploy.PreviewFailed, Environment: "pr-7"}, true},
+		{"inactive", body("inactive", "https://pr-7.example.com", false), deploy.Report{}, false},
+		{"production", body("success", "https://app.example.com", true), deploy.Report{}, false},
+		{"no deployment", `{"action":"created","deployment_status":{"state":"success"}}`, deploy.Report{}, false},
+		{"not json", `nope`, deploy.Report{}, false},
+	}
+	for _, c := range cases {
+		got, ok := PreviewOfStatus([]byte(c.body))
+		if ok != c.ok || got != c.want {
+			t.Errorf("%s: %+v %v, want %+v %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+	// A success without an address is read, and then counts for nothing.
+	r, _ := PreviewOfStatus([]byte(body("success", "", false)))
+	if _, ok := deploy.From("acme/app", PreviewSource, r, time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)); ok {
+		t.Fatal("a finished deploy without an address counted")
 	}
 }

@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"regexp"
 	"sort"
@@ -412,4 +413,48 @@ func actionsJob(u, owner, name string) (run, job int64, ok bool) {
 // passedConclusion: a finished CI result that didn't fail.
 func passedConclusion(c string) bool {
 	return c == "success" || c == "neutral" || c == "skipped"
+}
+
+// PreviewSource names the previews read from GitHub's deployments.
+const PreviewSource = "github-deployments"
+
+// deploymentStatusEvent is what PreviewOfStatus reads of a deployment_status
+// delivery.
+type deploymentStatusEvent struct {
+	Status *struct {
+		State          string `json:"state"`
+		EnvironmentURL string `json:"environment_url"`
+	} `json:"deployment_status"`
+	Deployment *struct {
+		SHA         string `json:"sha"`
+		Environment string `json:"environment"`
+		Production  bool   `json:"production_environment"`
+	} `json:"deployment"`
+}
+
+// PreviewOfStatus reads a deployment_status delivery's body as a preview
+// report (docs/design/kinds/tryit.md, "How it gets a running app"): the
+// deployment's exact commit and, once it succeeded, its environment's
+// address. ok is false for anything that is no preview: a body without a
+// deployment, a deploy to a production environment (never a test app), and
+// states that say nothing new (inactive: a later deploy replaced it). Only
+// the environment's address counts, never the status's link to its logs.
+// The text is outside text: deploy.From checks it before anything is saved.
+func PreviewOfStatus(body []byte) (deploy.Report, bool) {
+	var ev deploymentStatusEvent
+	if err := json.Unmarshal(body, &ev); err != nil || ev.Status == nil || ev.Deployment == nil || ev.Deployment.Production {
+		return deploy.Report{}, false
+	}
+	r := deploy.Report{Commit: ev.Deployment.SHA, Environment: ev.Deployment.Environment}
+	switch ev.Status.State {
+	case "success":
+		r.State, r.URL = deploy.PreviewReady, ev.Status.EnvironmentURL
+	case "pending", "queued", "in_progress":
+		r.State = deploy.PreviewBuilding
+	case "failure", "error":
+		r.State = deploy.PreviewFailed
+	default:
+		return deploy.Report{}, false
+	}
+	return r, true
 }

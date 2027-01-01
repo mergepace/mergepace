@@ -1425,6 +1425,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.apiRoutes(mux)
 	// Errors from a team's app, signed by its error tool (#569).
 	mux.Handle(apperrors.Route, apperrors.Hook(appErrorsDeps(s)))
+	// Previews of a pull request's commit, signed by any deploy tool, for
+	// Try the app (previewHookDeps, #1523).
+	mux.Handle(deploy.HookRoute, deploy.Hook(previewHookDeps(s)))
 	// "Run again" on a check from another app that never finished
 	// (runagain.go, #4176).
 	mux.Handle("POST /r/{owner}/{name}"+runAgainPath, s.ui(s.runAgain))
@@ -2415,19 +2418,8 @@ func appErrorsDeps(s *Server) apperrors.Deps {
 	return apperrors.Deps{
 		Tools: tools.Tools(),
 		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
-			ref, ok := s.repoRef(ctx, repo)
-			if !ok {
-				return apperrors.Connected{}, false, nil
-			}
-			conn, found, err := s.connectionStore().LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), tool)
-			if err != nil || !found || conn.SealedSecret == nil {
-				return apperrors.Connected{}, false, err
-			}
-			secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
-			if err != nil {
-				return apperrors.Connected{}, false, err
-			}
-			return apperrors.Connected{ID: conn.ID, Secret: secrets[apperrors.SecretKey]}, secrets[apperrors.SecretKey] != "", nil
+			id, secret, found, err := repoSecret(ctx, s, repo, tool, apperrors.SecretKey)
+			return apperrors.Connected{ID: id, Secret: secret}, found, err
 		},
 		CantOpen: func(err error) bool { return errors.Is(err, secret.ErrCantOpen) },
 		Store:    errorsStore,
@@ -2643,4 +2635,67 @@ type perServer struct {
 	webhookWork    lazy[workQueue]
 	hookSetup      lazy[hookSetup]
 	planner        lazy[plannerLists] // read through questionsOf (dispatch_roles.go)
+}
+
+// previewStore is where previews are kept: the deploy facts' store when it
+// keeps them too (the database), else nil.
+func previewStore(s *Server) deploy.PreviewStore {
+	st, _ := s.Deploys.(deploy.PreviewStore)
+	return st
+}
+
+// repoSecret opens repo's connection to integration name and its secret
+// key: the connection's ID, the secret, and found false when there is no
+// connection, or it has no such secret (revoked).
+func repoSecret(ctx context.Context, s *Server, repo, name, key string) (id, secret string, found bool, err error) {
+	ref, ok := s.repoRef(ctx, repo)
+	db := s.connectionStore()
+	if !ok || db == nil {
+		return "", "", false, nil
+	}
+	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), name)
+	if err != nil || !found || conn.SealedSecret == nil {
+		return "", "", false, err
+	}
+	secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
+	if err != nil {
+		return "", "", false, err
+	}
+	return conn.ID, secrets[key], secrets[key] != "", nil
+}
+
+// previewHookDeps is what the signed preview webhook needs from s: the
+// repository's connection to it, the preview store, and the webhooks' limit
+// of bad signatures per address.
+func previewHookDeps(s *Server) deploy.HookDeps {
+	return deploy.HookDeps{
+		Secret: func(ctx context.Context, repo string) (string, bool, error) {
+			if s.Launch.Sealer == nil {
+				return "", false, nil
+			}
+			_, key, found, err := repoSecret(ctx, s, repo, deploy.WebhookName, deploy.WebhookSecret)
+			if errors.Is(err, secret.ErrCantOpen) {
+				// Made under another server key: it signs nothing now, and
+				// a new secret on the connection fixes it.
+				s.Log.Warn("previews: the webhook's signing secret can't be opened with this server's key", "repo", repo)
+				return "", false, nil
+			}
+			return key, found, err
+		},
+		Store: func() deploy.PreviewStore { return previewStore(s) },
+		Blocked: func(r *http.Request) bool {
+			blocked, _ := s.limits().hookFails.blocked(s.clientAddr(r), s.now())
+			return blocked
+		},
+		Failed: func(r *http.Request) bool {
+			ok, _ := s.limits().hookFails.allow(s.clientAddr(r), s.now())
+			return ok
+		},
+		Saved:     s.Launch.kickIfLaunchers,
+		ValidRepo: validRepo,
+		Now:       func() time.Time { return s.now() },
+		Log:       func() *slog.Logger { return s.Log },
+		WriteErr:  writeErr,
+		WriteJSON: writeJSON,
+	}
 }
