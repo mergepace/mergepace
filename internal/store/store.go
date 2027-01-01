@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mergepace/mergepace/internal/slowpage"
 
@@ -153,10 +154,18 @@ func lockOrgs(ctx context.Context, tx pgx.Tx, first int32, orgs []string) error 
 }
 
 // Open connects to url and brings the schema up to date.
-func Open(ctx context.Context, url string) (*DB, error) {
+func Open(ctx context.Context, url string) (*DB, error) { return openWith(ctx, url, nil) }
+
+// openWith is Open with dial, when not nil, as the way every connection of
+// the pool, and of the locks made from its settings, is dialled: a test
+// counts the connections a copy holds with it.
+func openWith(ctx context.Context, url string, dial pgconn.DialFunc) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, errors.New("DATABASE_URL isn't a valid PostgreSQL connection string")
+	}
+	if dial != nil {
+		cfg.ConnConfig.DialFunc = dial
 	}
 	cfg.MaxConns = maxConns(os.Getenv("MERGEPACE_DB_MAX_CONNS"))
 	cfg.MaxConnIdleTime = time.Minute // let a scale-to-zero database sleep
