@@ -347,6 +347,13 @@ func (g *GoogleDocs) Check(address string) error {
 	return errGoogleAddress
 }
 
+// Hosts is whether only Google Docs can read the document at u. One
+// published to the web ("/d/e/...") is a web page.
+func (g *GoogleDocs) Hosts(u *url.URL) bool {
+	_, ok := g.docID(u.String())
+	return ok && !strings.Contains(u.Path, "/document/d/e/")
+}
+
 func (g *GoogleDocs) clock() time.Time {
 	if g.now != nil {
 		return g.now()

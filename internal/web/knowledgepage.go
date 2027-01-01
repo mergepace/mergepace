@@ -385,6 +385,7 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 			row := v.Refs[i]
 			d.Waiting, d.Problem = row.Held && v.CanEdit, ref.Why(row.Problem)
 			d.Moved, row.Problem = sources.MovedTo(row.Problem), d.Problem
+			d.Empty = row.Pin != "" && row.Empty && d.Problem == ""
 			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit, ref.Stays() && ref.MustRead)
 			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, use, row.ID, row.Added, now)
 			d.SavedID, d.Added, d.Sent = row.ID, row.Added, knowledge.Sent(use, row.ID, row.Added, now)
@@ -418,6 +419,8 @@ func docVersions(repo, id string, row refRow, mayEdit, stays bool) (rows []ui.Ro
 	}
 	if row.Problem != "" {
 		now.Note = &uiNotice{Tone: toneWarn, Text: row.Problem}
+	} else if row.Empty {
+		now.Note = &uiNotice{Tone: toneWarn, Text: knowledge.NoText}
 	}
 	rows = append(rows, now)
 	if !row.Held || !mayEdit {
