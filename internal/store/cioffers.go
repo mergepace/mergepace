@@ -65,12 +65,18 @@ func (db *DB) CIOffersOf(ctx context.Context, repo string) ([]CIOffer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CIOffer, error) {
-		var o CIOffer
-		err := row.Scan(&o.Repo, &o.RepoHost, &o.RepoID, &o.Login, &o.AccountID, &o.Workflow, &o.FileSHA, &o.Roles, &o.Tiers, &o.Created, &o.Failed, &o.BaseSHA)
-		o.Created = o.Created.UTC()
-		return o, err
-	})
+	return pgx.CollectRows(rows, scanCIOffer)
+}
+
+// scanCIOffer reads one offer of CIOffersOf's columns.
+func scanCIOffer(row pgx.CollectableRow) (CIOffer, error) {
+	var o CIOffer
+	cols := []any{&o.Repo, &o.RepoHost, &o.RepoID, &o.Login, &o.AccountID, &o.Workflow, &o.FileSHA, &o.Roles, &o.Tiers, &o.Created, &o.Failed, &o.BaseSHA}
+	if err := row.Scan(cols...); err != nil {
+		return CIOffer{}, err
+	}
+	o.Created = o.Created.UTC()
+	return o, nil
 }
 
 // TakeCIOffer deletes repo's offer for workflow made at created, and says

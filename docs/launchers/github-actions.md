@@ -42,6 +42,19 @@ through every step below, one at a time:
    per role and tier picked under **Add an agent**, recorded as added by the
    admin who pressed **Open the file on GitHub**.
 
+**More than one agent in CI.** Each agent you add here gets its own file,
+named by Mergepace: the first is `mergepace-launcher.yml`, the next
+`mergepace-launcher-2.yml`, then `mergepace-launcher-3.yml` (shown as
+"Mergepace launcher 2", "Mergepace launcher 3" on the Actions tab). So a
+second agent, or the same agent with another model or provider, leaves the
+first file and its connection as they are. The screen names the file it
+makes and the files already in use, and each waiting request shows with its
+own file; each is added when its own file is merged, with the same checks.
+On **Agents**, each connection is named by the file it runs, such as "Start
+event (CI workflow): mergepace-launcher-2.yml". With the **Workflows**
+permission, each file has its own pull request (`mergepace/ci-workflow` for
+the first, `mergepace/ci-workflow-2` for the second, and so on).
+
 Before it adds the launcher, Mergepace checks again that this person is
 still an admin of the repository and that the merged file is exactly the
 one it made. If the repository already had a different
@@ -56,7 +69,7 @@ to **Agents › Add an agent** (or **Don't add it**). If Mergepace only couldn't
 read or save something just then, it tries again by itself once the
 default branch changes, with every check made again: nobody needs to
 press anything. Pressing **Open the file on GitHub**
-again replaces the earlier request. If the repository is renamed or moved
+again on the same screen replaces the earlier request for that file. If the repository is renamed or moved
 to another owner meanwhile, the request follows it. On a server without a database or without the
 Mergepace GitHub App, step 5 says so and the launcher is added by hand, as
 in [start-event.md](start-event.md).
@@ -187,7 +200,8 @@ it on"):
 
 1. In `.mergepace.yml`, set `launch.start_event: true`.
 2. Give the GitHub App the **Actions: read and write** permission (the Agents page asks for it in the same step).
-3. Add the launcher with the file's name, `mergepace-launcher.yml`.
+3. Add the launcher with the file's name, `mergepace-launcher.yml` (or
+   `mergepace-launcher-2.yml` and so on for a later file).
 
 ## What each trigger does
 

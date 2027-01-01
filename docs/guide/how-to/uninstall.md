@@ -21,7 +21,8 @@ Mergepace was on:
    issue or pull request carries it: **Issues**, then **Labels**, then
    delete it.
 4. **Workflow files** you added for Mergepace, such as
-   `.github/workflows/mergepace-launcher.yml` or the step that runs
+   `.github/workflows/mergepace-launcher.yml` (and `mergepace-launcher-2.yml`
+   and so on, one for each agent added in CI) or the step that runs
    `mergepace ci`: delete them in a pull request.
 5. **Secrets** you saved for its agents (for example `AGENT_GITHUB_TOKEN`
    and your agent's API key): **Settings**, then **Secrets and
