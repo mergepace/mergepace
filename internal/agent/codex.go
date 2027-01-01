@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,9 +24,88 @@ func (Codex) Spec() integration.Spec {
 	return integration.Spec{Name: "codex", Title: "Codex", Area: integration.AreaAgent, Docs: "docs/agents/codex.md"}
 }
 
-// Command is `codex exec --json <extra> -- <task>`.
+// codexAnyFolder lets `codex exec` start in a folder that isn't a git
+// repository, as the worker's own empty folder for each start is: without
+// it Codex ends at once. It switches off that one check and nothing else:
+// the sandbox, its folder and its network stay as the other options say,
+// and the folder isn't saved as trusted.
+const codexAnyFolder = "--skip-git-repo-check"
+
+// Command is `codex exec --json --skip-git-repo-check <extra> -- <task>`.
+// Codex refuses an option given twice, so it isn't added to extra that has
+// it.
 func (Codex) Command(extra []string, task string) []string {
-	return withTask([]string{"codex", "exec", "--json"}, extra, task)
+	argv := []string{"codex", "exec", "--json"}
+	if len(optionsNamed(extra, codexAnyFolder)) == 0 {
+		argv = append(argv, codexAnyFolder)
+	}
+	return withTask(argv, extra, task)
+}
+
+// KeepsTopGit is true: the sandbox keeps the .git of the folder Codex
+// starts in read-only, so it can't make a branch there.
+func (Codex) KeepsTopGit() bool { return true }
+
+// codexEffort is the older spelling of how hard Codex reasons, which newer
+// versions warn about; codexNewEffort is the option that replaced it.
+const (
+	codexEffort    = "model_reasoning_effort"
+	codexNewEffort = "--effort"
+)
+
+// Help is `codex exec --help`, which lists --effort in the versions that
+// have it.
+func (Codex) Help() []string { return []string{"codex", "exec", "--help"} }
+
+// ForHelp gives the reasoning setting as --effort where help lists it.
+// Older versions refuse that option, so they keep the -c spelling.
+func (Codex) ForHelp(help string, args []string) []string {
+	if !slices.Contains(strings.Fields(help), codexNewEffort) {
+		return args
+	}
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if (args[i] == "-c" || args[i] == "--config") && i+1 < len(args) {
+			if level, ok := strings.CutPrefix(args[i+1], codexEffort+"="); ok {
+				out = append(out, codexNewEffort, strings.Trim(level, `"'`))
+				i++
+				continue
+			}
+		}
+		out = append(out, args[i])
+	}
+	return out
+}
+
+// codexEvent is the part of one line of `codex exec --json` that holds
+// words: a message, or why the run or a turn failed.
+type codexEvent struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Item    struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"item"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// Said reads Codex's messages and errors.
+func (Codex) Said(line []byte) string {
+	var e codexEvent
+	if json.Unmarshal(line, &e) != nil {
+		return ""
+	}
+	switch {
+	case e.Type == "item.completed" && e.Item.Type == "agent_message":
+		return e.Item.Text
+	case e.Type == "turn.failed":
+		return e.Error.Message
+	case e.Type == "error":
+		return e.Message
+	}
+	return ""
 }
 
 // Defaults let the agent write only in its folder, with the network on (it
@@ -53,7 +133,7 @@ func codexSandbox(v []string) string {
 }
 
 // codexSafeKeys are -c settings that allow nothing more than the defaults.
-var codexSafeKeys = []string{"model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity",
+var codexSafeKeys = []string{"model", codexEffort, "model_reasoning_summary", "model_verbosity",
 	"sandbox_workspace_write.network_access"}
 
 // codexConfig says what one -c key=value allows beyond the defaults.
@@ -78,16 +158,17 @@ var codexOptions = map[string]looserOpt{
 	"--config":    {1, codexConfig},
 	"--full-auto": {0, nil},
 	"--dangerously-bypass-approvals-and-sandbox": {0, always("no sandbox and no approvals")},
-	"--yolo":                {0, always("no sandbox and no approvals")},
-	"-p":                    {1, codexProfile},
-	"--profile":             {1, codexProfile},
-	"--add-dir":             {-1, func(v []string) string { return "it may also write in " + strings.Join(v, ", ") }},
-	"-C":                    {1, codexCd},
-	"--cd":                  {1, codexCd},
-	"-m":                    {1, nil},
-	"--model":               {1, nil},
-	"--skip-git-repo-check": {0, nil},
-	"--color":               {1, nil},
+	"--yolo":       {0, always("no sandbox and no approvals")},
+	"-p":           {1, codexProfile},
+	"--profile":    {1, codexProfile},
+	"--add-dir":    {-1, func(v []string) string { return "it may also write in " + strings.Join(v, ", ") }},
+	"-C":           {1, codexCd},
+	"--cd":         {1, codexCd},
+	"-m":           {1, nil},
+	"--model":      {1, nil},
+	codexAnyFolder: {0, nil},
+	codexNewEffort: {1, nil},
+	"--color":      {1, nil},
 }
 
 func codexProfile(v []string) string {
@@ -123,8 +204,10 @@ func (Codex) Looser(args []string) []string {
 // codexSandboxOptions are the options that set the sandbox, or skip it.
 var codexSandboxOptions = []string{"--sandbox", "-s", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo"}
 
-// SetByTier finds -c/--config model_reasoning_effort.
-func (Codex) SetByTier(args []string) []string { return configKeys(args, "model_reasoning_effort") }
+// SetByTier finds -c/--config model_reasoning_effort and --effort.
+func (Codex) SetByTier(args []string) []string {
+	return append(configKeys(args, codexEffort), optionsNamed(args, codexNewEffort)...)
+}
 
 // configKeys returns the -c/--config settings in args whose key starts with
 // prefix, as key=value, in every spelling: -c k=v, --config k=v,
@@ -149,13 +232,14 @@ func configKeys(args []string, prefix string) []string {
 }
 
 // Tier: Codex has no stable model alias, so every tier keeps the person's
-// default model and sets how hard it reasons.
+// default model and sets how hard it reasons (ForHelp gives it the spelling
+// the installed version takes).
 func (Codex) Tier(tier string) []string {
 	e := map[string]string{"light": "low", "standard": "medium", "strong": "high"}[tier]
 	if e == "" {
 		return nil
 	}
-	return []string{"-c", "model_reasoning_effort=" + e}
+	return []string{"-c", codexEffort + "=" + e}
 }
 
 // Setup: Codex's own package and sign-in.

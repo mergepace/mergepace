@@ -344,7 +344,7 @@ func TestWorkPresets(t *testing.T) {
 	}
 	w.agent = "codex"
 	w.runOne(context.Background(), "acme/app", "w-s-1", "tok", "s-1", "standard", "do it", "", "")
-	if strings.Join(argv, " ") != "codex exec --json -- do it"+commandsLine {
+	if strings.Join(argv, " ") != "codex exec --json --skip-git-repo-check -- do it"+commandsLine+w.folderLine("acme/app") {
 		t.Fatalf("codex argv %q", argv)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	mpusage "github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 func (w *workCmd) renew(ctx context.Context, token, lease string, every time.Duration) (released bool) {
@@ -339,12 +340,9 @@ var notReadyPause = 30 * time.Second
 // with no free slot is left unacknowledged, so Mergepace gives it to the
 // next waiting worker.
 func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
-	// An agent that can't call Mergepace's tools takes no work (#6579).
-	if !w.pre.wait(ctx) {
-		return nil, ctx.Err()
-	}
-	// After an agent that ended at once, no new work for a while (#6509).
-	if !w.ff.pause(ctx, w.out) {
+	// After an agent that ended at once, no new work for a while (#6509);
+	// with a preflight the waits go on and say so (below).
+	if w.pre == nil && !w.ff.pause(ctx, w.out) {
 		return nil, ctx.Err()
 	}
 	q := url.Values{"tiers": {strings.Join(w.served(), ",")}}
@@ -367,6 +365,18 @@ func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
 	// The agent's name goes along always: whoever runs the server may have
 	// turned it off (#1721).
 	notReady := w.ready.current(ctx)
+	var hold agentHold
+	if notReady == "" {
+		// Not tried yet, or it couldn't work (#6579): no work until it can.
+		hold = w.pre.hold(ctx)
+		notReady = hold.state
+	}
+	if w.machine != "" {
+		q.Set(workerstate.MachineParam, w.machine)
+	}
+	if hold.next > 0 {
+		q.Set(workerstate.NextParam, strconv.Itoa(int(hold.next/time.Second)+1))
+	}
 	if a := w.adapter(); a != nil {
 		q.Set("agent_name", a.Name())
 	}
@@ -378,6 +388,9 @@ func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+w.key.Token)
+	if hold.why != "" {
+		req.Header.Set(workerstate.WhyHeader, workerstate.Why(hold.why))
+	}
 	client := *w.client
 	client.Timeout = 2 * time.Minute // the server answers within its wait length
 	resp, err := client.Do(req)

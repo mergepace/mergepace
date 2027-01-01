@@ -12,10 +12,14 @@ The agent adapter for [Codex](https://github.com/openai/codex), in `internal/age
 ## What runs
 
 ```sh
-codex exec --json <defaults> <--args> <tier preset> -- "<task>"
+codex exec --json --skip-git-repo-check <defaults> <--args> <tier preset> -- "<task>"
 ```
 
 `exec --json` is always there: it runs one start headless, never asks for approval, and prints the events the worker reads usage from. The task is the last argument, after `--`.
+
+`--skip-git-repo-check` is always there too. Codex ends at once in a folder that isn't a git repository, and each start gets its own empty folder. The option switches off that one check: the sandbox below stays as it is, and the folder isn't saved as trusted.
+
+Codex can't write the `.git` of the folder it starts in, so it couldn't make a branch there. It clones the repository into a subfolder of its own. With `--clone` the worker puts the clone in a subfolder and tells Codex so; with `--open-pr` the clone is the start's folder itself, as the worker makes the branch.
 
 **Headless defaults** (what they are for: [Workers](../worker.md#run-it)):
 
@@ -35,7 +39,9 @@ The sandbox lets it write only in its folder. The network is on, because the age
 | standard | `-c model_reasoning_effort=medium` |
 | strong | `-c model_reasoning_effort=high` |
 
-The worker serves `standard` unless you say otherwise: `--tiers light,standard,strong` serves those tiers with the presets. `--light`, `--standard` or `--strong "<args>"` replace that tier's preset (and serve it), e.g. `--strong "-m <model> -c model_reasoning_effort=high"`. `--args "<args>"` come before the preset, for every tier, so a tier's own arguments win. If `--args` sets `-c model_reasoning_effort`, the presets are left out and every tier without its own `--<tier>` runs with yours.
+Newer versions of Codex replace that setting with `--effort`. Where `codex exec --help` lists it, the worker passes `--effort low`, `medium` or `high` instead.
+
+The worker serves `standard` unless you say otherwise: `--tiers light,standard,strong` serves those tiers with the presets. `--light`, `--standard` or `--strong "<args>"` replace that tier's preset (and serve it), e.g. `--strong "-m <model> -c model_reasoning_effort=high"`. `--args "<args>"` come before the preset, for every tier, so a tier's own arguments win. If `--args` sets `-c model_reasoning_effort` or `--effort`, the presets are left out and every tier without its own `--<tier>` runs with yours.
 
 ## Usage
 
