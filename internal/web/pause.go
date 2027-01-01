@@ -371,16 +371,16 @@ const agentPauseNote = "pauses made by an agent's key end by themselves within a
 // it needs mayResume. With mayPauseBriefly, until is at most
 // agentPauseFor away (none or a later one becomes that), and a pause in
 // force is left as it is. It reports whether anything changed.
-func (s *Server) setPause(repo, who string, until time.Time, access int) (bool, error) {
-	return s.setPauseFrom(repo, who, until, access, pauseFrom{})
-}
-
-// setPauseFrom is setPause for a page form that says which pause it was
-// opened with (from): changing a pause that ended saves nothing, and ending
+//
+// A page form passes from, which pause it was opened with: changing a pause that ended saves nothing, and ending
 // or moving one another person made, which the form didn't know, asks first
 // (pauseAsk). Without from.Given nothing is asked: the API's and the
 // connector's answers stay as they were.
-func (s *Server) setPauseFrom(repo, who string, until time.Time, access int, from pauseFrom) (bool, error) {
+func (s *Server) setPause(repo, who string, until time.Time, access int, forms ...pauseFrom) (bool, error) {
+	var from pauseFrom
+	if len(forms) > 0 {
+		from = forms[0]
+	}
 	if s.Settings == nil {
 		return false, &pauseErr{http.StatusServiceUnavailable, "This server keeps no repository settings, so it can't pause. Whoever runs it sets up the database."}
 	}
@@ -927,7 +927,7 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 	if admin, _ := s.mayEdit(r.Context(), r, repo); admin {
 		access = mayResume
 	}
-	if _, err := s.setPauseFrom(repo, pagePauseBy(login), until, access, from); err != nil {
+	if _, err := s.setPause(repo, pagePauseBy(login), until, access, from); err != nil {
 		var ask *pauseAsk
 		if errors.As(err, &ask) {
 			ask.fill(clockOf(r, s.Now()), r.PostForm)
