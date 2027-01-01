@@ -462,14 +462,15 @@ func (db *DB) Start(ctx context.Context, repo, startID string) (launcher.Start, 
 // NoteStartRefused records why start_info refused a run asking for repo's
 // start startID (#2447): why is one of launcher.Refusal's values. Only a
 // start that hasn't called in changes (a refused start never counts as
-// called in, and one that did is no longer judged by its refusals). ok
+// called in, and one that did is no longer judged by its refusals), except
+// for launcher.RefusedNoCode, which only a run that called in can say. ok
 // reports whether the start changed.
 func (db *DB) NoteStartRefused(ctx context.Context, repo, startID string, why launcher.Refusal) (bool, error) {
 	if !why.Known() {
 		return false, fmt.Errorf("unknown start refusal %q", why)
 	}
 	tag, err := db.pool.Exec(ctx, `UPDATE launcher_starts SET refused = $3
-		WHERE lower(repo) = lower($1) AND id = $2 AND called_in IS NULL AND refused <> $3`, repo, startID, string(why))
+		WHERE lower(repo) = lower($1) AND id = $2 AND (called_in IS NULL OR $3 = $4) AND refused <> $3`, repo, startID, string(why), string(launcher.RefusedNoCode))
 	return tag.RowsAffected() > 0, err
 }
 

@@ -19,6 +19,17 @@ type DoneElsewhere struct {
 	Since         time.Time
 }
 
+// NotNeeded says that an open pull request's task issue was done by merged
+// pull request by: the one sentence for it, on every page and in can_merge.
+func NotNeeded(issue, by int) string {
+	return fmt.Sprintf("Not needed: #%d already did its task #%d.", by, issue)
+}
+
+// NotNeededFix is what a person does about a pull request that is NotNeeded.
+func NotNeededFix(pr, issue int) string {
+	return fmt.Sprintf("Close #%d. If it adds something, write \"Part of #%d\" in its description instead of \"Closes #%d\", and it goes on.", pr, issue, issue)
+}
+
 // doneElsewhereItems lists one task_done_elsewhere item per pull request of
 // f.Done, oldest first.
 func doneElsewhereItems(f Facts) []Item {
@@ -27,9 +38,8 @@ func doneElsewhereItems(f Facts) []Item {
 		if d.Since.IsZero() || d.PR <= 0 || d.Issue <= 0 || d.By <= 0 {
 			continue
 		}
-		fix := fmt.Sprintf("#%d's task #%d was done by #%d. Close it, or push again if it adds something.", d.PR, d.Issue, d.By)
 		out = append(out, Item{Kind: TaskDoneElsewhere, Ref: fmt.Sprintf("PR #%d", d.PR), Since: d.Since,
-			Why: fmt.Sprintf("Its task #%d is already done by #%d, so it holds no files.", d.Issue, d.By), Fix: fix})
+			Why: NotNeeded(d.Issue, d.By) + " It holds no files, and no agent works on it.", Fix: NotNeededFix(d.PR, d.Issue)})
 	}
 	slices.SortStableFunc(out, func(a, b Item) int { return a.Since.Compare(b.Since) })
 	return out

@@ -231,7 +231,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 	// session it replaces stops), but it does when that session still holds
 	// other tasks.
 	if !holds && len(taken) == 0 {
-		if res, ok := r.startCheck(repo, snap, active, lim, 0); !ok {
+		if res, ok := r.startCheck(repo, snap, active, lim, -r.lentTo(repo, task, active)); !ok {
 			return res, nil
 		}
 	}
@@ -294,7 +294,9 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 	if len(taken) == 0 {
 		gate := check
 		if !holds {
-			gate = claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) { return r.startCheck(repo, snap, a, lim, 0) })
+			gate = claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) {
+				return r.startCheck(repo, snap, a, lim, -r.lentTo(repo, task, a))
+			})
 		}
 		l, err := r.Leases.GrantReserved(repo, agent, holder, task, paths, ttl, now, gate, within)
 		if res, refused := h.usageRefused(err, w); refused {
@@ -522,8 +524,9 @@ func minutes(d time.Duration) string {
 // startCheck says whether one more agent may start now: the pace target
 // (PaceReached). active is repo's claims, read for this decision, and lim
 // its pace settings. reserve is the slots kept for fixes (new work passes
-// fixSlots, a fix passes 0): a fix never waits behind new work for a slot
-// the target allows, and none adds an agent beyond the target.
+// slotsFor, a fix passes 0): a fix never waits behind new work for a slot
+// the target allows, and none adds an agent beyond the target, except a fix
+// whose kept place a person's own agent took (lentTo): it passes -1.
 //
 // A red main doesn't stop work (#3939): next_task and claim_task answer as
 // on a green main, so the target is worked out here as it would be on one.
@@ -540,7 +543,7 @@ func (r *Router) startCheck(repo string, snap *snapshot, active []lease.Lease, l
 	if d.Agents > current {
 		// Room for one more, kept for a fix for an open pull request that
 		// can start now: it takes the slot before a new task (#5720).
-		return Result{Status: Wait, Why: PaceReached, Cause: CauseFixPlace, Reason: "The next free place is kept for a fix for an open pull request: new work starts once it has one.", Pace: &d}, false
+		return Result{Status: Wait, Why: PaceReached, Cause: CauseFixPlace, Reason: r.keptReason(repo, snap, active), Pace: &d}, false
 	}
 	working := fmt.Sprintf("%d agents are working", current)
 	if current == 1 {

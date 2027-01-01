@@ -161,7 +161,7 @@ func (r *Runner) sharedHealth(ctx context.Context, repo string, launchers []laun
 				continue
 			}
 			reason, kind = why, events.LauncherBroken
-		} else if !launcher.FixedByTest(mine) {
+		} else if !launcher.FixedByTest(mine, l.Broken) {
 			continue
 		}
 		changed, err := ls.SetSharedBroken(ctx, l.ID, reason)

@@ -297,7 +297,7 @@ func (f *startsDB) NoteStartRefused(_ context.Context, repo, id string, why laun
 		return false, ErrNoDatabase
 	}
 	for i, st := range f.starts {
-		if strings.EqualFold(st.Repo, repo) && st.ID == id && st.CalledIn.IsZero() && st.Refused != why {
+		if strings.EqualFold(st.Repo, repo) && st.ID == id && (st.CalledIn.IsZero() || why == launcher.RefusedNoCode) && st.Refused != why {
 			f.starts[i].Refused = why
 			return true, nil
 		}

@@ -253,10 +253,18 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 			}
 			id := argString(a, "start_id")
 			target := "/api/v1/starts/" + url.PathEscape(id)
+			query := ""
 			if repo := argString(a, "repo"); repo != "" {
-				target += "?" + url.Values{"repo": {repo}}.Encode()
+				query = "?" + url.Values{"repo": {repo}}.Encode()
 			}
-			return s.keyCall(ctx, http.MethodGet, target, nil, map[string]string{"start_id": id}, s.apiStartInfo)
+			if end := argString(a, "end"); end != "" {
+				body, err := json.Marshal(map[string]string{"end": end})
+				if err != nil {
+					return nil, err
+				}
+				return s.keyCall(ctx, http.MethodPost, target+"/end"+query, body, map[string]string{"start_id": id}, s.apiEndStart)
+			}
+			return s.keyCall(ctx, http.MethodGet, target+query, nil, map[string]string{"start_id": id}, s.apiStartInfo)
 		},
 		// The claim names the repository; one sent must match it (#35).
 		"report_flaky_main": postNoRepo("/api/v1/flaky-main", s.apiFlakyMain),

@@ -127,7 +127,7 @@ func TestFixedByTest(t *testing.T) {
 		"a work start that called in":   {[]Start{{At: at, Rule: "new_work", CalledIn: at, Result: ResultSent}}, false},
 		"newest first or last the same": {[]Start{calledIn, missed}, true},
 	} {
-		if got := FixedByTest(tc.starts); got != tc.want {
+		if got := FixedByTest(tc.starts, BrokenReason); got != tc.want {
 			t.Errorf("%s: FixedByTest = %v, want %v", name, got, tc.want)
 		}
 	}

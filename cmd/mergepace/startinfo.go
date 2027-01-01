@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/runend"
 )
 
 // validStartID says whether id looks like a start ID (s- and hex, as
@@ -28,6 +29,7 @@ func runStartInfo(args []string) (int, error) {
 	fs := flag.NewFlagSet("start-info", flag.ExitOnError)
 	repo := fs.String("repo", os.Getenv("MERGEPACE_REPO"), "repository as owner/name, optional")
 	asJSON := fs.Bool("json", false, "print the server's JSON answer")
+	end := fs.String("end", "", "your run's last call: done when you are finished, no_code when you can't open the repository's code")
 	// The start ID may come before, between or after the flags:
 	// mergepace start-info s-… --json.
 	var id string
@@ -60,6 +62,9 @@ func runStartInfo(args []string) (int, error) {
 		}
 		q.Set("repo", name)
 	}
+	if *end != "" {
+		return endStart(id, *end, q, *asJSON)
+	}
 	b, code, err := getAPI("/api/v1/starts/"+url.PathEscape(id), q)
 	if err != nil {
 		return 1, err
@@ -81,5 +86,26 @@ func runStartInfo(args []string) (int, error) {
 		return 1, errors.New("Mergepace sent no instructions for this start. Stop, and ask whoever runs your agents.")
 	}
 	fmt.Fprintln(stdout, strings.TrimRight(ans.RoleText, "\n"))
+	return 0, nil
+}
+
+// endStart says that the run of start id ended as end (start_info's end), and
+// prints what the server says to do next.
+func endStart(id, end string, q url.Values, asJSON bool) (int, error) {
+	if !runend.Known(end) {
+		return 2, fmt.Errorf("--end must be done or no_code (got %q).", plain(end))
+	}
+	b, code, err := doAPI(http.MethodPost, "/api/v1/starts/"+url.PathEscape(id)+"/end", q, map[string]any{"end": end})
+	if err != nil {
+		return 1, err
+	}
+	if code != http.StatusOK {
+		return 1, serverError(b, code)
+	}
+	if asJSON {
+		writeJSONLine(b)
+		return 0, nil
+	}
+	fmt.Fprintln(stdout, runend.Said(id, end).Next)
 	return 0, nil
 }

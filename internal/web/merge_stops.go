@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // undecidedError is an undecidable error with the head it is about, so the
@@ -485,8 +486,16 @@ func questionUnreadWhy(task string) string {
 // read: one the rules refuse is not allowed anyway. It reports whether it
 // held the answer: the head is approved, so, as for the brake, no reviewer
 // is handed it. A task canceled in its task tool holds it the same way
-// (canceledTask).
+// (canceledTask), and so does one another pull request did (doneByOther).
 func (s *Server) questionHold(ans *mergeAnswer, paused bool) bool {
+	if issue, by := doneByOther(s, *ans); by > 0 {
+		// Whatever the rules or a pause say, this is the whole answer, and
+		// no reviewer is handed work nobody needs.
+		ans.wasAllowed = ans.wasAllowed || ans.Allowed
+		ans.Why, ans.Needs = stuck.NotNeeded(issue, by), stuck.NotNeededFix(ans.PR, issue)
+		ans.Allowed, ans.MergeWith, ans.WaitsForCI = false, "", false
+		return true
+	}
 	if !ans.Allowed {
 		return false
 	}
@@ -508,6 +517,24 @@ func (s *Server) questionHold(ans *mergeAnswer, paused bool) bool {
 	}
 	ans.WaitsForCI = false
 	return true
+}
+
+// doneByOther is the task of ans's pull request that another merged pull
+// request did, and which one (route.Router.DoneElsewhere): 0, 0 when none
+// did, or when the code host can't be read, as before.
+func doneByOther(s *Server, ans mergeAnswer) (issue, by int) {
+	if s.Router == nil || len(ans.closes) == 0 {
+		return 0, 0
+	}
+	ctx, cancel := context.WithTimeout(integration.WithCaller(context.Background(), "merge check"), brakeReadFor)
+	defer cancel()
+	done, err := s.Router.DoneElsewhere(ctx, ans.Repo)
+	if err != nil {
+		s.Log.Debug("merge check: couldn't read whether another pull request did this one's task", "repo", ans.Repo, "pr", ans.PR, "err", err)
+		return 0, 0
+	}
+	d := done[ans.PR]
+	return d.Issue, d.By
 }
 
 // canceledTask looks in their task tools, now, at the tasks ans's pull

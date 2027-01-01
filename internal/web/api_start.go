@@ -33,6 +33,7 @@ import (
 	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/runend"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/taskbrief"
@@ -1300,22 +1301,22 @@ func mayTakeStart(c agenttoken.Claims, isKey bool, st launcher.Start) bool {
 	return false
 }
 
-// apiStartInfo is GET /api/v1/starts/{start_id}[?repo=owner/name]: what
-// start_info answers on the connector.
-func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
+// apiStart is the start the path of an /api/v1/starts/{start_id} call names
+// (with ?repo=owner/name when given), once its key may have it, and the
+// holder it is bound to; the error is a *startInfoErr when the caller can be
+// told why not.
+func apiStart(s *Server, r *http.Request) (st launcher.Start, holder string, err error) {
 	id := strings.TrimSpace(r.PathValue("start_id"))
 	if !validStartID(id) {
-		writeErr(w, http.StatusUnprocessableEntity, "The start ID must look like s-7f3c01a9b2: take it from the end of the message that started you.")
-		return
+		return st, "", &startInfoErr{http.StatusUnprocessableEntity, "The start ID must look like s-7f3c01a9b2: take it from the end of the message that started you."}
 	}
 	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
 	if repo != "" && !validRepo(repo) {
-		writeErr(w, http.StatusUnprocessableEntity, `"repo" must be owner/name, for example acme/app.`)
-		return
+		return st, "", &startInfoErr{http.StatusUnprocessableEntity, `"repo" must be owner/name, for example acme/app.`}
 	}
 	c, isKey := keyClaims(r)
 	worker := isKey && c.Kind == agenttoken.KindWorker
-	st, err := s.lookupStart(r.Context(), repo, id, func(st launcher.Start) (bool, error) {
+	st, err = s.lookupStart(r.Context(), repo, id, func(st launcher.Start) (bool, error) {
 		return keyMaySee(r, st), nil
 	})
 	if err == nil && !mayTakeStart(c, isKey, st) {
@@ -1326,27 +1327,57 @@ func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
 		// still have write access to this one (#388).
 		err = s.workerMayStart(r.Context(), c, st.Repo)
 	}
+	holder = apiHolder(r)
+	if worker && c.Nonce != "" {
+		holder = "token:" + c.Nonce // a worker key holds no claims, so its holder isn't set
+	}
+	return st, holder, err
+}
+
+// answerStart answers an /api/v1/starts/{start_id} call with ans, or err.
+func answerStart(w http.ResponseWriter, ans any, err error) {
+	var se *startInfoErr
+	switch {
+	case errors.As(err, &se):
+		if se.code == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "60")
+		}
+		writeErr(w, se.code, se.msg)
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "Couldn't answer. Try again in a minute.")
+	default:
+		writeJSON(w, http.StatusOK, ans)
+	}
+}
+
+// apiStartInfo is GET /api/v1/starts/{start_id}[?repo=owner/name]: what
+// start_info answers on the connector.
+func (s *Server) apiStartInfo(w http.ResponseWriter, r *http.Request) {
+	st, holder, err := apiStart(s, r)
 	var ans startInfoAnswer
 	if err == nil {
-		holder := apiHolder(r)
-		if worker && c.Nonce != "" {
-			holder = "token:" + c.Nonce // a worker key holds no claims, so its holder isn't set
-		}
 		ans, err = s.startInfo(r.Context(), st, holder, "")
 	}
-	if err != nil {
-		var se *startInfoErr
-		if errors.As(err, &se) {
-			if se.code == http.StatusServiceUnavailable {
-				w.Header().Set("Retry-After", "60")
-			}
-			writeErr(w, se.code, se.msg)
-			return
-		}
-		writeErr(w, http.StatusInternalServerError, "Couldn't answer. Try again in a minute.")
+	answerStart(w, ans, err)
+}
+
+// apiEndStart is POST /api/v1/starts/{start_id}/end[?repo=owner/name] with
+// {"end": "done"} or {"end": "no_code"}: start_info's end on the connector
+// (endSaid).
+func (s *Server) apiEndStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		End string `json:"end"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req) != nil {
+		writeErr(w, http.StatusUnprocessableEntity, runend.Unknown)
 		return
 	}
-	writeJSON(w, http.StatusOK, ans)
+	st, holder, err := apiStart(s, r)
+	var ans runend.Answer
+	if err == nil {
+		ans, err = endSaid(r.Context(), s, st, holder, strings.TrimSpace(req.End))
+	}
+	answerStart(w, ans, err)
 }
 
 // apiOrgRefuse answers with checkOrgRepo's or takeOnRepo's refusal, if

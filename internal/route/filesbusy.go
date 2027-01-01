@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 )
 
@@ -135,15 +136,88 @@ func keepNote[N any](notes *map[string]N, repo string, empty bool, note N) {
 // only while the dispatcher's note is fresh, and only for a fix none of the
 // claims in active already does (it has its place then).
 func (r *Router) fixSlots(repo string, active []lease.Lease) int {
+	if r.keptFor(repo, active) == "" {
+		return 0
+	}
+	return 1
+}
+
+// keptFor is the task of the fix a place is kept for (fixSlots), "" for none.
+func (r *Router) keptFor(repo string, active []lease.Lease) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	w, ok := r.ready[strings.ToLower(repo)]
 	if !ok || r.now().Sub(w.at) > fixersWaitingFor {
-		return 0
+		return ""
 	}
 	for _, task := range w.tasks {
 		if !slices.ContainsFunc(active, func(l lease.Lease) bool { return strings.EqualFold(l.Task, task) }) {
-			return 1
+			return task
+		}
+	}
+	return ""
+}
+
+// byHand reports whether a person started agent themselves: a run Mergepace
+// started ends its name with its start ID.
+func byHand(agent string) bool {
+	_, _, started := launcher.StartIDFromAgent(agent)
+	return !started
+}
+
+// slotsFor is the places agent leaves free for fixes (fixSlots) when it asks
+// for new work: none for a person's own agent, since the place is kept from
+// what Mergepace starts itself. lends says that it takes the kept one then:
+// its claim is noted (lend), so the fix still gets in.
+func (r *Router) slotsFor(repo, agent string, active []lease.Lease) (reserve int, lends bool) {
+	reserve = r.fixSlots(repo, active)
+	if reserve > 0 && byHand(agent) {
+		return 0, true
+	}
+	return reserve, false
+}
+
+// lend notes that claim id took the place kept for a fix in repo.
+func (r *Router) lend(repo, id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	keepNote(&r.lent, repo, id == "", id)
+}
+
+// lentTo is 1 while task is a fix a place was kept for and a person's own
+// agent works in that place (lend): the fix may start one above the target,
+// so its run, started for a place that was free, isn't wasted. Else 0.
+func (r *Router) lentTo(repo, task string, active []lease.Lease) int {
+	if !strings.EqualFold(r.keptFor(repo, active), task) {
+		return 0
+	}
+	r.mu.Lock()
+	id := r.lent[strings.ToLower(repo)]
+	r.mu.Unlock()
+	if id == "" || !slices.ContainsFunc(active, func(l lease.Lease) bool { return l.ID == id }) {
+		return 0
+	}
+	return 1
+}
+
+// keptReason says which fix the next free place is kept for.
+func (r *Router) keptReason(repo string, snap *snapshot, active []lease.Lease) string {
+	fix := "a fix for an open pull request"
+	if pr := pullOf(snap, r.keptFor(repo, active)); pr > 0 {
+		fix = "the fix of pull request #" + strconv.Itoa(pr)
+	}
+	return "The next free place is kept for " + fix + ": new work starts once it has one. For more places, raise Most agents at once on Agents › How much."
+}
+
+// pullOf is the open pull request that does task (it closes it, or its
+// branch is the task), 0 for none.
+func pullOf(snap *snapshot, task string) int {
+	for _, f := range snap.inFlight {
+		if f.PR == 0 || f.fork || task == "" {
+			continue
+		}
+		if strings.EqualFold(f.Branch, task) || slices.Contains(f.closes, issueNumber(task)) {
+			return f.PR
 		}
 	}
 	return 0
