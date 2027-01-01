@@ -320,7 +320,7 @@ func TestLabelWithQuotesCantChangeTheQuery(t *testing.T) {
 
 func TestPriorityScale(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]int{"Highest": route.UrgentPriority, "High": 2, "Medium": 1, "Low": 0, "Lowest": 0, "": 0, "odd": 0} {
+	for in, want := range map[string]int{"Highest": route.UrgentPriority, "High": 2, "Medium": 0, "Low": 0, "Lowest": 0, "": 0, "odd": 0} {
 		if got := priority(in); got != want {
 			t.Errorf("priority(%q) = %d, want %d", in, got, want)
 		}

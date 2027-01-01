@@ -60,7 +60,7 @@ const (
 // labelLine matches a line that starts one of the labels: with its colon
 // ("Paths: a.go", "- **After:** #1"), or on a line of its own as a heading
 // ("## Paths") or in bold ("**Done when**").
-var labelLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?(?:(#{1,6})\s*)?(?:\*\*|__)?\s*(done when|how to check|not in this task|paths|files|after|depends on|design|repository)\s*(?:\*\*|__)?\s*(:)?\s*(?:\*\*|__)?\s*(.*)$`)
+var labelLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s*)?(?:(#{1,6})\s*)?(?:\*\*|__)?\s*(done when|how to check|not in this task|paths?|files|after|depends on|design|repository)\s*(?:\*\*|__)?\s*(:)?\s*(?:\*\*|__)?\s*(.*)$`)
 
 // labelOf says which label a line starts, lower case, and the text after it.
 func labelOf(line string) (label, rest string, ok bool) {
@@ -75,7 +75,11 @@ func labelOf(line string) (label, rest string, ok bool) {
 	if m[3] == "" && !alone {
 		return "", "", false
 	}
-	return strings.ToLower(m[2]), strings.TrimSpace(m[4]), true
+	label = strings.ToLower(m[2])
+	if label == "path" { // "Path:" is read as "Paths:"
+		label = labelPaths
+	}
+	return label, strings.TrimSpace(m[4]), true
 }
 
 // extraLine is a line a repository asks for: a capitalised label, a colon

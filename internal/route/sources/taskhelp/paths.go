@@ -19,7 +19,7 @@ import (
 // characters (plaintext.Plain).
 func PlainText(s string) bool { return plaintext.Plain(s) }
 
-var pathLine = regexp.MustCompile(`(?i)^\s*(?:[-*]\s*)?(?:\*\*)?(paths|files)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$`)
+var pathLine = regexp.MustCompile(`(?i)^\s*(?:[-*]\s*)?(?:\*\*)?(paths?|files)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$`)
 
 // bullet matches a list item. A bare "-" is an empty item, so it doesn't
 // end the list.
@@ -89,7 +89,26 @@ const DroppedMark = "\x00"
 func (u PathsUnread) Dropped() bool { return strings.HasPrefix(string(u), DroppedMark) }
 
 // Entry is the entry's text, as the issue has it.
-func (u PathsUnread) Entry() string { return strings.TrimPrefix(string(u), DroppedMark) }
+func (u PathsUnread) Entry() string {
+	return strings.TrimPrefix(strings.TrimPrefix(string(u), DroppedMark), AfterMark)
+}
+
+// AfterMark starts a PathsUnread that is the text of an After: line that
+// names no ref that can be read (AfterUnread). Such a task is held for a
+// person like one whose Paths line can't be read; the mark is never shown.
+const AfterMark = "\x01"
+
+// AfterUnread makes the PathsUnread of an After: line's text (from
+// ParseAfterChecked); "" stays "".
+func AfterUnread(line string) PathsUnread {
+	if line == "" {
+		return ""
+	}
+	return PathsUnread(AfterMark + line)
+}
+
+// IsAfter reports whether the unread line is an After: line, not a Paths one.
+func (u PathsUnread) IsAfter() bool { return strings.HasPrefix(string(u), AfterMark) }
 
 // Fix says in plain words how to write the entry so it can be read, to
 // follow "correct the Paths line: ". It names what the parser refused, so
@@ -97,6 +116,9 @@ func (u PathsUnread) Entry() string { return strings.TrimPrefix(string(u), Dropp
 // is the usual cause, as "[" is a glob class and a note must never hide a
 // path.
 func (u PathsUnread) Fix() string {
+	if u.IsAfter() {
+		return "write each task as #12 (or its link), separated by commas or one per line"
+	}
 	entry := strings.TrimSpace(u.Entry())
 	words := strings.Fields(entry)
 	switch {
@@ -120,6 +142,29 @@ func (u PathsUnread) Fix() string {
 // "Makefile" is still a path. When no entry is unreadable but one had a
 // path dropped (PathsUnread.Dropped), that entry is returned, marked.
 func ParsePathsChecked(body string) (paths []string, unreadable PathsUnread) {
+	paths, unreadable, _ = parsePaths(body)
+	return paths, unreadable
+}
+
+// PathsLines is how many Paths lines of body name a path (or one that can't
+// be read). With more than one only the last counts (ParsePaths): a task's
+// page says so.
+func PathsLines(body string) int {
+	_, _, n := parsePaths(body)
+	return n
+}
+
+// mdFileLink matches "[text](https://…)": a file name a tracker turned into
+// a link ("[docs/a.md](http://a.md)"). Only an address with a scheme counts,
+// so a glob class such as "[id]" is never taken for a link.
+var mdFileLink = regexp.MustCompile(`\[([^\]\s]{1,300})\]\(https?://[^)\s]{0,500}\)|<https?://[^>\s]{0,500}>`)
+
+// unlinkPaths writes each such link as its text.
+func unlinkPaths(s string) string {
+	return mdFileLink.ReplaceAllString(s, "$1")
+}
+
+func parsePaths(body string) (paths []string, unreadable PathsUnread, nLines int) {
 	var out, last []string
 	var bad, lastBad, drop, lastDrop string
 	seen := map[string]bool{}
@@ -127,6 +172,7 @@ func ParsePathsChecked(body string) (paths []string, unreadable PathsUnread) {
 	// ones before it.
 	done := func() {
 		if len(out) > 0 || bad != "" {
+			nLines++
 			last, lastBad, lastDrop = out, bad, drop
 		} else if drop != "" {
 			// Only paths it left out: the paths read before stand (ideas
@@ -157,7 +203,7 @@ func ParsePathsChecked(body string) (paths []string, unreadable PathsUnread) {
 	addEntry := func(text string) {
 		// A placeholder ("<PR number>") may hold spaces: read it as one
 		// wildcard segment before the entry is split into words.
-		text = placeholder.ReplaceAllString(text, "*")
+		text = placeholder.ReplaceAllString(unlinkPaths(text), "*")
 	items:
 		for _, entry = range splitEntries(text) {
 			item := entry
@@ -264,9 +310,9 @@ func ParsePathsChecked(body string) (paths []string, unreadable PathsUnread) {
 		done()
 	}
 	if lastBad == "" && lastDrop != "" {
-		return last, PathsUnread(DroppedMark + lastDrop)
+		return last, PathsUnread(DroppedMark + lastDrop), nLines
 	}
-	return last, PathsUnread(lastBad)
+	return last, PathsUnread(lastBad), nLines
 }
 
 // pathsNoteWords are the first words that make a bulleted "Paths:" line a note
