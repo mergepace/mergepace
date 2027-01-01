@@ -610,7 +610,8 @@ func trackerKept(s *Server, ctx context.Context, repo string, spec integration.S
 }
 
 // tryTracker tries a tracker's form (trackers.Try) as the integrations API
-// runs a test: for an admin, its calls checked, nothing saved.
+// runs a test: for an admin, its calls checked, nothing saved. The activity
+// log gets what is saved, not what was tried.
 func tryTracker(s *Server) func(http.ResponseWriter, *http.Request, integrationCall) {
 	return func(w http.ResponseWriter, r *http.Request, c integrationCall) {
 		var form trackers.Typed
@@ -646,9 +647,6 @@ func tryTracker(s *Server) func(http.ResponseWriter, *http.Request, integrationC
 		defer cancel()
 		out := trackers.Try(integration.WithGuard(ctx, g), t, form, was)
 		out.Message = hideSecrets(hideSecrets(out.Message, form.Secrets), was.Secrets)
-		if !form.Look {
-			s.integrationEvent(c, eventIntegrationTested, map[bool]string{true: "test worked", false: "test failed"}[out.OK])
-		}
 		writeJSON(w, http.StatusOK, out)
 	}
 }
@@ -746,7 +744,6 @@ func pressTracker(s *Server, r *http.Request, repo, action string, spec integrat
 	if src := connectedSource(s, spec.Name); src != nil {
 		src.Seen(repo, tried.Tasks)
 	}
-	s.Router.Invalidate(repo) // the board shows its tasks at the next look
 	p.Text = "Saved. " + tried.Message
 	return p
 }

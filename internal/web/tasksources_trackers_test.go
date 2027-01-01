@@ -139,7 +139,12 @@ func TestConnectATrackerInItsPanel(t *testing.T) {
 	if k, o := strings.Index(panel, `name="secret:api_key"`), strings.Index(panel, `name="option:team"`); k > o {
 		t.Error("the team is asked for before the key")
 	}
+	seedCards(st.app, liveData{Repo: "acme/app", Waiting: 7})
 	refused("WEB", "bad-key", "AcmeTrack refused the key.")
+	settleBackground(t, st.app)
+	if got := cardsOf(st.app, "acme/app").Waiting; got != 7 {
+		t.Errorf("a press that saved nothing has the board read again: %d waiting", got)
+	}
 	refused("OPS", "good-key", "This key can't see an AcmeTrack team with the key OPS. Teams it can see: WEB.")
 	const unseen, found = "This key can't see an AcmeTrack team with the key OPS.", "2 open tasks in Website (WEB) have the label agent-ready."
 	for _, x := range []struct{ team, key, want, not string }{
