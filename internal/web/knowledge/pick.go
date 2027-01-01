@@ -41,9 +41,10 @@ type Pick struct {
 	// list's own.
 	Page, Part string
 	// In is whose files it lists, Repos the ones to choose from (none: only
-	// this one).
+	// this one), Apps the connected apps whose pages it can list.
 	In, Find string
 	Repos    []ui.PanelOption
+	Apps     []ui.PanelOption
 	List     PickList
 	// Fit says how many more fit, once some are listed.
 	Fit   string
@@ -59,6 +60,11 @@ type PickList struct {
 	// Wait is where the list is asked for while it is read, and Plain the
 	// same for a browser without script.
 	Wait, Plain string
+	// Connect is the way to connect the app listed, or to open its own
+	// file chooser, in a new tab; Again is where the list is asked for
+	// again once the person comes back to this one.
+	Connect *ui.Action
+	Again   string
 }
 
 // PickRow is one document, folder or skill.
@@ -78,7 +84,14 @@ func PickedDocs(form url.Values) (out []agentrules.Reference) {
 	for _, v := range form[PickField] {
 		kind, address, _ := strings.Cut(strings.TrimSpace(v), " ")
 		r := agentrules.Reference{Source: "git", Address: address, Title: DocTitle(address)}
-		if address == "" || slices.ContainsFunc(out, func(x agentrules.Reference) bool { return x.Address == address }) {
+		if kind == PageKind {
+			p, ok := pickedPage(address)
+			if !ok {
+				continue
+			}
+			r = agentrules.Reference{Source: p.source, Address: p.address, Title: DocTitle(p.address)}
+		}
+		if r.Address == "" || slices.ContainsFunc(out, func(x agentrules.Reference) bool { return x.Source == r.Source && x.Address == r.Address }) {
 			continue
 		}
 		if kind == string(docpick.Skill) {
@@ -96,6 +109,11 @@ func PickedDocs(form url.Values) (out []agentrules.Reference) {
 func Rows(repo string, found []docpick.Item, form url.Values, had map[string]string) (out []PickRow) {
 	ticked := map[string]bool{}
 	for _, r := range PickedDocs(form) {
+		if r.Source != "git" {
+			p, _ := pickedPage(r.Source + " " + r.Address)
+			out = append(out, PickRow{Value: pageValue(r.Source, r.Address), Title: "A page in " + p.title, Line: r.Address, On: true})
+			continue
+		}
 		ticked[r.Address] = true
 		in, p, _ := strings.Cut(r.Address, ":")
 		row := PickRow{Title: DocTitle(r.Address), Line: p, On: true}
@@ -127,17 +145,19 @@ func Rows(repo string, found []docpick.Item, form url.Values, had map[string]str
 	return out
 }
 
-// Had says of docs, by address in lower case, how agents already get each.
+// Had says of docs, by address in lower case (a page's with its source
+// first, pageKey), how agents already get each.
 func Had(docs []Doc) map[string]string {
 	out := map[string]string{}
 	for _, d := range docs {
 		address, _, _ := strings.Cut(d.Ref.Address, "@")
+		key := strings.ToLower(address)
 		if d.Ref.Source != "git" {
-			continue
+			key = pageKey(d.Ref.Source, d.Ref.Address)
 		}
-		out[strings.ToLower(address)] = "Added"
+		out[key] = "Added"
 		if d.From != "" {
-			out[strings.ToLower(address)] = "From " + d.From
+			out[key] = "From " + d.From
 		}
 	}
 	return out

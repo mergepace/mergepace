@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"html"
 	"io"
 	"net/http"
@@ -10,11 +11,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/integration/integrationtest"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
@@ -886,5 +891,110 @@ func TestAddFromReviewsHidesFilesWhenTold(t *testing.T) {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("app.js lacks %q: the field would stay on a told rule", want)
 		}
+	}
+}
+
+// slugLevels are acme's levels, in the workspace at /w/acme.
+type slugLevels struct{ *histLevels }
+
+func (l slugLevels) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
+	c, err := l.histLevels.ReadChain(ctx, r)
+	c.Slug = "acme"
+	return c, err
+}
+
+// pagesSite is pickSite with acme's Confluence connected, serving acme/app,
+// on a fake that answers a search of ENG with the page "Runbook" (and one
+// the answer says is in HR, which is never shown).
+func pagesSite(t *testing.T) (*panelSite, *integrationtest.Fake, *fakeConnections, func() int) {
+	t.Helper()
+	p, _ := pickSite(t, "docs/a.md")
+	var mu sync.Mutex
+	calls := 0
+	fake := integrationtest.Start(t, (&sources.Confluence{}).Spec())
+	fake.Serve(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{
+			map[string]any{"id": "7", "title": "Runbook", "space": map[string]any{"key": "ENG"}},
+			map[string]any{"id": "9", "title": "Salaries", "space": map[string]any{"key": "HR"}}}})
+	})
+	sealer, err := secret.NewSealer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns := &fakeConnections{rows: map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
+		Options: map[string]string{"url": fake.URL + "/wiki"}, Scope: map[string]string{"spaces": "ENG"}, Audience: store.ConnectionAudienceAdmins,
+		MayServe: []string{"acme/app"}, SealedSecret: sealer.Seal("c-1", `{"token":"`+fake.Secret+`"}`)}}}
+	settleBackground(t, p.app)
+	p.app.Connections, p.app.Launch.Sealer, p.app.pageClient = conns, sealer, fake.Client
+	p.app.Launch.Store = &fakeRefs{}
+	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return slugLevels{p.hl} })
+	p.app.LevelsChanged()
+	p.app.keepRepoFacts("acme/app", true, 5)
+	return p, fake, conns, func() int { mu.Lock(); defer mu.Unlock(); return calls }
+}
+
+// Pages are picked from a connected app: the panel offers it without asking
+// it anything, a search asks once and shows only what the connection may
+// read, and a ticked page is saved by its address, never its title.
+func TestPickPages(t *testing.T) {
+	t.Parallel()
+	p, _, _, calls := pagesSite(t)
+	body := p.open("docs2")
+	wantIn(t, "panel", body, "Where is it?", `value="app:confluence"`, `value="app:notion"`)
+	open := p.files(url.Values{"in": {"app:confluence"}})
+	wantIn(t, "list", open, "Runbook", `value="page confluence ENG:7"`, "1 found.")
+	wantNotIn(t, "list", open, "Salaries", "HR:9")
+	if n := calls(); n != 1 {
+		t.Fatalf("%d calls for one search, want 1", n)
+	}
+	form := url.Values{"action": {"add_docs"}, "v": {agentRulesVersion(agentSaved(t, p.app))}, "pick": {"page confluence ENG:7", "page confluence HR:9", "page web https://x.example/"}}
+	wantIn(t, "added", p.press("/rules/agent-rules", form), "Saved:")
+	refs := agentSaved(t, p.app).AgentReferences
+	if len(refs) != 2 || refs[0].Source != "confluence" || refs[0].Address != "ENG:7" || strings.Contains(refs[0].Title, "Runbook") {
+		t.Fatalf("saved %+v", refs)
+	}
+	// What agents get now says so, and a search keeps what is ticked.
+	list := p.files(url.Values{"in": {"app:confluence"}, "pick": {"page confluence HR:9"}})
+	wantIn(t, "again", list, "Added", `value="page confluence HR:9" checked`)
+}
+
+// An app with no connection here offers Connect in a new tab and reads
+// again on coming back; a connection gone meanwhile keeps the ticks; Google
+// opens its own chooser; a public repository lists nothing. None of them
+// asks the app anything.
+func TestPickPagesNotConnected(t *testing.T) {
+	t.Parallel()
+	p, _, conns, calls := pagesSite(t)
+	list := p.files(url.Values{"in": {"app:notion"}})
+	wantIn(t, "notion", list, "Notion isn't connected for acme/app.", `href="/w/acme/knowledge?open=d6&connect=notion" target="_blank"`, `hx-trigger="focus from:window"`)
+	wantIn(t, "google", p.files(url.Values{"in": {"app:googledocs"}}), "own file chooser", "Choose documents in Google")
+	conns.mu.Lock()
+	conns.rows = nil
+	conns.mu.Unlock()
+	list = p.files(url.Values{"in": {"app:confluence"}, "pick": {"page confluence ENG:7"}})
+	wantIn(t, "gone", list, "Confluence isn't connected for acme/app.", `value="page confluence ENG:7" checked`)
+	if n := calls(); n != 0 {
+		t.Errorf("%d calls to an app that may not be read", n)
+	}
+	p, _, _, calls = pagesSite(t)
+	p.app.keepRepoFacts("acme/app", false, 5)
+	wantIn(t, "public", p.files(url.Values{"in": {"app:confluence"}}), "acme/app is public")
+	if n := calls(); n != 0 {
+		t.Errorf("%d calls for a public repository", n)
+	}
+}
+
+// Only someone who may add a document here can list pages.
+func TestPickPagesOnlyForAdmins(t *testing.T) {
+	t.Parallel()
+	p, _, _, calls := pagesSite(t)
+	p.setPerm("write")
+	code, _, body := p.hx(http.MethodGet, "/r/acme/app/knowledge/files?in=app:confluence", nil)
+	if code != http.StatusForbidden || strings.Contains(body, "Runbook") || calls() != 0 {
+		t.Errorf("a member listed pages: %d %s (%d calls)", code, body, calls())
 	}
 }
