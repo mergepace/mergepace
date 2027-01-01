@@ -44,7 +44,11 @@ group counts when it is among the groups the person's last sign-in with
 the company carried (Mergepace keeps them with their account; while the
 company keeps its people in sync, the groups it sent count instead). So
 the connection also stops when the company turns that person off, or when
-their next sign-in no longer carries the group. If they haven't signed in
+their next sign-in no longer carries the group. While the company keeps its
+people in sync, it stops as soon as the company turns the person off,
+removes them or takes them out of the group, not only at the next read:
+Mergepace finds the person by the GitHub account they linked to their
+company sign-in. If they haven't signed in
 with the company since Mergepace began keeping groups, it can't tell, so
 the connection stays and reads as before.
 

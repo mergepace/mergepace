@@ -209,7 +209,13 @@ func (l *Leaver) now() time.Time {
 // it stopped. It reads the database for the rest. An error leaves those
 // not checked as they are: the check before each read tries again.
 func (l *Leaver) Account(ctx context.Context, st Lister, all []sources.DocSource, workspace, org string, account int64) (stopped int, err error) {
-	if l == nil || st == nil || workspace == "" || account <= 0 {
+	return l.Accounts(ctx, st, all, workspace, org, map[int64]bool{account: true})
+}
+
+// Accounts is Account for each account in accounts at once: workspace's
+// connections are listed once.
+func (l *Leaver) Accounts(ctx context.Context, st Lister, all []sources.DocSource, workspace, org string, accounts map[int64]bool) (stopped int, err error) {
+	if l == nil || st == nil || workspace == "" || len(accounts) == 0 {
 		return 0, nil
 	}
 	conns, err := st.LevelConnections(ctx, Level, workspace)
@@ -222,7 +228,7 @@ func (l *Leaver) Account(ctx context.Context, st Lister, all []sources.DocSource
 		if !ok {
 			continue
 		}
-		if s, ok := SignerOf(src.Spec(), c); !ok || s.ID != account {
+		if s, ok := SignerOf(src.Spec(), c); !ok || s.ID <= 0 || !accounts[s.ID] {
 			continue
 		}
 		left, err := l.Check(ctx, src.Spec(), c, org, true)

@@ -17,6 +17,7 @@
 <label class="mp-panel-field"><span>Find a document, a folder{{if .Apps}}, a page{{end}} or a skill</span><input type="search" id="docpick-search" name="find" value="{{.Find}}" maxlength="200" autocomplete="off" placeholder="rules"></label></form>
 <form class="mp-panel-form" id="docpick-add" method="post" action="{{.Save.Post}}" hx-post="{{.Save.Post}}" hx-include="#docpick-find" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">{{range .Save.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
 {{template "docpick-list" .List}}
+{{with .Who}}<div class="mp-panel-ask"><p class="mp-panel-q">{{.Label}}</p>{{template "choices" .}}</div>{{end}}{{with .Only}}<p class="hint">{{.}}</p>{{end}}
 <div class="mp-panel-actions"><button type="submit" class="primary">{{.Save.Label}}</button>{{template "ui-action" .Paste}}</div></form>{{end}}
 {{/* docpick-list is what it lists; it asks for itself once while the files are read. */}}
 {{define "docpick-list"}}<div id="docpick-list"{{with .Wait}} hx-get="{{.}}" hx-trigger="load" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{else}}{{with .Again}} hx-get="{{.}}" hx-trigger="focus from:window" hx-include="#docpick-add" hx-params="not action,v" hx-target="this" hx-swap="outerHTML"{{end}}{{end}}>

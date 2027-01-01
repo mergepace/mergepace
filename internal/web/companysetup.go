@@ -49,6 +49,8 @@ import (
 	"encoding/json"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -330,7 +332,7 @@ func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o
 func companySyncRoutes(s *Server, mux *http.ServeMux) {
 	routes := sync.OnceValue(func() *http.ServeMux {
 		own := http.NewServeMux()
-		(&scim.Handler{Store: s.CompanySetup.(scim.Store), Now: s.Now, Log: s.Log, Base: s.Auth.PublicURL()}).Routes(own)
+		(&scim.Handler{Store: s.CompanySetup.(scim.Store), Now: s.Now, Log: s.Log, Base: s.Auth.PublicURL(), Left: companySyncLeft(s)}).Routes(own)
 		return own
 	})
 	mux.HandleFunc(scim.Path+"/", func(w http.ResponseWriter, r *http.Request) {
@@ -340,6 +342,19 @@ func companySyncRoutes(s *Server, mux *http.ServeMux) {
 		}
 		routes().ServeHTTP(w, r)
 	})
+}
+
+// companySyncLeft starts, for people company sync turned off, removed or
+// took out of a group, the check of the document connections they signed
+// in for (docconnect.Synced, #1681): nil without a store that keeps both.
+func companySyncLeft(s *Server) func(workspace string, people []string) {
+	l := DocLeaver(s)
+	leaving, ok := s.CompanySetup.(docconnect.SyncedStore)
+	conns, ok2 := s.connectionStore().(docconnect.Lister)
+	if l == nil || !ok || !ok2 {
+		return nil
+	}
+	return (&docconnect.Synced{Leaver: l, Store: leaving, Conns: conns, Sources: sources.Default.All, Go: s.goBackground, Log: s.Log}).Left
 }
 
 // companySyncOffText answers what needs a server that offers company sync.

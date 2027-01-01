@@ -18,7 +18,10 @@ are on **Workspace**.
 **Knowledge** has the rest, under **For everyone** (**House rules for everyone**,
 **Documents**), and **Further down**: the 5 repositories that added the most
 rules and documents of their own, with **See all** and a search over the ones
-you can open. A box at the top, **What should agents know?**, starts a new rule.
+you can open. A box at the top, **What should agents know?**, starts a new rule. You can also add
+a rule, document, skill or decision for everyone from any repository's own
+**Knowledge** page: its add panels ask **Who gets it?**, and one of the
+repository's own moves to everyone with **Give it to everyone in**.
 Each row opens a panel, with the same settings as a repository's own **Agents**,
 **Knowledge** and **Merging** pages. Old links to **Defaults** that name a
 moved panel, such as `?open=d5`, `?open=d6` or `?connect=`, lead to **Knowledge**.

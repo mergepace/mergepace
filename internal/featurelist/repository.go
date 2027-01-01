@@ -324,7 +324,7 @@ var knowledgeFeatures = []Feature{
 		Words: w("default server rules"), About: "Every agent gets these. Whoever runs Mergepace can change them."},
 	{ID: "addrule", Name: "Add a house rule", Line: "In your own words. Mergepace can check it for you.", Page: Knowledge, Section: "House rules",
 		Words:    w("coding style standards conventions guidelines tell new rule teach agents principle instructions what agents should know house rules for agents agents.md write move many repositories always never must policy preference guideline ban forbid remember"),
-		Settings: one(levels.AgentRules), Routes: r("rules/agent-rules", "findings/not-now")},
+		Settings: one(levels.AgentRules), Routes: r("rules/agent-rules", "findings/not-now", "knowledge/move")},
 	{ID: "z_packs", Of: "addrule", Name: "Ready-made sets", Line: "Security, small changes, tests, docs or clean code, in one press.",
 		Words: w("pack packs starter security basics small tests docs clean code principles set")},
 	{ID: "z_suggested", Of: "addrule", Name: "Suggested edits", Line: "What the AI helper would change. An admin applies or skips each.",

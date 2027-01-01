@@ -1,11 +1,13 @@
 package stats
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Does a kind of work help builders (#1737; docs/design/kinds/builders.md,
@@ -105,4 +107,32 @@ func callsAny(set match.Set, files []string) bool {
 		}
 	}
 	return false
+}
+
+// TooFew is what a side with under BuilderKindEnough tasks says, with no
+// percentage (docs/design/kinds/builders.md, "Does it help").
+const TooFew = "Too few to tell yet"
+
+// Words says a side: "3 of 35 tasks sent back", or TooFew.
+func (s BuilderSide) Words() string {
+	if !s.Enough() {
+		return TooFew
+	}
+	return strconv.Itoa(s.SentBack) + " of " + wording.Count(s.Tasks, "task", "tasks") + " sent back"
+}
+
+// Line says it for a kind's row on the Builders panel. A kind with no tasks
+// before it was on says only what happened since; one that isn't on for
+// builders (Known false) says nothing, so "" (#1252).
+func (r BuilderKindResult) Line() string {
+	if !r.Known {
+		return ""
+	}
+	if r.Before.Tasks == 0 || (!r.Before.Enough() && !r.Since.Enough()) {
+		if !r.Since.Enough() {
+			return TooFew
+		}
+		return r.Since.Words() + " since it was on"
+	}
+	return "before it was on: " + r.Before.Words() + "; since: " + r.Since.Words()
 }

@@ -1384,6 +1384,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/knowledge/files", s.ui(docFiles(s)))
 	mux.Handle("GET /r/{owner}/{name}/knowledge/add", s.ui(knowledgeAdd(s)))
 	mux.Handle("POST /r/{owner}/{name}/knowledge/not-now", s.settingsUI(knowledgeNotNow(s)))
+	mux.Handle("POST /r/{owner}/{name}/knowledge/move", s.settingsUI(knowledgeMove(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
