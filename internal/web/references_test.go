@@ -595,6 +595,10 @@ func TestReferenceVisibilityReadByID(t *testing.T) {
 	t.Parallel()
 	var byName atomic.Int64
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer acme/") { // as GitHub hides a private repository without its token
+			http.NotFound(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case "/repositories/42":
 			io.WriteString(w, `{"id": 42, "full_name": "Acme/App", "private": true}`)
@@ -613,7 +617,8 @@ func TestReferenceVisibilityReadByID(t *testing.T) {
 	ids := map[string]string{"acme/app": "42", "acme/old": "43", "acme/gone": "44", "acme/down": "45"}
 	var mu sync.Mutex
 	fetched := map[string]int{}
-	s := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, Now: time.Now,
+	token := func(_ context.Context, owner, name string) (string, error) { return owner + "/" + name, nil }
+	s := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh), RepoToken: token}, Now: time.Now,
 		RepoIDs: &github.RepoIDs{Fetch: func(_ context.Context, owner, name string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
