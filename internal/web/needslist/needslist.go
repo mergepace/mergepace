@@ -40,7 +40,12 @@ type Item struct {
 	Details []string
 	// First: it comes before every other item (ui.Row.First).
 	First bool
-	Fold  *ui.Fold
+	// Asks: it is a question, listed after what holds up work.
+	Asks bool
+	// Others is who can deal with it when the person can't ("only 1 other
+	// person can approve it"): it stands under WaitingTitle and isn't counted.
+	Others string
+	Fold   *ui.Fold
 	// Answers are the answers to a question it asks, before every other
 	// button; the recommended one is filled, and then no other button is.
 	Answers []*ui.Action
@@ -104,7 +109,15 @@ func New(items []Item) List {
 }
 
 // Count is how many things need the person: the number every page shows.
-func (l List) Count() int { return len(l.Items) }
+func (l List) Count() int {
+	n := 0
+	for _, it := range l.Items {
+		if it.Others == "" {
+			n++
+		}
+	}
+	return n
+}
 
 // In is what needs the person in repo, as Today lists it: its own items, and
 // the Shared ones about it or about the server.
@@ -133,6 +146,9 @@ func (it Item) Server() bool { return it.Shared && len(it.repos) == 0 }
 func (l List) ByRepo() map[string]int {
 	by := map[string]int{}
 	for _, it := range l.Items {
+		if it.Others != "" {
+			continue
+		}
 		by[strings.ToLower(it.Repo)]++
 	}
 	return by
@@ -152,17 +168,26 @@ type Group struct {
 	// it: without its owner where all have one owner.
 	Repo, Name string
 	Items      []Item
+	// Others is set on the last group: what only others can do.
+	Others bool
 }
+
+// WaitingTitle is the heading over what only others can do.
+const WaitingTitle = "Waiting for others"
 
 // Groups are the items by repository: one with security first, then the one
 // that holds up the most (then the one with the most items, then as repos
 // lists them), and the Shared ones last. Their items add up to Count.
 func (l List) Groups(repos []string) []Group {
 	var out []Group
-	var shared []Item
+	var shared, others []Item
 	at, owners := map[string]int{}, map[string]bool{}
 	for _, it := range l.Items {
 		key := strings.ToLower(it.Repo)
+		if it.Others != "" {
+			others = append(others, it)
+			continue
+		}
 		if key == "" {
 			shared = append(shared, it)
 			continue
@@ -197,6 +222,9 @@ func (l List) Groups(repos []string) []Group {
 	if len(shared) > 0 {
 		byUrgency(shared)
 		out = append(out, Group{Name: "All your repositories", Items: shared})
+	}
+	if len(others) > 0 {
+		out = append(out, Group{Name: WaitingTitle, Items: others, Others: true})
 	}
 	return out
 }

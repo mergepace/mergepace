@@ -81,8 +81,20 @@ func (n todayNeeds) MoreHeading() string {
 // proposalRowPrefix starts the ID of a proposal's row (proposalNeedRow).
 const proposalRowPrefix = "proposal-"
 
+// Counted is how many of All need this person: a change only others can
+// approve stands in the list but isn't counted (waitingPill, #1810).
+func (n todayNeeds) Counted() int {
+	c := 0
+	for _, r := range n.All {
+		if r.Pill == nil || r.Pill.Text != waitingPill {
+			c++
+		}
+	}
+	return c
+}
+
 // Needs is Needs you as Today shows it. The answer card and the app bar's
-// pill count All, so the three never differ. The first item's button is
+// pill count All (less what Counted leaves out), so the three never differ. The first item's button is
 // the one filled button; a suggestion's never is.
 func (d liveData) Needs() todayNeeds {
 	var n todayNeeds
@@ -163,7 +175,7 @@ func (d liveData) Answer() *overviewCard {
 		return d.Top // a problem (main broken, the server's own) stays first
 	}
 	c := *d.Top
-	switch n := len(d.Needs().All); {
+	switch n := d.Needs().Counted(); {
 	case n > 0:
 		nc := needsYouCard(n, c.Change)
 		c.Tone, c.Title, c.Facts, c.Text, c.Link, c.LinkText = nc.Tone, nc.Title, factsNeeds, "", "", ""
