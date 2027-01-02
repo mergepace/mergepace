@@ -373,6 +373,8 @@
 <legend>{{.Here}}</legend>
 {{if .Rules}}<ul class="ui-rows">
 {{range .Rules}}<li class="ui-row ui-row-wrap" id="rule-{{.At}}"><div class="ui-row-body">
+  <input type="hidden" name="rule_was.{{.At}}" value="{{.Was}}"><input type="hidden" name="rule_name.{{.At}}" value="{{.Name}}">
+  {{with .Now}}<p class="hint">It says now: {{.}}</p>{{end}}
   {{if .BeforeLock}}
   <p><span class="ui-row-title">{{.Title}}</span> <span class="pill">For {{.RolesText}}</span><br><span class="ui-row-line">{{.Text}}</span></p>
   <p class="hint">{{.BeforeLock}}: you can remove it, not change it.</p>

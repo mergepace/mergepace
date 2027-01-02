@@ -775,9 +775,7 @@ func (v *panelValues) Codec() panels.Codec {
 	}
 	var files panels.Files
 	if v.sp.repo != "" {
-		if t, ok := v.s.trees().Cached(v.sp.repo); ok { // kept: a page never waits for it
-			files = panels.Files{Paths: t.Files, Whole: t.Whole()}
-		}
+		files = keptRepoFiles(v.s, v.sp.repo)
 	}
 	return panels.Codec{Clock: clock, Files: files,
 		Answer: func(p mergerule.Policy) string { name, _ := answerOf(p); return name },

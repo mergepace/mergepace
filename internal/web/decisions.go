@@ -333,7 +333,7 @@ func (s *Server) decisionEvent(repo, who, change string) {
 // decisionProblem is the plain message for a store or rules error.
 func decisionProblem(err error) string {
 	switch {
-	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, ErrDecisionsNeedDatabase), errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone), errors.Is(err, decisions.ErrUnknownID):
+	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, decisions.ErrSecret), errors.Is(err, ErrDecisionsNeedDatabase), errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone), errors.Is(err, decisions.ErrUnknownID):
 		return err.Error()
 	}
 	return "Couldn't save the decision. Nothing changed. Try again in 1 minute."
@@ -343,7 +343,7 @@ func decisionCode(err error) int {
 	switch {
 	case errors.Is(err, decisions.ErrUnknownID):
 		return http.StatusBadRequest
-	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong):
+	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, decisions.ErrSecret):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone):
 		return http.StatusConflict

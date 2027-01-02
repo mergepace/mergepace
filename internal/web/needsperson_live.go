@@ -127,12 +127,26 @@ func (d liveData) heldItem() int {
 	return 0
 }
 
+// heldFixLine is the line the held tasks need corrected: pathsOrAfter when it
+// isn't the same one for all of them.
+func heldFixLine(rows []heldRow) string {
+	line := ""
+	for _, h := range rows {
+		l := h.fixLine()
+		if line != "" && line != l {
+			return pathsOrAfter
+		}
+		line = l
+	}
+	return line
+}
+
 // HeldTitle is the heading of the held-tasks item.
 func (d liveData) HeldTitle() string {
 	n := len(heldAllowable(d.Held))
 	switch {
 	case n == 0:
-		return plural(len(d.Held), "task needs", "tasks need") + " its Paths line corrected"
+		return plural(len(d.Held), "task needs its ", "tasks need their ") + heldFixLine(d.Held) + " corrected"
 	case n == 1:
 		return "1 task waits for you to allow"
 	}

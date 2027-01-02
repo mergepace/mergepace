@@ -463,13 +463,13 @@ func TestSteps(t *testing.T) {
 		t.Errorf("step 2 copies the prompt and opens claude.ai: %+v", st[1])
 	}
 	acts := st[1].Acts
-	if len(acts) != 5 {
-		t.Fatalf("step 2 has %d acts, want 5: %q", len(acts), acts)
+	if len(acts) != 6 {
+		t.Fatalf("step 2 has %d acts, want 6: %q", len(acts), acts)
 	}
-	if acts[1] != "Repository: pick {repo}. Without it the runs can't work." || acts[2] != "Connectors: keep only Mergepace." {
-		t.Errorf("the repository and the connectors are lines of their own: %q", acts)
+	if acts[1] != "Trigger: pick API." || acts[2] != "Repository: pick {repo}. Without it the runs can't work." || acts[3] != "Connectors, under Advanced settings: keep only Mergepace." {
+		t.Errorf("the trigger, the repository and the connectors are lines of their own, in claude.ai's order: %q", acts)
 	}
-	if last := acts[4]; strings.Index(last, "Copy the token now. claude.ai shows it once.") < 0 || !strings.Contains(last, "Regenerate") {
+	if last := acts[4]; !strings.HasPrefix(last, "Press Create.") || strings.Index(last, "Copy the token now. claude.ai shows it once.") < 0 || !strings.Contains(last, "Regenerate") {
 		t.Errorf("the token act warns before the press and says what to do when it is lost: %q", last)
 	}
 	for _, a := range acts {

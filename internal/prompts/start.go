@@ -385,9 +385,10 @@ const maxResumeList, maxResumeText = 50, 1000
 
 // stopWords says why a run stopped (interrupted.Stop.Why).
 var stopWords = map[string]string{
-	interrupted.WhyQuiet:    "its claim ran out with no word from it",
-	interrupted.WhyStalled:  "it stopped calling Mergepace",
-	interrupted.WhyRunEnded: "its run ended first",
+	interrupted.WhyQuiet:         "its claim ran out with no word from it",
+	interrupted.WhyStalled:       "it stopped calling Mergepace",
+	interrupted.WhyComputerQuiet: "its computer went quiet",
+	interrupted.WhyRunEnded:      "its run ended first",
 }
 
 // ResumeText is the note a claim that continues an interrupted task is told

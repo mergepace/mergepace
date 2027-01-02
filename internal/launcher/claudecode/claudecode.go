@@ -105,7 +105,7 @@ func (k *Kind) Spec() integration.Spec {
 		}},
 		Secrets: []integration.SecretSpec{{
 			Key: "token", Label: "Token",
-			Help: "The token shown once when you press Generate token on the task's API trigger on claude.ai.",
+			Help: "The token claude.ai shows once when you create the task with an API trigger, or press Generate token on that trigger.",
 		}},
 		InstructionFiles: []string{"CLAUDE.md"},
 		Steps:            steps(),
@@ -115,8 +115,8 @@ func (k *Kind) Spec() integration.Spec {
 // steps returns the 4 setup steps of "Add an agent" for this kind
 // (docs/design/ui, "Layout (amendment, 2026-11-20)", and the AddAgent
 // mockup): the connector, one routine made with the copied prompt (one
-// act a line, in the order claude.ai asks for them, the repository and the
-// connectors each on a line of their own), its Fire URL and token pasted,
+// act a line, in the order of claude.ai's own help page for creating one,
+// checked 2027-01-02), its Fire URL and token pasted,
 // then Save and test.
 func steps() []integration.Step {
 	return []integration.Step{
@@ -134,11 +134,12 @@ func steps() []integration.Step {
 			CopyLabel: "Copy the prompt",
 			Open:      &integration.Link{Label: "Open claude.ai routines", URL: "https://claude.ai/code/routines"},
 			Acts: []string{
-				"New routine: paste the prompt.",
+				"Press New task and paste the prompt.",
+				"Trigger: pick API.",
 				"Repository: pick {repo}. Without it the runs can't work.",
-				"Connectors: keep only Mergepace.",
-				"Trigger: add API.",
-				"Press Generate token. Copy the token now. claude.ai shows it once. If you lose it, press Regenerate on the trigger and paste the new one here.",
+				"Connectors, under Advanced settings: keep only Mergepace.",
+				"Press Create. Copy the token now. claude.ai shows it once. If you lose it, press Regenerate on the API trigger and paste the new one here.",
+				"Open the menu next to its name, press Edit, and copy the Fire URL from the API trigger.",
 			},
 		},
 		{

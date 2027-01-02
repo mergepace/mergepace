@@ -99,8 +99,12 @@ func (s *Server) referenceStore() ReferenceStore {
 type ruleRow struct {
 	At          int
 	Title, Text string
-	Chars       int
-	Removed     bool // Remove this rule was ticked in a form shown again
+	// Was and Name are what a save finds the rule by (knowledge.WasField,
+	// NameField), and Now is what it says now when that isn't what the box
+	// shows after a refused save.
+	Was, Name, Now string
+	Chars          int
+	Removed        bool // Remove this rule was ticked in a form shown again
 	// Roles are the roles the rule is for, ticked (none ticked: every
 	// role), and RolesText says it in words.
 	Roles     []skillRoleChoice
@@ -300,7 +304,7 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 	var out []ruleRow
 	for i, b := range blocks {
 		if !b.IsPrinciple() {
-			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Chars: b.Chars(),
+			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Was: knowledge.Print(b), Name: b.Title, Chars: b.Chars(),
 				Roles: skillRoleChoices(b.Roles), RolesText: skillRolesText(b.Roles)})
 		}
 	}
@@ -1162,16 +1166,21 @@ func (f agentRulesForm) perRule() bool {
 }
 
 // resolved is f with each rule's fields moved to where that rule is in
-// blocks now, found by what its panel read and never by its place. gone and
-// moved say that a rule was removed, or changed, since the panel read it.
-func (f agentRulesForm) resolved(blocks []agentrules.Block) (g agentRulesForm, gone, moved bool) {
+// blocks now, found by what its panel read and never by its place. gone are
+// the places in the form, lowest first, of rules removed since the panel read
+// them, and moved says that one changed. Only rules the form changes count:
+// a page that posts every rule it shows is never refused for another one.
+func (f agentRulesForm) resolved(blocks []agentrules.Block) (g agentRulesForm, gone []int, moved bool) {
 	g = f
 	g.title, g.text, g.remove, g.roles, g.rolesSent = map[int]string{}, map[int]string{}, map[int]bool{}, map[int][]string{}, map[int]bool{}
 	for n, was := range f.was {
+		if f.untouched(n) {
+			continue
+		}
 		at, where := knowledge.Locate(blocks, was, f.name[n])
 		switch where {
 		case knowledge.Removed:
-			gone = true
+			gone = append(gone, n)
 			continue
 		case knowledge.Changed:
 			moved = true
@@ -1184,7 +1193,18 @@ func (f agentRulesForm) resolved(blocks []agentrules.Block) (g agentRulesForm, g
 		}
 		g.remove[at], g.roles[at], g.rolesSent[at] = f.remove[n], f.roles[n], f.rolesSent[n]
 	}
+	slices.Sort(gone)
 	return g, gone, moved
+}
+
+// untouched reports whether the form leaves rule n as its panel read it.
+func (f agentRulesForm) untouched(n int) bool {
+	if f.remove[n] {
+		return false
+	}
+	_, title := f.title[n]
+	_, text := f.text[n]
+	return !title && !text && !f.rolesSent[n] || knowledge.Print(editedBlock(agentrules.Block{}, n, f)) == f.was[n]
 }
 
 const (
@@ -1192,6 +1212,19 @@ const (
 	ruleChangedWords = "This rule changed while you had it open. Here it is as it is now, with what you typed in the boxes."
 	ruleTwiceWords   = "You already have this rule."
 )
+
+// sayNow says, beside each rule whose box holds other words than blocks (the
+// rules as saved), what the rule says now.
+func (v *agentRulesView) sayNow(blocks []agentrules.Block) {
+	for i, row := range v.Rules {
+		if row.At >= len(blocks) {
+			continue
+		}
+		if b := blocks[row.At]; b.Title != row.Title || b.Text != row.Text {
+			v.Rules[i].Now = b.Title + ": " + b.Text
+		}
+	}
+}
 
 // keepPosted shows the form f as it was posted, so a refused save or the
 // "Looser:" question loses nothing typed or ticked, and the yes button sends the
@@ -1735,7 +1768,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		if f.perRule() {
 			g, gone, moved := f.resolved(st.AgentRules)
 			switch {
-			case gone:
+			case len(gone) > 0:
 				out = removed
 				return
 			case moved:

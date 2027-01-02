@@ -205,7 +205,7 @@ func asideMixedReason(only, people, holds, done, stronger bool, maxTier string) 
 	}
 	var parts []string
 	if people {
-		parts = append(parts, "some need a person first (allow them on the repository's Today page, correct their Paths line, or, for one edited after it was labelled, have a maintainer label it again)")
+		parts = append(parts, "some need a person first (allow them on the repository's Today page, correct their Paths or After: line, or, for one edited after it was labelled, have a maintainer label it again)")
 	}
 	if holds {
 		parts = append(parts, "some had their claim just given back")

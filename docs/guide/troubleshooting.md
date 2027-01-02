@@ -50,14 +50,14 @@ task. Do the issue, make it a task, or remove it from the `After:` lines:
 all the tasks listed are handed out again.
 
 <a id="nothing-to-start"></a>
-**"Nothing to start: 5 tasks wait for files of PR #4596, 4 for an Allow (#5003), 2 for their Paths line to be corrected (#4919)"**
+**"Nothing to start: 5 tasks wait for files of PR #4596, 4 for an Allow (#5003), 2 for their Paths or After: line to be corrected (#4919)"**
 Mergepace has ready tasks, but none can be handed out now, so it starts no
 agent. Each reason names the first task it holds, in brackets. What to do
 for each:
 
 - **an Allow**: allow the task on **Today**.
-- **their Paths line to be corrected**: fix the task's `Paths:` line, or give
-  it narrower `Paths:`.
+- **their Paths or After: line to be corrected**: fix the task's `Paths:` or
+  `After:` line, or give it narrower `Paths:`.
 - **a person (set aside)**: read the task's last comments and press **Hand it
   out again** on **Today**, see [given back](#given-back).
 - **a claim just given back**: nothing to do. It's handed out again after a

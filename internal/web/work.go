@@ -508,6 +508,12 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	case route.NeedsPersonWaits:
 		return "Waits for you to allow it", ui.StateStop
 	case route.NeedsFixWaits:
+		switch {
+		case t.PathsUnread.IsAfter():
+			return "Its After: line can't be read: correct it on the task", ui.StateStop
+		case t.PathsUnread.Both():
+			return "Its Paths and After: lines can't be read: correct them on the task", ui.StateStop
+		}
 		return "Its list of files can't be read: correct it on the task", ui.StateStop
 	case route.ReviewRoundsWaits:
 		return "Too many review rounds: hand it out again or split it", ui.StateStop

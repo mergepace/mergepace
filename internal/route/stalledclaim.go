@@ -22,6 +22,10 @@ import (
 // history for a claim given back this way.
 const StalledReason = "the run stopped calling in"
 
+// ComputerQuietReason is StalledReason's counterpart for a claim given back
+// because its run's computer went quiet (ReleaseQuiet).
+const ComputerQuietReason = "its computer went quiet"
+
 // ReleaseStalled gives back repo's claims whose agent hasn't called
 // Mergepace for the repository's quiet time and returns them. It reads
 // only the settings and the saved claims, so it costs no read of the git

@@ -60,7 +60,7 @@ func TestReleaseQuietGivesBackOnlyQuietComputersOnce(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].ID != asleep.ID {
 		t.Fatalf("at the limit: %+v %v, want only %s", got, err, asleep.Task)
 	}
-	if e, ok, _ := r.Leases.Ended(asleep.ID, *clock); !ok || e.Reason != lease.EndStalled {
+	if e, ok, _ := r.Leases.Ended(asleep.ID, *clock); !ok || e.Reason != lease.EndComputerQuiet {
 		t.Fatalf("end record %+v %v", e, ok)
 	}
 	for _, l := range []lease.Lease{awake, older, plain} {

@@ -90,3 +90,29 @@ func TestAStalledRunIsToldLaterToo(t *testing.T) {
 		t.Fatal("a claim with no ID:", err)
 	}
 }
+
+// A claim given back because its computer went quiet is remembered and taken
+// over like a stalled one.
+func TestComputerQuietIsAStoppedRun(t *testing.T) {
+	t.Parallel()
+	s, _ := Open("")
+	clock := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return clock }
+	a, err := s.GrantBy("o/r", "b-a-s-1111", "token:A", "#1", []string{"a.go"}, 2*time.Hour, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ReleaseComputerQuiet("o/r", func(Lease) bool { return true }); err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	if err := s.NoteInterrupted(a); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(48 * time.Hour)
+	if e, ok, _ := s.Ended(a.ID, clock); !ok || e.Reason != EndComputerQuiet {
+		t.Fatalf("%+v %v, want it remembered two days later", e, ok)
+	}
+	if n, err := s.WentOn("o/r", "#1", "b-z"); err != nil || n != 1 {
+		t.Fatalf("taken over %d %v, want 1", n, err)
+	}
+}
