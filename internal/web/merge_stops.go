@@ -420,7 +420,13 @@ func (s *Server) holdChangesPaused(ans *mergeAnswer, paused bool) bool {
 		return braked
 	}
 	r, seen := s.reviewSeenOn(*ans)
-	why, fix := changesAskedWords(ans.Head, changesHeldBy(*ans, s.changesStand(*ans), r, seen))
+	stand := s.changesStand(*ans)
+	by := changesHeldBy(*ans, stand, r, seen)
+	why, fix := changesAskedWords(ans.Head, by)
+	if stand && ans.changesAskedNote != "" {
+		// Asked on an earlier head, held over a merge of the base (#1996).
+		why = changesAskedEarlierWords(by, ans.changesAskedNote)
+	}
 	switch {
 	case paused:
 		// While paused, agents are told to wait at their next call, so no

@@ -26,7 +26,7 @@ import (
 //     for a person (handOutTask, Today's "Hand it out again");
 //   - update_branch: a failing pull request with no fixer coming, at the
 //     head the watchdog named (updateMovedBranch, with the watchdog's own
-//     gates: branch updates on, not given up);
+//     gates: branch updates on, not given up, no changes asked);
 //   - recheck_merge: a green, approved pull request not merged
 //     (queueCheck).
 //
@@ -88,6 +88,9 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 			return "didn't " + c.String() + ": its head isn't known", false
 		}
 		// The same gates as the watchdog's own update (updateNoFixer).
+		if changesAskedKept(s, repo, pr, refs.Heads[c.Target]) {
+			return "didn't " + c.String() + ": " + changesAskedSkip, false
+		}
 		if cfg, err := s.repoConfigChecked(ctx, repo); settingsStop(err) || !cfg.BranchUpdatesOn() || !s.branchUpdatesAllowed(repo) {
 			return "didn't " + c.String() + ": branch updates are off here", false
 		}
