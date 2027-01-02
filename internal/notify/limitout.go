@@ -1,0 +1,60 @@
+package notify
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// KindLimitOut: GitHub's hourly limit for the installation ran out, for the
+// admins of its repositories. It is an alert: work stops until the limit
+// resets, and nothing a person does brings it back sooner.
+const KindLimitOut = "github_limit_out"
+
+// LimitOutPath is where a limit-out notice leads under the repository's
+// address on Mergepace: Report › GitHub calls.
+const LimitOutPath = "/report#calls"
+
+// LimitOut describes one hourly limit running out: the installation's
+// owner, when it resets, and which use took most of it. Case is the
+// operator case that opened for it; it makes the notice's key, so the
+// store keeps one notice per person and repository for each time the limit
+// runs out, however many repositories or server copies see it.
+type LimitOut struct {
+	Owner    string
+	Until    time.Time
+	Top      string
+	TopCalls int
+	Calls    int
+	Case     int64
+}
+
+// GitHubLimitOut is the notice for repo's admins that GitHub's hourly limit
+// ran out. It says what stopped, which use took most of it and when it
+// goes on by itself, in Mergepace's own words and numbers: the caller's
+// name is cleaned and short, and nothing from GitHub's answer is in it.
+// None without a repository, a reset time or a case.
+func GitHubLimitOut(repo string, o LimitOut, now time.Time, l Links) (Draft, bool) {
+	if repo == "" || o.Until.IsZero() || o.Case <= 0 {
+		return Draft{}, false
+	}
+	d := Draft{To: Admins, Item: Item{Repo: repo, Kind: KindLimitOut, Link: l.repo(repo)}}
+	if d.Link != "" {
+		d.Link += LimitOutPath
+	}
+	// A notification is 90 characters at most: the plain fact first, then
+	// what took most of it, shortened until it fits. The repository is in
+	// the notice's own line; the numbers are one press away, on the report.
+	short := "GitHub's limit ran out: Mergepace stopped until " + resetOn(o.Until) + "."
+	if !o.Until.After(now) {
+		short = "GitHub's limit ran out: Mergepace stopped and goes on by itself."
+	}
+	d.Text = short
+	if top := CleanText(strings.ToLower(o.Top), 30); top != "" && o.TopCalls > 0 && o.Calls > 0 {
+		pct := o.TopCalls * 100 / o.Calls
+		d.Text = fit(fmt.Sprintf("GitHub's limit ran out: stopped until %s. Most went to %s (%d%%).", resetOn(o.Until), top, pct), short)
+	}
+	d.Key = KindLimitOut + ":" + strings.ToLower(o.Owner) + ":" + strconv.FormatInt(o.Case, 10)
+	return d, true
+}
