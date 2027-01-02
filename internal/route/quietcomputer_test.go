@@ -1,11 +1,13 @@
 package route
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
@@ -113,5 +115,53 @@ func TestQuietLineUTCMarksBothTimes(t *testing.T) {
 	got := QuietLineUTC("laptop", at, at.Add(10*time.Minute))
 	if want := "laptop went quiet at 08:05 UTC. Its task is given to the next agent at 08:15 UTC."; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// fakeSigns is a WorkerSigner with fixed signs.
+type fakeSigns map[string]store.WorkerSign
+
+func (fakeSigns) NoteWorkerSign(context.Context, string, string, time.Time) (bool, error) {
+	return false, nil
+}
+
+func (f fakeSigns) WorkerSigns(context.Context, string, []string) (map[string]store.WorkerSign, error) {
+	return f, nil
+}
+
+// A run whose worker's signs stopped reaching this server (an older server
+// copy answered one) but whose agent still renews its claim is neither
+// given back nor shown as quiet: the claim's own news counts as a sign.
+func TestReleaseQuietKeepsAClaimItsRunStillRenews(t *testing.T) {
+	t.Parallel()
+	r, clock := quietRouter(t)
+	t0 := *clock
+	l, err := r.Leases.GrantBy("o/r", "b-s-aaaa1111", "token:A", "#1", []string{"a.go"}, 2*time.Hour, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := workerstate.QuietAfter + workerstate.QuietGrace
+	*clock = t0.Add(limit)
+	if _, err := r.Leases.RenewBy(l.ID, "token:A", 2*time.Hour, *clock); err != nil {
+		t.Fatal(err)
+	}
+	*clock = t0.Add(limit + workerstate.QuietAfter - time.Minute)
+	ws := fakeSigns{"s-aaaa1111": {At: t0, Computer: "laptop"}}
+	if got, err := r.ReleaseQuiet("o/r", SignsOf(context.Background(), ws), time.Time{}); err != nil || len(got) != 0 {
+		t.Fatalf("given back though its run renewed: %+v %v", got, err)
+	}
+	if _, ok := r.Leases.Get(l.ID, *clock); !ok {
+		t.Fatal("the claim is gone")
+	}
+	if line := TaskQuietLine(context.Background(), r.Leases, ws, "o/r", "#1", time.Time{}, *clock); line != "" {
+		t.Fatalf("shown as quiet though its run renewed: %q", line)
+	}
+	// With the renewal long past too, it is quiet and then given back.
+	*clock = t0.Add(2*limit + time.Minute)
+	if line := TaskQuietLine(context.Background(), r.Leases, ws, "o/r", "#1", time.Time{}, *clock); line == "" {
+		t.Fatal("not shown as quiet once the renewal is old too")
+	}
+	if got, _ := r.ReleaseQuiet("o/r", SignsOf(context.Background(), ws), time.Time{}); len(got) != 1 {
+		t.Fatalf("not given back once the renewal is old too: %+v", got)
 	}
 }

@@ -50,8 +50,9 @@ func claimStart(l lease.Lease) (string, bool) {
 // QuietOf is what claim l's computer is at now (workerstate.Judge), from
 // the last signs of the runs (signs, by lower-case start ID) and heardSince,
 // when this server began to hear workers: time before it doesn't count, so
-// after a restart nobody is quiet before workerstate.QuietAfter. ok is
-// false when l's run has no sign: it is then never quiet.
+// after a restart nobody is quiet before workerstate.QuietAfter. The later
+// of the run's sign and l's own LastNews counts. ok is false when l's run
+// has no sign: it is then never quiet.
 func QuietOf(l lease.Lease, signs map[string]time.Time, heardSince, now time.Time) (v workerstate.Verdict, ok bool) {
 	id, ok := claimStart(l)
 	if !ok {
@@ -60,6 +61,13 @@ func QuietOf(l lease.Lease, signs map[string]time.Time, heardSince, now time.Tim
 	last, ok := signs[id]
 	if !ok || last.IsZero() {
 		return workerstate.Verdict{Presence: workerstate.Working}, false
+	}
+	// The claim's own news (granted, renewed, seen) counts as a sign too:
+	// a run that still calls in is never quiet, even when its worker's
+	// signs stopped reaching this server (an older server copy answered
+	// one, or saving them fails).
+	if news := l.LastNews(); news.After(last) {
+		last = news
 	}
 	return workerstate.Judge(workerstate.Seen{LastSign: last, HoldsTask: true, HeardSince: heardSince}, now), true
 }
