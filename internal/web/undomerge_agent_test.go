@@ -113,3 +113,37 @@ func TestUndoAgentMergeOfferedElsewhere(t *testing.T) {
 		}
 	}
 }
+
+// After an undo, the page links to the task the undone change closed, as
+// its saved pr_merged event names it, and says people open it again there;
+// where the event names no task, the page says nothing about one.
+func TestUndoMergeLinksClosedTask(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, task string
+	}{{"names a task", "#12"}, {"names none", ""}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			site, app, _, browser := undoAgentMergeSite(t, "write", agentMergeAudit("Docs"), "", "yes")
+			app.Events.Add(events.Event{At: time.Date(2026, 11, 26, 10, 0, 1, 0, time.UTC), Repo: "acme/app", Kind: events.PRMerged, PR: 7, Task: c.task, Detail: "agent octo/builder-1"})
+			before := getUndoMerge(t, browser, site)
+			if strings.Contains(before, "open it again there") {
+				t.Fatalf("before the undo the page talks of the task:\n%s", before)
+			}
+			if code, _, body := pressUndo(t, browser, site, site); code != http.StatusSeeOther {
+				t.Fatalf("press: %d\n%s", code, body)
+			}
+			page := getUndoMerge(t, browser, site)
+			link := `/acme/app/issues/12" rel="noopener noreferrer">#12</a>: if the work still needs doing, open it again there.`
+			if c.task == "" {
+				if strings.Contains(page, "open it again there") || strings.Contains(page, "closed <a") {
+					t.Fatalf("with no task named the page talks of one:\n%s", page)
+				}
+				return
+			}
+			if !strings.Contains(page, "#7 closed <a href=") || !strings.Contains(page, link) {
+				t.Fatalf("the page doesn't say %q:\n%s", link, page)
+			}
+		})
+	}
+}

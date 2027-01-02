@@ -33,6 +33,11 @@ change (a revert of a risky file still needs what risky files need).
   offers nothing. For a merge a person made on GitHub, or an agent made
   without Mergepace's yes, the page says so in one sentence, with a link:
   revert it on GitHub (below).
+- **The task it closed:** once the revert is open, the page links to the
+  task the merged change closed, on its tracker (the issue on GitHub). If
+  the work still needs doing, open the task again there: Mergepace doesn't
+  reopen it. Where Mergepace doesn't know which task the change closed,
+  the page says nothing about one.
 - **Pressing twice** opens one revert: the second press leads to the
   first one.
 

@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // "Undo this merge" (#1017; docs/design/trust, section 2): on a merge
@@ -71,6 +72,11 @@ type undoView struct {
 	// "an agent"); ByAgent: an agent did, with Mergepace's yes.
 	By      string
 	ByAgent bool
+	// Task is the task the merged change closed, as its saved pr_merged
+	// event names it ("" when it names none), and TaskHref where it is
+	// read on its tracker: after an undo, people open it again there
+	// (Mergepace doesn't).
+	Task, TaskHref string
 	// MergesItself: Mergepace merges the revert by itself once its tests
 	// pass (mergesHere), so its text says how to stop it instead.
 	MergesItself bool
@@ -329,6 +335,9 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 		return v
 	}
 	merge, yes := undoMergeEvents(v, n, since, s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo))
+	if v.Task != "" {
+		v.TaskHref = s.taskHref(repo, route.Task{Ref: v.Task})
+	}
 	if refused := undoRefusal(v, merge, yes); v.Revert == 0 {
 		v.Refused = refused
 	}
@@ -337,7 +346,8 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 
 // undoMergeEvents reads pull request n's saved events since since (lists,
 // each newest first): the
-// revert a press (or the automatic revert) opened, into v.Revert; its
+// revert a press (or the automatic revert) opened, into v.Revert; the task
+// its pr_merged event names, into v.Task; its
 // audit entry (merge_recorded, nil without one); and the newest answer an
 // agent got from can_merge on it up to that merge (nil when none is kept).
 func undoMergeEvents(v *undoView, n int, since time.Time, lists ...[]events.Event) (merge, answer *events.Event) {
@@ -358,6 +368,10 @@ func undoMergeEvents(v *undoView, n int, since time.Time, lists ...[]events.Even
 				}
 			case events.CanMerge:
 				asked = append(asked, e)
+			case events.PRMerged:
+				if v.Task == "" {
+					v.Task = strings.TrimSpace(e.Task)
+				}
 			}
 		}
 	}

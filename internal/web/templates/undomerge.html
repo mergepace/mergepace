@@ -11,6 +11,7 @@
   {{if .Revert}}
   <p role="status">Mergepace asked {{.Host}} to undo <a href="{{pullURL $.Repo .PR}}" rel="noopener noreferrer">{{.Ref .PR}}</a>: <a href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">{{.Ref .Revert}}</a> reverts it. It goes through the merge rules like any change.</p>
   {{with .By}}<p class="hint">Merged by {{.}}.</p>{{end}}
+  {{if .Task}}<p>{{.Ref .PR}} closed <a href="{{.TaskHref}}" rel="noopener noreferrer">{{.Task}}</a>: if the work still needs doing, open it again there.</p>{{end}}
   <p class="actions"><a class="button primary" href="{{pullURL $.Repo .Revert}}" rel="noopener noreferrer">Open {{.Ref .Revert}} on {{.Host}} ↗</a></p>
   {{else if .Refused}}
   {{if not $.Error}}<p>{{.Refused}}</p>{{end}}
