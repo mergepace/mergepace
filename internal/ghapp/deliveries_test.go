@@ -107,3 +107,16 @@ func TestHookIsReadOnceAMinute(t *testing.T) {
 		t.Fatalf("%d calls after a minute, want 2", calls.Load())
 	}
 }
+
+func TestNewest(t *testing.T) {
+	t.Parallel()
+
+	if _, ok := Newest(nil); ok {
+		t.Fatal("an empty list has no newest delivery")
+	}
+	at := time.Date(2026, 12, 28, 3, 0, 0, 0, time.UTC)
+	got, _ := Newest([]Delivery{{ID: 1, DeliveredAt: at}, {ID: 2, DeliveredAt: at.Add(time.Hour)}, {ID: 3, DeliveredAt: at.Add(-time.Hour)}})
+	if got.ID != 2 {
+		t.Errorf("newest is %d, want 2", got.ID)
+	}
+}
