@@ -38,8 +38,8 @@ func TestStops(t *testing.T) {
 	var l Stops
 	l.Note(Stopped{Key: "a", Repos: []string{"acme/app"}, At: now.Add(-time.Hour)})
 	l.Note(Stopped{Key: "b", Repos: []string{"acme/app", "acme/shop"}, At: now.Add(-10 * time.Minute)})
-	l.Note(Stopped{Key: "d", Repos: []string{"acme/app"}, At: now.Add(-LeftListed)})  // too long ago
-	l.Note(Stopped{Key: "e", Repos: []string{"acme/app"}, At: now.Add(-time.Hour)})   // waits again
+	l.Note(Stopped{Key: "d", Repos: []string{"acme/app"}, At: now.Add(-LeftListed)}) // too long ago
+	l.Note(Stopped{Key: "e", Repos: []string{"acme/app"}, At: now.Add(-time.Hour)})  // waits again
 	waits := func(k string) bool { return k == "e" }
 	got := l.In("acme/app", now, waits)
 	if len(got) != 2 || got[0].Key != "b" || got[1].Key != "a" {
