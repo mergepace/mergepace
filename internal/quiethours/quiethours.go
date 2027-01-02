@@ -109,6 +109,7 @@ type found struct {
 // find is the one pick that gives q on this clock. ok is false when no one
 // pick does: there are no hours, or they differ from day to day.
 func (c Clock) find(q settings.QuietHours) (f found, ok bool) {
+	q = c.Flat(q)
 	on := map[string]bool{}
 	for m := 0; m < weekMinutes; m += step {
 		if !c.quietAt(q, m) || c.quietAt(q, m-step) {
@@ -192,6 +193,7 @@ func (c Clock) Only(p Pick) (q settings.QuietHours, problem string) {
 // what is saved. ok is false when no one pick does: work starts at any hour,
 // at none, or at hours that differ from day to day.
 func (c Clock) PickedOnly(q settings.QuietHours) (p Pick, ok bool) {
+	q = c.Flat(q)
 	if Same(q, nil) {
 		return Pick{}, false
 	}
@@ -321,6 +323,7 @@ const None = "none"
 // Words is q on this clock: "22:00 to 06:00 every day", "all day, Sat–Sun",
 // None, and only how many when they differ from day to day.
 func (c Clock) Words(q settings.QuietHours) string {
+	q = c.Flat(q)
 	n := 0
 	for _, hs := range q {
 		n += len(hs)
@@ -393,6 +396,7 @@ type Bar struct {
 // Work is the hours q leaves for new starts on this clock: a bar for each
 // stretch, on each group of following days with the same hours.
 func (c Clock) Work(q settings.QuietHours) []Bar {
+	q = c.Flat(q)
 	last := len(settings.Weekdays) - 1
 	var out []Bar
 	for i := 0; i <= last; i++ {
