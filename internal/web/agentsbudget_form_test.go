@@ -282,7 +282,7 @@ func TestBudgetFormPicks(t *testing.T) {
 	db := &budgetDB{}
 	e := budgetEnvOf(t, "admin", db)
 	// No usage known: no line.
-	if b := e.page(); strings.Contains(b, "Last 7 days:") {
+	if b := e.page(); strings.Contains(b, "in the last 7 days.") {
 		t.Errorf("a used line with no usage:\n%s", budgetSection(t, b))
 	}
 	// One day of numbers: only "My own number".
@@ -292,7 +292,7 @@ func TestBudgetFormPicks(t *testing.T) {
 		t.Errorf("picks with under a week of numbers:\n%s", budgetSection(t, body))
 	}
 	// What was used shows next to the field even then.
-	if !strings.Contains(body, "Last 7 days: 2M") {
+	if !strings.Contains(body, "You used 2M in the last 7 days. Text an agent writes counts 5 times, text it reads again counts a tenth.") {
 		t.Errorf("no used line:\n%s", budgetSection(t, body))
 	}
 	// A week of numbers.

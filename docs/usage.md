@@ -194,8 +194,10 @@ The repository's **Agents** page shows the usage budget on the **Budget** row,
 under **How much**. Its panel sets or changes this repository's budget:
 
 - **Most tokens**: tokens, such as `500M`. Left empty, there is no budget.
-  "Last 7 days" says what the repository's runs used, from the saved usage
-  reports. It shows nothing when usage isn't known.
+  Under the box, "You used 1.3M in the last 7 days. Text an agent writes
+  counts 5 times, text it reads again counts a tenth." says what the
+  repository's runs used, from the saved usage reports. It shows nothing when
+  usage isn't known.
 - **Each**: **Week** or **Day**, how often the budget starts over.
 - **When it runs out**: **Hold new work** (the default: Mergepace holds new
   starts until the window resets, and runs already going finish their task) or
