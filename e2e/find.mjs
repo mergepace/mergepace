@@ -60,6 +60,16 @@ for (const colorScheme of ["light", "dark"]) for (const width of [390, 1280]) {
   await page.keyboard.press("ArrowDown");
   const active = await box.getAttribute("aria-activedescendant");
   check(active && await page.locator("#" + active).evaluate((a) => a.classList.contains("active")), "Down marks nothing");
+  // The picked answer shows against its background: at least 3 to 1, and a border in the accent colour.
+  const picked = active ? await page.locator("#" + active).evaluate((a) => {
+    const rgb = (c) => { const m = c.match(/[\d.]+/g).map(Number); return { c: m.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), a: m.length > 3 ? m[3] : 1 }; };
+    const lum = (x) => 0.2126 * x.c[0] + 0.7152 * x.c[1] + 0.0722 * x.c[2];
+    const s = getComputedStyle(a), row = rgb(s.backgroundColor), menu = rgb(getComputedStyle(a.closest("#find-menu")).backgroundColor);
+    const hi = Math.max(lum(row), lum(menu)) + 0.05, lo = Math.min(lum(row), lum(menu)) + 0.05;
+    return { border: s.borderLeftWidth !== "0px" || s.outlineStyle !== "none" || s.boxShadow !== "none", ratio: hi / lo };
+  }) : null;
+  check(picked && picked.border, "the picked answer has no border");
+  check(picked && picked.ratio >= 3, `the picked answer is ${picked && picked.ratio.toFixed(2)} to 1 against its background, want 3 to 1`);
   check(await box.evaluate((el) => el === document.activeElement), "Down takes the keyboard out of the box");
   await page.keyboard.press("ArrowUp"); // around to the last one
   check(await box.getAttribute("aria-activedescendant") !== active || (await shown()).length === 1, "Up doesn't move");

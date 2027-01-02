@@ -957,3 +957,18 @@ func TestAppBarFitsTabletsAndSmallPhonesCSS(t *testing.T) {
 		"#find-results a.active { background: var(--neutral-bg); box-shadow: inset 0 0 0 2px var(--accent); }",
 	)
 }
+
+// A long heading wraps inside its card, and the dates of two steps side by
+// side keep a gap and never run into each other (#1827).
+func TestLongWordsAndStepDatesFit(t *testing.T) {
+	t.Parallel()
+
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, string(css),
+		`h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; overflow-wrap: anywhere; }`,
+		`column-gap: var(--sp-2);`,
+		`.mp-step-when { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }`)
+}
