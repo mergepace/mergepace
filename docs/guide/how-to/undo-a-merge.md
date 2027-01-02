@@ -105,9 +105,4 @@ Before you revert, pause everything (see
 [How to pause everything](pause-everything.md)) if an agent might start
 work on top of the change while you do it. Resume once main is green again.
 
-`revert.enabled` and `revert.max_age_minutes` in `.mergepace.yml` are
-read but not used (see the [settings file](../reference/settings-file.md#revert)),
-so setting them changes nothing: use `merge.auto_revert` ([Undo by
-itself](#undo-by-itself)).
-
 Next: [How to handle tests failing on main](fix-main-when-tests-fail.md).
