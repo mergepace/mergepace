@@ -100,7 +100,7 @@ func (s *slots) waitFree(ctx context.Context) bool {
 func (w *workCmd) fork() *workCmd {
 	return &workCmd{key: w.key, agent: w.agent, tiers: w.tiers, name: w.name, only: w.only, out: w.out,
 		client: w.client, run: w.run, report: w.report, slots: w.slots, dir: w.dir, clone: w.clone, openPR: w.openPR,
-		runAs: w.runAs, runner: w.runner, separate: w.separate, keyEnv: w.keyEnv, runnerSaves: w.runnerSaves, own: w.own, ready: w.ready, ff: w.ff, pre: w.pre, help: w.help, machine: w.machine}
+		runAs: w.runAs, runner: w.runner, separate: w.separate, keyEnv: w.keyEnv, runnerSaves: w.runnerSaves, own: w.own, ready: w.ready, ff: w.ff, pre: w.pre, help: w.help, machine: w.machine, startLine: w.startLine}
 }
 
 // workSettings is the worker's settings file (work.json beside the keys, or

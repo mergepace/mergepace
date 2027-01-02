@@ -189,12 +189,12 @@ func TestSetupCodeSteps(t *testing.T) {
 		t.Fatalf("no steps:\n%s", page)
 	}
 	steps := regexp.MustCompile(`<li><code>([^<]*)</code></li>`).FindAllStringSubmatch(m[1], -1)
-	if len(steps) != 3 || !strings.HasPrefix(steps[0][1], "curl ") || !strings.HasPrefix(steps[1][1], "echo ") || !strings.HasPrefix(steps[2][1], "sh ") {
-		t.Fatalf("steps %q: want curl, echo, sh", steps)
+	if len(steps) != 3 || !strings.HasPrefix(steps[0][1], "curl ") || !strings.HasPrefix(steps[1][1], "(sha256sum ") || !strings.HasPrefix(steps[2][1], "sh ") {
+		t.Fatalf("steps %q: want curl, the check, sh", steps)
 	}
 	for _, service := range []bool{false, true} {
 		for _, code := range []string{"", "BCDF-GHJK"} {
-			if n := len(strings.Split(installCommand("https://mp.example.com", "a", "b", code, service), " && ")); n != 3 {
+			if n := len(strings.Split(installCommand("https://mp.example.com", "a", code, service), " && ")); n != 3 {
 				t.Errorf("service %v, code %q: %d steps, want 3", service, code, n)
 			}
 		}

@@ -374,6 +374,9 @@ func (w *workCmd) waitOffers(ctx context.Context) ([]*offer, error) {
 	if w.machine != "" {
 		q.Set(workerstate.MachineParam, w.machine)
 	}
+	if w.startLine != "" {
+		q.Set(workerstate.StartParam, w.startLine) // an older server ignores it
+	}
 	if hold.next > 0 {
 		q.Set(workerstate.NextParam, strconv.Itoa(int(hold.next/time.Second)+1))
 	}

@@ -157,6 +157,7 @@
   {{else}}
   <textarea readonly rows="4" id="line-{{.Index}}" aria-label="Line to run on the machine">{{.Line}}</textarea>
   <p><button type="button" data-copy="line-{{.Index}}"{{if and .Next (not .ContainerLine)}} class="primary"{{end}}>Copy</button></p>
+  <p class="hint" id="line-about-{{.Index}}">It installs Mergepace's small program, mergepace, in ~/.local/bin on that computer. {{if .Choice.Service}}It then runs by itself, also after the computer restarts.{{else}}It then keeps running in that window, waiting for work: Ctrl-C stops it.{{end}} To remove it, run <code>~/.local/bin/mergepace uninstall</code> there.</p>
   <details><summary>Step by step, without running a chain of commands</summary>
     <ol class="steps">{{range .Steps}}<li><code>{{.}}</code></li>{{end}}</ol>
   </details>

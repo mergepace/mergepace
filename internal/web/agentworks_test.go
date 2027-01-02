@@ -153,7 +153,7 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 				resp.Body.Close()
 			}
 		}()
-		waitUntil(t, "the wait", func() bool { return len(app.waitingWorkers("acme/app")) == 1 })
+		waitUntil(t, "the wait", func() bool { return waitingNow(app) == 1 })
 		return func() (string, string) {
 				_, page := get(t, c, site+"/r/acme/app/agents?open=connections")
 				_, step := getHX(t, c, site+"/r/acme/app/agents/seen?agent=codex&how=computer&since=0")
@@ -161,7 +161,7 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 			}, func() {
 				cancel()
 				<-done
-				waitUntil(t, "the wait's end", func() bool { return len(app.waitingWorkers("acme/app")) == 0 })
+				waitUntil(t, "the wait's end", func() bool { return waitingNow(app) == 0 })
 			}
 	}
 
@@ -195,6 +195,23 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 	has(t, step, "Codex on build-box-1 is connected.")
 	lacks(t, step, "hx-get")
 	stop()
+	// Once its wait ended the computer is listed only as one that left,
+	// with how to start it again, and the step no longer says connected.
+	page, step = shown()
+	has(t, page, "start it again on its computer with")
+	lacks(t, step, "is connected.")
+}
+
+// waitingNow is how many computers wait for work on acme/app now, not
+// counting those listed because they left.
+func waitingNow(app *Server) int {
+	n := 0
+	for _, l := range app.waitingWorkers("acme/app") {
+		if !l.Left {
+			n++
+		}
+	}
+	return n
 }
 
 // A wait of an agent that is being tried ends soon, so the next one says

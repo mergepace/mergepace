@@ -4,14 +4,14 @@ package web
 // "One command (setup code)", "The server serves its own worker"):
 //
 //   - GET /install: a short POSIX shell script that downloads the CLI for
-//     the machine, checks it against SHA256SUMS (whose hash the copied line
-//     passes in), installs it to ~/.local/bin and runs `mergepace setup`;
+//     the machine, checks it against SHA256SUMS (whose hash is built into
+//     the script), installs it to ~/.local/bin and runs `mergepace setup`;
 //   - GET /download/mergepace-<os>-<arch>: the CLI from the server's own
 //     build;
 //   - GET /download/SHA256SUMS: the sums of those builds.
 //
 // installLine builds the one line the Agents screen gives people to copy,
-// with the script's hash and the sums' hash filled in.
+// with the script's hash filled in.
 
 import (
 	"crypto/sha256"
@@ -36,7 +36,7 @@ import (
 var installPlatforms = []string{"darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"}
 
 // installScriptName is what the copied line saves the script as.
-const installScriptName = "mergepace-install.sh"
+const installScriptName = "m.sh"
 
 // installDownloads finds and hashes the builds /download serves. Builds
 // don't change while the server runs, so the sums are worked out once.
@@ -264,9 +264,15 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	_, sums, err := s.installFiles()
+	if err != nil {
+		s.Log.Error("reading the downloads", "err", err)
+		http.Error(w, "Mergepace can't read its downloads just now. Try again in a minute; if it keeps failing, tell whoever runs this server.", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	io.WriteString(w, installScript(server))
+	io.WriteString(w, installScript(server, sum256(sums)))
 }
 
 // installCode is what a setup code passed on the line may look like (the
@@ -274,10 +280,11 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 var installCode = regexp.MustCompile(`^[A-Z]{4}-?[A-Z]{4}$`)
 
 // installLine is the one line to copy on a computer or server: download
-// the script, check its hash, run it with the sums' hash and the setup
-// code (and --service when the person ticked it). The line is the same on
-// every machine (#1886). It is for the signed-in screen (part 2 of #640), whose request r gives the
-// server's address: the hashes are the ones this server serves.
+// the script, check its hash, run it with the setup code (and --service
+// when the person ticked it). The line is the same on every machine
+// (#1886). It is for the signed-in screen (part 2 of #640), whose request
+// r gives the server's address: the hash is the one of the script this
+// server serves, which carries the hash of its list of builds (#1798).
 func (s *Server) installLine(r *http.Request, code string, service bool) (string, error) {
 	server, err := s.installServer(r)
 	if err != nil {
@@ -290,30 +297,36 @@ func (s *Server) installLine(r *http.Request, code string, service bool) (string
 	if code != "" && !installCode.MatchString(code) {
 		return "", errors.New("setup code isn't in the form BCDF-GHJK")
 	}
-	return installCommand(server, sum256([]byte(installScript(server))), sum256(sums), code, service), nil
+	return installCommand(server, sum256([]byte(installScript(server, sum256(sums)))), code, service), nil
 }
 
+// installSumLen is how much of the script's SHA-256 the line checks, in
+// hex: 128 bits, far past what anyone can match with another script, and
+// short enough to read (#1798).
+const installSumLen = 32
+
 // installCheck checks the script's hash on any machine: sha256sum where
-// it works (Linux), otherwise shasum (macOS). It keeps the line it is given
-// so the second tool gets it too, hides both tools' own output, and says
-// in plain words what happened when neither matches, or, when neither tool
-// is installed, what to install (as the script does). It fails closed: a
-// wrong hash fails both, and with neither installed it fails. It has no
-// " && " (the screen splits the line into steps there) and no single
-// quotes (people put lines in them, e.g. ssh host '...').
-const installCheck = `(read -r l; command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || { echo "` + installNoSumTool + `" >&2; exit 1; }; echo "$l" | sha256sum -c - >/dev/null 2>&1 || echo "$l" | shasum -a 256 -c - >/dev/null 2>&1 || { echo "The download did not match, so nothing was run. Run the line again." >&2; exit 1; })`
+// it works (Linux), otherwise shasum (macOS), with both tools' own
+// messages hidden. It fails closed: a wrong hash, or neither tool
+// installed, matches nothing, and the line then says so and runs nothing.
+// It has no " && " (the screen splits the line into steps there) and no
+// single quotes (people put lines in them, e.g. ssh host '...'). FILE is
+// the script's file, SUM the hash it must start with.
+const installCheck = `(sha256sum FILE||shasum -a 256 FILE)2>&-|grep -q ^SUM||! echo ` + installNotRun + `>&2`
 
-// installNoSumTool is what the line says when neither sha256sum nor shasum
-// is installed: running it again wouldn't help. No single quotes (installCheck).
-const installNoSumTool = "Neither sha256sum nor shasum is installed, so the download could not be checked and nothing was run. Install one, then run the line again."
+// installNotRun is what the line says when the check fails: the download
+// changed (or couldn't be checked), so nothing ran. No quotes and nothing
+// sh reads as syntax: it goes into the line as it is.
+const installNotRun = "Download check failed, nothing ran"
 
-// installCommand puts the line together from its parts. The line is the
-// same on every machine (see installLine).
-func installCommand(server, scriptSum, sumsSum, code string, service bool) string {
-	line := fmt.Sprintf(`curl -fsSL %s/install -o %s && echo "%s  %s" | %s && sh %s --sums %s`,
-		server, installScriptName, scriptSum, installScriptName, installCheck, installScriptName, sumsSum)
+// installCommand puts the line together from its parts: the server, the
+// script's full hash (the line keeps installSumLen of it), the code and
+// --service. The line is the same on every machine (see installLine).
+func installCommand(server, scriptSum, code string, service bool) string {
+	check := strings.NewReplacer("FILE", installScriptName, "SUM", scriptSum[:min(len(scriptSum), installSumLen)]).Replace(installCheck)
+	line := "curl -fsSL " + server + "/install -o " + installScriptName + " && " + check + " && sh " + installScriptName
 	if code != "" {
-		line += " --code " + code
+		line += " " + code
 	}
 	if service {
 		line += " --service"
@@ -321,23 +334,26 @@ func installCommand(server, scriptSum, sumsSum, code string, service bool) strin
 	return line
 }
 
-// installScript is the script GET /install serves for server. It must
-// stay the same for the same server (the copied line carries its hash).
-func installScript(server string) string {
-	return strings.ReplaceAll(installScriptText, "@SERVER@", server)
+// installScript is the script GET /install serves for server, with
+// sumsSum, the hash of the server's SHA256SUMS, built in: the copied line
+// checks the script's hash, and the script checks the list of builds, and
+// the list each build. It must stay the same for the same server and
+// builds (the copied line carries its hash).
+func installScript(server, sumsSum string) string {
+	return strings.NewReplacer("@SERVER@", server, "@SUMS@", sumsSum).Replace(installScriptText)
 }
 
 // installScriptText: POSIX sh, no bashisms. @SERVER@ is a plain address
-// (safeServer), put in single quotes.
+// (safeServer), put in single quotes; @SUMS@ a hex hash.
 const installScriptText = `#!/bin/sh
 # Installs the Mergepace worker from @SERVER@ into ~/.local/bin (no sudo),
 # then runs "mergepace setup". Copy the whole line from Mergepace's Agents
-# screen: it checks this script's hash and passes --sums, the hash of the
-# list of builds this server showed you, so every file is checked.
+# screen: it checks this script's hash, and this script checks the list
+# of builds (its hash is below) and the build it downloads.
 set -eu
 
 server='@SERVER@'
-sums=''
+sums='@SUMS@'
 code=''
 service=''
 
@@ -348,33 +364,18 @@ fail() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--sums)
-		[ $# -ge 2 ] || fail "--sums needs a value. Copy the whole line from Mergepace's Agents screen."
-		sums=$2
-		shift 2
-		;;
-	--code)
-		[ $# -ge 2 ] || fail "--code needs a value. Copy the whole line from Mergepace's Agents screen."
-		code=$2
-		shift 2
-		;;
 	--service)
 		service=' --service'
-		shift
+		;;
+	[A-Z][A-Z][A-Z][A-Z]-[A-Z][A-Z][A-Z][A-Z] | [A-Z][A-Z][A-Z][A-Z][A-Z][A-Z][A-Z][A-Z])
+		code=$1
 		;;
 	*)
 		fail "unknown option $1. Copy the whole line from Mergepace's Agents screen."
 		;;
 	esac
+	shift
 done
-
-case "$sums" in
-'' | *[!0-9a-f]*) fail "--sums must be the 64-letter hash from Mergepace's Agents screen. Copy the whole line from there." ;;
-esac
-[ ${#sums} -eq 64 ] || fail "--sums must be the 64-letter hash from Mergepace's Agents screen. Copy the whole line from there."
-case "$code" in
-*[!A-Z-]*) fail "--code must look like BCDF-GHJK. Copy the whole line from Mergepace's Agents screen." ;;
-esac
 
 case "$(uname -s)" in
 Linux) os=linux ;;
@@ -402,7 +403,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
 curl -fsSL "$server/download/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "couldn't download the list of builds from $server."
-[ "$(sum256 "$tmp/SHA256SUMS")" = "$sums" ] || fail "the list of builds isn't the one Mergepace's screen showed you, so nothing was installed. Make a new line on the Agents screen and run it again."
+[ "$(sum256 "$tmp/SHA256SUMS")" = "$sums" ] || fail "the list of builds changed since this line was made, so nothing was installed. Make a new line on the Agents screen and run it."
 want=$(awk -v f="$name" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || fail "this server has no build for $os-$arch. Ask whoever runs it to add $name."
 
