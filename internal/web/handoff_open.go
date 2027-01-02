@@ -205,7 +205,7 @@ func (s *Server) openHandoffPull(ctx context.Context, host changeHost, repo stri
 	if base == h.Branch {
 		return "the branch is the default branch"
 	}
-	title, body := s.handoffPullText(repo, h.Task, title, s.handoffProgram(ctx, repo, h.Task))
+	title, body := s.handoffPullText(repo, h.Task, title, handoffProgram(ctx, s.TaskClaims, repo, h.Task))
 	pr, err := host.CreatePull(ctx, owner, name, h.Branch, base, title, body)
 	if err != nil {
 		// Opened meanwhile (by the builder, a person or another copy).
@@ -226,14 +226,14 @@ func (s *Server) openHandoffPull(ctx context.Context, host changeHost, repo stri
 }
 
 // handoffProgram is the program the agent of task's newest claim runs
-// (its claim_granted event's, #1800), for the pull request's line: "" when
-// no claim is saved, it named none, or the claims can't be read (the line
-// then reads as before).
-func (s *Server) handoffProgram(ctx context.Context, repo, task string) string {
-	if s.TaskClaims == nil {
+// (its claim_granted event's, read with taskClaims, #1800), for the pull
+// request's line: "" when no claim is saved, it named none, or the claims
+// can't be read (the line then reads as before).
+func handoffProgram(ctx context.Context, taskClaims func(ctx context.Context, repo string, tasks []string) ([]events.Event, error), repo, task string) string {
+	if taskClaims == nil {
 		return ""
 	}
-	claims, err := s.TaskClaims(ctx, repo, []string{task})
+	claims, err := taskClaims(ctx, repo, []string{task})
 	if err != nil || len(claims) == 0 {
 		return ""
 	}
