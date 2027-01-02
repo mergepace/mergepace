@@ -18,8 +18,10 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -579,9 +581,7 @@ func TestTrainOffMergesNothing(t *testing.T) {
 	app, ops, mem, _ := trainSite(t)
 	ops.ciState = github.ChecksPassing
 	ready(app, 1, 2)
-	ops.mu.Lock()
-	ops.on = false
-	ops.mu.Unlock()
+	trainsOff(t, app)
 	trainCIEvent(t, app, 1)
 	if landed, _ := ops.got(); len(landed) != 0 {
 		t.Fatalf("merged %v with trains off", landed)
@@ -974,5 +974,96 @@ func TestTrainStoppedThenRed(t *testing.T) {
 	}
 	if got := mem.endedWhy(); !slices.Equal(got, []string{"#1 stopped", "#" + itoa(cur.Number) + " split"}) {
 		t.Fatalf("ended %v, want a split", got)
+	}
+}
+
+// Facts that can't be read (CI on train branches, the up-to-date rule) are
+// no "off": a group whose tests passed keeps its run and lands.
+func TestTrainUnreadFactsKeepThePassingRun(t *testing.T) {
+	t.Parallel()
+	app, ops, mem, _ := trainSite(t)
+	ops.ciState = github.ChecksPassing
+	ready(app, 1, 2)
+	ops.mu.Lock()
+	ops.on = false // TrainAllowed says no: its facts aren't read
+	ops.mu.Unlock()
+	trainCIEvent(t, app, 1)
+	if landed, _ := ops.got(); !slices.Equal(landed, []int{1, 2}) {
+		t.Fatalf("merged %v, want #1 and #2", landed)
+	}
+	if got := mem.endedWhy(); !slices.Equal(got, []string{"#1 landed"}) {
+		t.Errorf("ended %v, want #1 landed", got)
+	}
+}
+
+// deleteDownHost is a code host whose branch deletes fail while down is set.
+type deleteDownHost struct {
+	*codehosttest.Fake
+	mu   sync.Mutex
+	down bool
+}
+
+func (h *deleteDownHost) set(down bool) {
+	h.mu.Lock()
+	h.down = down
+	h.mu.Unlock()
+}
+
+func (h *deleteDownHost) DeleteBranch(ctx context.Context, id, branch string) error {
+	h.mu.Lock()
+	down := h.down
+	h.mu.Unlock()
+	if down {
+		return errors.New("code host unreachable")
+	}
+	return h.Fake.DeleteBranch(ctx, id, branch)
+}
+
+// A group ends while the code host can't be asked to delete its branch: the
+// branch stays until the saved wait comes, then it is deleted, and only
+// then is the wait over. The branch of a train that still runs is never
+// touched.
+func TestTrainEndedBranchDeletedOnceTheHostIsBack(t *testing.T) {
+	t.Parallel()
+	clock := &trainClock{now: time.Date(2027, 1, 2, 14, 30, 0, 0, time.UTC)}
+	rows := newMemDueWork()
+	app, ops, mem, f := trainSite(t)
+	app.Now = clock.Now
+	trainReadScheduler(t, app, clock, rows, "copy-1")
+	host := &deleteDownHost{Fake: f}
+	app.train().host = host
+	if _, err := app.Due.RunDue(context.Background(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	ready(app, 1, 2)
+	r := running(t, mem)
+	ops.ciState = github.ChecksPassing
+	host.set(true)
+	trainsOff(t, app)
+	trainCIEvent(t, app, r.Number)
+	if _, _, ok := f.Branch("r1", r.Branch); !ok {
+		t.Fatal("the branch was deleted while the code host was down")
+	}
+	next := trainReadNext(rows)
+	if !next.After(clock.Now()) {
+		t.Fatalf("no wait saved to delete the branch again (next %v)", next)
+	}
+
+	host.set(false)
+	clock.add(trainReadRetry + time.Second)
+	rep, err := app.Due.RunDue(context.Background(), time.Minute)
+	if err != nil || len(rep.Ran) != 1 || rep.Ran[0].Err != nil {
+		t.Fatalf("ran %+v, %v; want the train read once, without an error", rep.Ran, err)
+	}
+	if _, _, ok := f.Branch("r1", r.Branch); ok {
+		t.Error("the ended train's branch is still there")
+	}
+}
+
+// trainsOff turns merge.train off in acme/app's saved settings.
+func trainsOff(t *testing.T, app *Server) {
+	t.Helper()
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Train = config.TrainOff }); err != nil {
+		t.Fatal(err)
 	}
 }

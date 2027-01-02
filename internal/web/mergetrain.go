@@ -176,6 +176,7 @@ type trainState struct {
 	busy    map[string]bool                    // lower-case repo → building or landing here
 	landing map[string]mergequeue.TrainPull    // lower-case repo → the train's pull request this copy merges now
 	ciWait  map[string]bool                    // lower-case repo → a CI read is coming
+	dropped map[string]bool                    // lower-case repo → an ended train's branch couldn't be deleted yet (trainSweepBranches)
 	lifted  map[string]int                     // lower-case repo → the train whose pause a merge decision found lifted (trainPaused)
 	gathers mergequeue.Gathers                 // the first train after merging starts again (trainGatherChecked)
 	ciDelay time.Duration
@@ -196,6 +197,7 @@ func (s *Server) train() *trainState {
 			busy:    map[string]bool{},
 			landing: map[string]mergequeue.TrainPull{},
 			ciWait:  map[string]bool{},
+			dropped: map[string]bool{},
 			lifted:  map[string]int{},
 			ciDelay: trainCIDelay,
 		}
@@ -968,7 +970,7 @@ func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Runni
 		}
 	}
 	s.forgetTrainKnown(repo)
-	s.trainDropBranch(ctx, repo, run.Branch)
+	s.trainDropBranchKept(ctx, repo, run.Branch)
 	mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
 	trainAfterEnd(ctx, s, repo, run.Number, why)
 	trainWake(s, repo, run)
@@ -1200,9 +1202,12 @@ func trainCIRead(ctx context.Context, s *Server, repo string) error {
 	if !running || state != store.MergeTrainTesting || run.Head == "" {
 		return nil
 	}
-	if !s.trainOn(ctx, repo) {
-		// Trains were turned off (or the host's queue on) meanwhile:
-		// nothing merges from it, and its pull requests go on as before.
+	if possible, known := s.trainPossible(repo); known && !possible {
+		// Trains were turned off (or the host's queue on) in the settings
+		// meanwhile: nothing merges from it, and its pull requests go on
+		// as before. A fact that only can't be read now (CI on train
+		// branches, the up-to-date rule) ends nothing: the passing run is
+		// kept and CI is read below.
 		s.trainEnd(ctx, repo, run, "off")
 		s.trainRequeue(repo, run.AllPulls())
 		return nil
@@ -1921,6 +1926,12 @@ func trainReadJobOf(s *Server, repos func(context.Context) ([]string, error)) du
 // that fails returns its error: the scheduler tries again after the
 // limit's reset or its growing wait, for this repository only.
 func runTrainRead(ctx context.Context, s *Server, repo string) (time.Time, error) {
+	if s.trainDropPending(repo) {
+		if err := trainSweepBranches(background(ctx, "merge train"), s, repo); err != nil {
+			return time.Time{}, err
+		}
+		s.trainDropSet(repo, false)
+	}
 	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
 		return time.Time{}, nil // no train runs here: nothing to read
 	}
@@ -1992,4 +2003,120 @@ func trainStuckItem(ctx context.Context, s *Server, repo string, now time.Time) 
 		return stuck.Item{}, false
 	}
 	return stuck.Item{Kind: stuck.Held, Ref: repo, Since: t.Started, Why: why, Fix: fix}, true
+}
+
+// trainDropBranchKept deletes an ended train's branch. When the code host
+// can't be read or the delete fails, the branch would stay for good (nothing
+// else asks for it again), so the same saved wait as a failed CI read is
+// kept (trainReadLater): the train read job then runs trainSweepBranches
+// again, on any server copy, until the branch is gone.
+func (s *Server) trainDropBranchKept(ctx context.Context, repo, branch string) {
+	h := s.trainHost()
+	if h == nil || branch == "" {
+		return
+	}
+	err := func() error {
+		info, err := h.Repo(ctx, repo)
+		if err != nil {
+			return err
+		}
+		if info.ID == "" {
+			return errors.New("the code host didn't name the repository")
+		}
+		return h.DeleteBranch(ctx, info.ID, branch)
+	}()
+	if err != nil {
+		s.Log.Warn("merge train: couldn't delete an ended train's branch; Mergepace tries again by itself", "repo", repo, "branch", branch, "err", err)
+		s.trainDropSet(repo, true)
+		trainReadLater(ctx, s, repo, err)
+	}
+}
+
+// trainDropSet remembers (or forgets) that repo has an ended train's branch
+// still to delete. Only this copy's memory: the wait itself is saved, and the
+// branch is also found again by the next sweep, which lists the branches.
+func (s *Server) trainDropSet(repo string, pending bool) {
+	st := s.train()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if pending {
+		st.dropped[strings.ToLower(repo)] = true
+	} else {
+		delete(st.dropped, strings.ToLower(repo))
+	}
+}
+
+func (s *Server) trainDropPending(repo string) bool {
+	st := s.train()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.dropped[strings.ToLower(repo)]
+}
+
+// trainBranchesListed is how many of a repository's branches one sweep reads.
+const trainBranchesListed = 500
+
+// trainSweepBranches deletes the train branches of repo that no saved
+// running train (or train on top of it) owns: what an ended train left when
+// the code host couldn't be read (trainDropBranchKept). The branches are
+// listed before the running trains are read, so a train another copy starts
+// meanwhile (its number is saved before its branch is made) is never taken
+// for a leftover. A host that can't list branches, or no train store, has
+// nothing to sweep. It returns the first error, so the scheduler waits and
+// runs it again.
+func trainSweepBranches(ctx context.Context, s *Server, repo string) error {
+	ts, h := s.trainStore(), s.trainHost()
+	lister, ok := h.(codehost.BranchLister)
+	if ts == nil || !ok {
+		return nil
+	}
+	info, err := h.Repo(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if info.ID == "" {
+		return nil
+	}
+	list, _, err := lister.Branches(ctx, info.ID, trainBranchesListed)
+	if err != nil {
+		return err
+	}
+	var left []string
+	for _, b := range list {
+		if n, ok := strings.CutPrefix(b.Name, mergequeue.TrainPrefix); ok && n != "" {
+			left = append(left, b.Name)
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	keep := map[string]bool{}
+	run, running, err := ts.MergeTrainRunning(rctx, repo)
+	if err != nil {
+		return err
+	}
+	if running {
+		keep[mergequeue.TrainBranch(run.Number)] = true
+		if st := trainStacker(s); st != nil {
+			above, err := st.MergeTrainsOn(rctx, repo, run.Number)
+			if err != nil {
+				return err
+			}
+			for _, t := range above {
+				keep[mergequeue.TrainBranch(t.Number)] = true
+			}
+		}
+	}
+	var first error
+	for _, name := range left {
+		if keep[name] {
+			continue
+		}
+		if err := h.DeleteBranch(ctx, info.ID, name); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
