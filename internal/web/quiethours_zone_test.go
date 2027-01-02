@@ -70,3 +70,15 @@ func TestHoursUndoPutsBackTheZone(t *testing.T) {
 		t.Errorf("after Undo: %v, want 22:00 to 06:00 on Tokyo's clock", got)
 	}
 }
+
+// Where a level above has hours in another zone, the row shows both, each with
+// its zone, and says both count.
+func TestHoursFromAboveInAnotherZoneShowBothAndSayBothCount(t *testing.T) {
+	t.Parallel()
+	u, fl := limitsLevelsSite(t)
+	u.onClock("America/Toronto")
+	fl.put(apiOrg, levels.QuietHours, levels.Entry{Value: settings.InZone("Europe/Paris", settings.QuietHours{"mon": {1, 2}}), Lock: levels.Stricter})
+	fl.put(apiRepo, levels.QuietHours, levels.Entry{Value: settings.InZone("America/Toronto", settings.QuietHours{"mon": {22, 23}})})
+	card := hoursCard(t, u.page())
+	inOrder(t, card, "Toronto time", "Paris time", "both count")
+}

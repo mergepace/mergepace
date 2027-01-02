@@ -166,9 +166,10 @@ func (c Clock) Says(q settings.QuietHours) string {
 		}
 		zone, _ := ZoneNamed(z)
 		own := Clock{Zone: zone, At: c.At}
-		text := own.Words(own.Flat(settings.InZone(z, part))) + ", " + ZoneName(z) + " time"
+		theirs := own.Words(own.Flat(settings.InZone(z, part)))
+		text := theirs + ", " + ZoneName(z) + " time"
 		if z != c.Zone.String() {
-			if mine := c.Words(c.Flat(settings.InZone(z, part))); mine != own.Words(own.Flat(settings.InZone(z, part))) {
+			if mine := c.Words(c.Flat(settings.InZone(z, part))); mine != theirs {
 				text += " (" + mine + " on your clock)"
 			}
 		}
