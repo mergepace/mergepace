@@ -468,20 +468,20 @@ func TestReservedGrantAndTakeOver(t *testing.T) {
 		}
 		return nil
 	}
-	l, err := s.GrantReserved("acme/app", "octo/a", "", "#1", []string{"a.go"}, time.Hour, now, nil, within)
+	l, err := s.GrantReserved("acme/app", "octo/a", By{}, "#1", []string{"a.go"}, time.Hour, now, nil, within)
 	if err != nil || got.ID != l.ID || len(from) != 0 {
 		t.Fatalf("grant: %v; Within saw %+v from %v; want the granted claim", err, got, from)
 	}
 	// A reservation that fails refuses the claim: nothing is saved and no
 	// event is sent.
-	if _, err := s.GrantReserved("acme/app", "octo/a", "", "#2", []string{"b.go"}, time.Hour, now, nil, within); !errors.Is(err, refuse) {
+	if _, err := s.GrantReserved("acme/app", "octo/a", By{}, "#2", []string{"b.go"}, time.Hour, now, nil, within); !errors.Is(err, refuse) {
 		t.Fatalf("refused grant: %v", err)
 	}
 	if n := len(s.Active("acme/app", now)); n != 1 {
 		t.Errorf("%d claims after a refused grant, want 1", n)
 	}
 	// A take-over hands Within the claims it takes over.
-	nl, err := s.TakeOverReserved([]string{l.ID}, "acme/app", "octo/b", "", "#1", []string{"a.go"}, 3*time.Hour, 0, now.Add(time.Minute), nil, within)
+	nl, err := s.TakeOverReserved([]string{l.ID}, "acme/app", "octo/b", By{}, "#1", []string{"a.go"}, 3*time.Hour, 0, now.Add(time.Minute), nil, within)
 	if err != nil || got.ID != nl.ID || len(from) != 1 || from[0].ID != l.ID {
 		t.Fatalf("take-over: %v; Within saw %+v from %v; want the old claim", err, got, from)
 	}

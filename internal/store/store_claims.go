@@ -48,13 +48,13 @@ func repoLockKey(repo string) int32 {
 	return int32(h.Sum32())
 }
 
-const leaseColumns = `id, repo, agent, task, paths, granted, expires, holder, last_seen, renewed`
+const leaseColumns = `id, repo, agent, task, paths, granted, expires, holder, last_seen, renewed, program`
 
 func scanLease(row pgx.CollectableRow) (lease.Lease, error) {
 	var l lease.Lease
 	var paths []byte
 	var seen, renewed *time.Time
-	if err := row.Scan(&l.ID, &l.Repo, &l.Agent, &l.Task, &paths, &l.Granted, &l.Expires, &l.Holder, &seen, &renewed); err != nil {
+	if err := row.Scan(&l.ID, &l.Repo, &l.Agent, &l.Task, &paths, &l.Granted, &l.Expires, &l.Holder, &seen, &renewed, &l.Program); err != nil {
 		return l, err
 	}
 	l.Granted, l.Expires = l.Granted.UTC(), l.Expires.UTC()
@@ -106,11 +106,11 @@ func (c *Claims) Change(ctx context.Context, repo string, fn func(list []lease.L
 			if l.Paths == nil {
 				paths = []byte("[]")
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO leases (`+leaseColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			if _, err := tx.Exec(ctx, `INSERT INTO leases (`+leaseColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 				ON CONFLICT (id) DO UPDATE SET repo = EXCLUDED.repo, agent = EXCLUDED.agent, task = EXCLUDED.task,
 				paths = EXCLUDED.paths, granted = EXCLUDED.granted, expires = EXCLUDED.expires, holder = EXCLUDED.holder,
-				last_seen = EXCLUDED.last_seen, renewed = EXCLUDED.renewed`,
-				l.ID, l.Repo, l.Agent, l.Task, paths, l.Granted, l.Expires, l.Holder, nullTime(l.LastSeen), nullTime(l.Renewed)); err != nil {
+				last_seen = EXCLUDED.last_seen, renewed = EXCLUDED.renewed, program = EXCLUDED.program`,
+				l.ID, l.Repo, l.Agent, l.Task, paths, l.Granted, l.Expires, l.Holder, nullTime(l.LastSeen), nullTime(l.Renewed), agentname.Program(l.Program)); err != nil {
 				return err
 			}
 		}
@@ -279,7 +279,7 @@ func (db *DB) TaskClaims(ctx context.Context, repo string, tasks []string, limit
 	if len(lower) == 0 {
 		return nil, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, paths FROM events
+	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, paths, program FROM events
 		WHERE kind = 'claim_granted' AND lower(repo) = lower($1) AND lower(task) = ANY($2)
 		ORDER BY at DESC, id DESC LIMIT $3`, repo, lower, limit)
 	if err != nil {
@@ -288,7 +288,7 @@ func (db *DB) TaskClaims(ctx context.Context, repo string, tasks []string, limit
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (events.Event, error) {
 		var e events.Event
 		var paths []string
-		err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths)
+		err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths, &e.Program)
 		e.At, e.Paths = e.At.UTC(), events.ClaimPaths(paths)
 		return e, err
 	})
@@ -312,7 +312,7 @@ func (db *DB) ClaimsActive(ctx context.Context, repo string, from, to time.Time,
 	var afterID int64
 	scanned := 0
 	for {
-		rows, err := db.pool.Query(ctx, `SELECT g.id, g.at, g.repo, g.kind, g.agent, g.task, g.pr, g.detail, g.maker_id, g.maker, g.holder, g.launcher_id, g.account_id, g.paths FROM events g
+		rows, err := db.pool.Query(ctx, `SELECT g.id, g.at, g.repo, g.kind, g.agent, g.task, g.pr, g.detail, g.maker_id, g.maker, g.holder, g.launcher_id, g.account_id, g.paths, g.program FROM events g
 		WHERE g.kind = 'claim_granted' AND lower(g.repo) = lower($1) AND g.at <= $3 AND g.at >= $4
 		AND ($7::timestamptz IS NULL OR (g.at, g.id) < ($7, $8))
 		AND NOT EXISTS (SELECT 1 FROM events e WHERE lower(e.repo) = lower($1) AND e.task = g.task AND e.task <> ''
@@ -328,7 +328,7 @@ func (db *DB) ClaimsActive(ctx context.Context, repo string, from, to time.Time,
 			var e events.Event
 			var paths []string
 			var id int64
-			if err := rows.Scan(&id, &e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths); err != nil {
+			if err := rows.Scan(&id, &e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths, &e.Program); err != nil {
 				rows.Close()
 				return nil, err
 			}

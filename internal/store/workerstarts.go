@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/orglimits"
 )
@@ -47,6 +48,13 @@ func (db *DB) AnswerStart(ctx context.Context, repo, startID, holder string, now
 // false (and nothing changes) unless the start is answered to holder now:
 // after it went back to offered, or was confirmed once, it is refused.
 func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail string, now time.Time) (launcher.Start, bool, error) {
+	return db.AckStartAs(ctx, startID, holder, runID, detail, "", now)
+}
+
+// AckStartAs is AckStart saving program with the start: the program the
+// worker said its agent runs (#1800; outside text, cut by
+// agentname.Program here; "" when it said none).
+func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
 	if !validRunID(runID) {
 		runID = ""
 	}
@@ -54,9 +62,9 @@ func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail strin
 	rows, err := db.pool.Query(ctx, `WITH one AS (
 			SELECT repo, id FROM launcher_starts
 			WHERE id = $1 AND holder = $2 AND state = 'answered' LIMIT 1 FOR UPDATE)
-		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5
+		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5, program = $6
 		FROM one WHERE s.repo = one.repo AND s.id = one.id AND s.holder = $2 AND s.state = 'answered'
-		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now)
+		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now, agentname.Program(program))
 	if err != nil {
 		return launcher.Start{}, false, err
 	}
@@ -64,6 +72,7 @@ func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail strin
 	if err != nil || len(got) == 0 {
 		return launcher.Start{}, false, err
 	}
+	got[0].Program = agentname.Program(program)
 	return got[0], true, nil
 }
 

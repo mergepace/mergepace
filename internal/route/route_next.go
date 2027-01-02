@@ -114,7 +114,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	// lost), the other tasks are handed out as on a green main. Merges
 	// still wait for the fix (the merge brake).
 	if snap.signals.MainRed || !snap.mainKnown {
-		res, err := r.nextFixMain(repo, agent, holder, snap, h)
+		res, err := r.nextFixMain(repo, agent, lease.By{Holder: holder, Program: ProgramFrom(ctx)}, snap, h)
 		if err != nil || !snap.mainKnown || res.Why != MainBroken {
 			return res, err
 		}
@@ -252,6 +252,12 @@ func (r *Router) nextChecked(ctx context.Context, repo, agent, holder string, sn
 // tools says which tasks of connected task tools were looked at there: one
 // that wasn't is answered as the error toolCheckDue (pickChecked).
 func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut, tools *toolChecks) (res Result, recheck int, err error) {
+	return r.pickAs(repo, agent, lease.By{Holder: holder}, snap, tasks, waits, reserved, checked, pulled, maxTier, h, tools)
+}
+
+// pickAs is pick for by: its claim keeps by's program too (#1800).
+func (r *Router) pickAs(repo, agent string, by lease.By, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut, tools *toolChecks) (res Result, recheck int, err error) {
+	holder := by.Holder
 	// The settings in force, read once for this decision: none may be used
 	// on an error, so nothing is granted (ConfigFor).
 	cfg, err := r.cfg(repo)
@@ -384,7 +390,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 		if h != nil {
 			w = h.forTask(t, false)
 		}
-		l, err := r.Leases.GrantReserved(repo, agent, holder, ref, t.Paths, ttl, now, claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) { return r.startCheck(repo, snap, a, lim, reserve) }), r.withinFor(h, repo, w))
+		l, err := r.Leases.GrantReserved(repo, agent, by, ref, t.Paths, ttl, now, claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) { return r.startCheck(repo, snap, a, lim, reserve) }), r.withinFor(h, repo, w))
 		if res, ok := h.usageRefused(err, w); ok {
 			res.Skipped = skipped
 			return res, 0, nil
