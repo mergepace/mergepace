@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/config"
 )
 
 // Re-run a pull request's stopped CI once (docs/design/launch/README.md,
@@ -34,22 +35,14 @@ func StoppedRun(run codehost.Run) bool {
 	return run.IsCI() && run.ID != "" && run.SHA != "" && (run.Result == codehost.RunCancelled || run.Failure == codehost.FailureStartup) && run.Attempt < 2
 }
 
-// RerunStoppedOnFor reports whether repo turned ci.rerun_stopped_on_pulls
-// on: in its settings as the router reads them (the server's file), or,
-// through own, in its own .mergepace.yml. Settings that can't be read count
-// as off (fail closed: the re-run writes to the repository's CI).
+// RerunStoppedOnFor reports whether ci.rerun_stopped_on_pulls is on for
+// repo: turned on in its settings as the router reads them (the server's
+// file), or, through own, in its own .mergepace.yml, or else on by
+// Mergepace's default where the repository was told (rerunByDefault; this
+// only reads). Settings that can't be read count as off (fail closed: the
+// re-run writes to the repository's CI).
 func (r *Router) RerunStoppedOnFor(ctx context.Context, repo string, own func(ctx context.Context, repo string) bool) bool {
-	if r == nil {
-		return false
-	}
-	cfg, err := r.cfg(repo)
-	if err != nil {
-		return false
-	}
-	if cfg.CI.RerunStoppedOnPulls {
-		return true
-	}
-	return own != nil && own(ctx, repo)
+	return r.ciOnFor(ctx, repo, own, config.RerunStoppedOnPullsKey, false, func(c config.Config) bool { return c.CI.RerunStoppedOnPulls })
 }
 
 // RerunStoppedPull re-runs run, a stopped workflow run of pull request pr
@@ -66,7 +59,7 @@ func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run codehost
 	}
 	rr, ok := r.SrcOf(repo).(MainRerunner)
 	pg, ok2 := r.SrcOf(repo).(pullGetter)
-	if !ok || !ok2 || !r.RerunStoppedOnFor(ctx, repo, own) {
+	if !ok || !ok2 || !r.ciOnFor(ctx, repo, own, config.RerunStoppedOnPullsKey, true, func(c config.Config) bool { return c.CI.RerunStoppedOnPulls }) {
 		return "", false, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")

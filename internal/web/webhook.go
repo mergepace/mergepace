@@ -244,6 +244,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	memberLeftEvent(s, event, &p, body)
 	if repos := s.rerunAllowedRepos(event, &p); len(repos) > 0 {
 		s.rerunAllowed(r.Context(), repos, arrived)
+		s.rerunGranted(repos) // the re-runs on by default (#1918)
 	}
 	s.ownCheckEvent(r.Context(), event, &p)
 	// Before the router's view is refreshed below, so it reads the run

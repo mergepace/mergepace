@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/config"
 )
 
 // Re-run once before calling main red (docs/design/launch/README.md, "Flaky
@@ -63,12 +64,20 @@ func rerunKey(repo, runID string) string {
 	return fmt.Sprintf("%s#%s", strings.ToLower(repo), runID)
 }
 
-// rerunOn reports whether repo turned ci.rerun_failed_on_main on: in its
-// settings as the router reads them (the server's file), or, through
-// RerunOn, in its own .mergepace.yml (unless a lock or a stricter off above
-// holds it off). Settings that can't be read count as
-// off (fail closed: the re-run writes to the repository's CI).
+// rerunOn reports whether ci.rerun_failed_on_main is on for repo, for a
+// re-run about to be asked for: turned on in its settings as the router
+// reads them (the server's file), or, through RerunOn, in its own
+// .mergepace.yml (unless a lock or a stricter off above holds it off), or
+// else on by Mergepace's default (rerunByDefault, which tells the
+// repository first). Settings that can't be read count as off (fail
+// closed: the re-run writes to the repository's CI).
 func (r *Router) rerunOn(ctx context.Context, repo string) bool {
+	return r.rerunOnAs(ctx, repo, true, true)
+}
+
+// rerunOnAs is rerunOn; act false only reads (nothing is told), and
+// byDefault false counts only a person's choice.
+func (r *Router) rerunOnAs(ctx context.Context, repo string, act, byDefault bool) bool {
 	cfg, err := r.cfg(repo)
 	if err != nil {
 		return false
@@ -79,7 +88,10 @@ func (r *Router) rerunOn(ctx context.Context, repo string) bool {
 	if cfg.CI.RerunFailedOnMainHeldOff {
 		return false // a lock above holds it off, whatever the file says
 	}
-	return r.RerunOn != nil && r.RerunOn(ctx, repo)
+	if r.RerunOn != nil && r.RerunOn(ctx, repo) {
+		return true
+	}
+	return byDefault && cfg.RerunDefault(config.RerunFailedOnMainKey) && r.rerunByDefault(ctx, repo, config.RerunFailedOnMainKey, act)
 }
 
 // noteRerun is NoteMainRun's part for ci.rerun_failed_on_main: run is a
@@ -156,11 +168,13 @@ func (r *Router) noteRerunRefused(ctx context.Context, repo string, refused bool
 	}
 }
 
-// RerunOnFor reports whether repo turned ci.rerun_failed_on_main on, as the
-// re-run reads it (in the server's file or the repository's own; settings
-// that can't be read count as off), for Setup's row.
+// RerunOnFor reports whether somebody turned ci.rerun_failed_on_main on
+// for repo, as the re-run reads it (in the server's file or the
+// repository's own; settings that can't be read count as off), for
+// Setup's row. Mergepace's default doesn't count: nobody is asked for the
+// permission because of it (defaults design, section 1).
 func (r *Router) RerunOnFor(ctx context.Context, repo string) bool {
-	return r != nil && r.rerunOn(ctx, repo)
+	return r != nil && r.rerunOnAs(ctx, repo, false, false)
 }
 
 // rerunAllowed reports whether run (a first failure on branch) may be
@@ -311,7 +325,7 @@ func (r *Router) mainRerunsFor(ctx context.Context, repo string, runs []codehost
 	going = r.rerunsGoing(repo)
 	for _, o := range runs {
 		if o.IsCI() && o.Attempt > 1 {
-			return going, r.rerunOn(ctx, repo)
+			return going, r.rerunOnAs(ctx, repo, false, true)
 		}
 	}
 	return going, false

@@ -390,17 +390,61 @@ func RepoRerunReportedFlakyOnPulls(b []byte) bool {
 // than a .mergepace.yml may be, a missing key, a quoted "true", or any
 // other value.
 func repoCITrue(b []byte, key string) bool {
+	on, _ := repoCIOf(b, key)
+	return on
+}
+
+// RepoRerunOff reports whether a repository's own .mergepace.yml (b) keeps
+// the re-run setting key (ci.rerun_failed_on_main, ci.rerun_stopped_on_pulls
+// or ci.rerun_reported_flaky_on_pulls) off, which Mergepace's default then
+// doesn't undo (defaults design, section 2, #1918): the key is there with
+// a value that isn't true, or the file can't be read (fail closed). A file
+// without the key, or without a ci: section, keeps nothing off.
+func RepoRerunOff(b []byte, key string) bool {
+	name, ok := strings.CutPrefix(key, "ci.")
+	if !ok {
+		return true
+	}
+	_, off := repoCIOf(b, name)
+	return off
+}
+
+// repoCIOf is what ci.<key> in a repository's own .mergepace.yml (b) says:
+// on for the yes-or-no value true; off for anything else that is there, and
+// for a file that can't be parsed or is larger than a .mergepace.yml may
+// be (fail closed); neither when the key isn't there.
+func repoCIOf(b []byte, key string) (on, off bool) {
 	if len(b) > maxRepoFile {
-		return false
+		return false, true
 	}
 	var f struct {
 		CI map[string]yaml.Node `yaml:"ci"`
 	}
 	if err := yaml.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		return false
+		return false, true
 	}
 	n, ok := f.CI[key]
-	return ok && n.Kind == yaml.ScalarNode && n.Tag == "!!bool" && strings.EqualFold(n.Value, "true")
+	if !ok {
+		return false, false
+	}
+	on = n.Kind == yaml.ScalarNode && n.Tag == "!!bool" && strings.EqualFold(n.Value, "true")
+	return on, !on
+}
+
+// ciKeysIn are the keys under ci: in the settings file b, whatever their
+// values; none for a file that can't be read (parse reports that).
+func ciKeysIn(b []byte) map[string]bool {
+	var f struct {
+		CI map[string]yaml.Node `yaml:"ci"`
+	}
+	if err := yaml.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
+		return nil
+	}
+	out := make(map[string]bool, len(f.CI))
+	for k := range f.CI {
+		out[k] = true
+	}
+	return out
 }
 
 // Limits of ci.not_mine_other_prs and the number used when it isn't set.

@@ -150,6 +150,16 @@ type Config struct {
 		// unless set, in the same two places as RerunFailedOnMain
 		// (RepoRerunReportedFlakyOnPulls reads the repository's own file).
 		RerunReportedFlakyOnPulls bool `yaml:"rerun_reported_flaky_on_pulls"`
+		// RerunFailedOnMainSet, RerunStoppedOnPullsSet and
+		// RerunReportedFlakyOnPullsSet say somebody chose the value, on
+		// or off: in the server's file, at a level or on the repository's
+		// page. They are set from those, never read as keys of their own.
+		// Mergepace's default (on where agents may take tasks and the code
+		// host lets it write to CI: defaults design, #1918) fills only a
+		// value nobody chose (RerunDefault).
+		RerunFailedOnMainSet         bool `yaml:"-"`
+		RerunStoppedOnPullsSet       bool `yaml:"-"`
+		RerunReportedFlakyOnPullsSet bool `yaml:"-"`
 		// NotMineOtherPRs is ci.not_mine_other_prs (#6266): how many other
 		// open pull requests must fail the same test before a failure
 		// counts as shared. 0 means not set (3); a value outside 2 to 20,
@@ -658,6 +668,52 @@ func (c Config) HandoffOpenDefault() bool {
 	return !c.Handoff.OpenPullRequest && !c.Handoff.OpenPullRequestOff
 }
 
+// The three re-run settings that are on by default where agents may take
+// tasks and the code host lets Mergepace write to CI (defaults design,
+// #1918).
+const (
+	RerunFailedOnMainKey         = "ci.rerun_failed_on_main"
+	RerunStoppedOnPullsKey       = "ci.rerun_stopped_on_pulls"
+	RerunReportedFlakyOnPullsKey = "ci.rerun_reported_flaky_on_pulls"
+)
+
+// RerunKeys are the three re-run settings, in the order Merging shows them.
+var RerunKeys = []string{RerunFailedOnMainKey, RerunStoppedOnPullsKey, RerunReportedFlakyOnPullsKey}
+
+// rerunOf is the value of the re-run setting key in c and whether
+// somebody chose it; ok is false for another key.
+func (c Config) rerunOf(key string) (on, set, ok bool) {
+	switch key {
+	case RerunFailedOnMainKey:
+		return c.CI.RerunFailedOnMain, c.CI.RerunFailedOnMainSet || c.CI.RerunFailedOnMainHeldOff, true
+	case RerunStoppedOnPullsKey:
+		return c.CI.RerunStoppedOnPulls, c.CI.RerunStoppedOnPullsSet, true
+	case RerunReportedFlakyOnPullsKey:
+		return c.CI.RerunReportedFlakyOnPulls, c.CI.RerunReportedFlakyOnPullsSet, true
+	}
+	return false, false, false
+}
+
+// RerunDefault reports whether the re-run setting key is left to
+// Mergepace's default in c: it isn't on, nobody chose it (the server's
+// file, a level, the repository's page), and no lock or "only stricter"
+// above holds it off. A false in the repository's own file is the
+// caller's to check (RepoRerunOff). An unknown key is never left to the
+// default (fail closed).
+func (c Config) RerunDefault(key string) bool {
+	on, set, ok := c.rerunOf(key)
+	return ok && !on && !set
+}
+
+// markRerunsSet marks the re-run settings the settings file b names, with
+// any value, as chosen: a false there turns Mergepace's default off.
+func (c *Config) markRerunsSet(b []byte) {
+	named := ciKeysIn(b)
+	c.CI.RerunFailedOnMainSet = c.CI.RerunFailedOnMainSet || named["rerun_failed_on_main"]
+	c.CI.RerunStoppedOnPullsSet = c.CI.RerunStoppedOnPullsSet || named["rerun_stopped_on_pulls"]
+	c.CI.RerunReportedFlakyOnPullsSet = c.CI.RerunReportedFlakyOnPullsSet || named["rerun_reported_flaky_on_pulls"]
+}
+
 // The planner setting's values (launch design, "The planner role"), each
 
 // Load reads path over the defaults. A missing file is not an error.
@@ -724,6 +780,7 @@ func parse(c Config, path string, b []byte) (Config, error) {
 	if _, off := handoffOpenIn(b); off {
 		c.Handoff.OpenPullRequestOff = true
 	}
+	c.markRerunsSet(b)
 	c.Tasks.QuestionLabel = strings.TrimSpace(c.Tasks.QuestionLabel)
 	c.Tasks.PlanLabel = strings.TrimSpace(c.Tasks.PlanLabel)
 	c.AgentRules = agentrules.Clean(c.AgentRules)
