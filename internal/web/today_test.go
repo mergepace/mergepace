@@ -177,10 +177,9 @@ func TestTodayFirstPaintWaitsOnNoRepoList(t *testing.T) {
 	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill"`)
 }
 
-// Of the items Today shows, the first is open with its reason and buttons;
-// the others are a title each, and their Show is part of the fold: it opens
-// the item and posts nothing.
-func TestTodayFirstNeedIsOpen(t *testing.T) {
+// Every item Today shows has its title and reason in view without a press,
+// and no fold of its own around them: the reason is in the item's text.
+func TestTodayNeedShowsItsReasonWithoutAPress(t *testing.T) {
 	t.Parallel()
 	srv, c := todayNeedsSite(t, 3)
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
@@ -189,30 +188,37 @@ func TestTodayFirstNeedIsOpen(t *testing.T) {
 		t.Fatalf("%d items, want 3:\n%s", len(items), live)
 	}
 	for i, it := range items {
-		head, _, ok := strings.Cut(it, "</summary>")
-		if !ok || !strings.Contains(head, `<details class="fold" name="needs"`) || !strings.Contains(head, `<h3 class="ui-row-title">`) || !strings.Contains(head, "Looser: change ") {
-			t.Fatalf("item %d has no fold with its title:\n%s", i+1, it)
+		if !strings.Contains(it, `<h3 class="ui-row-title">`) || !strings.Contains(it, "Looser: change ") {
+			t.Errorf("item %d doesn't show its title and reason:\n%s", i+1, it)
 		}
-		if open := strings.Contains(head, " open>"); open != (i == 0) {
-			t.Errorf("item %d is open: %v", i+1, open)
+		if strings.Contains(it, `name="needs"`) || strings.Contains(it, `>Show<`) {
+			t.Errorf("item %d still opens by a press:\n%s", i+1, it)
 		}
-		if strings.Contains(head, "<form") || strings.Contains(head, "<button") || strings.Contains(head, "<a ") {
-			t.Errorf("item %d can act while it is closed:\n%s", i+1, head)
+		if n := strings.Count(it, "<details"); n > 1 {
+			t.Errorf("item %d has %d folds, want at most one (What happened):\n%s", i+1, n, it)
 		}
 	}
 }
 
-// A press that went wrong says so on its own item, so that one is open.
-func TestTodayNeedWithANoteIsOpen(t *testing.T) {
+// A row's quieter buttons, its link and its details are behind one fold,
+// "What happened", and its filled button stays in view.
+func TestTodayNeedHasOneFoldAndOneMainButton(t *testing.T) {
 	t.Parallel()
-	n := todayNeeds{Shown: []uiRow{{Title: "a"}, {Title: "b", Note: &uiNotice{Text: "Couldn't save"}}, {Title: "c"}}}
-	for i, it := range n.Items() {
-		if it.Open != (i == 1) {
-			t.Errorf("item %d open: %v", i+1, it.Open)
-		}
+	row := uiRow{Title: "Fix the flaky test", Line: "It failed twice.", Href: "/r/acme/app/why/1", Details: []string{"a.go"},
+		Action: &uiAction{Label: "Close it", Post: "/r/acme/app/x", Primary: true}, Also: []*uiAction{{Label: "Why", Href: "/r/acme/app/why/1"}}}
+	rows := nameControls([]uiRow{row})
+	var b strings.Builder
+	if err := newWebTest(t).App.pageTemplates("repo").ExecuteTemplate(&b, "today-need", needItem{Row: rows[0]}); err != nil {
+		t.Fatal(err)
 	}
-	if len((todayNeeds{}).Items()) != 0 {
-		t.Error("items from nothing")
+	got := b.String()
+	wantAll(t, got, `<summary aria-label="What happened: Fix the flaky test">What happened</summary>`, `aria-label="Close it: Fix the flaky test"`, `aria-label="Why: Fix the flaky test"`, "a.go")
+	main, fold, _ := strings.Cut(got, "<details")
+	if !strings.Contains(main, "Close it") || !strings.Contains(main, "It failed twice.") || strings.Contains(main, ">Why<") {
+		t.Errorf("the main button and the reason stand outside the fold, the quiet buttons inside:\n%s", got)
+	}
+	if !strings.Contains(fold, ">Why<") || !strings.Contains(fold, "See the details") {
+		t.Errorf("the fold lacks what the other links led to:\n%s", fold)
 	}
 }
 

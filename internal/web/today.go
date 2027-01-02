@@ -35,20 +35,16 @@ type needItem struct {
 	Row uiRow
 	// Heading stands before it: it is the first that holds nothing up.
 	Heading string
-	// Open: it is open when drawn, the one the person is at.
-	Open bool
 }
 
 // SameLink says the item's own link is where its button already goes.
 func (i needItem) SameLink() bool { return i.Row.Action != nil && i.Row.Action.Href == i.Row.Href }
 
-// Items are the items shown, one of them open: the one that says how a
-// press on it went, else the first.
+// Items are the items shown.
 func (n todayNeeds) Items() []needItem {
-	open := max(slices.IndexFunc(n.Shown, func(r uiRow) bool { return r.Note != nil }), 0)
 	out := make([]needItem, len(n.Shown))
 	for i, r := range n.Shown {
-		out[i] = needItem{Row: r, Open: i == open}
+		out[i] = needItem{Row: r}
 		if i == firstLater(n.Shown) {
 			out[i].Heading = needslist.LaterTitle
 		}
@@ -98,7 +94,7 @@ func (n todayNeeds) Counted() int {
 // the one filled button; a suggestion's never is.
 func (d liveData) Needs() todayNeeds {
 	var n todayNeeds
-	for _, r := range d.lookOnly(d.NeedRows()) {
+	for _, r := range nameControls(d.lookOnly(d.NeedRows())) {
 		if r.Action != nil {
 			r.Action.Primary = false
 		}
@@ -113,7 +109,7 @@ func (d liveData) Needs() todayNeeds {
 		n.All = append(n.All, r)
 	}
 	if r, ok := d.makeRuleRow(); ok {
-		n.Suggestions = append(n.Suggestions, d.lookOnly([]uiRow{r})...)
+		n.Suggestions = append(n.Suggestions, nameControls(d.lookOnly([]uiRow{r}))...)
 	}
 	for _, r := range n.All {
 		if r.Action != nil {
@@ -126,6 +122,38 @@ func (d liveData) Needs() todayNeeds {
 		n.Shown, n.More = n.All[:todayNeedsShown], n.All[todayNeedsShown:]
 	}
 	return n
+}
+
+// nameControls gives every button and fold of rows a name for screen readers
+// that ends with its row's title ("Close it: Fix the flaky test"), so a list
+// of them never holds two with one name and another target. A name set
+// already stays. The rows' actions are copied first: they may be shared.
+func nameControls(rows []uiRow) []uiRow {
+	name := func(a *uiAction, title string) *uiAction {
+		if a == nil || a.Aria != "" || title == "" {
+			return a
+		}
+		c := *a
+		c.Aria = a.Label + ": " + title
+		return &c
+	}
+	for i := range rows {
+		r := &rows[i]
+		r.Action = name(r.Action, r.Title)
+		r.Also = slices.Clone(r.Also)
+		for j, a := range r.Also {
+			r.Also[j] = name(a, r.Title)
+		}
+		r.Answers = slices.Clone(r.Answers)
+		for j, a := range r.Answers {
+			r.Answers[j] = name(a, r.Title)
+		}
+		if r.Fold != nil {
+			f := *r.Fold
+			f.Name, r.Fold = r.Title, &f
+		}
+	}
+	return rows
 }
 
 // lookOnly is rows without what can be pressed while the cards are Older
