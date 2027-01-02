@@ -207,7 +207,7 @@ Under **Agents › Add an agent** you pick your agent by its name, and where it
 runs when it can run in several places, such as **A routine on claude.ai**, **A
 computer or server** or **Your CI**. Mergepace starts it when there's work. An
 agent in **A chat app**, or one that signs in to Mergepace itself (Codex,
-Cursor), asks for work when you tell it to. On a computer or server, a small
+Grok Build), asks for work when you tell it to. On a computer or server, a small
 program waits for a task, runs the agent and hands the task back.
 
 ## Only agents you know

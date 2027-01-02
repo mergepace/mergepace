@@ -141,8 +141,15 @@ func TestPickNamedAgent(t *testing.T) {
 	for _, n := range names {
 		titles = append(titles, n.Title)
 	}
-	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
+	if got := strings.Join(titles, ", "); got != "Claude Code, Codex, Grok Build, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
 		t.Errorf("the names are %s", got)
+	}
+	// Where it is picked it says what it used to be called; the value, and so
+	// every old address and saved switch, stays "cursor".
+	for _, n := range names {
+		if n.Value == "cursor" && (n.pickTitle() != "Grok Build (formerly Cursor)" || n.Preset != "grok" || !n.has(howComputer) || !n.has(howSignIn)) {
+			t.Errorf("Grok Build: %q %q, ways %v", n.pickTitle(), n.Preset, n.Ways)
+		}
 	}
 	all, inCI := agentChoices(nil)
 	if in := func(l []agentChoice) bool {
@@ -155,6 +162,7 @@ func TestPickNamedAgent(t *testing.T) {
 		{query: "agent=codex", agent: "codex", how: howSignIn},
 		{query: "agent=codex&how=ci", agent: "codex", how: howCI},
 		{query: "agent=cursor&how=ci", agent: "cursor", how: howSignIn}, // the way of the agent picked before
+		{query: "agent=cursor&how=computer", agent: "cursor", how: howComputer},
 		{query: "agent=copilot", agent: "copilot", how: howAssign},
 		{query: "agent=opencode", agent: "opencode", how: howComputer},
 		{query: "agent=copilot&how=computer", agent: "copilot", how: howComputer},
