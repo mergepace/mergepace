@@ -380,7 +380,7 @@ func TestSetupWithCode(t *testing.T) {
 	if err := setupWithCode(context.Background(), u, "BCDF-GHJK", "box-1", &out, func(time.Duration) {}, startWorker, false); err != nil {
 		t.Fatal(err)
 	}
-	if f.uses != 1 || *starts != 2 || !strings.Contains(out.String(), "already set up") {
+	if f.uses != 1 || *starts != 2 || !strings.Contains(out.String(), "used this line before") {
 		t.Fatalf("restart: uses %d, starts %d\n%s", f.uses, *starts, out.String())
 	}
 }

@@ -416,15 +416,25 @@ func agentTitles(as []agentpkg.Adapter) string {
 
 // setupWithCode sets this machine up with a setup code: it trades the code
 // for a request, waits until the person who made the code approves it on
-// Mergepace's screen, saves the keys (one per role) and the screen's
-// choices in the settings file, then starts the worker. When this machine
-// already has working keys for the server, the code is ignored and the
-// worker starts: a restarted container never uses its old code again.
+// Mergepace's screen, saves the keys (one per role), the screen's choices
+// and the code's hash in the setup's folder (setup_folders.go), then
+// starts the worker of that setup. A code is always used, also on a
+// computer that already has a setup (#1899): that one stays as it is.
+// Only the line this computer used before starts its setup again without
+// the server, so a restarted container never uses its old code again.
 func setupWithCode(ctx context.Context, u *url.URL, code, machine string, out io.Writer, sleep func(time.Duration), finish func() error, service bool) error {
-	if have := setUpFor(u, time.Now()); len(have) > 0 {
-		dir, _ := keyDir()
-		fmt.Fprintf(out, "This machine is already set up for %s (%s keys in %s), so the code isn't used again. Starting the worker.\n", shown(u), andList(have), dir)
+	defer keepSetupPick()()
+	hash := codeHash(u, code)
+	if e, ok := setupWithHash(u, hash, time.Now()); ok {
+		usePickedSetup(e)
+		fmt.Fprintf(out, "This computer used this line before, so the code isn't used again: starting %s (%s).\n", e.name, describeSetup(e.setupFacts))
 		return readyThenStart(ctx, setupIOTo(out), finish, service)
+	}
+	if service && len(listSetups()) > 0 {
+		// Said before the code is used. The service runs the first
+		// setup only; a second one has no service yet.
+		fmt.Fprintln(out, "This computer already has a setup, and a service here runs only that one: the new setup runs in this window for now. Keep the window open while it works.")
+		finish, service = startWorker, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
@@ -432,6 +442,9 @@ func setupWithCode(ctx context.Context, u *url.URL, code, machine string, out io
 	if err != nil {
 		return err
 	}
+	facts := answerFacts(u, got)
+	place, replaces, others := placeForAnswer(facts)
+	usePickedSetup(place)
 	var roles []string
 	for _, k := range got.Keys {
 		k.Server = u.String()
@@ -444,7 +457,11 @@ func setupWithCode(ctx context.Context, u *url.URL, code, machine string, out io
 	if err != nil {
 		return err
 	}
+	if err := saveCodeHash(hash); err != nil {
+		return err
+	}
 	fmt.Fprint(out, approvedLine(roles, got.Keys[0].Repos, path))
+	fmt.Fprint(out, addedLine(facts, replaces, others))
 	return readyThenStart(ctx, setupIOTo(out), finish, service)
 }
 
@@ -459,12 +476,21 @@ func approvedLine(roles, repos []string, path string) string {
 	return fmt.Sprintf("Approved: %s access keys for %s, settings in %s.\n", andList(roles), strings.Join(clean, ", "), path)
 }
 
-// setUpFor is the roles this machine has a working (not expired) worker
-// key for, on server u.
+// setUpFor is the roles the picked setup has a working (not expired)
+// worker key for, on server u.
 func setUpFor(u *url.URL, now time.Time) []string {
+	d, err := setupKeyDir()
+	if err != nil {
+		return nil
+	}
+	return setUpIn(d, u, now)
+}
+
+// setUpIn is setUpFor for the setup in dir.
+func setUpIn(dir string, u *url.URL, now time.Time) []string {
 	var roles []string
 	for _, r := range workerRoles {
-		k, _, err := readKey(r)
+		k, _, err := readKeyAt(filepath.Join(dir, "worker-"+r+".json"))
 		if err != nil || !now.Before(k.Expires) {
 			continue
 		}
@@ -492,13 +518,13 @@ func tradeSetupCode(ctx context.Context, u *url.URL, code, machine string, out i
 	}
 	st, err := postJSON(ctx, u.String()+"/api/v1/cli/setup", map[string]string{"code": code, "machine": machine}, &start)
 	if err != nil {
-		return setupAnswer{}, fmt.Errorf("couldn't reach Mergepace at %s: %w", shown(u), err)
+		return setupAnswer{}, fmt.Errorf("couldn't reach Mergepace at %s (%w), so nothing started. Check the address and the network, then run the line again, or make a new one on Mergepace's Agents screen", shown(u), err)
 	}
 	if st != http.StatusOK || start.Request == "" {
 		if msg := serverText(start.Error); msg != "" {
 			return setupAnswer{}, errors.New(msg)
 		}
-		return setupAnswer{}, fmt.Errorf("using the setup code failed (%d)", st)
+		return setupAnswer{}, fmt.Errorf("using the setup code failed (%d). Make a new line on Mergepace's Agents screen and run it again", st)
 	}
 	fmt.Fprintf(out, "Go back to Mergepace's screen and press Approve for the machine %q. Waiting...\n", cmpOrStr(machine, "(no name)"))
 	interval := time.Duration(max(start.Interval, 1)) * time.Second
@@ -561,7 +587,7 @@ func saveSetupSettings(a setupAnswer) (string, error) {
 // workSettingsPath is the worker's settings file beside the keys, as
 // shown ("work.json" when the folder can't be told).
 func workSettingsPath() string {
-	d, err := keyDir()
+	d, err := setupKeyDir()
 	if err != nil {
 		return "work.json"
 	}
@@ -572,37 +598,17 @@ func workSettingsPath() string {
 // change, keeping what else is in it, and returns what it wrote. A half
 // written file is never in place.
 func setWorkSettings(change func(*workSettings)) (workSettings, error) {
-	d, err := keyDir()
+	d, err := setupKeyDir()
 	if err != nil {
 		return workSettings{}, err
 	}
-	path := filepath.Join(d, "work.json")
 	cfg, err := readWorkSettings("")
 	if err != nil {
 		return cfg, err
 	}
 	change(&cfg)
 	b, _ := json.MarshalIndent(cfg, "", "  ")
-	if err := os.MkdirAll(d, 0o700); err != nil {
-		return cfg, err
-	}
-	tmp, err := os.CreateTemp(d, ".work-*")
-	if err != nil {
-		return cfg, err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return cfg, err
-	}
-	if _, err := tmp.Write(append(b, '\n')); err != nil {
-		tmp.Close()
-		return cfg, err
-	}
-	if err := tmp.Close(); err != nil {
-		return cfg, err
-	}
-	return cfg, os.Rename(tmp.Name(), path)
+	return cfg, writePrivate(filepath.Join(d, "work.json"), append(b, '\n'))
 }
 
 // setupCmd is the command that runs setup for base ("<name>" when empty),

@@ -131,7 +131,7 @@ func readWorkSettings(path string) (workSettings, error) {
 	var s workSettings
 	explicit := path != ""
 	if !explicit {
-		d, err := keyDir()
+		d, err := setupKeyDir()
 		if err != nil {
 			return s, nil
 		}

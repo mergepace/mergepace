@@ -136,6 +136,7 @@ func runWork(args []string) error {
 	dir := fs.String("dir", "", "where each start's fresh folder is made (default: mergepace/work in your cache folder)")
 	clone := fs.String("clone", "", `clone each repository into the start's folder from this address, "{repo}" being owner/name, e.g. "https://git.example.com/{repo}.git" (default: an empty folder; the agent fetches the code itself)`)
 	openPRCmd := fs.String("open-pr", "", `for agents that can't open pull requests: after each builder run, commit and push a branch with this computer's git sign-in, then run this command to open the pull request, e.g. 'gh pr create --head "$MERGEPACE_BRANCH" --title "$MERGEPACE_PR_TITLE" --body "$MERGEPACE_PR_BODY"' (needs --clone)`)
+	setup := fs.String("setup", "", "which setup to start, when this computer has several (mergepace work lists them)")
 	maxMinutes := fs.Int("max-minutes", 0, "stop the agent and exit after this many minutes (0: no limit), e.g. a CI job's time limit")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -153,6 +154,12 @@ func runWork(args []string) error {
 			return printWorkJSON(stdout, nil, err)
 		}
 		return err
+	}
+	defer keepSetupPick()()
+	// With several setups (#1899): the one named, or without a person
+	// to ask the first one, as with one.
+	if err := chooseSetup(strings.TrimSpace(*setup), "work", workInteractive() && !*printOnly); err != nil {
+		return fail(err)
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -268,6 +275,12 @@ func runWork(args []string) error {
 	if n == "" {
 		host, _ := os.Hostname()
 		n = "worker-" + cleanName(host)
+		if pickedSetup.sub != "" {
+			// Two setups side by side are two agents.
+			if n += "-" + pickedSetup.sub; len(n) > 60 {
+				n = strings.TrimRight(n[:60], "-")
+			}
+		}
 	}
 	w := &workCmd{agent: strings.TrimSpace(*agent), tiers: tiers, name: n, only: *repo, out: os.Stdout,
 		client: serverClient(), run: runAgent, slots: newSlots(*nslots), dir: *dir, clone: *clone, openPR: *openPRCmd, own: &ownPRs{}, version: version, ff: newFailFast()}

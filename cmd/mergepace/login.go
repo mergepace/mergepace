@@ -75,9 +75,10 @@ var keyDir = func() (string, error) {
 	return filepath.Join(d, "mergepace"), nil
 }
 
-// keyPath is the file of the worker key for role.
+// keyPath is the file of the worker key for role, in the picked setup's
+// folder (setup_folders.go).
 func keyPath(role string) (string, error) {
-	d, err := keyDir()
+	d, err := setupKeyDir()
 	if err != nil {
 		return "", err
 	}
@@ -429,27 +430,8 @@ func saveKey(k workerKey) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
 	b, _ := json.MarshalIndent(k, "", "  ")
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".worker-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	return path, os.Rename(tmp.Name(), path)
+	return path, writePrivate(path, b)
 }
 
 func readKey(role string) (workerKey, string, error) {
@@ -457,6 +439,11 @@ func readKey(role string) (workerKey, string, error) {
 	if err != nil {
 		return workerKey{}, "", err
 	}
+	return readKeyAt(path)
+}
+
+// readKeyAt reads the worker key file at path.
+func readKeyAt(path string) (workerKey, string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return workerKey{}, path, err
@@ -471,6 +458,7 @@ func readKey(role string) (workerKey, string, error) {
 func runLogout(args []string) error {
 	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
 	role := fs.String("role", "", "builder, reviewer or planner (needed when more than one is signed in)")
+	setup := fs.String("setup", "", "which setup to sign out, when this computer has several (mergepace logout lists them)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil // --help printed the help
@@ -479,6 +467,11 @@ func runLogout(args []string) error {
 	}
 	if *role != "" && !workerRole(*role) {
 		return fmt.Errorf("%q isn't a role: use %s", shownRaw(*role), roleFlags(workerRoles))
+	}
+	defer keepSetupPick()()
+	// With several setups, only the one named is ever signed out (#1899).
+	if err := chooseSetup(strings.TrimSpace(*setup), "logout", true); err != nil {
+		return err
 	}
 	roles := []string{*role}
 	if *role == "" {
