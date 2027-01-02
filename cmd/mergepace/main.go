@@ -69,6 +69,7 @@ Usage:
   mergepace start-info [s-…] [--repo owner/name] [--json]       Print the instructions of a run Mergepace started
   mergepace ci [--settle 120] [--strict]                          First CI step: skip runs a newer push replaces
   mergepace login [--server URL] [--role builder|reviewer|both|planner] [--code]  Connect this computer in the browser (chosen repositories); --code for servers without one
+  mergepace prompttest --agent claude [--runs 3] [--case name] [--texts folder] [--timeout 15m] [--yes] [--json]  See what an agent does with the role texts in made-up situations (uses your own agent plan)
   mergepace work --agent claude|codex|opencode|antigravity|copilot|"<command>" [--tiers light,standard,strong] [--light|--standard|--strong args] [--agent-args args] [--args args] [--once] [--print]  Run the agent only when there is work (--print shows what runs)
   sudo "$(command -v mergepace)" setup --agent-user <name>        Once, as root (Linux): run the agents as <name>-builder, <name>-reviewer and <name>-planner, who can't read the worker's keys
   mergepace usage codex --repo owner/name [--start s-…] < events.jsonl  Send what a codex exec --json run used
@@ -174,6 +175,8 @@ func main() {
 		err = runWork(os.Args[2:])
 	case "setup":
 		err = runSetup(os.Args[2:])
+	case "prompttest":
+		err = runPromptTest(os.Args[2:])
 	case "agent-run": // started by mergepace work as an agent user (setup --agent-user)
 		err = runAgentRun(os.Args[2:])
 	case "git-credential": // git runs it inside a builder run (#6510)
