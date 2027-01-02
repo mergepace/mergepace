@@ -41,12 +41,10 @@ func customizeWithFiles(t *testing.T, files ...string) (site string, app *Server
 }
 
 // A folder typed with a space in its name is one pattern, the folder, never
-// two: the merge rules refuse a pattern with a space in words (nothing is
-// saved), where the box split it into "my" and "folder/" before.
+// two, and its rule is saved (owner, 2027-01-02 on #1850).
 func TestRulesFormFolderWithASpace(t *testing.T) {
 	t.Parallel()
 	site, app, c, page := customizeWithFiles(t, "my folder/a.go", "my folder/b.go", "web/app.ts")
-	before := savedMerge(app)
 	_, b := postCustomize(t, c, site, customizeFields(t, page), "add:only")
 	v := customizeFields(t, b)
 	n := v.Get("n")
@@ -57,14 +55,11 @@ func TestRulesFormFolderWithASpace(t *testing.T) {
 		t.Fatalf("typed as %q, want one pattern", got)
 	}
 	resp, b := postCustomize(t, c, site, w, "save")
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "without spaces or commas") {
-		t.Fatalf("save: %d\n%s", resp.StatusCode, b)
+	if resp.StatusCode == http.StatusConflict { // the new line lets more merge: asked first
+		resp, b = postCustomize(t, c, site, customizeFields(t, b), "save")
 	}
-	if !samePolicy(savedMerge(app), before) {
-		t.Fatal("a pattern with a space was saved")
-	}
-	if w := customizeFields(t, b); !slices.Equal(w["r"+n+"_only"], []string{"my folder/**"}) {
-		t.Fatalf("the refused save lost the pattern: %q", w["r"+n+"_only"])
+	if got := savedMerge(app); got == nil || !slices.ContainsFunc(got.Rules, func(r mergerule.Rule) bool { return slices.Equal(r.When.OnlyIn, []string{"my folder/**"}) }) {
+		t.Fatalf("save: %d, rules %+v\n%s", resp.StatusCode, got, b)
 	}
 }
 

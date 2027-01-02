@@ -70,8 +70,11 @@ func (p Policy) validate(readable bool) error {
 				return fmt.Errorf("%skeep to %d file patterns or fewer.", at, MaxPatterns)
 			}
 			for _, g := range set {
-				if g == "" || len(g) > MaxPattern || badText(g) || strings.ContainsAny(g, " ,") {
-					return fmt.Errorf("%seach file pattern must be 1 to %d characters, without spaces or commas.", at, MaxPattern)
+				if g == "" || len(g) > MaxPattern || badText(g) {
+					return fmt.Errorf("%seach file pattern must be 1 to %d characters, without commas or hidden characters.", at, MaxPattern)
+				}
+				if why := patternList(g); why != "" {
+					return fmt.Errorf("%s%s", at, why)
 				}
 				if readable {
 					if err := markerProblem(g, k == 0); err != "" {

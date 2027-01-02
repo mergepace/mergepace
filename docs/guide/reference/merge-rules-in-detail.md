@@ -108,7 +108,8 @@ folder's name means the folder and everything in it. While you type, the line
 under the box says how many of the repository's files each one covers now.
 One that covers no file is refused, with what you typed kept in the box:
 check the name, or write `**/` in front of a folder that isn't there yet. A
-file pattern can't hold a space.
+name may hold spaces (`My Docs/`), so put commas, not spaces, between two
+patterns: `a/** b/**` is refused.
 
 **Remove** leaves the line's place with **Put it back** until your next
 change, so the line below doesn't move under your pointer. Nothing is saved
