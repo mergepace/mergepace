@@ -20,3 +20,16 @@ func TestHeldAboutAPullRequestNamesIt(t *testing.T) {
 		}
 	}
 }
+
+// A hold about a pull request that is too new to list adds no item, and
+// must not panic (it once indexed an empty list).
+func TestHeldAboutAPullRequestTooNewToList(t *testing.T) {
+	t.Parallel()
+	f := Facts{Now: now, Repo: "acme/app",
+		Held: []HeldReason{{Why: "Waiting for main.", Since: now, Code: string(dispatch.HeldWaitsForTask), PR: "#103"}}}
+	for _, it := range Find(f) {
+		if it.Kind == Held {
+			t.Errorf("listed too early: %+v", it)
+		}
+	}
+}

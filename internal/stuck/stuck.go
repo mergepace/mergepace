@@ -1172,8 +1172,7 @@ func Find(f Facts) []Item {
 			// Mergepace's own starts can never meet its rule (#1778).
 			why, fix = w, x
 		}
-		add(Held, f.Repo, h.Since, HeldAfter, why, fix)
-		if h.PR != "" {
+		if add(Held, f.Repo, h.Since, HeldAfter, why, fix) && h.PR != "" {
 			// It is about this pull request: Needs you lists it with the
 			// pull request's own line, not as a second problem (#1810).
 			out[len(out)-1].Refs = []string{"PR " + h.PR}
