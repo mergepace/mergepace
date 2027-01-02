@@ -34,7 +34,7 @@ func (s *Server) behindMainFacts(ctx context.Context, repo string, p *stuck.PR, 
 	if cfg.ConflictsOn() || s.trainOn(ctx, repo) {
 		return // a builder is started, or a train takes it
 	}
-	updates := cfg.BranchUpdatesOn() && s.branchUpdatesAllowed(repo)
+	updates := cfg.BranchUpdatesOn() && s.branchUpdatesAllowed(repo) && s.branchUpdatesComing(ctx, repo, cfg)
 	if updates {
 		if _, gaveUp := s.branchGivenUp(repo, p.Number, ans.Head); !gaveUp {
 			return // Mergepace updates the branch itself

@@ -842,6 +842,9 @@ func (d liveData) NeedRows() []uiRow {
 	for _, it := range d.DoneClose {
 		add(d.doneCloseRow(it))
 	}
+	if n := d.NewDefaults; n != nil {
+		add(d.newDefaultsRow(*n))
+	}
 	if len(d.Held) > 0 {
 		r := uiRow{Title: d.heldDo(), Line: "An agent can take each one once it is allowed.", Pill: &uiPill{Text: "Held", Tone: toneWarn}}
 		for _, h := range d.Held {

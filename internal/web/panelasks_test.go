@@ -156,7 +156,7 @@ var panelAsks = []struct {
 	{id: "broken", key: "merge.auto_revert", value: "on", asks: true},
 	{id: "flaky", key: "ci.rerun_failed_on_main", value: "on", asks: true},
 	{id: "conflict", key: "conflicts", value: "off"},
-	{id: "conflict", key: "branch_updates", value: "on"},
+	{id: "conflict", key: "branch_updates", value: "off"},
 	{id: "stuck", key: "recovery.mode", value: "fix", asks: true},
 	{id: "stuck", key: "recovery.mode", value: "off", undo: true},
 	{id: "z_after", key: "recovery.after_minutes", value: "60"},

@@ -860,6 +860,10 @@ type liveData struct {
 	// DoneClose are the tasks a reviewer agreed are already done that a
 	// person closes (alreadydone.go, #64), for a viewer who may.
 	DoneClose []doneCloseItem
+	// NewDefaults is the notice of what became on by default here and
+	// nobody answered yet (newdefaults.go, #1916), for a viewer who may
+	// change the settings.
+	NewDefaults *newDefaultsNeed
 	// APILimit is the Needs you item about the GitHub limit (#3763), for
 	// admins, from 70% of the hour's limit used until it resets.
 	APILimit *apiLimitNeed
@@ -1479,6 +1483,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if items := doneCloseNeedFor(ctx, s, r, d.Repo); len(items) > 0 {
 		d.DoneClose = items
 		d.Waiting += len(items)
+	}
+	if n := newDefaultsNeedFor(ctx, s, r, d.Repo); n != nil {
+		d.NewDefaults = n
+		d.Waiting++
 	}
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
 		d.RepoAsk = n

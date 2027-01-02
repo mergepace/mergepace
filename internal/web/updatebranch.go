@@ -206,6 +206,11 @@ func (s *Server) updateMovedBranch(ctx context.Context, repo, owner, name string
 	if s.GitHub == nil {
 		return false
 	}
+	// On only by default: nothing is written before the repository was
+	// told (#1916).
+	if !s.branchUpdatesTold(ctx, repo) {
+		return false
+	}
 	s.loadBranchTries(ctx, repo)
 	key := branchTryKey(repo, pr, head)
 	now := s.Now()
