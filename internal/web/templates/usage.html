@@ -60,7 +60,8 @@
   <form method="post" action="/r/{{.Repo}}/agents/budget" hx-post="/r/{{.Repo}}/agents/budget" hx-sync="this:drop" class="usage-budget-form">
     <input type="hidden" name="v" value="{{.Version}}">
     <p><label for="budget-amount">{{if .Picks}}My own number{{else}}Usage budget{{end}} <span class="hint">(tokens, like 2M or 500k)</span></label>
-      <input id="budget-amount" name="amount" inputmode="text" autocomplete="off" value="{{.Amount}}" size="10">{{with .Used}} <span class="hint">Last 7 days: {{.}}</span>{{end}}</p>
+      <input id="budget-amount" name="amount" inputmode="text" autocomplete="off" value="{{.Amount}}" size="10"></p>
+    {{with .UsedNote}}<p class="hint">{{.}}</p>{{end}}
     {{template "choices" (budgetEach .Week .Notify)}}
     {{template "choices" (budgetReached .Week .Notify)}}
     <button type="submit" name="act" value="save" class="primary">Save the budget</button>

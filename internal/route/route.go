@@ -374,6 +374,10 @@ type Router struct {
 	// asked: repo (lower case) → the refs carrying the question label
 	// (question.go), cached like tasks.
 	asked map[string]askedList
+	// marks: repo (lower case) → task ref → the mark (taskMark) of its Paths
+	// line as the last task list read had it, kept after the task leaves
+	// that list (a question label, say) so a give-back is saved with it.
+	marks map[string]map[string]string
 	locks map[string]*sync.Mutex // one per repo: decide-and-grant is atomic
 	// trees: repo (lower case) → its generation when its head was last
 	// asked for; under the key "" the tree cache itself (paths.go, repoTree).
@@ -806,6 +810,9 @@ type Task struct {
 	late bool
 	// needsPerson: held until a person allows it (needsperson.go).
 	needsPerson bool
+	// forPerson: its text has the line "For: a person" (forperson.go): no
+	// builder is handed it, and it counts as no free work.
+	forPerson bool
 	// plannerOnly: it counts as a task only because Mergepace wrote it for
 	// a planner start (plannertasks.go), so it is held for a person on a
 	// risky Paths line whatever the ideas setting says.

@@ -91,6 +91,11 @@ func (r *Router) claimTask(ctx context.Context, repo, agent, task string, paths 
 			if res, held, err := r.claimNeedsPerson(ctx, repo, task, paths); held || err != nil {
 				return res, err
 			}
+			// A task whose text says only a person does it isn't claimed
+			// by a start (forperson.go).
+			if res, held := r.claimForPerson(ctx, repo, agent, task); held {
+				return res, nil
+			}
 			// Nor is one edited after it was labelled by someone without
 			// write access (editedafterlabel.go).
 			if res, held, err := r.claimEdited(ctx, repo, task, paths); held || err != nil {

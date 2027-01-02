@@ -164,7 +164,7 @@ func TestValidate(t *testing.T) {
 		"too many reviewers":  {Default: Outcome{Kind: ReviewerAgent, Reviewers: MaxReviewers + 1}},
 		"negative reviewers":  {Default: Outcome{Kind: ReviewerAgent, Reviewers: -1}},
 		"people on reviewer":  {Default: Outcome{Kind: ReviewerAgent, People: 1}},
-		"space in glob":       {Rules: []Rule{{When: Cond{Touches: []string{"a b"}}, Then: Outcome{Kind: Never}}}, Default: ok.Default},
+		"two in one glob":     {Rules: []Rule{{When: Cond{Touches: []string{"a/** b"}}, Then: Outcome{Kind: Never}}}, Default: ok.Default},
 		"comma label":         {Rules: []Rule{{When: Cond{Labels: []string{"a,b"}}, Then: Outcome{Kind: Never}}}, Default: ok.Default},
 		"bad ci":              {Rules: []Rule{{When: Cond{CI: "maybe"}, Then: Outcome{Kind: Never}}}, Default: ok.Default},
 		"hidden char":         {Rules: []Rule{{Name: "a‮b", Then: Outcome{Kind: Never}}}, Default: ok.Default},

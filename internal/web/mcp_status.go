@@ -161,6 +161,7 @@ func (s *Server) statusFor(ctx context.Context, repo string, st route.Status) st
 	}
 	if qp != nil {
 		v.Held = append(v.Held, heldTaskLines(s.heldRowsFor(ctx, repo, qp.Tasks))...)
+		v.Held = append(v.Held, forPersonLines(qp.Tasks)...)
 	}
 	// What stops Mergepace merging a pull request the rules allow
 	// (#3543), from the kept decisions: no read of the git host.
@@ -531,4 +532,16 @@ func emptyWhysText(whys map[string]int) string {
 		codes[i] = fmt.Sprintf("%s: %d", emptyWhyWords(c), whys[c])
 	}
 	return strings.Join(codes, "; ")
+}
+
+// forPersonLines are repo_status's held lines for the tasks whose text says
+// only a person does them ("For: a person"): no agent starts on them.
+func forPersonLines(tasks []route.Queued) []string {
+	var out []string
+	for _, q := range tasks {
+		if q.WaitsFor == route.ForPersonWaits {
+			out = append(out, q.Ref+" waits for a person to do it: its text says so (For: a person), so no agent starts on it.")
+		}
+	}
+	return out
 }

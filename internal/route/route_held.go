@@ -409,6 +409,8 @@ func heldPhrase(h hold) string {
 			return "a maintainer to label them again (edited after they were labelled)"
 		}
 		return "an Allow"
+	case heldForPerson:
+		return "a person to do them (For: a person)"
 	case heldUnread:
 		return "their Paths or After: line to be corrected"
 	case heldAfter:

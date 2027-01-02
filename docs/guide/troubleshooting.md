@@ -276,7 +276,8 @@ what the builders said when they gave it back (their own words, or "no
 reason given"). Read that and the task's last comments: if it is already done, close the issue; if not,
 make the task clearer if it needs it, then press **Hand it out again** on
 **Today** (changing the task's `Paths:` line hands it out again too; a
-comment or other edit doesn't). A task whose runs stopped three times in a
+comment or other edit doesn't). A task built in slices (pull requests that say
+"Part of #40") or with a question on it is not set aside for this. A task whose runs stopped three times in a
 row with nothing pushed is set aside the same way, and the line says "its runs
 stopped", not that builders gave it back. A stop (a crash, a time limit, no
 credits) is not counted as a give-back or as a failed review: the next agent

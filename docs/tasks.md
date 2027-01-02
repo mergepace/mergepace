@@ -394,6 +394,18 @@ that can be read holds the task for a person: **Needs you** shows the line to co
 one counts, and the task's card says "Two Paths lines: only the last one
 counts."
 
+### A task only a person does: `For: a person`
+
+Put `For: a person` on a line of its own in a task's text and no agent is
+handed it: Mergepace doesn't start a builder for it, and it doesn't count as
+free work. Work and **Needs you** say "Waits for a person to do it", and
+`repo_status` names it. A person's own session can still take it, and its pull
+request merges by the same rules as any other. The line only holds work back:
+it allows nothing, so a task that needs an **Allow** still needs it. It is read
+in any case, in every task source, and not inside a code block; any other
+words after `For:` change nothing. Take the line out and the task goes out as
+usual.
+
 ### A pull request never waits for its own task
 
 A pull request waits for the tasks on its `After:` lines, but never for the
@@ -537,6 +549,11 @@ over by itself only when a pull request for the task opens, when the task's
 task's other text, an `After:` line or a comment doesn't start it over. A
 give-back made while the task has an open pull request isn't saved, and one
 made just before a pull request for the task merged or closed isn't counted.
+A pull request that says "Part of #40" (one slice of a bigger task) counts the
+same way as one that says "Fixes #40", though it never takes the task: once it
+has merged, the next builder gets what is left. A claim given back while the
+task carries the question label isn't counted either: the builder asked, it
+didn't give up.
 Mergepace counts claims and pull requests only: it never reads what the
 comments say.
 

@@ -1,6 +1,7 @@
 package agentspage
 
 import (
+	"github.com/mergepace/mergepace/internal/usage"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,7 +82,7 @@ func Fewer(now, most int, why string) string {
 	case now >= most:
 		return ""
 	}
-	return "Mergepace adds one at a time while changes merge on time, up to the " + strconv.Itoa(most) + " you set"
+	return "Mergepace adds one at a time while changes merge on time, up to " + strconv.Itoa(most) + " for now"
 }
 
 // Title says so, "" while an agent can start or it isn't known.
@@ -143,4 +144,26 @@ func (r Ready) Reviews(asked bool, ls []launcher.Launcher, here bool) string {
 		return "The reviewer agent is paused. Until you resume it, a person approves each change your rules want reviewed."
 	}
 	return "No reviewer agent is connected. Until there is one, a person approves each change your rules want reviewed."
+}
+
+// BudgetNote goes under the budget's box: what the last 7 days came to and how
+// each kind of text is counted, with the weights the code really uses. "" when
+// used isn't known.
+func BudgetNote(used string) string {
+	if used == "" {
+		return ""
+	}
+	w := usage.DefaultWeights()
+	return "You used " + used + " in the last 7 days. Text an agent writes counts " + weightWords(w.Written) +
+		", text it reads again counts " + weightWords(w.CacheRead) + "."
+}
+
+// weightWords says a weight in words: 5 as "5 times", 0.1 as "a tenth".
+func weightWords(w float64) string {
+	if w > 0 && w < 1 && 1/w == float64(int(1/w+0.5)) {
+		if n := int(1/w + 0.5); n == 10 {
+			return "a tenth"
+		}
+	}
+	return strconv.FormatFloat(w, 'f', -1, 64) + " times"
 }
