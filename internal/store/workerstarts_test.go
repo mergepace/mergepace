@@ -987,6 +987,7 @@ func TestWorkerSignsSavedOnceAMinute(t *testing.T) {
 	if _, ok, err := db.AckStart(ctx, "s-b1", "key1", "", "", t0); !ok || err != nil {
 		t.Fatalf("ack: %v %v", ok, err)
 	}
+	workerKey(t, db, "key1", false) // a computer's row lasts while its key does
 	if err := db.SaveComputer(ctx, WorkerComputer{KeyID: "key1", Repos: []string{"acme/app"}, Role: "builder", Machine: "laptop", Agent: "claude", Start: "mergepace work", At: t0}); err != nil {
 		t.Fatal(err)
 	}
