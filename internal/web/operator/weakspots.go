@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/store"
@@ -159,8 +160,12 @@ func (h *handler) weakView(weak Weak, days []weakspot.Day, watches []weakspot.Wa
 		v.NeedsYou = append(v.NeedsYou, row)
 	}
 	if !v.Tasks {
-		for _, f := range weakspot.WouldOpen(days, now, weakBack) {
-			v.Would = append(v.Would, foundRow(f, days, now))
+		for _, w := range weakspot.WouldOpen(days, now, weakBack) {
+			row := foundRow(w.Found, days, now)
+			if !w.Current(now) {
+				row.Line = strings.Replace(row.Line, "in the last 7 days", "in the 7 days to "+w.LastDay().Format("2 January"), 1)
+			}
+			v.Would = append(v.Would, row)
 		}
 	}
 	return v
