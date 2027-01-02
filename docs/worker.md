@@ -340,3 +340,7 @@ Each wait sends this command (`start=`); the page shows it only when it is a pla
 It lists what it takes away and asks first: every setup on the computer by name (their access keys are cancelled on the server first), the settings folder, the service when there is one (stopped first), the folder the agents worked in and the program in `~/.local/bin`. The agents' own files (their sign-in and settings) stay. If a key can't be cancelled (the server can't be reached), nothing is removed and it says to run it again in a minute. Without a terminal it asks for `--yes`. Separate agent users made with `sudo mergepace setup --agent-user` stay; remove them with your system's tools.
 
 Run the worker in a separate VM or container with no access to your other files, like a CI runner.
+
+## A computer that is working
+
+While an agent works on a task, its computer stays listed under **Computers** on the repository's Agents page, for example "Codex on build-1: works on #55", with a link to the change. It is one line, also when the worker has more than one task. When every computer that could take work is busy, the hold on Today and the board says so ("Its computer is busy: … New work starts when it is done.") and sends nobody to repair a connection. This is read from the saved starts that still run, so two copies of the server, and a restart, show the same.
