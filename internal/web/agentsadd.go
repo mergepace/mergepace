@@ -709,7 +709,9 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 				continue
 			}
 			workers := s.waitingWorkers(d.Repo)
-			i := slices.IndexFunc(workers, func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) })
+			// A computer that left (Left) isn't connected now, whatever its
+			// last wait said.
+			i := slices.IndexFunc(workers, func(w workerLine) bool { return !w.Left && login != "" && strings.EqualFold(w.By, login) })
 			if i < 0 {
 				continue
 			}
