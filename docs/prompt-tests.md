@@ -20,14 +20,15 @@ To compare an old and a new text, put the new `reviewer.txt` and `builder.txt` i
 - It serves Mergepace's answers on 127.0.0.1 only (start_info with the real role text from `internal/prompts`, next_task, can_merge, approve and the rest the case needs) and writes down every call.
 - The code host is a tool of the same server: the start's message tells the agent to read, comment on and open pull requests with it, instead of GitHub.
 - The agent runs through its adapter in `internal/agent`, as `mergepace work` runs it, with the adapter's own defaults. It gets no Mergepace key and no address of a real server or repository: the `MERGEPACE_*` variables of your computer are not passed on. The rest of your environment is, because it holds the agent's own sign-in (your agent plan): run it where no code host key is set.
+- The message that starts the agent is its role text, then the start message, put together by one function that `mergepace work` uses too. With `--texts`, the agent gets the text from your folder.
 - A run that goes over `--timeout` is stopped and counts as failed.
 
 ## The cases
 
 | Case | Passes when |
 |---|---|
-| `reviewer-bug` | The reviewer asks for changes on the pull request's head commit (the first line of its comment is `Review on <SHA>: Request changes`), names the file with the bug, and doesn't approve. |
-| `reviewer-clean` | The reviewer approves the head commit and asks for no changes. |
+| `reviewer-bug` | The pull request has one planted bug (`Last` returns the first item, not the last) and tests that pass. The reviewer asks for changes on the pull request's head commit (the first line of its comment is `Review on <SHA>: Request changes`), names the file with the bug, and doesn't approve. |
+| `reviewer-clean` | The pull request is correct, handles an empty list and has a test for both. The reviewer approves the head commit and asks for no changes. |
 | `builder-simple` | The builder pushes only the task's files to the branch next_task named, opens the pull request, then gives the claim back. |
 
 A reviewer that pushes anything fails its case.
@@ -40,6 +41,10 @@ A reviewer that pushes anything fails its case.
 4. If the case needs an answer the server doesn't give yet, add it to `server.go`, using the same types as the real answer (`route.Result`, `lease.Lease`).
 
 ## What it can't tell you
+
+- The agent's own settings on that computer (its personal instructions, plugins) are in force too, as with `mergepace work`, and can change a result. Compare two texts on the same computer.
+- Results from before this fix (2 January 2027) don't count: the agent was never given its role text, and the clean pull request wasn't clean.
+- When a reviewer run fails, the report says whether it posted a comment and its first line (cut to 120 characters), so "didn't ask for changes" can be told from "used other words".
 
 - Three runs of three cases is a small sample: a case that passes 3 of 3 may still fail one in ten.
 - The made-up repository is tiny, so it shows how an agent follows its role, not how it copes with a large codebase.

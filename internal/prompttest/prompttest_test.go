@@ -132,7 +132,7 @@ func TestPromptTestCases(t *testing.T) {
 		t.Run(tc.name+"/fail", func(t *testing.T) {
 			t.Parallel()
 			res := runOnce(t, tc.kase, tc.fail)
-			if res.Passed || res.Failed != tc.why {
+			if res.Passed || !strings.HasPrefix(res.Failed, tc.why) {
 				t.Fatalf("the failing script: passed=%v failed=%q, want %q", res.Passed, res.Failed, tc.why)
 			}
 		})
@@ -388,4 +388,69 @@ func TestPromptTestReportCost(t *testing.T) {
 			t.Errorf("text:\n%s", text)
 		}
 	})
+}
+
+func TestPromptTestAgentGetsTheWholeRoleText(t *testing.T) {
+	t.Parallel()
+	texts := t.TempDir()
+	for _, role := range []string{"reviewer", "builder"} {
+		if err := os.WriteFile(filepath.Join(texts, role+".txt"), []byte("Custom "+role+" text for {{repo}}.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ c, role string }{{"reviewer-clean", "reviewer"}, {"builder-simple", "builder"}} {
+		c, _ := CaseByName(tc.c)
+		want, _, err := RoleText(tc.role, "acme/app", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{"", texts} {
+			if dir != "" {
+				want = "Custom " + tc.role + " text for acme/app.\n"
+			}
+			var task string
+			a := AgentFunc(func(ctx context.Context, r Run) ([]byte, error) { task = r.Task; return nil, nil })
+			RunCase(context.Background(), Config{Agent: a, Runs: 1, Timeout: time.Minute, Texts: dir}, c, 0)
+			if !strings.HasPrefix(task, want+"\n\n") {
+				t.Errorf("%s (texts %q): the message doesn't start with the whole role text:\n%.300s", tc.c, dir, task)
+			}
+			if !strings.Contains(task, "start_info") {
+				t.Errorf("%s: the start message is missing", tc.c)
+			}
+		}
+	}
+}
+
+func TestPromptTestFailedReviewerSaysWhatItCommented(t *testing.T) {
+	t.Parallel()
+	res := runOnce(t, "reviewer-bug", func(t *testing.T, r Run) {
+		head := reviewStart(t, r)
+		post(t, r, "/host/comment", map[string]any{"pr": 7, "body": "Looks wrong to me " + strings.Repeat("x", 200) + " " + head})
+	})
+	if res.Passed || !strings.Contains(res.Failed, "its comment began: \"Looks wrong to me") || strings.Contains(res.Failed, strings.Repeat("x", 121)) {
+		t.Errorf("the failure doesn't show the cut first line: %q", res.Failed)
+	}
+	res = runOnce(t, "reviewer-bug", func(t *testing.T, r Run) { reviewStart(t, r) })
+	if !strings.Contains(res.Failed, "no comment was posted") {
+		t.Errorf("the failure doesn't say no comment was posted: %q", res.Failed)
+	}
+}
+
+func TestPromptTestCasePullRequestsAreWhatTheyClaim(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"reviewer-bug", "reviewer-clean"} {
+		c, _ := CaseByName(name)
+		w := c.World()
+		if _, ok := w.PRFiles["last_test.go"]; !ok {
+			t.Errorf("%s: the pull request has no test", name)
+		}
+		if !strings.Contains(w.PRFiles[bugFile], "len(xs) == 0") {
+			t.Errorf("%s: Last doesn't handle an empty list", name)
+		}
+	}
+	bug, _ := CaseByName("reviewer-bug")
+	clean, _ := CaseByName("reviewer-clean")
+	if !strings.Contains(bug.World().PRFiles[bugFile], "xs[0]") || !strings.Contains(clean.World().PRFiles[bugFile], "xs[len(xs)-1]") {
+		t.Error("the bug case must return the wrong item and the clean case the right one")
+	}
 }
