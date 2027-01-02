@@ -2934,6 +2934,9 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	if d.SetupReq() > 0 {
 		d.Waiting++
 	}
+	if d.Over.CouldntTry != nil {
+		d.Waiting++ // Try the app's row for the repository (#1524)
+	}
 	if !st.At.IsZero() {
 		d.MainAgo = agoMark(st.At, s.Now())
 	}

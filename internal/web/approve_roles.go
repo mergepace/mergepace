@@ -624,14 +624,10 @@ func KindGoneCantApprove(kind, repo string) string {
 // can't approve in repo, or "" when it may: only a needed kind in force
 // now approves (#1234). Kinds that can't be read refuse until they can
 // (errStartUnread: try again), as an advice-only kind's approval would
-// otherwise count. A Try the app run never approves (#1726), however its
-// kind was saved: it is refused from the start's own kind, before the
-// kinds are read, so a kind saved as needed or kinds that can't be read
-// change nothing.
+// otherwise count. Try the app approves as every kind does once an admin
+// made it needed (#1524); advice only, it is refused as every advice only
+// kind is.
 func (s *Server) kindApproveRefusal(ctx context.Context, repo, kind, id string) (string, error) {
-	if reviewkinds.IsTryIt(kind) {
-		return KindCantApprove(reviewkinds.TryItName, id), nil
-	}
 	kinds, err := kindReadsOf(ctx, s, repo).kinds(repo)
 	if err != nil {
 		s.Log.Warn("reading the kinds of reviewers for an approval", "repo", repo, "start", id, "err", err)

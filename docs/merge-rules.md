@@ -969,6 +969,15 @@ looser first.
   the pull request waits.
 - An **advice only** kind sends its findings with `request_changes` too:
   they show on the merge check, and nothing waits for them.
+- **Try the app** starts advice only; an admin may make it needed, and
+  then it approves and asks for changes as every needed kind does. When it
+  couldn't start the app, it says so ("couldn't try it"): that is neither
+  an approval nor a request for changes, and no builder is started. The
+  check says "Try the app: couldn't start it". Advice only, the pull
+  request goes on; needed, it waits, and Today › Needs you says why, with
+  **Connect an agent**, or approve it yourself. After three pull requests
+  in a row that it couldn't try, one Needs you row says so for the
+  repository. It never turns itself off.
 - A list of changed files that couldn't be read whole calls every needed
   kind.
 

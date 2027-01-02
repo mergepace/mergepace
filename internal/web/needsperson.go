@@ -17,7 +17,10 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/looser"
+	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
@@ -25,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -646,6 +650,8 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	r := uiRow{Title: "Approve", Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
+	case p.CouldntTry != nil:
+		r = d.couldntTryRow(p, r)
 	case p.YouMerge:
 		r.Title = "Merge"
 		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
@@ -880,6 +886,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if n := d.RiskyNew; n != nil {
 		add(d.riskyNewRow(n))
+	}
+	if n := d.Over.CouldntTry; n != nil {
+		add(d.couldntTryStreakRow(*n))
 	}
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
@@ -1402,4 +1411,34 @@ func unreadGroupRow(source string, pages []unreadRef, repo string) uiRow {
 		row.Details = append(row.Details, "Agents don't get a page Mergepace has no text of. Nothing waits for it meanwhile: pull requests merge without it.")
 	}
 	return row
+}
+
+// couldntTryRow is p's Needs you row, r being its usual one, while a
+// needed kind couldn't try it (p.CouldntTry): connect an agent that can
+// start the app, or approve it as a person.
+func (d liveData) couldntTryRow(p overviewPull, r uiRow) uiRow {
+	n := p.CouldntTry
+	kinds := wording.AndList(n.Kinds)
+	r.Title = "Get the " + kinds + " " + wording.Plural(len(n.Kinds), "review", "reviews") + " of"
+	r.Line = "It couldn't start the app on " + short(n.Head) + ", so this pull request waits."
+	r.Details = []string{"Why, as the agent said it: " + message.Quote(n.Why, 300),
+		"Connect an agent that can run a program (and open a browser, when the app has pages), or approve it yourself on GitHub: a person's approval counts for the " + kinds + " review."}
+	r.Action = needLink("Connect an agent", addFor(d.Repo, launcher.RoleReviewer))
+	r.Also = []*uiAction{{Label: "Approve on GitHub ↗", Href: p.Link}}
+	return r
+}
+
+// couldntTryStreakRow is the repository's row for n: it says so, and opens
+// Try the app's panel. It holds nothing of its own: each pull request it
+// holds has its own row.
+func (d liveData) couldntTryStreakRow(n couldntTryStreak) uiRow {
+	refs := make([]string, len(n.PRs))
+	for i, pr := range n.PRs {
+		refs[i] = "#" + strconv.Itoa(pr)
+	}
+	return uiRow{Title: "Help " + reviewkinds.TryItName + " start your app", Pill: &uiPill{Text: "Check", Tone: toneWarn},
+		Line: "It couldn't start it on the last " + strconv.Itoa(len(n.PRs)) + " pull requests: " + wording.AndList(refs) + ".",
+		Details: []string{"Why, the last time, as the agent said it: " + message.Quote(n.Why, 300),
+			"Check the “" + reviewkinds.StartHeading + "” steps in " + reviewkinds.GuideFile + " on the default branch, and that the reviewer's connection can run a program. It keeps trying each new pull request; it never turns itself off."},
+		Action: needLink("Open "+reviewkinds.TryItName, agentsAt(d.Repo, reviewkindsui.ID(reviewkinds.TryItName)))}
 }

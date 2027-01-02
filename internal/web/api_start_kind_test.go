@@ -184,9 +184,9 @@ func TestKindFacts(t *testing.T) {
 
 // A Try the app start (docs/design/kinds/tryit.md) gets its own text: start
 // the pull request's exact commit with the Start it steps of docs/qa.md from
-// the default branch. It is advice only for now, so it gets no approval key,
-// even where the kind was saved as needed: its approval then never comes
-// and a person approves (stricter, never looser).
+// the default branch. Advice only, it gets no approval key and isn't told
+// to approve; needed, it gets one and approves as every needed kind does
+// (#1524).
 func TestStartInfoTryIt(t *testing.T) {
 	t.Parallel()
 	for _, needed := range []bool{false, true} {
@@ -207,8 +207,11 @@ func TestStartInfoTryIt(t *testing.T) {
 				t.Errorf("needed %v: Try the app text doesn't say %q:\n%s", needed, want, ans.RoleText)
 			}
 		}
-		if ans.Kind != reviewkinds.TryItName || ans.ApprovalKey != "" || strings.Contains(ans.RoleText, "approve it with approve_pr") {
-			t.Errorf("needed %v: Try the app is advice only: kind %q, key given %v", needed, ans.Kind, ans.ApprovalKey != "")
+		// This server makes no keys: a needed kind's start says why it got
+		// none (it asked for one), an advice only one's asks for none.
+		keyed := ans.ApprovalKey != "" || ans.ApprovalKeyMissing != ""
+		if ans.Kind != reviewkinds.TryItName || keyed != needed || strings.Contains(ans.RoleText, "approve it with approve_pr") != needed {
+			t.Errorf("needed %v: kind %q, key asked %v, told to approve %v", needed, ans.Kind, keyed, strings.Contains(ans.RoleText, "approve it with approve_pr"))
 		}
 	}
 }

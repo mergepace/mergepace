@@ -81,15 +81,21 @@ For example:
 
 It reads this part from your default branch, never from the pull request,
 so a change can't alter how it is tried. Mergepace names no language,
-framework or command, and guesses none: with no "Start it" steps the
-reviewer says "Couldn't try it" and holds nothing. If the steps point at a
-live service, it stops and says so.
+framework or command, and guesses none: with no "Start it" steps, or
+when the app doesn't start, the reviewer says "Couldn't try it" and why,
+and the merge check says "Try the app: couldn't start it". If the steps
+point at a live service, it stops and says so.
 
 Turn it on under **Agents › Reviewers › Kinds of work**, **Add one**, then
-**Try the app**. It is advice only: it writes one comment for each commit
-it tries (what it tried, how it got the app, and for each problem the
-steps, what it expected and what it saw) and holds nothing. It starts only
-after the tests passed, and never on a pull request from another
+**Try the app**. It writes one comment for each commit it tries (what it
+tried, how it got the app, and for each problem the steps, what it
+expected and what it saw). It starts advice only and holds nothing. Make
+it needed in its panel and it holds the merge: it approves what works, asks
+for changes on what this change broke, and while it couldn't try a pull
+request, that pull request waits and Today › Needs you says why, with
+**Connect an agent**, or approve it yourself. After three pull requests in
+a row it couldn't try, Needs you says so once for the repository. It starts
+only after the tests passed, and never on a pull request from another
 repository (a fork).
 
 ## Previews

@@ -359,6 +359,9 @@ type apiRequest struct {
 	// request that sends one is refused, as the kind is the start's.
 	Findings string `json:"findings"`
 	Kind     string `json:"kind"`
+	// CouldntTry is for request-changes only: the Try the app reviewer
+	// couldn't start the app, and Findings says why (#1524).
+	CouldntTry bool `json:"couldnt_try"`
 }
 
 func readReq(w http.ResponseWriter, r *http.Request) (apiRequest, bool) {
