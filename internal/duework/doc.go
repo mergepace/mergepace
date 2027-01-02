@@ -7,7 +7,9 @@
 // (internal/store, due_work) with its last run, next due time and a short
 // lease, so a restart resumes from what is saved and two server copies
 // never run the same pair at once. Events bring a pair forward
-// (Scheduler.Wake); a failing pair backs off for its repository only.
+// (Scheduler.Wake); a failing pair backs off for its repository only, and
+// one a service's rate limit refused waits for the reset, which is no
+// failure.
 //
 // The Mode (MERGEPACE_BACKGROUND: always, the default, or requests) says
 // what drives the scheduler:

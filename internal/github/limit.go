@@ -164,6 +164,9 @@ type keyState struct {
 	// a call last found every place taken and had to wait.
 	inFlight chan struct{}
 	fullAt   time.Time
+	// shares counts the window's calls by repository, so one can't use up
+	// what the others need (reposhare.go).
+	shares repoShares
 }
 
 // elsewhere is how many calls in the current window GitHub counted that
@@ -388,10 +391,14 @@ func (c *Client) uncount(ctx context.Context, key string) {
 }
 
 // before is called before a request on path: it fails at once while the
-// installation's limit is in force, and otherwise counts the call. It also
-// logs the end of a limit and the past hour's counts.
+// installation's limit is in force, or its rest is kept for the other
+// repositories (beforeRepo), and otherwise counts the call. It also logs
+// the end of a limit and the past hour's counts.
 func (c *Client) before(ctx context.Context, path string) error {
 	key, scope := c.keyFor(path)
+	if err := c.beforeRepo(path, key, scope); err != nil {
+		return err
+	}
 	return c.beforeKey(ctx, key, scope)
 }
 
@@ -516,7 +523,11 @@ type BudgetError struct {
 	Scope, Key       string
 	Remaining, Limit int
 	Until            time.Time
-	now              time.Time
+	// Share is true when this repository alone used more than half of the
+	// limit, and the rest is kept for the installation's other repositories
+	// (reposhare.go).
+	Share bool
+	now   time.Time
 }
 
 func (e *BudgetError) Error() string { return e.LimitText(e.now) }
@@ -527,6 +538,9 @@ func (e *BudgetError) LimitedUntil() time.Time { return e.Until }
 // LimitText is "GitHub's API limit for this installation is nearly used
 // up (412 of 5000 left until 13:00 UTC, in 8 min); …".
 func (e *BudgetError) LimitText(now time.Time) string {
+	if e.Share {
+		return integration.ShareSentence("GitHub", e.Scope, e.Remaining, e.Limit, e.Until, now)
+	}
 	return integration.BudgetSentence("GitHub", e.Scope, "merge checks", e.Remaining, e.Limit, e.Until, now)
 }
 
@@ -576,7 +590,9 @@ func (c *Client) after(ctx context.Context, path string, resp *http.Response, bo
 	if resp.StatusCode != http.StatusNotModified {
 		c.countEndpoint(key, path, resp)
 	}
-	return c.afterKey(ctx, key, scope, resp, body)
+	err := c.afterKey(ctx, key, scope, resp, body)
+	c.afterRepo(path, key, resp)
+	return err
 }
 
 // maxEndpoints bounds the kinds of endpoint counted per installation and
@@ -1094,6 +1110,9 @@ func (c *Client) Limited(owner, name string) error {
 	}
 	if now.Before(e.until) {
 		return &RateLimitError{Scope: scope, Key: displayKey(key), Until: e.until, Secondary: e.secondary, now: now}
+	}
+	if err := e.shareHeld(repoOfPath(repoPath(owner, name)), key, scope, now); err != nil {
+		return err
 	}
 	if now.Before(e.reset) && integration.Reserved(integration.Background, e.remaining, e.limit) {
 		return &BudgetError{Scope: scope, Key: displayKey(key), Remaining: e.remaining, Limit: e.limit, Until: e.reset, now: now}
