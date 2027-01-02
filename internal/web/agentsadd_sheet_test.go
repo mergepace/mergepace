@@ -199,12 +199,15 @@ func TestAddAgentByName(t *testing.T) {
 	has(t, page, `aria-label="Which agent?"`, `name="agent" value="claude"`, `name="tier" value="strong"`)
 	lacks(t, page, where, `id="agent-steps"`, `name="agent" value="claude" checked`)
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude")
-	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `<h3 id="add-ways" tabindex="-1" data-focus>`, "Waiting for Claude Code to connect…")
-	lacks(t, page, `data-autosubmit`, `id="agent-steps" role="group" aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
-	// Picking where it runs next puts the focus on its steps.
+	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `<h3 id="add-ways" data-show>`, `role="status">Steps for Claude Code are below</p>`, "Waiting for Claude Code to connect…")
+	lacks(t, page, `data-autosubmit`, `id="agent-steps" role="group" aria-label="The steps for Claude Code" tabindex="-1" data-show`, `data-focus`)
+	// Picking where it runs next brings its steps into view, and the focus stays on the pick.
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude&how=routine")
-	has(t, page, `aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
-	lacks(t, page, `id="add-ways" tabindex`)
+	has(t, page, `aria-label="The steps for Claude Code" tabindex="-1" data-show`, `Steps for Claude Code are below</p>`)
+	lacks(t, page, `id="add-ways" data-show`, `data-focus`)
+	// Nothing was picked just now (no pick in the request): nothing is announced.
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?role=builder&tier=strong")
+	lacks(t, page, "are below</p>")
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=opencode")
 	has(t, page, where, `<input type="hidden" name="agent" value="opencode">`)
 	lacks(t, page, `<h3 id="routine">`, `<select id="add-agent"`)

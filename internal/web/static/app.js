@@ -1358,10 +1358,28 @@ document.addEventListener("change", function (e) {
     });
     document.documentElement.classList.toggle("mp-panel-open", inert);
   }
+  // A choice picked in the panel keeps the focus when the panel is drawn
+  // again, so the arrow keys go on to the next one; what a pick changes below
+  // (data-show) is brought into view without taking the focus.
+  var picked = null;
+  document.addEventListener("change", function (e) {
+    var t = e.target, p = panel();
+    picked = t && t.matches && t.matches("input[type=radio]") && p && p.contains(t) ? { name: t.name, value: t.value } : null;
+  });
+  function keepPick(p) {
+    var k = picked, r;
+    picked = null;
+    if (k) r = Array.prototype.find.call(p.querySelectorAll("input[type=radio]"), function (el) { return el.name === k.name && el.value === k.value; });
+    if (r) r.focus({ preventScroll: true });
+    var s = p.querySelector("[data-show]");
+    if (s) mpShow(s);
+    return !!r;
+  }
   function enter() {
     var p = panel();
     at[openID()] = p.getAttribute("data-self");
     behind(true);
+    if (keepPick(p)) return;
     if (p.querySelector("[data-focus]")) { mpAsk(p); return; }
     if (p.contains(document.activeElement)) return;
     var h = p.querySelector("h2");
@@ -1499,7 +1517,12 @@ document.addEventListener("change", function (e) {
     });
     if (!stops.length) { e.preventDefault(); return; }
     var first = stops[0], last = stops[stops.length - 1], now = document.activeElement;
-    if (e.shiftKey && (now === first || !stops.includes(now))) { e.preventDefault(); last.focus(); }
+    if (e.shiftKey && (now === first || !stops.includes(now))) {
+      e.preventDefault();
+      // From a heading that took the focus: the nearest stop before it.
+      var before = now !== first && p.contains(now) ? stops.filter(function (s) { return now.compareDocumentPosition(s) & 2; }).pop() : null;
+      (before || last).focus();
+    }
     // Forward from the last stop, or from a notice with no stop after it.
     else if (!e.shiftKey && (!p.contains(now) || !(now.compareDocumentPosition(last) & 4))) { e.preventDefault(); first.focus(); }
   });
