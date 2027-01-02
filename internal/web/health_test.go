@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/jobwatch"
 )
@@ -486,4 +488,109 @@ func getApp(s *Server) (int, string) {
 	w := httptest.NewRecorder()
 	s.healthzApp(w, httptest.NewRequest(http.MethodGet, "/healthz/app", nil))
 	return w.Code, strings.TrimSpace(w.Body.String())
+}
+
+// deliveryServer is a deepServer whose last webhook was ago before now and
+// whose newest deliveries are list (err: GitHub can't be asked); asked counts
+// the questions.
+func deliveryServer(now *time.Time, ago time.Duration, list []ghapp.Delivery, err error, asked *int) *Server {
+	s := deepServer(now, ago, true)
+	s.health.deliveries = func(context.Context) ([]ghapp.Delivery, error) {
+		*asked++
+		return list, err
+	}
+	return s
+}
+
+// After 30 quiet minutes GitHub is asked for the newest delivery: the server
+// is unhealthy only when that one failed or never arrived, or GitHub can't
+// be asked.
+func TestHealthzDeepAsksGitHubForTheNewestDelivery(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 28, 3, 0, 0, 0, time.UTC)
+	old := ghapp.Delivery{GUID: "a", DeliveredAt: start.Add(-2 * time.Hour), StatusCode: 202}
+	for _, tc := range []struct {
+		name string
+		list []ghapp.Delivery
+		err  error
+		want int
+	}{
+		{name: "quiet team", list: []ghapp.Delivery{old}, want: 200},
+		{name: "no delivery at all", want: 200},
+		{name: "newest failed", list: []ghapp.Delivery{{GUID: "b", DeliveredAt: start.Add(-5 * time.Minute), StatusCode: 500}, old}, want: 503},
+		{name: "newest never arrived", list: []ghapp.Delivery{{GUID: "b", DeliveredAt: start.Add(-5 * time.Minute), StatusCode: 202}, old}, want: 503},
+		{name: "GitHub can't be asked", err: errors.New("boom"), want: 503},
+	} {
+		now := start
+		asked := 0
+		s := deliveryServer(&now, 45*time.Minute, tc.list, tc.err, &asked)
+		if code, body := getDeep(s); code != tc.want {
+			t.Errorf("%s: got %d %q, want %d", tc.name, code, body, tc.want)
+		}
+		if asked != 1 {
+			t.Errorf("%s: asked GitHub %d times, want 1", tc.name, asked)
+		}
+	}
+	// A recent webhook never asks.
+	now := start
+	asked := 0
+	s := deliveryServer(&now, time.Minute, nil, nil, &asked)
+	if code, _ := getDeep(s); code != 200 || asked != 0 {
+		t.Errorf("recent webhook: got %d after %d questions, want 200 after 0", code, asked)
+	}
+	// With no GitHub App at all, it is unhealthy as before.
+	now = start
+	s = deepServer(&now, 45*time.Minute, true)
+	if code, _ := getDeep(s); code != 503 {
+		t.Errorf("no App: got %d, want 503", code)
+	}
+}
+
+// GitHub is asked at most once every deliveryAsk while no webhook comes.
+func TestHealthzDeepAsksGitHubRarely(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 28, 3, 0, 0, 0, time.UTC)
+	asked := 0
+	s := deliveryServer(&now, 45*time.Minute, nil, nil, &asked)
+	for i := 0; i < 20; i++ { // 20 answers, 15 seconds apart: 5 minutes
+		getDeep(s)
+		now = now.Add(deepReuse)
+	}
+	if asked != 1 {
+		t.Fatalf("asked %d times in 5 minutes, want 1", asked)
+	}
+	now = now.Add(deliveryAsk)
+	getDeep(s)
+	if asked != 2 {
+		t.Errorf("asked %d times after 10 more minutes, want 2", asked)
+	}
+}
+
+// The log has one warning with the reason when the address starts to fail
+// and one line when it is well again, not one per request.
+func TestHealthzDeepLogsWhenItChanges(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	now := time.Date(2026, 12, 28, 3, 0, 0, 0, time.UTC)
+	asked := 0
+	s := deliveryServer(&now, 45*time.Minute, nil, errors.New("down"), &asked)
+	s.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	for i := 0; i < 3; i++ {
+		getDeep(s)
+		now = now.Add(deepReuse)
+	}
+	if n := strings.Count(buf.String(), "started to fail"); n != 1 || !strings.Contains(buf.String(), "no webhook for 45 minutes") || !strings.Contains(buf.String(), "level=WARN") {
+		t.Fatalf("want one warning saying why, got %d:\n%s", n, buf.String())
+	}
+	s.noteWebhook()
+	for i := 0; i < 3; i++ {
+		getDeep(s)
+		now = now.Add(deepReuse)
+	}
+	if n := strings.Count(buf.String(), "well again"); n != 1 {
+		t.Fatalf("want one line when well again, got %d:\n%s", n, buf.String())
+	}
 }

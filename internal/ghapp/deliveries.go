@@ -41,6 +41,18 @@ func (a *App) HookDeliveries(ctx context.Context) ([]Delivery, error) {
 	return out, nil
 }
 
+// Newest is the delivery with the latest DeliveredAt (false: the list is
+// empty), whatever the order of the list.
+func Newest(list []Delivery) (Delivery, bool) {
+	var best Delivery
+	for i, d := range list {
+		if i == 0 || d.DeliveredAt.After(best.DeliveredAt) {
+			best = d
+		}
+	}
+	return best, len(list) > 0
+}
+
 // HookHealth sums up deliveries for the repository repoID (0: every
 // delivery): Last is the newest delivery Mergepace accepted (zero: none in
 // the list), and FailedToday counts the deliveries since midnight UTC that

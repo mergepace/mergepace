@@ -92,6 +92,18 @@ about what happens after you first opened the repository's pages.
   If `deploy.workflow` names a file the repository doesn't have, there are no
   deploy alerts, and Set up says so until the name is fixed.
 
+**GitHub's hourly limit ran out.** Admins get one notification when it does:
+"GitHub's limit ran out: stopped until 2 Jan 13:00 UTC. Most went to
+dispatcher (42%)." It says what took most of the calls and when Mergepace
+goes on by itself, and its button opens **Report › GitHub calls**. It comes
+once each time the limit runs out, however many repositories or server
+copies there are, and it is sent from what Mergepace already knows, so it
+arrives while the limit is out. It reaches the admins who have opened the
+repository in the last 30 days, as they last had access: Mergepace can't look
+their access up while GitHub refuses its calls. The short "too many calls at
+once" pause tells nobody. The line about GitHub calls running low on Needs
+you stays as it is.
+
 **Changes on pull requests you follow**: one notification for each change.
 They start with what happens after you press Follow. Mergepace checks you
 can still open the repository before each one, so if you lose access you

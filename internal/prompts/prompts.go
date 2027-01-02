@@ -112,7 +112,7 @@ func BuilderWith(repo, questionLabel string, peopleMerge bool, l Limits) string 
 	if questionLabel = strings.TrimSpace(questionLabel); questionLabel == "" {
 		questionLabel = DefaultQuestionLabel
 	}
-	return render(builder, "builder.txt", data{Repo: repo, QuestionLabel: questionLabel, PeopleMerge: peopleMerge, Limits: l.orDefaults()})
+	return render(builder, "builder.txt", data{Repo: repo, QuestionLabel: questionLabel, PeopleMerge: peopleMerge, Limits: l.orDefaults(), role: roleBuilder})
 }
 
 // Reviewer is the task text for a reviewer agent working on repo
@@ -239,6 +239,10 @@ func (l PlannerLabels) SkipLimitFor(n int) PlannerLabels {
 // PlannerFor is PlannerAway with every label the text names, the strong and
 // light tier labels included.
 func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []string) string {
+	return plannerFor(repo, l, awayEnds, designPaths, Scope{})
+}
+
+func plannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []string, sc Scope) string {
 	or := func(v, def string) string {
 		if v = strings.TrimSpace(v); v == "" {
 			return def
@@ -248,7 +252,7 @@ func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []
 	return render(planner, "planner.txt", data{Repo: repo, QuestionLabel: or(l.Question, DefaultQuestionLabel),
 		TaskLabel: or(l.Task, DefaultTaskLabel), PlanLabel: or(l.Plan, DefaultPlanLabel),
 		StrongLabel: or(l.Strong, DefaultStrongLabel), LightLabel: or(l.Light, DefaultLightLabel), AwayUntil: awayDay(awayEnds),
-		SkipLimit: skipLimit(l), TaskExample: taskExample, WritesTasks: l.WritesTasks,
+		SkipLimit: skipLimit(l), TaskExample: taskExample, WritesTasks: l.WritesTasks, Scope: sc, role: rolePlanner,
 		DesignPaths: or(strings.Join(designPaths, ", "), strings.Join(config.DefaultDesignPaths, ", "))})
 }
 
@@ -304,6 +308,8 @@ type data struct {
 	KindNeeded              bool   // its approval is needed: its run approves
 	PeopleMerge             bool
 	Limits
+	Scope        // which steps the text holds (byrule.go)
+	role  string // builder or planner: which steps Scope's rule names
 }
 
 // awayDay is the day t falls on in UTC, as "4 December" ("" for the zero time).
@@ -319,7 +325,7 @@ func render(t *template.Template, name string, d data) string {
 	// The templates are fixed and their data is only strings, so executing
 	// them can't fail.
 	_ = t.ExecuteTemplate(&b, name, d)
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(blankRuns.ReplaceAllString(b.String(), "\n\n"))
 }
 
 // taskExample is one filled-in task in the layout internal/taskform writes.

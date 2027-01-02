@@ -103,7 +103,7 @@ footer.running { max-width: 1120px; margin: 0 auto; padding: 0 1.5rem 1.5rem; wi
 h1, h2, h3 { font-family: var(--display); }
 .ui-row-side strong { font-family: var(--display); }
 h1 { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
-h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
+h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .lede { color: var(--muted); margin-top: 0; max-width: 60ch; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-5); margin: var(--sp-4) 0; }
 label { font-weight: 500; }
@@ -224,10 +224,16 @@ ol.steps li { margin: .5rem 0; }
 details.card summary { cursor: pointer; font-weight: 600; }
 details.card { padding-block: var(--sp-2); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.skel { display: block; border-radius: 6px; background: var(--line); background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+.skel, .ui-pill.skel { display: block; border-radius: 6px; background: var(--line); background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
 .skel-num { width: 3.5rem; height: 1.9rem; margin-bottom: .5rem; }
 .skel-line { width: 70%; height: .8rem; margin: .3rem 0; }
 .skel-line.short { width: 45%; }
+/* A shape in a line of text or a pill holds one blank letter, so it is as tall as what takes its place (#1982). */
+.ui-row-line > .skel, .hint > .skel { display: inline-block; vertical-align: top; height: auto; margin: 0; color: transparent; }
+.hint > .skel { max-width: 7rem; }
+.ui-pill.skel { width: 4.5rem; color: transparent; border-radius: var(--r-round); }
+/* A part that may show once the list is checked keeps its place, out of sight, keyboard and screen readers (#1982). */
+.held { visibility: hidden; }
 .skel-title { width: 8rem; height: 1rem; margin-bottom: 1rem; }
 .skel-row { width: 100%; height: 1.1rem; margin: .7rem 0; }
 .progress-line { display: flex; align-items: center; gap: .6rem; color: var(--muted); margin: .5rem 0 0; }
@@ -756,7 +762,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-head-text { flex: 1 1 320px; min-width: 0; }
 .mp-head h1 { font-family: var(--display); font-weight: 700; font-size: var(--fs-2xl); line-height: 1.05; margin: 0; }
 .mp-head p { margin: var(--sp-1) 0 0; color: var(--muted); }
-.mp-steps { list-style: none; margin: 0 0 var(--sp-5); padding: var(--sp-4); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; }
+.mp-steps { list-style: none; margin: 0 0 var(--sp-5); padding: var(--sp-4); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: var(--sp-2); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; }
 .mp-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 80px; }
 .mp-step + .mp-step::before { content: ""; position: absolute; top: 13px; right: 50%; width: 100%; border-top: 4px solid var(--state-go); z-index: 0; }
 .mp-step.now + .mp-step::before, .mp-step.stop + .mp-step::before, .mp-step.next + .mp-step::before, .mp-step.hold + .mp-step::before { border-top: 4px dashed var(--line); }
@@ -775,7 +781,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-step-label { font-family: var(--display); font-weight: 600; font-size: var(--fs-md); }
 .mp-step.stop .mp-step-label { color: var(--bad); }
 .mp-step.here .mp-step-label { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
-.mp-step-when { font-size: var(--fs-sm); color: var(--muted); }
+.mp-step-when { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 /* Phones: all six steps fit, each label under its own mark, wrapping rather than running into the next. */
 @media (max-width: 599px) {
   .mp-steps { padding: var(--sp-3) var(--sp-1); }
