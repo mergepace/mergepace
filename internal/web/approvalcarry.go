@@ -280,7 +280,7 @@ type askFold struct {
 
 // askFoldOf is the askFold for pull request pr's head, whose base branch is
 // c.base at c.baseSHA (unknown: every earlier request holds).
-func (s *Server) askFoldOf(repo string, pr int, head string, c carryFrom) *askFold {
+func askFoldOf(s *Server, repo string, pr int, head string, c carryFrom) *askFold {
 	return &askFold{s: s, repo: repo, pr: pr, head: head, c: c, held: map[string]askHold{}, folded: map[string]string{}}
 }
 
@@ -491,7 +491,7 @@ func changesAskedEarlierWords(by, note string) string {
 // reading of p (#1996): from the merge decision kept for p's head, which
 // read them from the pull request; without one, p's base with its head
 // unknown, so a request on an earlier head holds until a decision is kept.
-func (s *Server) keptCarryFrom(repo string, p codehost.Change) carryFrom {
+func keptCarryFrom(s *Server, repo string, p codehost.Change) carryFrom {
 	if ans, _, ok := s.keptDecision(repo, p.Number); ok && ans.Head == p.HeadSHA && ans.base != "" {
 		return carryFrom{base: ans.base, baseSHA: ans.baseSHA}
 	}
@@ -507,7 +507,7 @@ const changesAskedSkip = "changes are asked on it, so its builder pushes a fix f
 // (changesHeld), or else the dispatcher's reading of it. Mergepace's own
 // branch updates leave such a pull request alone (#1996): its builder
 // fixes what was asked, and an update would only run its tests again.
-func (s *Server) changesAskedKept(repo string, pr int, head string) bool {
+func changesAskedKept(s *Server, repo string, pr int, head string) bool {
 	if ans, _, ok := s.keptDecision(repo, pr); ok && ans.Head == head {
 		return s.changesHeld(ans)
 	}

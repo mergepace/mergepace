@@ -88,7 +88,7 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 			return "didn't " + c.String() + ": its head isn't known", false
 		}
 		// The same gates as the watchdog's own update (updateNoFixer).
-		if s.changesAskedKept(repo, pr, refs.Heads[c.Target]) {
+		if changesAskedKept(s, repo, pr, refs.Heads[c.Target]) {
 			return "didn't " + c.String() + ": " + changesAskedSkip, false
 		}
 		if cfg, err := s.repoConfigChecked(ctx, repo); settingsStop(err) || !cfg.BranchUpdatesOn() || !s.branchUpdatesAllowed(repo) {

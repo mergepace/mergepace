@@ -45,7 +45,7 @@ func (s *Server) updateNoFixer(ctx context.Context, repo string, pulls []watchdo
 		if _, given := s.branchGivenUp(repo, p.pr, p.head); given {
 			continue
 		}
-		if s.changesAskedKept(repo, p.pr, p.head) {
+		if changesAskedKept(s, repo, p.pr, p.head) {
 			continue // its builder fixes what was asked first (#1996)
 		}
 		tried++

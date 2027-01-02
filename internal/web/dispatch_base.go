@@ -281,7 +281,7 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 	// So is one with changes asked on its head (#1996): its builder fixes
 	// what was asked first, and an update would only run its tests again.
 	pulls = slices.DeleteFunc(slices.Clone(pulls), func(m movedPull) bool {
-		return mergeNotByMergepace(m.ans) || s.changesAskedKept(repo, m.p.Number, m.p.HeadSHA)
+		return mergeNotByMergepace(m.ans) || changesAskedKept(s, repo, m.p.Number, m.p.HeadSHA)
 	})
 	if len(pulls) == 0 {
 		return nil

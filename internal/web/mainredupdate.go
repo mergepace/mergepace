@@ -75,7 +75,7 @@ func (s *Server) updateAfterMainGreen(ctx context.Context, repo string, green ev
 		if slices.Contains(done[p.Number], head) {
 			continue
 		}
-		if s.changesAskedKept(repo, p.Number, p.HeadSHA) {
+		if changesAskedKept(s, repo, p.Number, p.HeadSHA) {
 			continue // its builder fixes what was asked first (#1996)
 		}
 		tried++

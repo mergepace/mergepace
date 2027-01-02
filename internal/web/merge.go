@@ -1009,7 +1009,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// only merged the base branch in since (#1996): it reads as given on
 	// the head. Only requests: an approval of an earlier head counts only
 	// through its own carry-over (mergepaceApprovalsCarried).
-	asksFold := s.askFoldOf(repo, number, pr.Head.SHA, carryFrom{base: pr.Base.Ref, baseSHA: pr.Base.SHA})
+	asksFold := askFoldOf(s, repo, number, pr.Head.SHA, carryFrom{base: pr.Base.Ref, baseSHA: pr.Base.SHA})
 	reviews = asksFold.reviews(ctx, reviews, false)
 	trusted := map[string]bool{}
 	for _, l := range policy.Reviewers {
