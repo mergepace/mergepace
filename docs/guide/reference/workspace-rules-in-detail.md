@@ -60,7 +60,7 @@ page:
   trust.
 
 Nothing merges while tests fail. This server fixes it, so no workspace or
-repository can turn it off. Each row also says how many repositories differ, or
+repository can turn it off. Each row also says how many repositories changed something here, or
 "Same everywhere".
 
 A value is this server's default or one the workspace set, and repositories may
@@ -69,7 +69,7 @@ change it unless the panel says otherwise:
 - **Set by the workspace**: repositories can't change it. Values they set before are kept, but don't apply. They apply again if you let repositories change it.
 - **Only stricter in repositories**: a repository can make it stricter, never looser. For example, it can ask for more reviewers, or add risky files, but not fewer.
 - **Fixed on this server**: whoever runs Mergepace set it and holds it. Only they can change it.
-- **2 of 5 differ**: how many of the repositories you can see set their own
+- **2 of 5 changed something here**: how many of the repositories you can see set their own
   value. Open the row for their names; each leads to the setting on that repository. It never counts or names a repository you can't see, and a usage budget has none, because budgets add up.
 
 On a repository's own pages, the labels are:
@@ -141,7 +141,7 @@ Everyone else sees the same values and can't save them.
 
 - If the change is the same or stricter, it saves at once and says what changed, for example "Saved: Agents take tasks: Agents take tasks and merge → Watch only", with **Undo**.
 - If anything gets looser, nothing is saved yet. The page lists every line that gets looser, starting "Looser:". The button that names the change saves it; the other one leaves it as it is.
-- **Use this server's value** removes the value set here, so the server's applies again.
+- **Back to the default** removes the value set here, so the server's applies again.
 
 ## With several connected accounts
 
@@ -149,7 +149,7 @@ A workspace can hold code from more than one place: a GitHub organization and a 
 
 Because a change here reaches every one of those repositories:
 
-- Anything that can make rules looser (a looser value, letting repositories set more, **Use this server's value**, rules for agents, trusted reviewer accounts and the like) needs admin on every repository it applies to, on its own code host. Owning an account counts as admin on all of its repositories. Otherwise nothing is saved, and the answer names where you aren't admin: "This change can make rules looser, so it needs admin on every repository it applies to, and you aren't admin of …"
+- Anything that can make rules looser (a looser value, letting repositories set more, **Back to the default**, rules for agents, trusted reviewer accounts and the like) needs admin on every repository it applies to, on its own code host. Owning an account counts as admin on all of its repositories. Otherwise nothing is saved, and the answer names where you aren't admin: "This change can make rules looser, so it needs admin on every repository it applies to, and you aren't admin of …"
 - Stricter changes need a role in the workspace: its maker and the owners of any connected account are its Owners, and they can make a value stricter as an Admin by role can (see below).
 
 With one connected account, its owners change anything.
@@ -177,13 +177,13 @@ repository aren't here.
 - **Reviewers at once**: how many reviewers may work on a repository's pull requests at the same time, with a stepper.
 - **Budget**: an amount of tokens each day or each week, and what happens when it's reached: **Hold new work** or **Only tell me**. Press **Save the budget**, or **Remove the budget**. Budgets add up: a repository's own budget applies as well as the workspace's. A new budget counts what agents already used this day or week, so it doesn't start from zero; changing a budget's window or what it counts does the same, and changing only its amount doesn't. If Mergepace can't read that usage just now, the budget isn't saved: try again in a minute. A budget with a rolling window or a tier shows here but is changed with the settings API ([Agent tools and API](../reference/agent-tools-and-api.md#settings)).
 - **Merges an hour** (under **How careful**), and **Longest run**, **Review rounds**, **Hours** and **Take a task back after no news for** (under **How much**). **Hours** says when agents may start new tasks. Set it here for every repository.
-- Also under **How much**: **Biggest task** (an amount of tokens, and **Also hold big tasks**), **Your AI plan limit** (a percent, and **holds all of** this workspace) and **Use what is left before the reset**. Each has a small form, **Use this server's value**, and the same **Can repositories change it?**. Anything that lets agents do more asks **Looser:** first, and every save has **Undo**.
+- Also under **How much**: **Biggest task** (an amount of tokens, and **Also hold big tasks**), **Your AI plan limit** (a percent, and **holds all of** this workspace) and **Use what is left before the reset**. Each has a small form, **Back to the default**, and the same **Can repositories change it?**. Anything that lets agents do more asks **Looser:** first, and every save has **Undo**.
 
 Each limit has the same labels as a rule and changes the same way:
 
 - A lower limit, or a new budget, saves at once and says what changed, for example "Saved: Agents at once: Most 8 · fewest 1 → Most 6 · fewest 1", with **Undo**.
 - A higher limit, a bigger size, **Only tell me** and removing a budget ask "Looser:" first and save only when you confirm. So does an **Undo** that raises a limit.
-- **Can repositories change it?** and **Use this server's value** work as for
+- **Can repositories change it?** and **Back to the default** work as for
   the rules. Every change shows in **Recent changes** (**Workspace › Download
   everything**).
 

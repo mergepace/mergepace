@@ -39,7 +39,7 @@ workspace, see
 ## Read the rules
 
 Each row says what repositories start with, and how many of those you can see
-have set their own value ("2 of 5 differ", or "Same everywhere"). Open the row:
+have set their own value ("2 of 5 changed something here", or "Same everywhere"). Open the row:
 its panel lists them, and each one leads to that setting on the repository.
 
 Nothing merges while tests fail, whatever the rules.

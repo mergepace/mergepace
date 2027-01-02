@@ -37,6 +37,9 @@ type Value struct {
 	// Above names the value that counts once this one's own is gone ("the
 	// workspace's value"); "" when it has none of its own to give up.
 	Above string
+	// AboveText is the words of that value ("" when not known): the button
+	// says "Back to the default (<AboveText>)".
+	AboveText string
 	// Version is what a save sends back, so it never overwrites a value
 	// somebody changed meanwhile.
 	Version string
@@ -480,13 +483,26 @@ func whole(f featurelist.Feature, set levels.Setting) bool {
 	return true
 }
 
+// backLabel is the words of the button that gives up a value: "Back to the
+// default (<value>)", naming the value that counts after it; without the
+// value, "Back to the default".
+func backLabel(v Value) string {
+	if v.Above != "this server's value" {
+		return "Use " + v.Above
+	}
+	if v.AboveText == "" {
+		return "Back to the default"
+	}
+	return "Back to the default (" + v.AboveText + ")"
+}
+
 // follow is the button that gives up the values set here, nil when none is.
 func (b *builder) follow() *ui.Action {
 	a := &ui.Action{Post: b.l.Page.Post, Target: "#panel", Fields: []ui.Field{{Name: TurnField, Value: follow}}}
 	for _, q := range b.f.Asks {
 		set, isSetting := SettingOf(q.Key)
 		if v := b.l.Values.Value(q.Key); v.follows() && isSetting && whole(b.f, set) {
-			a.Label = "Use " + v.Above
+			a.Label = backLabel(v)
 			a.Fields = append(a.Fields, ui.Field{Name: VersionField + q.Key, Value: v.Version})
 		}
 	}
