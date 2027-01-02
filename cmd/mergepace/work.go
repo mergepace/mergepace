@@ -105,9 +105,10 @@ type workCmd struct {
 	// pre is the check that the agent can work here, shared by every slot
 	// (work_preflight.go, #6579); nil: none.
 	pre *preflight
-	// help is what the agent's own help says (agentHelp), and machine this
-	// computer's name, sent in every wait.
-	help, machine string
+	// help is what the agent's own help says (agentHelp), machine this
+	// computer's name and startLine the command that starts this worker again
+	// (ownStartCommand), sent in every wait.
+	help, machine, startLine string
 	// fastEnd and fastLease: this run's agent ended at once with its claim
 	// held; its claim is given back as such (releaseFast).
 	fastEnd   bool
@@ -281,6 +282,7 @@ func runWork(args []string) error {
 	if host, err := os.Hostname(); err == nil {
 		w.machine = workerstate.Machine(strings.TrimSuffix(host, ".local"))
 	}
+	w.startLine = ownStartCommand()
 	var roles []string
 	for _, k := range keys {
 		roles = append(roles, k.Role)

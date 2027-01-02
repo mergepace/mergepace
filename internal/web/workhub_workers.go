@@ -32,6 +32,21 @@ type workerLine struct {
 	// this server can't make one).
 	Update     bool
 	UpdateLine string
+	// Start is the command that starts the worker again on its computer,
+	// without the PATH and with its setup's name where it needs one
+	// (#1798); Left, when it stopped waiting (Since: when).
+	Start string
+	Left  bool
+	Since time.Time
+}
+
+// goneOf is w as Stops remembers it once its wait ended at now.
+func goneOf(w *waiter, now time.Time) workerstate.Stopped {
+	repos := make([]string, 0, len(w.repos))
+	for r := range w.repos {
+		repos = append(repos, r)
+	}
+	return workerstate.Stopped{Key: w.key.Nonce, Repos: repos, Role: w.key.Role, Name: workerAgent(w).Name(), Start: w.start, At: now}
 }
 
 // workerAgent is w's agent as the pages name it.
@@ -83,7 +98,7 @@ func (s *Server) waitingWorkers(repo string) []workerLine {
 		if w.ended && !w.lingering(now) {
 			continue
 		}
-		l := workerLine{By: "this server", Role: w.key.Role}
+		l := workerLine{By: "this server", Role: w.key.Role, Start: w.start}
 		// Display only, under the hub's lock: memory (its wait checked
 		// the key), never the database.
 		if t, ok := s.Issued.Held(w.key.Nonce); ok && t.By != "" {
@@ -96,6 +111,14 @@ func (s *Server) waitingWorkers(repo string) []workerLine {
 			l.Users = "Its agents run as the worker's own user."
 		}
 		agentLine(&l, w)
+		out = append(out, l)
+	}
+	waitsNow := func(key string) bool { return h.waiting[key] != nil }
+	for _, g := range h.left.In(strings.ToLower(repo), now, waitsNow) {
+		l := workerLine{By: "this server", Role: g.Role, Name: g.Name, Start: g.Start, Left: true, Since: g.At}
+		if t, ok := s.Issued.Held(g.Key); ok && t.By != "" {
+			l.By = t.By
+		}
 		out = append(out, l)
 	}
 	for _, o := range h.outdatedIn(strings.ToLower(repo), now) {

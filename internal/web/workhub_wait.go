@@ -341,7 +341,7 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	}
 	me := &waiter{key: c, tiers: tiers, repos: repos, slots: slots, got: make(chan *offer, slots), bump: make(chan struct{}),
 		agentState: workerstate.Read(r.URL.Query().Get("agent_state")), agentName: waitAgentName(r.URL.Query().Get("agent_name")),
-		machine: workerstate.Machine(r.URL.Query().Get(workerstate.MachineParam))}
+		machine: workerstate.Machine(r.URL.Query().Get(workerstate.MachineParam)), start: workerstate.Start(r.URL.Query().Get(workerstate.StartParam))}
 	if me.agentState == workerstate.Failed {
 		me.agentWhy = workerstate.ReadWhy(r.Header.Get(workerstate.WhyHeader))
 		me.agentNext = workerstate.ReadNext(r.URL.Query().Get(workerstate.NextParam), s.Now())
@@ -523,6 +523,7 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	me.ended = true // no offer is written to it from now on
 	h.reindex(me)
+	h.left.Note(goneOf(me, s.Now()))
 	bumpedFor := me.bumpedFor
 	for more := true; more; {
 		select {
