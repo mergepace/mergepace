@@ -24,3 +24,23 @@ func TestOpenPullsOffIsKept(t *testing.T) {
 		t.Errorf("a value that isn't one: %q %+v", p, st)
 	}
 }
+
+// branch_updates is saved as picked, "off" as "off" also where the server
+// says off, so a person's "off" never turns on with the default (#1916).
+func TestBranchUpdatesSavedAsPicked(t *testing.T) {
+	t.Parallel()
+	for _, server := range []string{"", "off", "on"} {
+		base := config.Default()
+		base.BranchUpdates = server
+		for _, text := range []string{"off", "on"} {
+			st := settings.From("acme/app", base)
+			if problem := SetKey(&st, base, "branch_updates", text); problem != "" || st.BranchUpdates != text {
+				t.Errorf("server %q, %s: saved %q (%s)", server, text, st.BranchUpdates, problem)
+			}
+		}
+		st := settings.From("acme/app", base)
+		if problem := SetKey(&st, base, "branch_updates", "maybe"); problem == "" || st.BranchUpdates != "" {
+			t.Errorf("server %q: maybe saved %q", server, st.BranchUpdates)
+		}
+	}
+}

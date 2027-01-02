@@ -303,9 +303,11 @@ type Config struct {
 	Conflicts string `yaml:"-"` // a repository setting only, not a file key
 	// BranchUpdates lets Mergepace merge the default branch into an agent's
 	// pull request itself when only that branch moved under it (#3856):
-	// "on" or "off" (the default). It writes a merge commit to the
-	// repository, so it is opt-in. A value Mergepace can't read counts as
-	// "off" (BranchUpdatesOn).
+	// "on", "off", or "" for not set, which is on (owner, 2027-01-01;
+	// defaults design, #1916). A value set nowhere is Mergepace's default:
+	// the server tells each repository before its first update there
+	// (internal/newdefaults). A value Mergepace can't read counts as "off"
+	// (BranchUpdatesOn).
 	BranchUpdates string `yaml:"branch_updates"`
 	// DocsTasks turns on docs tasks (launch design, "A ready-made team",
 	// part 2): "on" or "off" (the default). They are made only once
@@ -623,7 +625,7 @@ func Default() Config {
 	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
 	c.Conflicts = "on"
 	c.DocsTasks = "off"
-	c.BranchUpdates = "off"
+	c.BranchUpdates = "" // not set: on, Mergepace's default (BranchUpdatesDefault)
 	c.Docs.Paths = []string{"docs/**", "README*"}
 	c.ReleaseNotes = "off"
 	c.ReleaseNotesPath = DefaultReleaseNotesPath
