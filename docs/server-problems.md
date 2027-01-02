@@ -40,7 +40,7 @@ Most problems don't crash. A feature is on and never does anything, a setting sa
 
 ### Turn it on
 
-1. List your own workspaces under `weak_spots.own` and restart Mergepace. The first run, within a day, counts the last 30 days.
+1. List your own workspaces under `weak_spots.own` and restart Mergepace. The first run, within a day, counts the last 30 days. A workspace whose admin turned **Help improve Mergepace** off and on again is counted only from the next day (UTC), never a day it was off in.
 2. Open **Operator › Weak spots** (`/admin/weak-spots`). **Would have opened a task** lists what the last 30 days would have opened. Compare it with the bugs people filed.
 3. When the list is right, set `weak_spots.tasks: true`. It needs `MERGEPACE_PROBLEMS_REPO` and the GitHub App, as above.
 

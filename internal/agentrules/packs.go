@@ -62,7 +62,7 @@ func Packs() []Pack {
 		return Block{Title: title, Text: text, Principle: Principle{CheckedBy: ByReviewer, WhenFails: Warn}}
 	}
 	return []Pack{
-		{PackSecurity, "Security basics", "Keep passwords and keys out of the code, and have a strong reviewer look at risky files.", []PackLine{
+		{PackSecurity, "Security basics", "Keep passwords and keys out of the code. Changes to risky files wait for a reviewer agent on a strong AI model.", []PackLine{
 			{Block: rule("No secrets in the code",
 				"Never add a password, token or key to the code. Read secrets from the environment.",
 				principles.Check{Kind: principles.AddsPattern, Pattern: SecretPattern, Regexp: true},
@@ -70,7 +70,7 @@ func Packs() []Pack {
 				Says: "A change that adds a password or a key can't merge."},
 			{Block: Block{Title: "Risky files need the strong reviewer",
 				Text: "Changes to risky files (secrets, migrations, CI, sign-in, the rules for agents) are not merged until the strong reviewer approves. This is the merge rule for risky files."},
-				Says:           "A change to risky files waits for a strong reviewer.",
+				Says:           "A change to risky files waits for a reviewer agent on a strong AI model. With none connected, a person has to approve it.",
 				RiskyFilesRule: true},
 			{Block: Block{Title: "Outside calls in one place",
 				Text:      "Calls to other services go through one folder. Don't add new network calls anywhere else.",

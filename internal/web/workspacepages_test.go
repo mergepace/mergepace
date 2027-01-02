@@ -109,7 +109,7 @@ func TestWorkspaceKnowledgeFurtherDown(t *testing.T) {
 	o, _, _ := manyReposSite(t, 12, own)
 	page := mustGet(t, o, "/w/acme/knowledge")
 	_, below, _ := strings.Cut(page, `id="further-down"`)
-	for _, want := range []string{"acme/r007", "acme/r006", "acme/r005", "acme/r004", "acme/r003", "See all 13 repositories"} {
+	for _, want := range []string{"acme/r007", "acme/r006", "acme/r005", "acme/r004", "acme/r003", "See all repositories", "In one repository only"} {
 		wantIn(t, "further down", below, want)
 	}
 	wantNotIn(t, "further down", below, "acme/r002", "acme/r011", "NO MATCH")

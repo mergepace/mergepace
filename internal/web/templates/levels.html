@@ -476,14 +476,14 @@
 <p class="hint">{{.Order}}</p>
 </section>{{end}}
 
-{{/* ws-knowledge is what a workspace's Knowledge page shows besides its rows (workspacepages.go; docs/design/knowledge, "The pages"): the box, then "Further down", the repositories below with what each added and a search over all of them the person may see. It works without script: both forms are plain GETs. */}}
-{{define "ws-knowledge-further"}}{{with .Further}}{{if .Total}}<section class="mp-section" id="further-down" aria-labelledby="further-down-title"><h2 id="further-down-title">Further down</h2>
+{{/* ws-knowledge is what a workspace's Knowledge page shows besides its rows (workspacepages.go; docs/design/knowledge, "The pages"): the box, then "In one repository only", the repositories below with what each added and a search over all of them the person may see. It works without script: both forms are plain GETs. */}}
+{{define "ws-knowledge-further"}}{{with .Further}}{{if .Total}}<section class="mp-section" id="further-down" aria-labelledby="further-down-title"><h2 id="further-down-title">In one repository only</h2>
 <p class="hint">What each repository added for itself. Agents there get it besides what everyone gets.</p>
 {{if gt .Total 5}}<form class="mp-panel-form" method="get" action="{{$.Page}}#further-down" role="search"><label class="mp-panel-field"><span>Find a repository</span><input type="search" name="find" value="{{.Find}}" maxlength="100" autocomplete="off"></label>
 <div class="mp-panel-actions"><button type="submit">Search</button>{{if .Find}} <a href="{{$.Page}}#further-down">Show fewer</a>{{end}}</div></form>{{end}}
 {{if .Rows}}{{template "rows" .Rows}}{{else if .Find}}<p class="hint" role="status">No repository matches "{{.Find}}".</p>{{else}}<p class="hint" role="status">No repository added anything of its own yet.</p>{{end}}
 {{if .More}}<p class="hint" role="status">{{.More}} more. Search to narrow them down.</p>{{end}}
-{{if and .SeeAll (not $.All)}}<p><a href="{{$.Page}}?all=1#further-down">See all {{.Total}} repositories</a></p>{{end}}</section>{{end}}{{end}}{{end}}
+{{if and .SeeAll (not $.All)}}<p><a href="{{$.Page}}?all=1#further-down">See all repositories</a></p>{{end}}</section>{{end}}{{end}}{{end}}
 
 {{/* several is the panel Set up several (internal/web/several): what to turn on, the repositories to tick and one button. After the press, Going holds a line for each repository: each asks for its own answer, one after the other, so a slow or refused one holds up no other line. */}}
 {{define "several"}}{{if .Going}}

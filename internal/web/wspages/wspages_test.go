@@ -22,8 +22,8 @@ func TestDiffers(t *testing.T) {
 		{"not known", nil, 3, "", ""},
 		{"none", map[levels.Setting][]string{}, 3, "Same everywhere", ""},
 		{"another setting", map[levels.Setting][]string{levels.Mode: {"a/b"}}, 3, "Same everywhere", ""},
-		{"one, twice", map[levels.Setting][]string{levels.Agents: {"a/b"}, levels.Merge: {"A/b"}}, 3, "1 of 3 differs", ui.ToneWarn},
-		{"two", map[levels.Setting][]string{levels.Agents: {"a/b", "a/c"}}, 2, "2 of 2 differ", ui.ToneWarn},
+		{"one, twice", map[levels.Setting][]string{levels.Agents: {"a/b"}, levels.Merge: {"A/b"}}, 3, "1 of 3 changed something here", ui.ToneWarn},
+		{"two", map[levels.Setting][]string{levels.Agents: {"a/b", "a/c"}}, 2, "2 of 2 changed something here", ui.ToneWarn},
 	} {
 		if text, tone := Differs(sets, tc.names, tc.seen); text != tc.text || tone != tc.tone {
 			t.Errorf("%s: %q %q, want %q %q", tc.name, text, tone, tc.text, tc.tone)

@@ -370,15 +370,23 @@ func branchUpdatesTold(ctx context.Context, s *Server, repo string) bool {
 	if !st.Apply(base).BranchUpdatesDefault() {
 		return true
 	}
+	return newDefaultTold(ctx, s, repo, newdefaults.BranchUpdates)
+}
+
+// newDefaultTold reports whether setting, on in repo only by default, may
+// write there now as far as being told goes (newdefaults.Gate): the first
+// ask saves the notice line and answers no. What can't be read or saved
+// answers no (fail closed).
+func newDefaultTold(ctx context.Context, s *Server, repo, setting string) bool {
 	ctx, cancel := context.WithTimeout(ctx, newDefaultsWait)
 	defer cancel()
-	ready, told, err := newdefaults.Gate(ctx, newDefaultsOf(s), repo, newdefaults.BranchUpdates, s.Now(),
+	ready, told, err := newdefaults.Gate(ctx, newDefaultsOf(s), repo, setting, s.Now(),
 		func() []string { return settingChangeLines(s.Events, repo) })
 	switch {
 	case err != nil:
-		s.Log.Warn("new defaults: couldn't read or save what the repository was told; no branch is updated", "repo", repo, "err", err)
+		s.Log.Warn("new defaults: couldn't read or save what the repository was told; it writes nothing yet", "repo", repo, "setting", setting, "err", err)
 	case told:
-		s.Log.Info("new defaults: the repository is told before its first branch update", "repo", repo)
+		s.Log.Info("new defaults: the repository is told before the first write", "repo", repo, "setting", setting)
 	}
 	return ready
 }

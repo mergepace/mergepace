@@ -319,7 +319,7 @@ func TestDecisionMoveToEveryoneAndUndo(t *testing.T) {
 		t.Fatalf("after the Undo: %+v", got)
 	}
 	code, page = o.post("/r/acme/app/decisions/move", undo) // without script, the page with the panel open
-	if code != http.StatusConflict || !strings.Contains(page, "struck or moved since you opened this") {
+	if code != http.StatusConflict || !strings.Contains(page, "marked no longer true or moved since you opened this") {
 		t.Fatalf("the same Undo again: %d\n%s", code, page)
 	}
 	if ev := o.app.Events.Recent("acme/app", 10); len(ev) != 2 {
@@ -340,14 +340,14 @@ func TestDecisionMoveRefused(t *testing.T) {
 	f.full = true
 	f.mu.Unlock()
 	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusConflict ||
-		!strings.Contains(page, "Everyone in FABRIKAM already has 5,000 decisions, the most that is kept. Strike one there that no longer holds") {
+		!strings.Contains(page, "Everyone in FABRIKAM already has 5,000 decisions, the most that is kept. Mark one there as no longer true") {
 		t.Fatalf("full: %d\n%s", code, page)
 	}
 	f.mu.Lock()
 	f.full = false
 	f.rows[0] = f.rows[0].Strike("octo", f.rows[0].When)
 	f.mu.Unlock()
-	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusConflict || !strings.Contains(page, "struck or moved since you opened this. Close this") {
+	if code, page := o.post("/r/acme/app/decisions/move", form); code != http.StatusConflict || !strings.Contains(page, "marked no longer true or moved since you opened this. Close this") {
 		t.Fatalf("struck: %d\n%s", code, page)
 	}
 	if code, _ := o.post("/r/acme/app/decisions/move", url.Values{"id": {"x"}}); code != http.StatusBadRequest {
