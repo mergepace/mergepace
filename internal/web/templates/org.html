@@ -329,7 +329,7 @@
 {{with .Problem}}<div class="ui-notice bad" role="alert"><p>{{.}}</p></div>{{end}}
 {{with .Result}}<div class="ui-notice" role="status">{{range .}}<p>{{.}}</p>{{end}}</div>{{end}}
 {{if .Pauses}}
-<form class="mp-panel-form" method="post" action="/pause-all">
+<form class="mp-panel-form" method="post" action="/pause-all" hx-boost="true">
   <p class="lede">Stops merging, starting agents and handing out work in {{len .Pauses}} {{if eq (len .Pauses) 1}}repository{{else}}repositories{{end}}: {{range $i, $r := .Pauses}}{{if $i}}, {{end}}{{$r}}{{end}}. Running agents stop at their next step. Only an admin can resume.</p>
   <div class="mp-panel-ask"><p class="mp-panel-q">{{.Until.Label}}</p>{{template "choices" .Until}}</div>
   <label class="mp-panel-field" data-pause-date><span>Day and time</span><input type="datetime-local" name="date"></label>
@@ -341,7 +341,7 @@
 <p class="lede">You can't pause any repository here. Ask someone with write access.{{with .LeftOut}} Left out: {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}.{{end}}</p>
 {{end}}
 {{if .Resumable}}
-<form method="post" action="/resume-all" class="ui-act">
+<form method="post" action="/resume-all" class="ui-act" hx-boost="true">
   <p>{{len .Resumable}} {{if eq (len .Resumable) 1}}repository is{{else}}repositories are{{end}} still paused by your last Pause all: {{range $i, $r := .Resumable}}{{if $i}}, {{end}}{{$r}}{{end}}.</p>
   <button type="submit" class="secondary">Resume all</button>
 </form>
