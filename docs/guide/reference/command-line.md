@@ -167,6 +167,26 @@ This access key works only on acme/old. This access key was made for acme/old: l
 A computer's key from `mergepace login` and the server-wide key aren't for
 one repository, so with those say which with `--repo`.
 
+### prompttest
+
+Puts an agent in a made-up situation and reports what it did, so you can see whether a role text change makes an agent act differently. It starts real agent runs that use your own agent plan, and it says how many before it starts and waits for a yes. Nothing touches a real repository or server. How it works and how to add a case: [Prompt tests](../../prompt-tests.md).
+
+```sh
+mergepace prompttest --agent claude
+```
+
+| Flag | What it does |
+|---|---|
+| `--agent` | The agent to test (required): the same names as `mergepace work --agent`. It runs with that agent's own headless defaults. |
+| `--runs` | How many times to run each case. Default: 3. |
+| `--case` | Run only this case: `reviewer-bug`, `reviewer-clean` or `builder-simple`. Default: all three. |
+| `--texts` | A folder with other role texts, `reviewer.txt` and `builder.txt`, to try in place of Mergepace's own. Run it once without and once with, to compare. |
+| `--timeout` | The longest one run may take. A run over it is stopped and counts as failed. Default: 15 minutes. |
+| `--yes` | Start without asking first. |
+| `--json` | Print the report as JSON. |
+
+The report gives, for each case, how many runs passed, what failed in one line, the time and the tokens when the agent's output has them. It names the agent, the model when known, and the version of the role text.
+
 ### start-info
 
 Prints the instructions of a run Mergepace started, for agents that use the
