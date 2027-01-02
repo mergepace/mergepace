@@ -33,12 +33,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -290,10 +292,11 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 			continue
 		}
 		p.Found, p.Step, p.State, p.Since = true, colWorking, ui.StateNow, w.Granted
-		p.Agent, p.Held, p.Note = w.Agent, w.Paths, shownName(w.Agent)+" is writing the change"
+		who := cmpOr(agentname.Shown(w.Program, "", lease.Owner(w.Agent)), shownName(w.Agent)) // "Codex (alice)" when known (#1800)
+		p.Agent, p.Held, p.Note = w.Agent, w.Paths, who+" is writing the change"
 		p.Title, p.Link = cmpOr(w.Title, p.Title), cmpOr(w.URL, p.Link)
 		if q := quietText(w.LastNews(), now); q != "" {
-			p.State, p.Note = ui.StateHold, shownName(w.Agent)+" is "+q
+			p.State, p.Note = ui.StateHold, who+" is "+q
 		}
 		break
 	}
