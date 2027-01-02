@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/looser"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -1249,7 +1250,7 @@ func narrowRanges(v *usageView, wide bool) {
 // hours). nil while the hours can't be read or aren't kept on this server.
 func (u usageView) WorkHours() []ui.RangeBar {
 	l := u.LimitsForm
-	if l == nil || l.Hours == nil || l.Hours.Note != "" {
+	if l == nil || l.Hours == nil || l.Hours.Note != "" || quiethours.ZoneProblem(l.Hours.Hours) {
 		return nil
 	}
 	var bars []ui.RangeBar
@@ -1265,7 +1266,22 @@ func (u usageView) WorkHoursNote() string {
 	if u.LimitsForm == nil || u.LimitsForm.Hours == nil {
 		return ""
 	}
+	if quiethours.ZoneProblem(u.LimitsForm.Hours.Hours) {
+		return quiethours.Unreadable // fail closed: no new starts until a zone is picked
+	}
 	return u.LimitsForm.Hours.Note
+}
+
+// HoursSays is the hours as they are kept, with the time zone they were
+// picked on ("22:00 to 06:00 every day, Toronto time"); "" while there are
+// none set here or they were saved before zones (those are said by the
+// bars alone).
+func (u usageView) HoursSays() string {
+	l := u.LimitsForm
+	if l == nil || l.Hours == nil || l.Hours.Note != "" || quiethours.ZoneProblem(l.Hours.Hours) || quiethours.ZoneWords(l.Hours.Hours) == "" {
+		return ""
+	}
+	return l.Hours.Text
 }
 
 // TeamBudgetBar is "How much may agents use?" as a budget bar: this

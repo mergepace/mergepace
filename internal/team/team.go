@@ -2,7 +2,9 @@
 // "Presets (what each choice sets)"): Just me, Small team and Full team,
 // the roles, planner and improver each sets, which one the settings in
 // force match (else Custom), and what applying one changes, with its
-// "Looser:" lines computed from that change.
+// "Looser:" lines computed from that change. Give does the same for the
+// planner or the improver alone (the first setup's "What else should your
+// agents do?", internal/extrajobs).
 //
 // It sets roles only: who may merge has one home, Rules (#3066), so an
 // answer never touches the merge rules. It changes the planner, the
@@ -146,6 +148,45 @@ func Apply(c config.Config, ls []launcher.Launcher, a Answer) (Plan, error) {
 	if !ok {
 		return Plan{}, fmt.Errorf("pick Just me, Small team or Full team (not %q)", string(a))
 	}
+	return apply(c, ls, a, w), nil
+}
+
+// Give is what turning the planner to planner and the improver to improver
+// does, one of them alone or both, as Apply does for an answer: the
+// launchers that can serve several roles and already start builders gain
+// the planner's role, the improver's, or both, when the value turns it on.
+// An empty value leaves that one as it is. Plan.Answer is what c matches
+// afterwards. Nothing is ever taken away, and the merge rules aren't
+// touched. It errors for a value config doesn't know.
+func Give(c config.Config, ls []launcher.Launcher, planner, improver string) (Plan, error) {
+	w := want{planner: c.Planner, improver: c.Improver}
+	for _, r := range []struct {
+		v, what, off string
+		known        func(string) bool
+		clean        func(string) string
+		into         *string
+		role         launcher.Role
+	}{
+		{planner, "planner", config.PlannerOff, config.KnownPlanner, config.CleanPlanner, &w.planner, launcher.RolePlanner},
+		{improver, "improver", config.ImproverOff, config.KnownImprover, config.CleanImprover, &w.improver, launcher.RoleImprover},
+	} {
+		if r.v == "" {
+			continue
+		}
+		if !r.known(r.v) {
+			return Plan{}, fmt.Errorf("the %s can't be %q", r.what, r.v)
+		}
+		if *r.into = r.clean(r.v); *r.into != r.off {
+			w.roles = append(w.roles, r.role)
+		}
+	}
+	p := apply(c, ls, Custom, w)
+	p.Answer = InForce(p.Config)
+	return p, nil
+}
+
+// apply is Apply's plan for w, the values answer a sets.
+func apply(c config.Config, ls []launcher.Launcher, a Answer, w want) Plan {
 	p := Plan{Answer: a, Config: c}
 
 	// Planner and improver.
@@ -178,14 +219,14 @@ func Apply(c config.Config, ls []launcher.Launcher, a Answer) (Plan, error) {
 		p.Launchers = append(p.Launchers, l)
 		p.Changes = append(p.Changes, Change{"Launcher " + l.ID, roleNames(was), roleNames(l.Roles)})
 		for _, r := range add {
-			p.Looser = append(p.Looser, roleLooser(l, r))
+			p.Looser = append(p.Looser, RoleLooser(l, r))
 		}
 	}
-	return p, nil
+	return p
 }
 
-// roleLooser is the "Looser:" line of launcher l gaining role r.
-func roleLooser(l launcher.Launcher, r launcher.Role) string {
+// RoleLooser is the "Looser:" line of launcher l gaining role r.
+func RoleLooser(l launcher.Launcher, r launcher.Role) string {
 	if r != launcher.RoleReviewer {
 		return fmt.Sprintf("Looser: launcher %s also starts the %s agent.", l.ID, r)
 	}

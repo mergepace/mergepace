@@ -17,7 +17,7 @@ import (
 // also while its agent doesn't call Mergepace. A computer that went to
 // sleep sends none: after workerstate.QuietAfter its task says so, and
 // workerstate.QuietGrace later its claims are given back, as a stalled
-// claim is (lease.EndStalled: what the run pushed is kept for the next
+// claim is (lease.EndComputerQuiet: what the run pushed is kept for the next
 // agent, and the run hears it at its next call). A run with no sign saved
 // (an older worker, an agent not on a worker) is never quiet, and a sign
 // that can't be read gives nothing back: each claim keeps its length.
@@ -104,7 +104,7 @@ func (r *Router) ReleaseQuiet(repo string, read QuietSigns, heardSince time.Time
 	if !giveBack {
 		return nil, nil
 	}
-	return r.Leases.ReleaseStalledIf(repo, func(l lease.Lease) bool {
+	return r.Leases.ReleaseComputerQuiet(repo, func(l lease.Lease) bool {
 		v, _ := QuietOf(l, signs, heardSince, now)
 		return v.Presence == workerstate.GiveBack
 	})
@@ -147,28 +147,42 @@ func signTimes(signs map[string]store.WorkerSign) map[string]time.Time {
 // Alive is a run's sign of life (POST /api/v1/work/alive): it saves it for
 // repo's start startID with ws (nil: none kept; saveErr says why one
 // wasn't), and says whether the run, whose start key is holder, is to end:
-// it holds no claim in repo now and one of its claims was given back as
-// stalled. Claims that can't be read count as still held: the run goes on.
-// The sign never makes a claim longer.
-func Alive(ctx context.Context, leases *lease.Store, ws WorkerSigner, repo, startID, holder string, now time.Time) (givenBack bool, saveErr error) {
+// it holds no claim in repo now and one of its claims was given back because
+// the run stopped. ended is then why the newest of those was
+// (lease.EndStalled or lease.EndComputerQuiet), "" while the run goes on.
+// Claims that can't be read count as still held. The sign never makes a
+// claim longer.
+func Alive(ctx context.Context, leases *lease.Store, ws WorkerSigner, repo, startID, holder string, now time.Time) (ended string, saveErr error) {
 	if ws != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), SignWait)
 		_, saveErr = ws.NoteWorkerSign(ctx, repo, startID, now)
 		cancel()
 	}
-	return quietGivenBack(leases, repo, holder, now), saveErr
+	return stoppedGivenBack(leases, repo, holder, now), saveErr
 }
 
-func quietGivenBack(leases *lease.Store, repo, holder string, now time.Time) bool {
+func stoppedGivenBack(leases *lease.Store, repo, holder string, now time.Time) string {
 	if leases == nil || holder == "" || holder == "token:" {
-		return false
+		return ""
 	}
 	ends, err := leases.ReadEnds(repo, now)
-	if err != nil || !slices.ContainsFunc(ends, func(e lease.End) bool { return e.Holder == holder && e.Reason == lease.EndStalled }) {
-		return false
+	if err != nil {
+		return ""
+	}
+	var last lease.End
+	for _, e := range ends {
+		if e.Holder == holder && lease.StoppedRun(e.Reason) && !e.At.Before(last.At) {
+			last = e
+		}
+	}
+	if last.Reason == "" {
+		return ""
 	}
 	active, err := leases.ReadActive(repo, now)
-	return err == nil && !slices.ContainsFunc(active, func(l lease.Lease) bool { return l.Holder == holder })
+	if err != nil || slices.ContainsFunc(active, func(l lease.Lease) bool { return l.Holder == holder }) {
+		return ""
+	}
+	return last.Reason
 }
 
 // TaskQuietLine is a task's line while its run's computer is quiet

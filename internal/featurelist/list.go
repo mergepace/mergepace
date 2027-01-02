@@ -215,3 +215,50 @@ var all = func() []Feature {
 	}
 	return list
 }()
+
+// Offer is one row of the first setup's "What else should your agents do?"
+// (docs/design/defaults/README.md, section 4): a job the first setup offers
+// to turn on, in the row's own words. What it saves, whether it is picked
+// in advance and who does it are internal/extrajobs'.
+type Offer struct {
+	// ID names the row; Feature is the feature whose panel turns the job on
+	// or off afterwards.
+	ID, Feature string
+	// Name is the row's text, Cost what the row says it costs, Line what
+	// else it says (the QA tester and the improver open issues).
+	Name, Cost, Line string
+	// Note stands under the value the row asks for, when it asks for one.
+	Note string
+	// Of is the row this one stands under (↳): it is picked on its own.
+	Of string
+}
+
+// The rows' IDs.
+const (
+	OfferPlanner      = "planner"
+	OfferHelper       = "helper"
+	OfferFix          = "fix"
+	OfferSecurity     = "security"
+	OfferQA           = "qa"
+	OfferDocs         = "docs"
+	OfferReleaseNotes = "release_notes"
+	OfferImprover     = "improver"
+)
+
+// offers are the rows, in the design's order. The issue sorter is never one:
+// it reads strangers' text, so it needs an agent of its own that can only
+// read.
+var offers = []Offer{
+	{ID: OfferPlanner, Feature: "planner", Name: "Answer builders' questions", Cost: "A run only when a builder asks"},
+	{ID: OfferHelper, Feature: "helper", Name: "Explain what is stuck", Cost: "Nothing from your agents"},
+	{ID: OfferFix, Feature: "stuck", Of: OfferHelper, Name: "Fix what is safe by itself", Cost: "Nothing, or one extra fixer"},
+	{ID: OfferSecurity, Feature: "security", Name: "Check security after merging", Cost: "One run a week"},
+	{ID: OfferQA, Feature: "qa", Name: "Test the app like a person", Cost: "One run after each deploy, or one a day",
+		Line: "It opens issues in this repository.", Note: "It clicks and types there like a person. Use a test address if this one holds real data."},
+	{ID: OfferDocs, Feature: "docs", Name: "Keep the docs up to date", Cost: "At most 10 small tasks a day"},
+	{ID: OfferReleaseNotes, Feature: "z_notes", Of: OfferDocs, Name: "Write release notes each week", Cost: "One small task a week"},
+	{ID: OfferImprover, Feature: "improver", Name: "Suggest improvements", Cost: "At most one run a day", Line: "It opens issues in this repository."},
+}
+
+// Offers are the first setup's rows, in order.
+func Offers() []Offer { return slices.Clone(offers) }

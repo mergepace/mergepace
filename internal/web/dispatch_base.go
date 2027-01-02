@@ -104,7 +104,7 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 		}
 	}
 	for _, l := range quiet {
-		s.Log.Info("dispatch: gave back a claim: its computer went quiet", "repo", repo, "task", l.Task, "agent", l.Agent)
+		s.Log.Info("dispatch: gave back a claim: "+route.ComputerQuietReason, "repo", repo, "task", l.Task, "agent", l.Agent)
 	}
 	gone, err := s.Router.ReleaseSilentStarts(ctx, repo, func(pr int) time.Time { return pushed[pr] })
 	if err != nil {

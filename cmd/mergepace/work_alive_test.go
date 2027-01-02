@@ -27,7 +27,7 @@ func aliveWorker(f aliveFunc) (*workCmd, *bytes.Buffer) {
 	return &workCmd{key: workerKey{Server: "http://mp.test", Token: "mpt_WORKER", Role: "builder"}, out: out, client: &http.Client{Transport: f}}, out
 }
 
-// A sign once a minute while the run goes on, with the run's own start key;
+// A sign as the run starts, then once a minute while it goes on, with the run's own start key;
 // none once the run ends.
 func TestAliveSendsOnceAMinuteWithTheStartKey(t *testing.T) {
 	t.Parallel()
@@ -49,8 +49,8 @@ func TestAliveSendsOnceAMinuteWithTheStartKey(t *testing.T) {
 		mu.Lock()
 		got := append([]string(nil), signs...)
 		mu.Unlock()
-		if len(got) != 3 || got[0] != "Bearer mpt_START" {
-			t.Fatalf("signs after 3.5 minutes: %v, want 3 with the start key", got)
+		if len(got) != 4 || got[0] != "Bearer mpt_START" {
+			t.Fatalf("signs after 3.5 minutes: %v, want 4 with the start key", got)
 		}
 		if ctx.Err() != nil {
 			t.Fatal("the run's context ended while its task was its own")
@@ -62,8 +62,8 @@ func TestAliveSendsOnceAMinuteWithTheStartKey(t *testing.T) {
 		synctest.Wait()
 		mu.Lock()
 		defer mu.Unlock()
-		if len(signs) != 3 {
-			t.Fatalf("%d signs after the run ended, want none", len(signs)-3)
+		if len(signs) != 4 {
+			t.Fatalf("%d signs after the run ended, want none", len(signs)-4)
 		}
 	})
 }
@@ -115,7 +115,7 @@ func TestAliveGoesOnThroughALossAndStopsForAnOlderServer(t *testing.T) {
 		body  string
 		signs int
 	}{
-		{"server unreachable", http.StatusBadGateway, `{"error":"down"}`, 4},
+		{"server unreachable", http.StatusBadGateway, `{"error":"down"}`, 5},
 		{"older server", http.StatusNotFound, `404 page not found`, 1},
 		{"older server's refusal", http.StatusForbidden, `{"error":"Only a computer's own key can do this."}`, 1},
 	} {
@@ -153,11 +153,27 @@ func TestAliveEndsAStoppedRun(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"error": "Stopped by a person: someone stopped this run on Agents in Mergepace."})
 		return http.StatusForbidden, string(b)
 	})
-	ans, stopped := w.sendAlive(context.Background(), "mpt_START")
-	if ans != aliveGone || !stopped {
-		t.Fatalf("answer %v stopped %v, want gone by a person", ans, stopped)
+	ans, why := w.sendAlive(context.Background(), "mpt_START")
+	if ans != aliveGone || why != goneStopped {
+		t.Fatalf("answer %v why %q, want gone by a person", ans, why)
 	}
-	if line := aliveGoneLine("b-s-1", "acme/app", true); !strings.HasPrefix(line, "A person stopped b-s-1 on acme/app") {
+	if line := aliveGoneLine("b-s-1", "acme/app", goneStopped); !strings.HasPrefix(line, "A person stopped b-s-1 on acme/app") {
+		t.Fatalf("line %q", line)
+	}
+}
+
+// A run whose agent stopped calling Mergepace is ended in those words: its
+// computer was awake.
+func TestAliveSaysTheRunStalled(t *testing.T) {
+	t.Parallel()
+	w, _ := aliveWorker(func(*http.Request) (int, string) {
+		return http.StatusOK, `{"status":"given_back","why":"stalled","message":"x"}`
+	})
+	ans, why := w.sendAlive(context.Background(), "mpt_START")
+	if ans != aliveGone || why != goneStalled {
+		t.Fatalf("answer %v why %q, want gone as stalled", ans, why)
+	}
+	if line := aliveGoneLine("b-s-1", "acme/app", why); !strings.HasPrefix(line, "b-s-1 stopped calling Mergepace while it worked on acme/app") || strings.Contains(line, "quiet") {
 		t.Fatalf("line %q", line)
 	}
 }
@@ -175,31 +191,31 @@ func TestAliveSendsAtOnceWhenTheComputerWakesUp(t *testing.T) {
 			defer mu.Unlock()
 			return time.Now().Add(asleep)
 		}
-		send := func(context.Context) (aliveAnswer, bool) {
+		send := func(context.Context) (aliveAnswer, goneWhy) {
 			mu.Lock()
 			defer mu.Unlock()
 			sent++
-			return aliveOK, false
+			return aliveOK, ""
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			aliveLoop(ctx, aliveEvery, aliveLook, now, send, func(bool) { t.Error("gone") })
+			aliveLoop(ctx, aliveEvery, aliveLook, now, send, func(goneWhy) { t.Error("gone") })
 		}()
 		time.Sleep(30 * time.Second)
 		synctest.Wait()
 		mu.Lock()
-		if sent != 0 {
-			t.Errorf("%d signs in the first 30 seconds, want none", sent)
+		if sent != 1 {
+			t.Errorf("%d signs in the first 30 seconds, want the one sent at once", sent)
 		}
 		asleep = 20 * time.Minute
 		mu.Unlock()
 		time.Sleep(aliveLook)
 		synctest.Wait()
 		mu.Lock()
-		if sent != 1 {
-			t.Errorf("%d signs right after waking up, want 1", sent)
+		if sent != 2 {
+			t.Errorf("%d signs after waking up, want 2", sent)
 		}
 		mu.Unlock()
 		cancel()

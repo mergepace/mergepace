@@ -19,7 +19,7 @@ const InterruptedFor = 7 * 24 * time.Hour
 
 // NoteInterrupted remembers that l's run stopped with its work not handed
 // in. A claim whose end already has a reason its run is told keeps that one,
-// and one that ended as stalled is remembered as long.
+// and one whose run stopped (StoppedRun) is remembered as long.
 func (s *Store) NoteInterrupted(l Lease) error {
 	if l.ID == "" || l.Task == "" {
 		return nil
@@ -27,7 +27,7 @@ func (s *Store) NoteInterrupted(l Lease) error {
 	now := s.now()
 	e, told, err := s.Ended(l.ID, now)
 	switch {
-	case err != nil || told && e.Reason != EndStalled:
+	case err != nil || told && !StoppedRun(e.Reason):
 		return err
 	case !told:
 		e = endOf(l, EndInterrupted, now)
@@ -47,7 +47,7 @@ func (s *Store) WentOn(repo, task, agent string) (int, error) {
 	}
 	var over []End
 	for _, e := range ends {
-		if (e.Reason == EndInterrupted || e.Reason == EndStalled) && strings.EqualFold(e.Task, task) && !SameAgent(e.Agent, agent) {
+		if (e.Reason == EndInterrupted || StoppedRun(e.Reason)) && strings.EqualFold(e.Task, task) && !SameAgent(e.Agent, agent) {
 			e.Reason, e.At, e.Expires = EndTakenOver, now, now.Add(InterruptedFor)
 			over = append(over, e)
 		}

@@ -47,7 +47,8 @@ func TestWebhookRecordsPushes(t *testing.T) {
 }
 
 // Approving and asking for changes are recorded with the reviewer and the
-// reviewed commit; plain comments and dismissals are not, nor is any text.
+// reviewed commit; plain comments and dismissals are not. Of a review's text
+// only its first line is kept, as the title.
 func TestWebhookRecordsReviews(t *testing.T) {
 	t.Parallel()
 

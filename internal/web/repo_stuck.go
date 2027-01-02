@@ -37,7 +37,7 @@ import (
 // (several, comma-separated), and the old one is claim_released with Detail
 // "takeover" rather than a plain give-back.
 func (s *Server) ClaimEvent(kind string, l lease.Lease) {
-	k := map[string]string{"granted": events.ClaimGranted, "released": events.ClaimReleased, "taken_over": events.ClaimReleased, route.SilentStartKind: events.ClaimReleased, route.RunEndedKind: events.ClaimReleased, lease.StalledKind: events.ClaimReleased, "done": events.ClaimDone, "expired": events.ClaimExpired}[kind]
+	k := map[string]string{"granted": events.ClaimGranted, "released": events.ClaimReleased, "taken_over": events.ClaimReleased, route.SilentStartKind: events.ClaimReleased, route.RunEndedKind: events.ClaimReleased, lease.StalledKind: events.ClaimReleased, lease.ComputerQuietKind: events.ClaimReleased, "done": events.ClaimDone, "expired": events.ClaimExpired}[kind]
 	at := s.Now()
 	var detail string
 	if kind == "expired" {
@@ -56,6 +56,8 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 		detail = route.RunEndedKind
 	case kind == lease.StalledKind:
 		detail = route.StalledReason
+	case kind == lease.ComputerQuietKind:
+		detail = route.ComputerQuietReason
 	case kind == "released" && s.Router != nil:
 		// The agent's own words with release_claim (#82), noted just
 		// before the claim ended: shown on the "gave back" line.
@@ -81,13 +83,9 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 		e.Paths = events.ClaimPaths(l.Paths)
 	}
 	s.Events.Add(e)
-	if kind == "expired" || kind == lease.StalledKind {
+	if why, ok := map[string]string{"expired": interrupted.WhyQuiet, lease.StalledKind: interrupted.WhyStalled, lease.ComputerQuietKind: interrupted.WhyComputerQuiet}[kind]; ok {
 		// Its run stopped without a word: what it pushed is saved for the
 		// next builder, and its task is interrupted (handoff_ended.go).
-		why := interrupted.WhyQuiet
-		if kind == lease.StalledKind {
-			why = interrupted.WhyStalled
-		}
 		saveBranchesOf(s, []lease.Lease{l}, why, func() {})
 	}
 }

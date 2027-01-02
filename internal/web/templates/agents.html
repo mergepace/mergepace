@@ -106,7 +106,7 @@
     {{with .Add.Events}}
     <details id="github-events">
       <summary>For engineers: start it on GitHub events</summary>
-      <p>Instead of Mergepace starting your Claude Code tasks, GitHub can. Make two tasks on claude.ai, a builder and a reviewer. Each gets its own text below, not the one-line prompt: runs from GitHub events have no start ID, so that line would stop them at once. Each run still asks Mergepace what to do first, so a run with nothing to do stops at once.</p>
+      <p>Instead of Mergepace starting your Claude Code routines, GitHub can. Make two routines on claude.ai, a builder and a reviewer. Each gets its own text below, not the one-line prompt: runs from GitHub events have no start ID, so that line would stop them at once. Each run still asks Mergepace what to do first, so a run with nothing to do stops at once.</p>
       <ol class="steps">
         <li>Install the <a href="https://github.com/apps/claude">Claude GitHub App</a> on {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.</li>
         <li>On claude.ai, make a routine for the builder. Paste this as its prompt, add the Mergepace connector and choose {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.
@@ -118,7 +118,7 @@
         <li>Keep a <strong>Schedule</strong> trigger on each too (every hour for the builder, every 2 hours for the reviewer): GitHub events past the hourly limits are dropped. Press <strong>Save changes</strong>.</li>
       </ol>
       <p class="hint">These runs aren't started by Mergepace, so they show as visits and don't use the daily start budget.</p>
-      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder takes a task. Give the reviewer its own access key (Agents › Access keys) and use it in the reviewer's task.</p>
+      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder takes a task. Give the reviewer its own access key (Agents › Access keys) and use it in the reviewer's routine.</p>
     </details>
     {{end}}
   </details>{{end}}

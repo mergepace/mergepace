@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -30,6 +31,9 @@ const (
 	heldWhyFiles   = "Its files could change agent rules, .mergepace.yml or CI."
 	heldWhyNoPaths = "It has no Paths line."
 	heldWhyFix     = "Mergepace can't read which files it may change. Correct the line that starts with Paths on the issue: allowing it wouldn't release it."
+	heldWhyGone    = "It waits for a task that isn't there" // and which (waitsForNothing)
+	heldWhyAfter   = "Mergepace can't read which tasks it comes after. Correct the line that starts with After on the issue: allowing it wouldn't release it."
+	heldWhyBoth    = "Mergepace can't read which files it may change, or which tasks it comes after. Correct the lines that start with Paths and After on the issue: allowing it wouldn't release it."
 )
 
 // What a person who can't allow sees instead of the button.
@@ -47,9 +51,12 @@ type heldRow struct {
 	// File is the file (or Paths entry) that holds it, as the default
 	// branch spells it; empty when it can't be told (#4696).
 	File string
-	// Fix: its Paths line can't be read, so an allow wouldn't release it
-	// and no "Allow" button is shown.
+	// Fix: its Paths or After: line must be corrected first, so an allow
+	// wouldn't release it and no "Allow" button is shown.
 	Fix bool
+	// FixLine is that line as messages name it ("After: line"); "" is the
+	// Paths line (fixLine).
+	FixLine string
 	// GivenBack: set aside after builders gave it back twice with no pull
 	// request (#5114): Today shows it as set aside (setAsideLines).
 	// Todo are the unchecked "Done when" lines of its text (outside text:
@@ -119,9 +126,12 @@ func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf fun
 				row.Link = whyTaskPath(repo, q.Ref)
 			}
 		case q.WaitsFor == route.NeedsFixWaits:
-			row.Why, row.Fix = heldWhyFix, true
+			row.Why, row.Fix = fixWhy(q.PathsUnread), true
+			if line := q.PathsUnread.Line(); line != pathsLine {
+				row.FixLine = line
+			}
 		case waitsForNothing(q) != "":
-			row.Why, row.Fix = waitsForNothing(q), true
+			row.Why, row.Fix, row.FixLine = waitsForNothing(q), true, afterLine
 		case q.WaitsFor != route.NeedsPersonWaits:
 			continue
 		case len(q.Paths) == 0:
@@ -149,8 +159,29 @@ func waitsForNothing(q route.Queued) string {
 	if len(said) == 0 {
 		return ""
 	}
-	return "It waits for a task that isn't there: " + strings.Join(said, ", ") + ". Correct its After: line."
+	return heldWhyGone + ": " + strings.Join(said, ", ") + ". Correct its After: line."
 }
+
+// The lines of a task a person may have to correct, as messages name them.
+const (
+	pathsLine    = "Paths line"
+	afterLine    = "After: line"
+	pathsOrAfter = "Paths or After: line"
+)
+
+// fixWhy is why a task whose line can't be read (u) waits.
+func fixWhy(u route.PathsUnread) string {
+	switch {
+	case u.Both():
+		return heldWhyBoth
+	case u.IsAfter():
+		return heldWhyAfter
+	}
+	return heldWhyFix
+}
+
+// fixLine is the line h's task needs corrected.
+func (h heldRow) fixLine() string { return cmp.Or(h.FixLine, pathsLine) }
 
 // heldRowsFor is heldRows for repo with each hold's file named, read from
 // the router's cached tree.
@@ -447,21 +478,21 @@ func (s *Server) allowTask(w http.ResponseWriter, r *http.Request) {
 	// others can be allowed.
 	tasks := slices.Concat(q.Tasks, q.HeldInWork)
 	var todo []route.Queued
-	var fix, gone string
+	var fix, line, gone string
 	for _, want := range refs {
 		i := slices.IndexFunc(tasks, func(t route.Queued) bool { return t.Ref == want })
 		switch {
 		case i < 0 || !heldForPerson(tasks[i]):
 			gone = want
 		case tasks[i].WaitsFor == route.NeedsFixWaits:
-			fix = want
+			fix, line = want, tasks[i].PathsUnread.Line()
 		default:
 			todo = append(todo, tasks[i])
 		}
 	}
 	if len(todo) == 0 {
 		if fix != "" && gone == "" {
-			s.liveFail(w, r, repo, fix+"'s Paths line can't be read, so allowing it wouldn't release it. Correct the Paths line on the issue.", http.StatusConflict)
+			s.liveFail(w, r, repo, fix+"'s "+line+" can't be read, so allowing it wouldn't release it. Correct it on the issue.", http.StatusConflict)
 			return
 		}
 		msg := "That task isn't waiting to be allowed any more. Reload Today to see what still waits."
@@ -549,7 +580,7 @@ func (s *Server) allowPullTask(w http.ResponseWriter, r *http.Request, repo, ref
 		s.liveFail(w, r, repo, ref+" isn't an open task Mergepace can find, so it can't be allowed. Approve the pull request on GitHub instead, or close it.", http.StatusConflict)
 		return
 	case a.Unread:
-		s.liveFail(w, r, repo, ref+"'s Paths line can't be read, so allowing it wouldn't release it. Correct the Paths line on the issue.", http.StatusConflict)
+		s.liveFail(w, r, repo, ref+"'s Paths or After: line can't be read, so allowing it wouldn't release it. Correct it on the issue.", http.StatusConflict)
 		return
 	}
 	if !a.Allowed {

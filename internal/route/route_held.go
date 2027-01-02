@@ -410,7 +410,7 @@ func heldPhrase(h hold) string {
 		}
 		return "an Allow"
 	case heldUnread:
-		return "their Paths line to be corrected"
+		return "their Paths or After: line to be corrected"
 	case heldAfter:
 		return "the tasks they come after (After:)"
 	case heldFiles:

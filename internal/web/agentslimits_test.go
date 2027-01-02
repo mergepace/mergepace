@@ -206,7 +206,7 @@ func TestMoreLimitsLevelRowsNeedLevels(t *testing.T) {
 	}
 }
 
-// The form sends the zone its hours are on; they are saved as UTC, and the
+// The form sends the zone its hours are on; they are kept on that zone, and the
 // form then shows the days that have them.
 func TestMoreLimitsQuietHoursLocalZone(t *testing.T) {
 	t.Parallel()
@@ -216,12 +216,13 @@ func TestMoreLimitsQuietHoursLocalZone(t *testing.T) {
 		t.Fatalf("the form doesn't send the zone:\n%s", b)
 	}
 	pick := url.Values{"quiet_hours": {"set"}, "quiet_zone": {"Asia/Kolkata"}, "quiet_start": {"9"}, "quiet_end": {"10"}, "quiet_days": {"mon"}, "v": {u.limitsVersion()}}
-	if code, b := u.postLimits(pick, true); code != http.StatusOK {
-		t.Fatalf("pick: %d\n%s", code, b)
+	code, b0 := u.postLimits(pick, true)
+	if code != http.StatusOK {
+		t.Fatalf("pick: %d\n%s", code, b0)
 	}
 	q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours)
-	if !slices.Equal(q["mon"], []int{3, 4}) {
-		t.Fatalf("stored %v, want Mon 3 and 4 UTC", q)
+	if !slices.Equal(q.Zones(), []string{"Asia/Kolkata"}) || !slices.Equal(q.Part("Asia/Kolkata")["mon"], []int{9}) {
+		t.Fatalf("stored %v, want Monday 9 on Kolkata's clock", q)
 	}
 	// With hours set here, the days that have hours are ticked.
 	b := u.page()

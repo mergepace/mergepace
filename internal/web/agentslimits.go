@@ -253,6 +253,8 @@ const (
 	quietRemove     = "remove"
 	quietSet        = "set"
 	quietRestore    = "restore"
+	quietKeepZone   = "keep_zone" // yes: keep the hours on the zone of the clock they are shown on
+	quietKeepUTC    = "keep_utc"  // no: keep them in universal time, and don't ask again
 	// limitBackField: Undo of Biggest task, Plan limits or Use what's left:
 	// the value that was set here, as JSON.
 	limitBackField = "limit_back"
@@ -297,6 +299,9 @@ type quietPicker struct {
 	Clock quiethours.Clock
 	// Unshown says that hours are set which the form can't show.
 	Unshown string
+	// Ask is the question put once for hours saved without a time zone
+	// ("Keep 22:00 to 06:00 all year in Toronto time?"); empty when none.
+	Ask string
 }
 
 // newQuietPicker is the form for the hours in force (q, as UTC hours) on the
@@ -314,6 +319,9 @@ func newQuietPicker(own bool, q settings.QuietHours, c quiethours.Clock) *quietP
 		p.Hours = append(p.Hours, h)
 	}
 	p.show(pick)
+	if own {
+		p.Ask, _ = c.Ask(q)
+	}
 	return p
 }
 
@@ -334,8 +342,10 @@ func quietPosted(r *http.Request) quiethours.Pick {
 // version).
 func quietHash(q settings.QuietHours) int {
 	h := fnv.New32a()
-	for _, d := range settings.Weekdays {
-		fmt.Fprintf(h, "%s:%v;", d, q[d])
+	for _, zone := range q.Zones() { // the zone is part of what the hours mean
+		for _, d := range settings.Weekdays {
+			fmt.Fprintf(h, "%s|%s:%v;", zone, d, q.Part(zone)[d])
+		}
 	}
 	return int(h.Sum32() >> 1)
 }
@@ -394,11 +404,11 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 		row.Edit = true
 	default:
 		q, isQ := r.Value.(settings.QuietHours)
-		if !isQ || q.Validate() != nil {
+		if !isQ || !q.ValidShape() {
 			row.Text, row.Note = limitUnknown, "It can't be read, so it can't be changed here."
 			break
 		}
-		row.Text, row.Marker = f.clock.Words(q), f.markerOf(r)
+		row.Text, row.Marker = f.clock.Says(q), f.markerOf(r)
 		row.Hours = q
 		f.vals[limitQuiet] = quietHash(q)
 		row.Edit, row.Quiet = true, newQuietPicker(r.From.Kind == levels.Repo, q, f.clock)
@@ -407,7 +417,7 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 		}
 		_, row.Kept = f.useOf(levels.QuietHours, r, func(v any) string {
 			q, _ := v.(settings.QuietHours)
-			return f.clock.Words(q)
+			return f.clock.Says(q)
 		})
 	}
 	f.rows = append(f.rows, row)
@@ -554,21 +564,38 @@ func (s *Server) prepareLevelLimit(ctx context.Context, w http.ResponseWriter, r
 			if err := json.Unmarshal([]byte(r.PostFormValue(quietBackField)), &q); err != nil || q.Validate() != nil {
 				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: the hours to put back can't be read. Pick them again.")
 			}
-			change.Value, to = q, f.clock.Words(q)
+			change.Value, to = q, f.clock.Says(q)
+		case quietKeepZone, quietKeepUTC:
+			if !hadOwn {
+				return def.same()
+			}
+			kept, ok := quiethours.UTCKept(old), true
+			if r.PostFormValue(limitQuiet) == quietKeepZone {
+				zone, zok := quiethours.ZoneNamed(r.PostFormValue(quietZoneField))
+				if !zok {
+					return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: your time zone wasn't recognised. Reload the page and try again.")
+				}
+				kept, ok = quiethours.Clock{Zone: zone, At: s.now()}.Keep(old)
+			}
+			if z := old.Zones(); !ok || len(z) != 1 || z[0] != "" { // only hours without a zone are asked about
+				return def.same()
+			}
+			change.Value, to = kept, f.clock.Says(kept)
 		default:
 			// The form names the zone its hours are on: the one it was drawn in.
 			zone, ok := quiethours.ZoneNamed(r.PostFormValue(quietZoneField))
 			if !ok {
 				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: your time zone wasn't recognised. Reload the page and try again.")
 			}
-			q, problem := quiethours.Clock{Zone: zone, At: s.now()}.UTC(quietPosted(r))
+			// The hours are kept as picked, on that zone's clock.
+			q, problem := quiethours.Clock{Zone: zone, At: s.now()}.Kept(quietPosted(r), false)
 			if problem != "" {
 				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: "+problem)
 			}
-			if quiethours.Same(f.quietInForce(), q) {
+			if quiethours.SameHours(f.quietInForce(), q) {
 				return def.same()
 			}
-			change.Value, to = q, f.clock.Words(q)
+			change.Value, to = q, f.clock.Says(q)
 		}
 		if hadOwn {
 			j, _ := json.Marshal(old)
