@@ -17,6 +17,9 @@ import (
 type mergedCloses struct {
 	pr     int
 	closes []int
+	// partOf is the issues it says it is part of: kept for the give-back
+	// check only (closedAfter); it never marks a task done.
+	partOf []int
 	at     time.Time // when it merged; zero if unknown
 }
 
@@ -25,10 +28,10 @@ type mergedCloses struct {
 func mergedInto(recent []codehost.Change, branch string) []mergedCloses {
 	var out []mergedCloses
 	for _, p := range recent {
-		if p.Merged.IsZero() || len(p.Closes) == 0 || !strings.EqualFold(p.Base, branch) {
+		if p.Merged.IsZero() || len(p.Closes)+len(p.PartOf) == 0 || !strings.EqualFold(p.Base, branch) {
 			continue
 		}
-		out = append(out, mergedCloses{pr: p.Number, closes: slices.Clone(p.Closes), at: p.Merged})
+		out = append(out, mergedCloses{pr: p.Number, closes: slices.Clone(p.Closes), partOf: slices.Clone(p.PartOf), at: p.Merged})
 	}
 	return out
 }
