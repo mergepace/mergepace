@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/designstart"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
@@ -811,6 +812,9 @@ type startData struct {
 	// WeakSpots is where this server gets in the way, for the first
 	// improver start of a week on the server's own repository (keep.ForImprover).
 	WeakSpots []weakspot.Item `json:"weak_spots,omitempty"`
+	// Design is a design start's issue, files and, for a next version, the
+	// branch's text (#1975); see designstart.Data.
+	Design *designstart.Data `json:"design,omitempty"`
 }
 
 // startDataFor is the data block of start st, or nil when its role gets

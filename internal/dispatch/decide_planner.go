@@ -53,7 +53,7 @@ func (d *decider) planner() {
 	decided := map[string]bool{}        // idea starts made, by issue
 	pathsDone := map[string]pathsRuns{} // paths starts made, by task
 	for _, s := range f.Starts {
-		if s.Role != RolePlanner || (s.Rule != RulePlanner && s.Rule != RulePlan && s.Rule != RuleIdea && s.Rule != RuleFollowUps && s.Rule != RuleRunway && s.Rule != RulePaths) {
+		if !isPlannerRule(s) {
 			continue
 		}
 		if f.Now.Sub(s.At) < BudgetWindow && d.plannerCounts(s) {
@@ -75,8 +75,9 @@ func (d *decider) planner() {
 				r.running = true
 			}
 			pathsDone[s.Task] = r
-		case RuleRunway:
-			// counts toward the day and the running check only
+		case RuleRunway, RuleDesign:
+			// counts toward the day and the running check only (a design
+			// is started by a person's press, never by this rule)
 		default:
 			count[s.Task]++
 			if s.At.After(last[s.Task]) {
@@ -643,4 +644,18 @@ func (d *decider) security() {
 		Tier:   TierStandard,
 		Reason: reason,
 	})
+}
+
+// isPlannerRule reports whether s is a planner start that counts toward the
+// planner's daily limit and its running check: one of the planner's rules,
+// or a design a person asked for.
+func isPlannerRule(s Start) bool {
+	if s.Role != RolePlanner {
+		return false
+	}
+	switch s.Rule {
+	case RulePlanner, RulePlan, RuleIdea, RuleFollowUps, RuleRunway, RulePaths, RuleDesign:
+		return true
+	}
+	return false
 }
