@@ -29,3 +29,21 @@ func TestClaimReasonNamesTheUnreadLine(t *testing.T) {
 		t.Fatalf("paths: %q", paths)
 	}
 }
+
+// With both lines unreadable the message names both, and the held-task
+// answer of next_task does too.
+func TestBothUnreadLinesAreNamed(t *testing.T) {
+	t.Parallel()
+	u := taskhelp.AlsoAfterUnread("and their files", "the migration lands")
+	got := needsPersonReason(Task{Ref: "#8", PathsUnread: u})
+	if !strings.Contains(got, "its Paths line and After: line can't be read") {
+		t.Fatalf("reason: %q", got)
+	}
+	if h := unreadHead(u); h != "Its Paths line and After: line" {
+		t.Fatalf("head: %q", h)
+	}
+	sk := needsPersonSkip(Task{Ref: "#8", PathsUnread: u})
+	if !strings.HasPrefix(sk.With, "Its Paths line and After: line can't be read") || !strings.Contains(sk.With, "the migration lands") {
+		t.Fatalf("skip: %q", sk.With)
+	}
+}

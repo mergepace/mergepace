@@ -278,6 +278,9 @@ func unreadFix(u UnreadPaths) string {
 
 // unreadLine names the line that can't be read.
 func unreadLine(u UnreadPaths) string {
+	if u.Both {
+		return "Paths line and After: line"
+	}
 	if u.After {
 		return "After: line"
 	}
