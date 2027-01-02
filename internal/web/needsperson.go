@@ -21,8 +21,10 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/newdefaults"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -1484,4 +1486,160 @@ func (d liveData) couldntTryStreakRow(n couldntTryStreak) uiRow {
 		Details: []string{"Why, the last time, as the agent said it: " + message.Quote(n.Why, 300),
 			"Check the “" + reviewkinds.StartHeading + "” steps in " + reviewkinds.GuideFile + " on the default branch, and that the reviewer's connection can run a program. It keeps trying each new pull request; it never turns itself off."},
 		Action: needLink("Open "+reviewkinds.TryItName, agentsAt(d.Repo, reviewkindsui.ID(reviewkinds.TryItName)))}
+}
+
+// What became on by default (#1916; defaults design, section 3): one
+// notice per repository, for the people who may change its settings, with
+// a Turn off for each line and one Keep them on. It reads what is saved
+// only (newDefaultsOf), never the code host. The words and the list are in
+// internal/newdefaults.
+
+// newDefaultsPath is the notice's buttons' route, under the repository's.
+const newDefaultsPath = "/new-defaults"
+
+// newDefaultsNeed is the notice: what became on and nobody answered yet.
+type newDefaultsNeed struct {
+	Open []newdefaults.Told
+	At   time.Time // when it was read
+}
+
+// newDefaultsNeedFor is repo's notice for a viewer who may change its
+// settings; nil when there is none, or it can't be read.
+func newDefaultsNeedFor(ctx context.Context, s *Server, r *http.Request, repo string) *newDefaultsNeed {
+	db := newDefaultsOf(s)
+	if db == nil {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	c, cancel := context.WithTimeout(ctx, pageWait(newDefaultsWait))
+	defer cancel()
+	told, err := db.NewDefaultsTold(c, repo)
+	if err != nil {
+		return nil
+	}
+	now := s.Now()
+	if open := newdefaults.Open(told, now); len(open) > 0 {
+		return &newDefaultsNeed{Open: open, At: now}
+	}
+	return nil
+}
+
+// newDefaultsRow is the notice as a Needs-you row.
+func (d liveData) newDefaultsRow(n newDefaultsNeed) uiRow {
+	nt := newdefaults.NoticeFor(d.Repo, n.Open, n.At)
+	line := template.HTMLEscapeString(nt.Rest)
+	if !nt.Starts.IsZero() {
+		line = template.HTMLEscapeString(nt.Lead) + string(when(nt.Starts)) + line
+	}
+	r := uiRow{Title: nt.Title, LineHTML: template.HTML(line), Pill: &uiPill{Text: "Needs you", Tone: toneWarn},
+		Action: d.needPost(nt.Keep, newDefaultsPath, "answer", newdefaults.AnswerKept)}
+	r.Action.Primary = true
+	for _, l := range nt.Lines {
+		off := d.needPost("Turn off", newDefaultsPath, "answer", newdefaults.AnswerOff, "setting", l.Key)
+		off.Beside, off.Aria = l.Line, "Turn off: "+l.Line
+		r.Answers = append(r.Answers, off)
+	}
+	r.Details = []string{"Each can be turned off later too, in its own panel."}
+	return r
+}
+
+// newDefaultsPress is POST /r/{owner}/{name}/new-defaults: Turn off (answer
+// off, with setting) or Keep them on (answer kept). Only a person on the
+// pages who may change the repository's settings may press it, asked
+// fresh. Turn off saves the setting off first, as its panel would, with its
+// line in What changed here; the answer is saved only after that worked.
+func newDefaultsPress(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person on Mergepace's pages can answer this notice: access keys and the connector can't. Open the repository's Today page and answer it under Needs you.", http.StatusForbidden)
+			return
+		}
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		if err := r.ParseForm(); err != nil {
+			s.liveFail(w, r, repo, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		switch may, problem := s.mayEdit(r.Context(), r, repo); {
+		case problem != "":
+			w.Header().Set("Retry-After", "60")
+			s.liveFail(w, r, repo, problem, http.StatusServiceUnavailable)
+			return
+		case !may:
+			s.liveFail(w, r, repo, "Only people who may change "+repo+"'s settings can answer this. Ask one of them.", http.StatusForbidden)
+			return
+		}
+		db := newDefaultsOf(s)
+		if db == nil || s.Settings == nil {
+			s.liveFail(w, r, repo, "This server keeps no settings, so nothing changed. Whoever runs it connects a database.", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+		defer cancel()
+		told, err := db.NewDefaultsTold(ctx, repo)
+		if err != nil {
+			w.Header().Set("Retry-After", "60")
+			s.liveFail(w, r, repo, "Couldn't read the notice just now. Nothing changed: try again in a minute.", http.StatusServiceUnavailable)
+			return
+		}
+		answer, keys := r.PostFormValue("answer"), newDefaultsKeys(newdefaults.Open(told, s.Now()), r)
+		if len(keys) == 0 {
+			s.liveFail(w, r, repo, "That no longer waits for an answer. Nothing changed: reload the page to see it as it is.", http.StatusConflict)
+			return
+		}
+		if answer == newdefaults.AnswerOff {
+			if _, _, err := s.updateHeld(ctx, s.heldByOf(r), repo, func(st *settings.Settings) {
+				st.BranchUpdates = "off" // the one setting on the list so far
+				st.UpdatedBy, st.UpdatedAt = s.user(r), s.Now().UTC()
+			}); err != nil {
+				code, msg, held := heldRefused(err, saveErrCode(w, err))
+				if !held {
+					msg = "Nothing was turned off: " + msg
+				}
+				s.liveFail(w, r, repo, msg, code)
+				return
+			}
+		}
+		if _, err := db.AnswerNewDefaults(ctx, repo, keys, answer, s.Now()); err != nil {
+			s.Log.Warn("new defaults: couldn't save the answer", "repo", repo, "err", err)
+			w.Header().Set("Retry-After", "60")
+			s.liveFail(w, r, repo, "Couldn't save your answer just now. Try again in a minute.", http.StatusServiceUnavailable)
+			return
+		}
+		s.Log.Info("new defaults answered", "repo", repo, "answer", answer, "settings", keys, "by", s.user(r))
+		if s.liveApply(w, r, repo, func(d *liveData) {
+			if d.NewDefaults != nil {
+				d.Waiting = max(d.Waiting-1, 0)
+				d.NewDefaults = nil
+			}
+		}) {
+			return
+		}
+		http.Redirect(w, r, repoPath(repo), http.StatusSeeOther)
+	}
+}
+
+// newDefaultsKeys are the settings a press answers: every open line for
+// Keep them on, the one named for Turn off (only branch_updates can be
+// turned off here so far); none for anything else.
+func newDefaultsKeys(open []newdefaults.Told, r *http.Request) []string {
+	switch r.PostFormValue("answer") {
+	case newdefaults.AnswerKept:
+		var keys []string
+		for _, t := range open {
+			keys = append(keys, t.Setting)
+		}
+		return keys
+	case newdefaults.AnswerOff:
+		key := strings.TrimSpace(r.PostFormValue("setting"))
+		if _, ok := newdefaults.Find(open, key); ok && key == newdefaults.BranchUpdates {
+			return []string{key}
+		}
+	}
+	return nil
 }

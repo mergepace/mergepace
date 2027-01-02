@@ -9,8 +9,8 @@
 package newdefaults
 
 import (
+	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -52,11 +52,18 @@ func List() []Def {
 
 // Lookup is the Def of key.
 func Lookup(key string) (Def, bool) {
-	i := slices.IndexFunc(List(), func(d Def) bool { return d.Key == key })
-	if i < 0 {
-		return Def{}, false
+	return first(List(), func(d Def) bool { return d.Key == key })
+}
+
+// first is the first of list that is ok.
+func first[T any](list []T, ok func(T) bool) (T, bool) {
+	for _, x := range list {
+		if ok(x) {
+			return x, true
+		}
 	}
-	return List()[i], true
+	var none T
+	return none, false
 }
 
 // Answers a person gave on the notice. "" is none yet.
@@ -97,11 +104,7 @@ func Ready(t Told, ok bool, now time.Time) bool {
 
 // Find is told's entry for setting.
 func Find(told []Told, setting string) (Told, bool) {
-	i := slices.IndexFunc(told, func(t Told) bool { return t.Setting == setting })
-	if i < 0 {
-		return Told{}, false
-	}
-	return told[i], true
+	return first(told, func(t Told) bool { return t.Setting == setting })
 }
 
 // Open is what the notice lists at now: each told setting of List nobody
@@ -193,4 +196,58 @@ func TurnedOffIn(lines []string, d Def) bool {
 		}
 	}
 	return false
+}
+
+// Store keeps what each repository was told (store.DB's methods of the
+// same names).
+type Store interface {
+	NewDefaultsTold(ctx context.Context, repo string) ([]Told, error)
+	TellNewDefault(ctx context.Context, repo, setting string, at time.Time) (Told, error)
+	AnswerNewDefaults(ctx context.Context, repo string, settings []string, answer string, at time.Time) (int, error)
+}
+
+// Gate reports whether setting, on in repo only because nobody set it,
+// may act at now. The first time it is asked for a repository it saves the
+// notice line, so the Wait counts from then, and answers no. Where the
+// repository's list of changes (changes, newest first) shows that a person
+// turned it off last, the line is saved answered off and it never acts.
+// What can't be read or saved answers no, with the error (fail closed);
+// told reports that the line was saved just now.
+func Gate(ctx context.Context, db Store, repo, setting string, now time.Time, changes func() []string) (ready, told bool, err error) {
+	d, ok := Lookup(setting)
+	if !ok || db == nil {
+		return false, false, nil
+	}
+	saved, err := db.NewDefaultsTold(ctx, repo)
+	if err != nil {
+		return false, false, err
+	}
+	if t, ok := Find(saved, setting); ok {
+		return Ready(t, true, now), false, nil
+	}
+	offBefore := changes != nil && TurnedOffIn(changes(), d)
+	if _, err := db.TellNewDefault(ctx, repo, setting, now); err != nil {
+		return false, false, err
+	}
+	if offBefore {
+		_, err = db.AnswerNewDefaults(ctx, repo, []string{setting}, AnswerOff, now)
+		return false, false, err
+	}
+	return false, true, nil
+}
+
+// Coming reports, reading only what is saved, whether setting, on in repo
+// only by default, will act: with nothing told yet, its first try tells
+// the repository and it acts after Wait; not once the notice was answered
+// off, nor while what was told can't be read or is kept nowhere.
+func Coming(ctx context.Context, db Store, repo, setting string) bool {
+	if db == nil {
+		return false
+	}
+	saved, err := db.NewDefaultsTold(ctx, repo)
+	if err != nil {
+		return false
+	}
+	t, ok := Find(saved, setting)
+	return !ok || t.Answer == "" || t.Answer == AnswerKept
 }

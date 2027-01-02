@@ -501,10 +501,6 @@ type Server struct {
 	// next free <branch>-N, without asking the git host. Nil without a
 	// database: the branch is suggested as is.
 	BranchPushes BranchPushStore
-	// NewDefaults keeps what each repository was told about the settings
-	// that became on by default (newdefaults.go, #1916): nil when nowhere,
-	// and then none of them writes anything where nobody set it.
-	NewDefaults NewDefaultsStore
 	// MergeHolds keeps the merge holds after a dropped webhook delivery
 	// (deliveryHold, #3378) in the database, so every server copy and a
 	// restart hold the same repositories; a hold that can't be read holds

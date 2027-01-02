@@ -1,6 +1,8 @@
 package newdefaults
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -102,5 +104,74 @@ func TestTurnedOffIn(t *testing.T) {
 	}
 	if _, ok := Lookup("nope"); ok {
 		t.Fatal("Lookup found a setting that isn't listed")
+	}
+}
+
+// mem is a Store in memory.
+type mem struct {
+	told map[string]Told
+	err  error
+}
+
+func (m *mem) NewDefaultsTold(context.Context, string) ([]Told, error) {
+	var out []Told
+	for _, t := range m.told {
+		out = append(out, t)
+	}
+	return out, m.err
+}
+
+func (m *mem) TellNewDefault(_ context.Context, _, setting string, at time.Time) (Told, error) {
+	if m.err != nil {
+		return Told{}, m.err
+	}
+	if t, ok := m.told[setting]; ok {
+		return t, nil
+	}
+	m.told[setting] = Told{Setting: setting, At: at}
+	return m.told[setting], nil
+}
+
+func (m *mem) AnswerNewDefaults(_ context.Context, _ string, keys []string, answer string, at time.Time) (int, error) {
+	for _, k := range keys {
+		t := m.told[k]
+		t.Answer, t.AnsweredAt = answer, at
+		m.told[k] = t
+	}
+	return len(keys), m.err
+}
+
+// Gate tells once and waits; an earlier "off" in the list of changes is
+// saved answered off; what can't be read answers no. Coming reads only.
+func TestGateAndComing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := &mem{told: map[string]Told{}}
+	if !Coming(ctx, m, "acme/app", BranchUpdates) {
+		t.Fatal("not coming before the first try")
+	}
+	if ready, told, err := Gate(ctx, m, "acme/app", BranchUpdates, t0, nil); ready || !told || err != nil {
+		t.Fatalf("first: %v %v %v", ready, told, err)
+	}
+	if ready, told, _ := Gate(ctx, m, "acme/app", BranchUpdates, t0.Add(Wait), nil); !ready || told {
+		t.Fatalf("after the wait: %v %v", ready, told)
+	}
+	off := &mem{told: map[string]Told{}}
+	lines := func() []string { return []string{"Bring a pull request up to date with main: on → off"} }
+	if ready, _, _ := Gate(ctx, off, "acme/app", BranchUpdates, t0, lines); ready || off.told[BranchUpdates].Answer != AnswerOff {
+		t.Fatalf("an earlier off: %+v", off.told)
+	}
+	if ready, _, _ := Gate(ctx, off, "acme/app", BranchUpdates, t0.Add(2*Wait), nil); ready || Coming(ctx, off, "acme/app", BranchUpdates) {
+		t.Fatal("answered off, but it acts")
+	}
+	down := &mem{told: map[string]Told{}, err: errors.New("down")}
+	if ready, _, err := Gate(ctx, down, "acme/app", BranchUpdates, t0, nil); ready || err == nil || Coming(ctx, down, "acme/app", BranchUpdates) {
+		t.Fatal("acts while what was told can't be read")
+	}
+	if ready, _, _ := Gate(ctx, nil, "acme/app", BranchUpdates, t0, nil); ready || Coming(ctx, nil, "acme/app", BranchUpdates) {
+		t.Fatal("acts with nowhere to keep what was told")
+	}
+	if ready, _, _ := Gate(ctx, m, "acme/app", "not_listed", t0.Add(Wait), nil); ready {
+		t.Fatal("a setting that isn't listed acts")
 	}
 }

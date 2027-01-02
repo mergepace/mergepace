@@ -447,3 +447,19 @@ var bypassStuckMove = settingMove{name: adminBypassName,
 func (s *Server) recordBypassStuck(repo, who string) {
 	s.addSettingChanged(repo, pagePauseBy(who), []settingMove{bypassStuckMove}, true)
 }
+
+// settingChangeLines are repo's saved changes of settings in ev, newest
+// first, as their lines say them ("Name: was → now; …").
+func settingChangeLines(ev *events.Log, repo string) []string {
+	if ev == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ev.KeptLonger(repo) { // newest first
+		if e.Kind == events.SettingChanged {
+			_, text := events.ParseSettingChanged(e.Detail)
+			out = append(out, text)
+		}
+	}
+	return out
+}

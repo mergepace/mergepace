@@ -43,7 +43,7 @@ func TestStuckPRsBehindMain(t *testing.T) {
 		app, h := approvedSite(t, true)
 		app.Settings.Base.Conflicts, app.Settings.Base.BranchUpdates = c.conflicts, c.updates
 		if c.told {
-			app.NewDefaults = newToldMem()
+			keepTold(app)
 		}
 		if c.train != "" {
 			app.Settings.Base.Train.Mode = c.train

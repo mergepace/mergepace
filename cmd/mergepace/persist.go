@@ -765,9 +765,9 @@ func useDatabase(app *web.Server, keeper *persister) {
 	// (#4220).
 	app.BranchPushes = branchPushesDB{keeper.conn.Load}
 	// What each repository was told about the settings that became on by
-	// default is kept in the database, so a restart or another server
-	// copy never tells it twice and counts the same 24 hours (#1916).
-	app.NewDefaults = newDefaultsDB{keeper.conn.Load}
+	// default is kept there too (branchPushesDB's NewDefaults methods), so
+	// a restart or another server copy never tells it twice and counts the
+	// same 24 hours (#1916).
 	// A merge hold after a dropped delivery is kept in the database, so
 	// every server copy and a restart hold the same repositories (#3378).
 	app.MergeHolds = mergeHoldsDB{keeper.conn.Load}
@@ -2680,13 +2680,12 @@ func (d previewsDB) SavePreview(ctx context.Context, p deploy.Preview) error {
 	return db.SavePreview(ctx, p)
 }
 
-// newDefaultsDB is web.NewDefaultsStore on the database; until it is
-// connected every call fails, and nothing on only by default writes.
-type newDefaultsDB struct{ conn func() *store.DB }
+// branchPushesDB keeps what each repository was told about the settings
+// that became on by default (newdefaults.Store, #1916); until the database
+// is connected every call fails, and nothing on only by default writes.
+var _ newdefaults.Store = branchPushesDB{}
 
-var _ web.NewDefaultsStore = newDefaultsDB{}
-
-func (d newDefaultsDB) NewDefaultsTold(ctx context.Context, repo string) ([]newdefaults.Told, error) {
+func (d branchPushesDB) NewDefaultsTold(ctx context.Context, repo string) ([]newdefaults.Told, error) {
 	db := d.conn()
 	if db == nil {
 		return nil, errNoDB
@@ -2694,7 +2693,7 @@ func (d newDefaultsDB) NewDefaultsTold(ctx context.Context, repo string) ([]newd
 	return db.NewDefaultsTold(ctx, repo)
 }
 
-func (d newDefaultsDB) TellNewDefault(ctx context.Context, repo, setting string, at time.Time) (newdefaults.Told, error) {
+func (d branchPushesDB) TellNewDefault(ctx context.Context, repo, setting string, at time.Time) (newdefaults.Told, error) {
 	db := d.conn()
 	if db == nil {
 		return newdefaults.Told{}, errNoDB
@@ -2702,7 +2701,7 @@ func (d newDefaultsDB) TellNewDefault(ctx context.Context, repo, setting string,
 	return db.TellNewDefault(ctx, repo, setting, at)
 }
 
-func (d newDefaultsDB) AnswerNewDefaults(ctx context.Context, repo string, settings []string, answer string, at time.Time) (int, error) {
+func (d branchPushesDB) AnswerNewDefaults(ctx context.Context, repo string, settings []string, answer string, at time.Time) (int, error) {
 	db := d.conn()
 	if db == nil {
 		return 0, errNoDB

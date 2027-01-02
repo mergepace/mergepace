@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/newdefaults"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -208,7 +209,7 @@ func (s *Server) updateMovedBranch(ctx context.Context, repo, owner, name string
 	}
 	// On only by default: nothing is written before the repository was
 	// told (#1916).
-	if !s.branchUpdatesTold(ctx, repo) {
+	if !branchUpdatesTold(ctx, s, repo) {
 		return false
 	}
 	s.loadBranchTries(ctx, repo)
@@ -335,4 +336,49 @@ func (s *Server) branchNoPermissionFor(repo string, pr int, head string) bool {
 	defer s.mu.Unlock()
 	t, _ := s.branchTriedCache().Get(branchTryKey(repo, pr, head))
 	return t.noPerm
+}
+
+// Settings that became on by default (defaults design, section 3; #1916)
+// write nothing in a repository before its people were told: the first
+// time one would write there, the notice line is saved and nothing is
+// written; Needs you shows it (newDefaultsNeedFor), and the setting acts
+// newdefaults.Wait later, or at once on Keep them on. What can't be read
+// or saved counts as not told (fail closed).
+
+// newDefaultsWait bounds one read or save of what a repository was told.
+const newDefaultsWait = 2 * time.Second
+
+// newDefaultsOf is where what each repository was told is kept: the
+// BranchPushes store, when it keeps that too (the database's does); nil
+// when nowhere, and then nothing on only by default writes.
+func newDefaultsOf(s *Server) newdefaults.Store {
+	nd, _ := s.BranchPushes.(newdefaults.Store)
+	return nd
+}
+
+// branchUpdatesTold reports whether Mergepace may update a branch in repo
+// as far as being told goes: always when a person set branch_updates (for
+// the repository or in the server's file), else only once the repository
+// was told (newdefaults.Gate). Callers have checked that the setting is on
+// and that agents may take tasks there (branchUpdatesAllowed).
+func branchUpdatesTold(ctx context.Context, s *Server, repo string) bool {
+	base := s.Config
+	var st settings.Settings
+	if s.Settings != nil {
+		base, st = s.Settings.Base, s.Settings.For(repo)
+	}
+	if !st.Apply(base).BranchUpdatesDefault() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, newDefaultsWait)
+	defer cancel()
+	ready, told, err := newdefaults.Gate(ctx, newDefaultsOf(s), repo, newdefaults.BranchUpdates, s.Now(),
+		func() []string { return settingChangeLines(s.Events, repo) })
+	switch {
+	case err != nil:
+		s.Log.Warn("new defaults: couldn't read or save what the repository was told; no branch is updated", "repo", repo, "err", err)
+	case told:
+		s.Log.Info("new defaults: the repository is told before its first branch update", "repo", repo)
+	}
+	return ready
 }

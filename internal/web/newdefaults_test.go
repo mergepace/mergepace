@@ -19,7 +19,21 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// toldMem is a NewDefaultsStore in memory, as store.DB keeps it: one entry
+// toldPushes is a BranchPushes store that keeps what repositories were
+// told too, as the database's does.
+type toldPushes struct {
+	*fakeBranchPushes
+	*toldMem
+}
+
+// keepTold makes app keep what repositories are told in a new toldMem.
+func keepTold(app *Server) *toldMem {
+	mem := newToldMem()
+	app.BranchPushes = toldPushes{&fakeBranchPushes{}, mem}
+	return mem
+}
+
+// toldMem is a newdefaults.Store in memory, as store.DB keeps it: one entry
 // per repository and setting, the first tell kept, an answer given once.
 type toldMem struct {
 	mu   sync.Mutex
@@ -94,8 +108,7 @@ func defaultBranchHost(t *testing.T, change func(st *settings.Settings)) (*dispa
 		}
 	})
 	h.app.Config.BranchUpdates, h.app.Router.Config.BranchUpdates, h.app.Settings.Base.BranchUpdates = "", "", ""
-	mem := newToldMem()
-	h.app.NewDefaults = mem
+	mem := keepTold(h.app)
 	advance := h.movingClock()
 	return h, mem, func(d time.Duration) {
 		advance(d)
@@ -167,22 +180,25 @@ func TestBranchUpdateOnByDefaultFailsClosed(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		change  func(st *settings.Settings)
-		store   func(m *toldMem) NewDefaultsStore
+		store   func(m *toldMem) BranchPushStore
 		updates int
 		told    bool
 	}{
-		"unreadable":     {store: func(m *toldMem) NewDefaultsStore { m.err = errors.New("down"); return m }},
-		"kept nowhere":   {store: func(*toldMem) NewDefaultsStore { return nil }},
+		"unreadable": {store: func(m *toldMem) BranchPushStore {
+			m.err = errors.New("down")
+			return toldPushes{&fakeBranchPushes{}, m}
+		}},
+		"kept nowhere":   {store: func(*toldMem) BranchPushStore { return &fakeBranchPushes{} }},
 		"person's off":   {change: func(st *settings.Settings) { st.BranchUpdates = "off" }},
 		"watch only":     {change: func(st *settings.Settings) { st.Mode = settings.ModeWatch }},
 		"person's on":    {change: func(st *settings.Settings) { st.BranchUpdates = "on" }, updates: 1},
-		"on, no storage": {change: func(st *settings.Settings) { st.BranchUpdates = "on" }, store: func(*toldMem) NewDefaultsStore { return nil }, updates: 1},
+		"on, no storage": {change: func(st *settings.Settings) { st.BranchUpdates = "on" }, store: func(*toldMem) BranchPushStore { return nil }, updates: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h, mem, advance := defaultBranchHost(t, c.change)
 			if c.store != nil {
-				h.app.NewDefaults = c.store(mem)
+				h.app.BranchPushes = c.store(mem)
 			}
 			h.facts(t)
 			advance(2 * newdefaults.Wait)
@@ -259,8 +275,7 @@ func TestNewDefaultsNotice(t *testing.T) {
 		t.Run(answer, func(t *testing.T) {
 			t.Parallel()
 			srv, app, c, _, _, hang := flakyCloseSite(t, "admin")
-			mem := newToldMem()
-			app.NewDefaults = mem
+			mem := keepTold(app)
 			now := time.Now()
 			mem.told["acme/app|"+newdefaults.BranchUpdates] = newdefaults.Told{Setting: newdefaults.BranchUpdates, At: now.Add(-time.Hour)}
 			hang.Store(true)
@@ -291,8 +306,8 @@ func TestNewDefaultsNotice(t *testing.T) {
 			if answer == newdefaults.AnswerOff && st.BranchUpdates != "off" || answer == newdefaults.AnswerKept && st.BranchUpdates != "" {
 				t.Fatalf("saved setting: %q", st.BranchUpdates)
 			}
-			if answer == newdefaults.AnswerOff && !newdefaults.TurnedOffIn(app.changeLines("acme/app"), newdefaults.List()[0]) {
-				t.Fatalf("no named line in What changed here: %q", app.changeLines("acme/app"))
+			if answer == newdefaults.AnswerOff && !newdefaults.TurnedOffIn(settingChangeLines(app.Events, "acme/app"), newdefaults.List()[0]) {
+				t.Fatalf("no named line in What changed here: %q", settingChangeLines(app.Events, "acme/app"))
 			}
 			_, body = get(t, c, srv.URL+"/r/acme/app/live")
 			if strings.Contains(body, "more thing by itself") {
@@ -303,8 +318,7 @@ func TestNewDefaultsNotice(t *testing.T) {
 	t.Run("write access only", func(t *testing.T) {
 		t.Parallel()
 		srv, app, c, _, _, _ := flakyCloseSite(t, "write")
-		mem := newToldMem()
-		app.NewDefaults = mem
+		mem := keepTold(app)
 		mem.told["acme/app|"+newdefaults.BranchUpdates] = newdefaults.Told{Setting: newdefaults.BranchUpdates, At: time.Now()}
 		if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(body, "more thing by itself") {
 			t.Fatalf("shown to someone who can't change settings:\n%s", body)
