@@ -835,6 +835,20 @@ const (
 )
 
 func (c Codec) hoursText(key string, q settings.QuietHours) string {
+	if key == hoursZone {
+		// The zone the hours are kept on, else the reader's own.
+		if zones := q.Zones(); len(zones) == 1 && zones[0] != "" {
+			return zones[0]
+		}
+		return c.Clock.Zone.String()
+	}
+	// Hours kept on a zone are read on that zone's clock, as they were picked.
+	if zones := q.Zones(); len(zones) == 1 && zones[0] != "" {
+		if zone, ok := quiethours.ZoneNamed(zones[0]); ok {
+			c.Clock.Zone = zone
+		}
+	}
+	q = c.Clock.Flat(q)
 	p, picked := c.Clock.PickedOnly(q)
 	if !picked {
 		p = workHours
@@ -846,8 +860,6 @@ func (c Codec) hoursText(key string, q settings.QuietHours) string {
 		return hourText(p.End)
 	case hoursDays:
 		return strings.Join(p.Days, " ")
-	case hoursZone:
-		return c.Clock.Zone.String()
 	}
 	if quiethours.Same(q, nil) {
 		return "any"
@@ -911,7 +923,7 @@ func (c Codec) putHours(get, was func(string) string) (v any, wrongs []Wrong, ok
 	if len(wrongs) > 0 {
 		return nil, wrongs, true
 	}
-	q, problem := c.Clock.Only(pick)
+	q, problem := c.Clock.Kept(pick, true)
 	if problem != "" {
 		return nil, []Wrong{{hoursDays, strings.ToUpper(problem[:1]) + problem[1:]}}, true
 	}
