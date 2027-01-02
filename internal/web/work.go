@@ -323,7 +323,7 @@ func buildWorkBoard(in workIn) workBoard {
 	}
 
 	// The pull requests, by where they are.
-	for _, p := range d.Over.Pulls {
+	for _, p := range d.openPulls() {
 		col, state, note := d.pullPlace(p)
 		c := workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(repo, p.Number), Note: changeRefOf(d.host, p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
@@ -607,8 +607,9 @@ func taskCard(repo, ref, title, note, state string) ui.TaskCard {
 
 // openedBy are the tasks whose pull request is open, as Today's line has them.
 func openedBy(d liveData) map[string]bool {
-	pulls := make([]todayline.Pull, len(d.Over.Pulls))
-	for i, p := range d.Over.Pulls {
+	open := d.openPulls()
+	pulls := make([]todayline.Pull, len(open))
+	for i, p := range open {
 		pulls[i] = d.linePull(p)
 	}
 	return todayline.Opened(pulls)

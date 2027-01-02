@@ -221,8 +221,11 @@ type Row struct {
 // closed. Looser (the "Looser:" question) and Extra come under it.
 type Fold struct {
 	Summary string
-	Looser  *Looser
-	Extra   template.HTML
+	// Name is what the fold is about (its row's title): screen readers hear
+	// "Summary: Name", so folds that repeat can be told apart.
+	Name   string
+	Looser *Looser
+	Extra  template.HTML
 }
 
 // Choice is one card of a choice group: Title, one short Line and
