@@ -289,7 +289,7 @@ func checkQuestions(d Draft, _ Rules) error {
 // fileName is a name in backticks that reads as a file of the repository: a
 // path with a folder or a known extension, no spaces, no glob, no address.
 var (
-	backticked = regexp.MustCompile("`([^`\\n]+)`([^\\n]{0,12})")
+	backticked = regexp.MustCompile("`([^`\\n]+)`")
 	fileLike   = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./@+-]*$`)
 	fileExt    = regexp.MustCompile(`\.(go|md|yml|yaml|json|sql|html|css|js|ts|sh|txt|toml)$`)
 )
@@ -308,8 +308,8 @@ func Files(text string) (names []string, isNew map[string]bool) {
 		if inFence {
 			continue
 		}
-		for _, m := range backticked.FindAllStringSubmatch(l, -1) {
-			f := m[1]
+		for _, m := range backticked.FindAllStringSubmatchIndex(l, -1) {
+			f := l[m[2]:m[3]]
 			if !fileLike.MatchString(f) || strings.Contains(f, "://") || strings.Contains(f, "..") ||
 				strings.HasPrefix(f, "/") || strings.HasSuffix(f, "/") || !(strings.Contains(f, "/") || fileExt.MatchString(f)) ||
 				match.Wild(f) || !strings.Contains(f, ".") {
@@ -319,7 +319,11 @@ func Files(text string) (names []string, isNew map[string]bool) {
 				seen[f] = true
 				names = append(names, f)
 			}
-			if strings.Contains(strings.ToLower(m[2]), "(new)") {
+			after := l[m[1]:]
+			if len(after) > 12 {
+				after = after[:12]
+			}
+			if strings.Contains(strings.ToLower(after), "(new)") {
 				isNew[f] = true
 			}
 		}
