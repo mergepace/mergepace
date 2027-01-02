@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -327,7 +328,7 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 	c.pruneLocked(now, func(tok string) { s.cancelUnclaimed(tok, now) })
 	row := func(v *setupReq) setupCodeRow {
 		return setupCodeRow{Code: showUserCode(v.code), Choice: v.choice, State: v.state, Machine: v.machine,
-			From: v.from, Used: v.used, Expires: v.expires, Problem: v.problem}
+			From: shownAddress(v.from, s.clientAddr(r)), Used: v.used, Expires: v.expires, Problem: v.problem}
 	}
 	for _, v := range c.byCode {
 		if v.owner == owner {
@@ -915,7 +916,7 @@ func (s *Server) setupApproved(w http.ResponseWriter, r *http.Request, ch setupC
 	for _, cl := range cs {
 		for _, repo := range cl.Repos {
 			s.Events.Add(events.Event{Repo: repo, Kind: events.WorkerKeyMade, Agent: cl.By,
-				Detail: fmt.Sprintf("%s access key for %s, by setup code (machine %q, from %s)", cl.Role, strings.Join(cl.Repos, ", "), machine, from)})
+				Detail: fmt.Sprintf("%s access key for %s, by setup code (machine %q%s)", cl.Role, strings.Join(cl.Repos, ", "), machine, fromDetail(shownAddress(from, s.clientAddr(r))))})
 		}
 	}
 	if failed := s.setupOpensPulls(r, ch); len(failed) > 0 {
@@ -1279,4 +1280,68 @@ func (s *Server) writeSetupPoll(w http.ResponseWriter, state string, toks []stri
 		out["agent"] = ch.Agent
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// cgnat is the shared address space hosting networks use inside: never a
+// visitor's address from the internet.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// parseShown reads a counting key from addrKey (an address, or an IPv6 /64
+// written as a prefix) and returns its address.
+func parseShown(addr string) (netip.Addr, bool) {
+	addr = strings.Trim(strings.TrimSpace(addr), "[]")
+	if p, err := netip.ParsePrefix(addr); err == nil {
+		return p.Addr().Unmap(), true
+	}
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ip.WithZone("").Unmap(), true
+}
+
+// publicAddr is true for an address a visitor can have from the internet.
+func publicAddr(addr string) bool {
+	ip, ok := parseShown(addr)
+	if !ok {
+		return false
+	}
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
+}
+
+// shownAddress is the address to show as where a computer is, or "" when
+// Mergepace doesn't really know: none, one it can't read, or one that
+// can't be a visitor's from the internet (private, link-local, loopback),
+// as behind a proxy that MERGEPACE_CLIENT_IP_HEADER isn't set for. Where the
+// person who looks comes from a non-public address too, the server is
+// reached inside a private network, and the address is shown. Only what is
+// shown changes: the counting of wrong tries keeps the stored address.
+func shownAddress(addr, viewer string) string {
+	if _, ok := parseShown(addr); !ok {
+		return ""
+	}
+	if publicAddr(addr) {
+		return addr
+	}
+	if _, vok := parseShown(viewer); vok && !publicAddr(viewer) {
+		return addr
+	}
+	return ""
+}
+
+// fromSuffix is " (from <address>)" for a shown address, else nothing.
+func fromSuffix(shown string) string {
+	if shown == "" {
+		return ""
+	}
+	return " (from " + shown + ")"
+}
+
+// fromDetail is ", from <address>" inside an event's parentheses for a shown
+// address, else nothing.
+func fromDetail(shown string) string {
+	if shown == "" {
+		return ""
+	}
+	return ", from " + shown
 }

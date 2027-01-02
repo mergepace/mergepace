@@ -644,7 +644,7 @@ func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 		s.renderDevice(w, r, http.StatusUnprocessableEntity, devicePage{Problem: "That code is wrong, used or older than 10 minutes. Check your terminal, or run mergepace login --code again."})
 		return
 	}
-	p := devicePage{cliLoginReq: cliLoginReq{Both: dr.both, Role: dr.role, Planner: dr.role == agenttoken.RolePlanner}, UserCode: showUserCode(user), Machine: dr.machine, From: dr.from, Asked: dr.asked}
+	p := devicePage{cliLoginReq: cliLoginReq{Both: dr.both, Role: dr.role, Planner: dr.role == agenttoken.RolePlanner}, UserCode: showUserCode(user), Machine: dr.machine, From: shownAddress(dr.from, s.clientAddr(r)), Asked: dr.asked}
 	if r.PostForm.Get("approve") == "" {
 		s.renderDevice(w, r, http.StatusOK, p)
 		return
@@ -684,8 +684,8 @@ func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 	var notes []deviceNote
 	for _, c := range cs {
 		if c.By != "" {
-			notes = append(notes, deviceNote{owner: noticeKey(c.By, c.ID), text: fmt.Sprintf("A %s access key was made with a code for %q (from %s) at %s. If that wasn't you, run mergepace logout there or ask an admin to cancel it.",
-				c.Role, cmpOr(dr.machine, "a machine"), dr.from, now.UTC().Format("2 Jan 15:04 UTC"))})
+			notes = append(notes, deviceNote{owner: noticeKey(c.By, c.ID), text: fmt.Sprintf("A %s access key was made with a code for %q%s at %s. If that wasn't you, run mergepace logout there or ask an admin to cancel it.",
+				c.Role, cmpOr(dr.machine, "a machine"), fromSuffix(p.From), now.UTC().Format("2 Jan 15:04 UTC"))})
 		}
 	}
 	if savedID != "" {
@@ -724,7 +724,7 @@ func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		for _, repo := range c.Repos {
 			s.Events.Add(events.Event{Repo: repo, Kind: events.WorkerKeyMade, Agent: c.By,
-				Detail: fmt.Sprintf("%s access key for %s, by device code (machine %q, from %s)", c.Role, strings.Join(c.Repos, ", "), dr.machine, dr.from)})
+				Detail: fmt.Sprintf("%s access key for %s, by device code (machine %q%s)", c.Role, strings.Join(c.Repos, ", "), dr.machine, fromDetail(p.From))})
 		}
 	}
 	p.Done = true
