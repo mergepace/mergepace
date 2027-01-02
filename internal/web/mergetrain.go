@@ -489,15 +489,27 @@ func (s *Server) trainKnownOf(repo string) (mergequeue.Running, bool) {
 	if !s.trainOn(context.Background(), repo) {
 		return mergequeue.Running{}, false // no train runs: nothing read
 	}
+	run, ok, _ := s.trainSavedOf(repo)
+	return run, ok
+}
+
+// trainSavedOf is trainKnownOf while trains are possible by repo's saved
+// settings alone (trainPossible), with no fact read from the code host, so
+// it answers while the code host can't be read (#1999: a close then ended
+// nothing). err is the store's, when the train couldn't be read.
+func (s *Server) trainSavedOf(repo string) (mergequeue.Running, bool, error) {
+	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
+		return mergequeue.Running{}, false, nil // no train runs: nothing read
+	}
 	st := s.train()
 	st.mu.Lock()
 	k, found := st.known.Get(strings.ToLower(repo))
 	st.mu.Unlock()
 	if found && s.Now().Sub(k.at) < trainKnownFor {
-		return k.run, k.running
+		return k.run, k.running, nil
 	}
 	run, _, ok, err := s.trainRunning(context.Background(), repo)
-	return run, ok && err == nil
+	return run, ok && err == nil, err
 }
 
 // forgetTrainKnown drops what this copy read of repo's running train: it
@@ -857,6 +869,8 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 		return false
 	}
 	s.noteTrainFormed(repo, n, len(run.Pulls))
+	// Ends by itself if nothing is heard of it, with no event to ask.
+	s.trainReadAt(ctx, repo, s.Now().Add(trainStaleFor))
 	for _, p := range run.Pulls {
 		s.holdMerge(mergeAnswer{Repo: repo, PR: p.Number, Head: p.Head}, inTrainWhy(run), time.Time{})
 	}
@@ -1091,7 +1105,15 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 			}
 		case "closed", "converted_to_draft":
 			s.trainNotWaiting(ctx, repo, pr.Number, p.Action == "closed")
-			if run, ok := s.trainKnownOf(repo); ok {
+			// Read as saved, even while the code host can't be read: a train
+			// whose pull requests closed then would test on for nothing.
+			run, ok, err := s.trainSavedOf(repo)
+			if err != nil {
+				// The train couldn't be read: read again by itself, and its
+				// landing decides each pull request again.
+				s.trainReadLater(ctx, repo, err)
+			}
+			if ok {
 				why := "it was " + strings.ReplaceAll(p.Action, "_", " ")
 				if _, in := trainHas(run, pr.Number); in {
 					s.trainOut(ctx, repo, pr.Number, why)
@@ -1150,32 +1172,43 @@ func (s *Server) trainCISoon(repo string) {
 	time.AfterFunc(delay, run)
 }
 
-// trainCIDone acts on CI on repo's running train, as read now: green lands
-// it (once, by one copy), red ends it and its pull requests merge on their
-// own again, anything else (still running) waits for the next event, or for
-// the next check of one of its pull requests (trainJoin).
+// trainCIDone acts on CI on repo's running train, as read now
+// (trainCIRead). A read that fails is tried again by itself
+// (trainReadLater): once the tests are done no CI event comes again, so
+// waiting for the next one could keep the train testing for good (#1999).
 func (s *Server) trainCIDone(ctx context.Context, repo string) {
+	if err := s.trainCIRead(ctx, repo); err != nil {
+		s.Log.Warn("merge train: couldn't read the running train or its CI; Mergepace reads it again by itself", "repo", repo, "err", err)
+		s.trainReadLater(ctx, repo, err)
+	}
+}
+
+// trainCIRead is trainCIDone's work: green lands the train (once, by one
+// copy), red ends it and its pull requests merge on their own again,
+// anything else (still running) waits for the next event, or for the next
+// check of one of its pull requests (trainJoin). It returns the error of a
+// read that failed, so nothing was decided.
+func (s *Server) trainCIRead(ctx context.Context, repo string) error {
 	ctx, cancel := context.WithTimeout(ctx, trainWorkFor)
 	defer cancel()
 	run, state, running, err := s.trainRunning(ctx, repo)
-	if err != nil || !running || state != store.MergeTrainTesting || run.Head == "" {
-		if err != nil {
-			s.Log.Warn("merge train: couldn't read the running train after its CI changed; the next CI event tries again", "repo", repo, "err", err)
-		}
-		return
+	if err != nil {
+		return err
+	}
+	if !running || state != store.MergeTrainTesting || run.Head == "" {
+		return nil
 	}
 	if !s.trainOn(ctx, repo) {
 		// Trains were turned off (or the host's queue on) meanwhile:
 		// nothing merges from it, and its pull requests go on as before.
 		s.trainEnd(ctx, repo, run, "off")
 		s.trainRequeue(repo, run.AllPulls())
-		return
+		return nil
 	}
 	ops := s.train().opsFor(s)
 	ci, failed, err := ops.ci(ctx, repo, run.BaseBranch, run.Head)
 	if err != nil {
-		s.Log.Warn("merge train: couldn't read CI on the train; the next CI event tries again", "repo", repo, "train", run.Number, "err", err)
-		return
+		return fmt.Errorf("reading CI on train %d: %w", run.Number, err)
 	}
 	switch ci {
 	case github.ChecksPassing:
@@ -1198,6 +1231,7 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 		// train on top of it.
 		trainStack(ctx, s, repo)
 	}
+	return nil
 }
 
 // trainLand merges a green train (mergequeue.Train.Land), once: only the

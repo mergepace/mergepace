@@ -119,21 +119,29 @@ const mergeLineSince = 14 * 24 * time.Hour
 // empty view, and the block isn't drawn.
 func mergeLineFor(ctx context.Context, s *Server, d liveData, now time.Time) mergeline.View {
 	repo := d.Repo
-	var typical time.Duration
-	if ended, ok, err := s.trainHistoryFor(ctx, repo, now.Add(-mergeLineSince)); ok && err == nil {
-		var landed []time.Duration
-		for _, t := range ended {
-			if t.Why == store.MergeTrainLanded {
-				landed = append(landed, t.Ended.Sub(t.Started))
-			}
-		}
-		typical = mergeline.Median(landed)
-	}
+	typical := trainTypical(ctx, s, repo, now)
 	trains := make([]mergeline.Train, 0, len(d.Trains))
 	for _, t := range d.Trains {
 		trains = append(trains, mergeline.Train{Number: t.Number, Refs: trainRefs(t.PRs), State: t.State, Started: t.Started, Typical: typical})
 	}
 	return mergeline.Line(trains, mergeLineNext(ctx, s, d, now), now, s.mergeWait(repo))
+}
+
+// trainTypical is how long repo's trains that landed in the last
+// mergeLineSince ran (mergeline.Median), from the saved ended trains; 0 when
+// none landed or they can't be read.
+func trainTypical(ctx context.Context, s *Server, repo string, now time.Time) time.Duration {
+	ended, ok, err := s.trainHistoryFor(ctx, repo, now.Add(-mergeLineSince))
+	if !ok || err != nil {
+		return 0
+	}
+	var landed []time.Duration
+	for _, t := range ended {
+		if t.Why == store.MergeTrainLanded {
+			landed = append(landed, t.Ended.Sub(t.Started))
+		}
+	}
+	return mergeline.Median(landed)
 }
 
 // mergeLineNext is the places of the ready pull requests of d that no
