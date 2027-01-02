@@ -43,5 +43,5 @@ A reviewer that pushes anything fails its case.
 
 - Three runs of three cases is a small sample: a case that passes 3 of 3 may still fail one in ten.
 - The made-up repository is tiny, so it shows how an agent follows its role, not how it copes with a large codebase.
-- The cost per run depends on the agent and model. It is in the report when the agent's output says it.
+- The cost depends on the agent and model. The report gives it for each case and for all runs together when the agent's output says it, for example "about US$0.84 (the agent's own estimate)". It is the agent's own figure, not money charged: on an agent plan you pay nothing extra for a run. When only some runs gave one, the line says so ("from 2 of 3 runs"); when none did, it says the cost isn't in the agent's output. Costs in different currencies are listed apart, never added together. `--json` has the same figures under `costs`.
 - It blocks no merge and runs in no CI job; the result is only shown.
