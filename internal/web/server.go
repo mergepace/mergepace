@@ -426,6 +426,13 @@ type Server struct {
 	// SeenAgents keeps the agent names seen per repository (#157;
 	// agentsseen.go): in this copy's memory unless a database is set up.
 	SeenAgents *agents.Book
+	// Computers keeps the computers workers waited from, a day each, so
+	// the Agents page lists one that left on every server copy and after
+	// a restart (#1860; workhub_workers.go). nil without a database: the
+	// page lists this copy's only.
+	Computers ComputerBook
+	// computerSaves: when each worker key's computer was last saved.
+	computerSaves computerSaves
 	// Setup gives the Setup page its rows; nil without the GitHub App (the
 	// page says what to do).
 	Setup SetupSource
