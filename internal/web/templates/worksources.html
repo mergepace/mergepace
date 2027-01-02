@@ -80,7 +80,7 @@
 {{if not .CanEdit}}<p class="hint">{{or .EditNote "Only the repository's admins can change where tasks come from."}}</p>{{end}}{{end}}
 </div>{{end}}
 
-{{/* A signed webhook's card (webhookcard.go): the error tool, in the panel of Errors from your app on Work (docs/design/errors, "What a person sees"), and the preview webhook, in the panel of Try the app (docs/design/kinds/tryit.md). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
+{{/* A signed webhook's card (integrations.go, webhookTool): the error tool, in the panel of Errors from your app on Work (docs/design/errors, "What a person sees"), and the preview webhook, in the panel of Try the app (docs/design/kinds/tryit.md). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
 {{define "webhook-card-loading"}}<section class="card" id="{{.Tool.ID}}" aria-labelledby="{{.Tool.ID}}-title" hx-get="/r/{{.Repo}}/{{.Tool.ID}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="{{.Tool.ID}}-title">{{.Tool.Title}}</h2>
   <p class="hint">Reading…</p>

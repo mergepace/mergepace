@@ -135,7 +135,7 @@ func kindPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f 
 			}
 		}
 		if f.ID == reviewkindsui.ID(reviewkinds.TryItName) {
-			// Where a deploy tool reports previews, read behind the panel (webhookcard.go).
+			// Where a deploy tool reports previews, read behind the panel (integrations.go, webhookTool).
 			p.Body += webhookCardLoading(s, &previewWebhook, sp.repo)
 		}
 	} else {
