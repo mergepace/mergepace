@@ -41,6 +41,11 @@ func TestNeedsPerson(t *testing.T) {
 		{[]string{"internal/*/AGENTS.*"}, true},
 		{[]string{".mergepace.yml"}, true},
 		{[]string{"tools/.claude/settings.json"}, true},
+		{[]string{".grok/rules.md"}, true},
+		{[]string{"web/.grok/**"}, true},       // nested
+		{[]string{".GROK/hooks/pre.sh"}, true}, // any case
+		{[]string{"src/grok.go"}, false},
+		{[]string{"grok/rules.md"}, false}, // not the hidden folder
 		{[]string{"ci/Jenkinsfile"}, true},
 		{[]string{"CLAUDE.local.md"}, true},
 		{[]string{"sub/CLAUDE.local.md"}, true},

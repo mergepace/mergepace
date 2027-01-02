@@ -375,6 +375,7 @@ var Sensitive = append([]string{"**/migrations/**", "**/auth/**", "**/payments/*
 	// Other agents' instruction files.
 	"**/.clinerules", "**/.roo/**", "**/.aider*", "**/.continue/**", "**/.amazonq/**", "**/.junie/**",
 	"**/.clinerules/**", "**/.windsurf/**", "**/AGENT.md", "**/.kiro/**", "**/.gemini/**", "**/CONVENTIONS.md",
+	"**/.grok/**",
 	// Personal agent rules and the MCP servers (the tools) an agent gets,
 	// as the task floor holds them (route.NeedsPersonFiles, #2676).
 	"**/CLAUDE.local.md", "**/.mcp.json",
