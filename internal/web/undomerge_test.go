@@ -214,8 +214,8 @@ func TestUndoMergeRefused(t *testing.T) {
 		says            string
 	}{
 		{name: "read access", perm: "read", who: events.MergedByMergepace(), code: http.StatusForbidden, says: "Only admins and people with write access to acme/app can undo a merge."},
-		{name: "merged by a person", perm: "admin", who: events.MergedByPerson(), code: http.StatusConflict, says: "Mergepace didn't merge #7, so it can't undo it here. To undo it, revert it on GitHub."},
-		{name: "merged by an agent", perm: "admin", who: events.MergedByAgent(), code: http.StatusConflict, says: "Mergepace didn't merge #7"},
+		{name: "merged by a person", perm: "admin", who: events.MergedByPerson(), code: http.StatusConflict, says: "A person merged #7 on GitHub without Mergepace's yes, so undo it there: open #7 and revert it."},
+		{name: "merged by an agent, yes not kept", perm: "admin", who: events.MergedByAgent(), code: http.StatusConflict, says: "Mergepace no longer keeps the yes it gave"},
 		{name: "no record", perm: "admin", code: http.StatusConflict, says: "Mergepace has no record of merging #7"},
 		{name: "cross-site", perm: "admin", who: events.MergedByMergepace(), origin: "https://evil.example", code: http.StatusForbidden, says: "sent from another site"},
 		{name: "access key", perm: "admin", who: events.MergedByMergepace(), bearer: "tok", code: http.StatusForbidden, says: "Only a person on Mergepace's pages can undo a merge"},

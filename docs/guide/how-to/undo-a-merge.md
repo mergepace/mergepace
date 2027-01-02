@@ -1,13 +1,13 @@
 # How to undo a merge
 
-## Undo a merge Mergepace made
+## Undo a merge Mergepace made or allowed
 
 1. On Mergepace, open the merged change's task page (its card under
    **Merged today** on **Work**, or **Why** on Today and in its
    notifications) and press **Undo this merge**. The task page asks first, where you
    pressed it: "Undo #N? Mergepace asks GitHub to open a pull request that
    reverts it. It goes through the merge rules like any change." A "#N was
-   merged" notification for a merge Mergepace made has **Undo this merge**
+   merged" notification for a merge Mergepace made or allowed has **Undo this merge**
    too; it opens a page that asks the same (`/r/<owner>/<repo>/undo/<number>`,
    which links back with **Why it merged**).
 2. Press **Undo this merge**, or **Cancel** to leave it.
@@ -15,8 +15,8 @@
 GitHub opens a pull request that reverts the merge: GitHub writes the
 revert, Mergepace writes no code. The page then names that pull request
 with a link. Its title is "Revert #N: <title>", and its body says which
-merge it undoes, when Mergepace merged it, under which rule, and who
-pressed the button. Where label writes are on (`tasks.create_label: true`
+merge it undoes, who merged it (Mergepace or the agent), when, under
+which rule, and who pressed the button. Where label writes are on (`tasks.create_label: true`
 in `.mergepace.yml`), it also gets the `mergepace-revert` label.
 
 The revert is a normal pull request: the merge rules apply to it like any
@@ -26,8 +26,18 @@ change (a revert of a risky file still needs what risky files need).
   repository, checked with GitHub when you press it. People with read
   access see the page without the button. Once a revert is open, the
   task page says "Undone: #N reverts it" with a link instead.
-- **Which merges:** only merges Mergepace made. For one a person or an
-  agent merged, the page says so: revert it on GitHub (below).
+- **Which merges:** merges Mergepace made, and merges an agent made after
+  Mergepace said yes to it (can_merge). The page names who merged it. An
+  agent's merge is offered only while Mergepace still keeps the yes it gave
+  on that merge; once that answer is no longer kept, the page says so and
+  offers nothing. For a merge a person made on GitHub, or an agent made
+  without Mergepace's yes, the page says so in one sentence, with a link:
+  revert it on GitHub (below).
+- **The task it closed:** once the revert is open, the page links to the
+  task the merged change closed, on its tracker (the issue on GitHub). If
+  the work still needs doing, open the task again there: Mergepace doesn't
+  reopen it. Where Mergepace doesn't know which task the change closed,
+  the page says nothing about one.
 - **Pressing twice** opens one revert: the second press leads to the
   first one.
 
@@ -78,8 +88,8 @@ merge** or on GitHub if you still want to.
 
 ## Revert it on GitHub
 
-For a merge Mergepace didn't make, or when the page says it can't undo
-it:
+For a merge made without Mergepace's yes, or when the page says it can't
+undo it:
 
 1. Open the merged pull request on GitHub.
 2. Press **Revert**. GitHub opens a new pull request that undoes the change.
