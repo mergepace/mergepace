@@ -161,6 +161,14 @@ func fullSHAs(next http.HandlerFunc) http.HandlerFunc {
 // host that reads how the head moved. on turns carry-over on.
 func carrySite(t *testing.T, on bool) (*Server, *carryBackend, *movingHost) {
 	t.Helper()
+	app, be, host, _ := carrySiteWith(t, on)
+	return app, be, host
+}
+
+// carrySiteWith is carrySite with the fake GitHub's pull request host, for
+// tests that change its reviews or comments.
+func carrySiteWith(t *testing.T, on bool) (*Server, *carryBackend, *movingHost, *prHost) {
+	t.Helper()
 	_, app, h := mergeSite(t)
 	gh := httptest.NewTLSServer(fullSHAs(h.serve))
 	t.Cleanup(gh.Close)
@@ -179,7 +187,7 @@ func carrySite(t *testing.T, on bool) (*Server, *carryBackend, *movingHost) {
 	host := &movingHost{Fake: codehosttest.NewFake(), clean: true}
 	host.AddRepo("1", "acme/app")
 	app.RevertHost = host
-	return app, be, host
+	return app, be, host, h
 }
 
 // #5062: with the switch on, rev/r1's approval of the earlier head counts

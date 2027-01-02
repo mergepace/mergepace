@@ -153,3 +153,21 @@ func TestStartIssue(t *testing.T) {
 		t.Fatal(ChangeName(7))
 	}
 }
+
+func TestCheckPath(t *testing.T) {
+	t.Parallel()
+	paths := []string{"docs/design/**"}
+	for _, ok := range []string{"docs/design/export/README.md"} {
+		if err := CheckPath(3, ok, paths); err != nil {
+			t.Errorf("CheckPath(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "/docs/design/x.md", "docs/design/../x.md", "docs/design/x.txt", "docs/other/x.md", "AGENTS.md", "docs/design/a\nb.md"} {
+		if err := CheckPath(3, bad, paths); err == nil {
+			t.Errorf("CheckPath(%q) = nil, want a refusal", bad)
+		}
+	}
+	if err := CheckPath(0, "docs/design/x.md", paths); err == nil {
+		t.Error("CheckPath without an issue passed")
+	}
+}
