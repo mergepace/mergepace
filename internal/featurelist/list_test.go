@@ -352,3 +352,32 @@ func TestNamesArePutIn(t *testing.T) {
 		t.Errorf("For changed the list: %q", f.Name)
 	}
 }
+
+// The first setup's rows: each turns on a feature of the list, stands under a
+// row before it, and the issue sorter is never one.
+func TestOffers(t *testing.T) {
+	t.Parallel()
+	offers := featurelist.Offers()
+	if len(offers) != 8 {
+		t.Fatalf("%d rows, want the design's 8", len(offers))
+	}
+	seen := map[string]bool{}
+	for _, o := range offers {
+		if seen[o.ID] {
+			t.Errorf("%s is there twice", o.ID)
+		}
+		seen[o.ID] = true
+		if _, ok := featurelist.ByID(o.Feature); !ok {
+			t.Errorf("%s turns on %q, which isn't a feature", o.ID, o.Feature)
+		}
+		if o.Of != "" && !seen[o.Of] {
+			t.Errorf("%s stands under %q, which isn't a row before it", o.ID, o.Of)
+		}
+		if o.Name == "" || o.Cost == "" {
+			t.Errorf("%s needs a name and a cost", o.ID)
+		}
+		if o.Feature == "sorter" {
+			t.Errorf("%s offers the issue sorter, which needs an agent of its own", o.ID)
+		}
+	}
+}

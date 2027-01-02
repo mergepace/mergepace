@@ -303,3 +303,54 @@ func TestTitlesAndRoles(t *testing.T) {
 		t.Errorf("Roles(JustMe) = %v", r)
 	}
 }
+
+// Give turns the planner or the improver on alone: only that one changes,
+// only its role is given, and its "Looser:" lines are the same as Apply's.
+func TestGive(t *testing.T) {
+	t.Parallel()
+	ls := []launcher.Launcher{
+		{ID: "routine", Kind: "webhook", Role: launcher.RoleBuilder, RunsAs: "octo"},
+		{ID: "worker", Kind: launcher.KindWorker, Role: launcher.RoleBuilder},
+		{ID: "reviewer-only", Kind: "webhook", Role: launcher.RoleReviewer},
+	}
+	c := settingsFor(t, "just_me")
+	p, err := Give(c, ls, config.PlannerQuestions, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Config.Planner != config.PlannerQuestions || p.Config.Improver != c.Improver || p.Answer != SmallTeam {
+		t.Errorf("planner %q, improver %q, answer %s", p.Config.Planner, p.Config.Improver, p.Answer)
+	}
+	if len(p.Launchers) != 1 || p.Launchers[0].ID != "routine" || !slices.Equal(p.Launchers[0].Roles, []launcher.Role{launcher.RoleBuilder, launcher.RolePlanner}) {
+		t.Errorf("launchers %+v, want routine with builder and planner", p.Launchers)
+	}
+	want := []string{plannerQs, "Looser: launcher routine also starts the planner agent."}
+	if !slices.Equal(p.Looser, want) {
+		t.Errorf("looser %q, want %q", p.Looser, want)
+	}
+
+	p, err = Give(c, ls, "", config.ImproverOnceADay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Config.Planner != c.Planner || p.Config.Improver != config.ImproverOnceADay || p.Answer != Custom {
+		t.Errorf("planner %q, improver %q, answer %s", p.Config.Planner, p.Config.Improver, p.Answer)
+	}
+	if len(p.Launchers) != 1 || !slices.Equal(p.Launchers[0].Roles, []launcher.Role{launcher.RoleBuilder, launcher.RoleImprover}) {
+		t.Errorf("launchers %+v, want routine with builder and improver", p.Launchers)
+	}
+	if !slices.Contains(p.Looser, improverOn) {
+		t.Errorf("looser %q, want %q", p.Looser, improverOn)
+	}
+
+	// Turning one off gives nobody a role and is never looser.
+	p, err = Give(settingsFor(t, "small_team"), ls, config.PlannerOff, "")
+	if err != nil || len(p.Launchers) != 0 || len(p.Looser) != 0 {
+		t.Errorf("planner off: launchers %+v, looser %q, err %v", p.Launchers, p.Looser, err)
+	}
+	for _, bad := range [][2]string{{"sometimes", ""}, {"", "hourly"}} {
+		if _, err := Give(c, ls, bad[0], bad[1]); err == nil {
+			t.Errorf("Give(%q, %q) took a value config doesn't know", bad[0], bad[1])
+		}
+	}
+}
