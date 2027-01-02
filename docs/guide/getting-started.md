@@ -156,6 +156,12 @@ missing, and asks first about anything that gets looser. You can pause it on
 still get tasks, and people merge. Only admins of the repository can press
 either. Press **Go to Today** once it is on.
 
+The app has one tab for each part: **Today** (is everything fine, or what
+needs you), **Work** (every task from idea to merged), **Agents** (who works
+here, and how much they may do), **Knowledge** (what agents should know),
+**Merging** (how careful to be before merging) and **Report** (whether it
+helps).
+
 ## 5. Check setup
 
 - **Turn tasks on** (on Setup): agents take issues with the `agent-ready`
