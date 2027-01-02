@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,8 @@ func TestRowSaysWhatItDid(t *testing.T) {
 	page := &agentsPageView{}
 	p.app.agentsRows(req.Context(), req, "acme/app", page)
 	said := map[string]string{}
-	for _, sec := range page.Sections {
+	// The jobs that are off are folded, so they are read from there too.
+	for _, sec := range append(slices.Clone(page.Sections), page.OffJobs) {
 		for _, row := range sec.Rows {
 			said[row.ID] = row.Line
 		}

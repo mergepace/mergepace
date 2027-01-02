@@ -203,3 +203,18 @@ func TestAgentsPageOtherWaysOnce(t *testing.T) {
 		t.Errorf("\"Other ways\" appears %d times, want once ", n)
 	}
 }
+
+// #1829: the page starts with "Now": who works (with no one working, who was
+// last here and how the connections are) and the button to add an agent.
+// The jobs that are off are folded, and an agent working now is Today's too.
+func TestAgentsPageStartsWithNow(t *testing.T) {
+	t.Parallel()
+
+	j := newJobSite(t, builderAgent("l-a"))
+	_, b := get(t, j.c, j.srv.URL+"/r/acme/app/agents")
+	has(t, b, ">Now</h2>", "Nobody is working", "1 connection, on.", `hx-get="/r/acme/app/panel/addagent"`, `<details class="ui-fold" id="agents-off"><summary>5 more jobs you can turn on</summary>`)
+	inOrder(t, b, ">Now</h2>", "Add an agent", ">Who does what</h2>", "5 more jobs you can turn on", `id="feature-planner"`)
+	if strings.Index(b, `id="feature-builders"`) > strings.Index(b, `id="agents-off"`) {
+		t.Error("a job that is on must not be folded away")
+	}
+}

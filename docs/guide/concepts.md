@@ -153,6 +153,8 @@ More: [How to set merge rules for a solo owner](how-to/set-merge-rules-solo.md).
 
 ## When each agent runs
 
+The **Agents** page starts with **Now**: who is working on what (the same agents Today counts), or "Nobody is working" with who was last here, and the **Add an agent** button. Jobs that are off are folded under "N more jobs you can turn on". While no agent is connected, the one button to connect one stays on top and the settings are folded below it.
+
 On **Agents › Who does what**, every row starts with when that agent runs, whether it is on or off, and its panel says it again. An agent with a choice shows the choice in force once it is on ("After a risky merge") and what it can be while it is off ("Weekly, or after a risky merge").
 
 | Agent | When it runs |

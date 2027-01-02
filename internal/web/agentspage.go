@@ -38,6 +38,13 @@ type agentsPageView struct {
 	Differs *repoDiffers
 	// First is the one thing there is to do while no agent is connected.
 	First *ui.Action
+	// Now is who works now, with the button to add an agent; Working are the
+	// rows of who works on what (from Today's saved cards).
+	Now     agentspage.Now
+	Working []uiRow
+	// OffJobs are the jobs that are off, folded under OffTitle.
+	OffJobs  ui.Features
+	OffTitle string
 	// Nobody is said over the rows while no connection can start an agent,
 	// with the one press that helps.
 	Nobody *ui.Notice
@@ -131,8 +138,11 @@ func drawAgents(s *Server, w http.ResponseWriter, r *http.Request, d pageData, o
 	d.Add.Made, _ = r.Context().Value(madeSecretKey{}).(*madeSecret)
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
+	v.fillNow(s, r, d.Repo)
 	if v.Facts.Nobody() && look.AgentsErr == "" && look.AgentsStarting == 0 {
 		v.First = &ui.Action{Label: "Connect an agent", Href: agentsAt(d.Repo, agentspage.Add), Get: repoPath(d.Repo) + "/panel/" + agentspage.Add, Target: "#panel", Primary: true}
+		// The settings stay below it, folded, so limits can be set first.
+		s.agentsRows(ctx, r, d.Repo, v)
 	} else {
 		v.Facts.NoReview = noReviewer(ctx, s, d.Repo, v)
 		s.agentsRows(ctx, r, d.Repo, v)
@@ -177,8 +187,36 @@ func (s *Server) agentsRows(ctx context.Context, r *http.Request, repo string, v
 			v.Facts.Say(f.ID, &rows.Rows[i])
 			didRow(vals, f, &rows.Rows[i])
 		}
+		rows = v.foldOffJobs(sec.Features, rows)
 		v.Sections = append(v.Sections, rows)
 	}
+	v.OffTitle = agentspage.OffJobs(len(v.OffJobs.Rows))
+	v.OffJobs.ID, v.OffJobs.Title = "offjobs", "Jobs that are off"
+}
+
+// foldOffJobs moves the jobs that are off out of rows into the fold.
+func (v *agentsPageView) foldOffJobs(fs []featurelist.Feature, rows ui.Features) ui.Features {
+	var keep []ui.Row
+	for i, row := range rows.Rows {
+		if agentspage.IsOff(fs[i].ID, row.Value) {
+			v.OffJobs.Rows = append(v.OffJobs.Rows, row)
+		} else {
+			keep = append(keep, row)
+		}
+	}
+	rows.Rows = keep
+	return rows
+}
+
+// fillNow sets the first block from the saved Today cards (the same agents
+// Today counts), never waiting for the code host.
+func (v *agentsPageView) fillNow(s *Server, r *http.Request, repo string) {
+	in := agentspage.NowIn{Read: v.Facts.Read, Connected: v.Facts.Connected, Paused: v.Facts.Paused}
+	if live := s.liveFirstPaint(r, repo); live != nil {
+		in.Agents, in.Last, in.LastAgo = live.Status.Agents, live.LastAgent, live.LastAgo
+		v.Working = live.WorkingRows()
+	}
+	v.Now = in.Block()
 }
 
 // agentsUsed is what repo's agents used in the last 7 days, for those who may

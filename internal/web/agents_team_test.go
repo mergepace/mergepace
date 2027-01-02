@@ -19,13 +19,15 @@ func TestAgentsPageOrder(t *testing.T) {
 
 	j := newJobSite(t, builderAgent("l-a"))
 	_, b := get(t, j.c, j.srv.URL+"/r/acme/app/agents")
-	inOrder(t, b, `<h1>Agents</h1>`, "Who works here, and how much may they do?", ">Who does what</h2>", `id="feature-builders"`, `id="feature-reviewers"`, `id="feature-planner"`,
-		`id="feature-security"`, `id="feature-qa"`, `id="feature-docs"`, `id="feature-sorter"`, `id="feature-improver"`, `id="feature-helper"`, ">How much</h2>", `id="feature-atonce"`,
-		`id="feature-perfolder"`, `id="feature-hours"`, `id="feature-budget"`, `id="feature-limits"`, ">Set up</h2>", `id="feature-connections"`, `id="feature-keys"`)
+	// "Now" comes first, then the jobs that are on, the limits and the setup;
+	// the jobs that are off are folded after them.
+	inOrder(t, b, `<h1>Agents</h1>`, "Who works here, and how much may they do?", ">Now</h2>", "Add an agent", ">Who does what</h2>", `id="feature-builders"`, `id="feature-reviewers"`, `id="feature-docs"`, `id="feature-helper"`,
+		">How much</h2>", `id="feature-atonce"`, `id="feature-perfolder"`, `id="feature-hours"`, `id="feature-budget"`, `id="feature-limits"`, ">Set up</h2>", `id="feature-connections"`, `id="feature-keys"`,
+		"5 more jobs you can turn on", `id="feature-planner"`, `id="feature-security"`, `id="feature-qa"`, `id="feature-sorter"`, `id="feature-improver"`)
 	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/agents" aria-current="page">Agents</a>`, `href="/r/acme/app/merging"`)
 	has(t, b, "<title>Agents for acme/app · Mergepace</title>", "1 connection")
 	// What the page was before: steppers, folds, More limits, People.
-	lacks(t, b, "stepper", "<details class=\"ui-fold", "More limits", "How many agents at once?", "team-advanced", `id="people"`, "/agents/limits", "/agents/usage")
+	lacks(t, b, "stepper", "More limits", "How many agents at once?", "team-advanced", `id="people"`, "/agents/limits", "/agents/usage")
 }
 
 // A job's panel lists the agents that do it and the connections that start it;
