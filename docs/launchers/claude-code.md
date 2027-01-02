@@ -17,12 +17,14 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    same account as your builders: there's no reviewer key to make
    ([README.md](README.md#when-reviewers-sign-in-as-the-builders-account)).
    It needs no schedule: Mergepace starts it when there is work.
-2. **Repository:** pick the repository. Without it the runs can't work.
-3. **Connectors:** keep only Mergepace. claude.ai adds all of yours by
-   default.
-4. **Trigger:** add **API**, then press **Generate token**. Copy the **Fire
-   URL** and the **token** now: claude.ai shows the token once. If you lose
-   it, press **Regenerate** on the trigger and use the new one.
+2. **Trigger:** pick **API**. **Repository:** pick the repository. Without
+   it the runs can't work.
+3. **Connectors** (under **Advanced settings**): keep only Mergepace.
+   claude.ai adds all of yours by default.
+4. Press **Create** and copy the **token** now: claude.ai shows it once. If
+   you lose it, press **Regenerate** on the API trigger and use the new one.
+   Then open the menu next to the routine's name, press **Edit** and copy the
+   **Fire URL** from the API trigger.
 5. In Mergepace, open the repository's **Agents** page, then **Add an
    agent**. Under "One routine for every role", paste the **Fire URL** and
    the **Token**, then press **Save**. You need to be an admin of the

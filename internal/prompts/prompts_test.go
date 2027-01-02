@@ -1513,6 +1513,9 @@ func TestResumeText(t *testing.T) {
 		t.Errorf("%d files listed, or a saved branch named", strings.Count(got, "  - "))
 	}
 
+	if got := ResumeText(&interrupted.Note{Why: interrupted.WhyComputerQuiet}, "feat/5"); !strings.Contains(got, "(its computer went quiet)") {
+		t.Errorf("a quiet computer: %q", got)
+	}
 	if got := ResumeText(&interrupted.Note{Why: interrupted.WhyStalled}, "feat/5"); !strings.Contains(got, "(it stopped calling Mergepace)") || !strings.Contains(got, "found no branch with its work") || strings.Contains(got, taskEnd) {
 		t.Errorf("with nothing left: %q", got)
 	}

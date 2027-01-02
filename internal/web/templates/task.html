@@ -18,7 +18,7 @@
 {{define "taskside"}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, under Needs you.</span>{{end}}{{end}}</div>{{end}}{{end}}
 
 {{/* taskbody is a task's steps, the one action needed, the code host's page and Stop this run, then what happened and the fold for engineers: the page's and the panel's. */}}
-{{define "taskbody"}}{{$why := .}}
+{{define "taskbody"}}
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
 <section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>
@@ -35,8 +35,8 @@
   {{template "notice" .Note}}
 </section>{{end}}
 {{if .Errors}}{{template "taskerror" .}}{{end}}
-{{with .Quiet}}<div class="ui-notice" role="status"><p>{{localTimes .}}</p>{{with $why.Stop}}{{template "stop-run" (dict "Repo" $why.Repo "Name" .Name "Start" .Start "Which" "" "Target" (and $why.InPanel "#panel") "Back" $why.Self "GiveBack" true)}}{{end}}</div>{{end}}
-{{if or .HostLink (and .Stop (not .Quiet))}}<div class="task-do">{{with .HostLink}}{{template "ui-action" .}}{{end}}{{if not .Quiet}}{{with .Stop}}{{template "stop-run" (dict "Repo" $why.Repo "Name" .Name "Start" .Start "Which" "" "Target" (and $why.InPanel "#panel") "Back" $why.Self)}}{{end}}{{end}}</div>{{end}}
+{{template "notice" .QuietNotice}}
+{{if or .HostLink (and .Stop (not .Quiet))}}<div class="task-do">{{with .HostLink}}{{template "ui-action" .}}{{end}}{{if not .Quiet}}{{with .StopRun}}{{template "stop-run" .}}{{end}}{{end}}</div>{{end}}
 {{with .Work}}<section class="mp-section" id="task-work" aria-labelledby="task-work-title">
   <h2 id="task-work-title">The work</h2>
   {{with .What}}<h3>What to do</h3>

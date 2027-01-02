@@ -129,7 +129,7 @@ func TestWatchOnlyHandsOutNothing(t *testing.T) {
 	}
 	setModeForTest(t, app, "acme/app", settings.ModeWatch)
 	res, ok := app.pausedResult("acme/app")
-	if !ok || res.Status != route.Wait || res.Why != WhyWatchOnly || !strings.Contains(res.Reason, "only watching acme/app") {
+	if !ok || res.Status != route.Wait || res.Why != WhyWatchOnly || !strings.HasPrefix(res.Reason, "Watching only: no task yet in acme/app. The connection works") {
 		t.Fatalf("next_task in Watch only: %+v", res)
 	}
 	if why := app.StartsPausedWhy("acme/app"); !strings.Contains(why, "only watching") {

@@ -51,6 +51,10 @@ func (f *fakeWork) handler(t *testing.T) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path == "/api/v1/work/alive" { // sent beside the run's own calls, so not among them
+			io.WriteString(w, `{"status":"working"}`)
+			return
+		}
 		f.mu.Lock()
 		f.calls = append(f.calls, r.URL.Path)
 		f.auth[r.URL.Path] = r.Header.Get("Authorization")

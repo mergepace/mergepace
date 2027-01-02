@@ -318,9 +318,18 @@ func silentEndComment(words string, review, strong bool) string {
 const (
 	aliveWorking   = "working"
 	aliveGivenBack = "given_back"
-	// msgAliveGivenBack is the words with aliveGivenBack.
-	msgAliveGivenBack = "This run's computer went quiet, so Mergepace gave its task to the next agent. End the agent now, before it pushes again; what it pushed before is kept for the next agent."
+	// msgAliveGivenBack ends the words with aliveGivenBack.
+	msgAliveGivenBack = ", so Mergepace gave its task to the next agent. End the agent now, before it pushes again; what it pushed before is kept for the next agent."
 )
+
+// aliveGivenBackWords is the words with aliveGivenBack: why, by the claim's
+// end reason (route.Alive), and what to do.
+func aliveGivenBackWords(ended string) string {
+	if ended == lease.EndComputerQuiet {
+		return "This run's computer went quiet" + msgAliveGivenBack
+	}
+	return "This run stopped calling Mergepace" + msgAliveGivenBack
+}
 
 // workerSignerOf is the launcher store's route.WorkerSigner (*store.DB
 // through launcherDB), nil when it has none: then no sign is kept and no
@@ -341,7 +350,8 @@ func routerLeases(r *route.Router) *lease.Store {
 // workAlive is POST /api/v1/work/alive: a run's own start key (only that:
 // it names its own run) says its computer is awake (route.Alive). The
 // answer says whether the run's task is still its own: "working", or
-// "given_back" once its claim was given back as quiet. A sign that can't
+// "given_back" once its claim was given back because the run stopped, with
+// why (lease.EndStalled or lease.EndComputerQuiet). A sign that can't
 // be saved is still answered: the claim keeps its length either way.
 func workAlive(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -350,12 +360,12 @@ func workAlive(s *Server) http.HandlerFunc {
 			writeErr(w, http.StatusForbidden, "Only a run's own start key (MERGEPACE_TOKEN, from mergepace work) can send its sign of life.")
 			return
 		}
-		gone, err := route.Alive(r.Context(), routerLeases(s.Router), workerSignerOf(s.Launch.Store), c.Repo, c.Start, "token:"+c.Nonce, s.Now())
+		ended, err := route.Alive(r.Context(), routerLeases(s.Router), workerSignerOf(s.Launch.Store), c.Repo, c.Start, "token:"+c.Nonce, s.Now())
 		if err != nil {
 			s.Log.Warn("saving a run's sign of life", "repo", c.Repo, "start", c.Start, "err", err)
 		}
-		if gone {
-			writeJSON(w, http.StatusOK, map[string]string{"status": aliveGivenBack, "message": msgAliveGivenBack})
+		if ended != "" {
+			writeJSON(w, http.StatusOK, map[string]string{"status": aliveGivenBack, "why": ended, "message": aliveGivenBackWords(ended)})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": aliveWorking})

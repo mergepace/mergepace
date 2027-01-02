@@ -30,9 +30,9 @@ RUN apt-get update \
 # The server to download the CLI from, and the one the worker uses. Rebuild
 # the image when you update the server, so the worker matches it.
 ARG MERGEPACE_URL=""
-# Optional: the SHA-256 of the server's /download/SHA256SUMS as the Agents
-# screen shows it (the --sums value in its install line), so the build
-# proves the list of builds is the one you saw there.
+# Optional: the SHA-256 of the server's /download/SHA256SUMS, as its /install
+# script has it (the sums= line), so the build proves the list of builds is
+# the one the server's own install line checks.
 ARG MERGEPACE_SUMS=""
 
 # http://localhost is accepted only for trying the image on the server's own

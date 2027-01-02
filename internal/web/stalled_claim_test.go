@@ -30,6 +30,24 @@ func TestStalledClaimShowsReasonAndTellsTheRun(t *testing.T) {
 	}
 }
 
+// A claim given back because its computer went quiet says that in the
+// history, and to its run.
+func TestQuietComputersClaimSaysSo(t *testing.T) {
+	t.Parallel()
+	s := &Server{Events: &events.Log{}, Now: func() time.Time { return time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC) }}
+	s.ClaimEvent(lease.ComputerQuietKind, lease.Lease{Repo: "acme/app", Agent: "octo/b1", Task: "#3"})
+	r := s.Events.Recent("acme/app", 1)
+	if len(r) != 1 || r[0].Kind != events.ClaimReleased {
+		t.Fatalf("event %+v, want claim_released", r)
+	}
+	if got := eventText(r[0]); !strings.HasSuffix(got, "given back: its computer went quiet") {
+		t.Errorf("history says %q", got)
+	}
+	if got := stopSentence(lease.EndComputerQuiet, "#3"); !strings.Contains(got, "computer went quiet") || !strings.Contains(got, "end this run") {
+		t.Errorf("the run is told %q", got)
+	}
+}
+
 // A repository that gives a claim back after a quiet time shorter than the
 // claim (#62) tells its agents to renew at least every half of it; by
 // default the renew line is unchanged.

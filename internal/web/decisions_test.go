@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -92,6 +93,10 @@ func TestRecordDecision(t *testing.T) {
 		if _, err := s.RecordDecision(ctx, "acme/app", 0, text, "alex"); !errors.Is(err, decisions.ErrEmpty) && !errors.Is(err, decisions.ErrTooLong) {
 			t.Errorf("text of %d characters: err = %v", len(text), err)
 		}
+	}
+	_, err = s.RecordDecision(ctx, "acme/app", 0, "Deploy with ghp_"+strings.Repeat("a1", 18), "alex")
+	if !errors.Is(err, decisions.ErrSecret) || decisionCode(err) != http.StatusUnprocessableEntity || decisionProblem(err) != agentrules.SecretRefusal {
+		t.Errorf("a decision with a key: %v, code %d, says %q", err, decisionCode(err), decisionProblem(err))
 	}
 	if err := s.StrikeDecision(ctx, "acme/app", d.ID, "octo"); err != nil {
 		t.Fatal(err)

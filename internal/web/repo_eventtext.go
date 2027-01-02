@@ -95,8 +95,8 @@ func eventTextAt(e events.Event, now time.Time) string {
 		if e.Detail == route.SilentStartKind {
 			return who + "'s work on " + task + " was given back: its run stopped calling Mergepace after pushing its pull request"
 		}
-		if e.Detail == route.StalledReason {
-			return who + "'s work on " + task + " was given back: " + route.StalledReason
+		if e.Detail == route.StalledReason || e.Detail == route.ComputerQuietReason {
+			return who + "'s work on " + task + " was given back: " + e.Detail
 		}
 		if why, ok := strings.CutPrefix(e.Detail, route.GiveBackWhyPrefix); ok {
 			return who + " gave back " + task + ": " + why

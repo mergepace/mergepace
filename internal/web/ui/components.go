@@ -270,6 +270,20 @@ type Notice struct {
 	Tone   string
 	Text   string
 	Action *Action
+	// StopRun, when set, is the ask-first Stop this run (template
+	// "stop-run") under the message.
+	StopRun *StopRun
+}
+
+// StopRun is the ask-first button that stops one run Mergepace started
+// (template "stop-run"): Name is its agent and Start its start ID. Which
+// says more about the run, Target is the part its answer replaces, Back the
+// page to go back to ("" for none each), and GiveBack words it as giving the
+// task to the next agent.
+type StopRun struct {
+	Repo, Name, Start   string
+	Which, Target, Back string
+	GiveBack            bool
 }
 
 // Looser asks before a change that lets more through: a sentence on what
