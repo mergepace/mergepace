@@ -303,3 +303,162 @@ func TestWeakRename(t *testing.T) {
 		t.Errorf("%d days, %d repositories, %d under the old name, %v", days, repos, old, err)
 	}
 }
+
+// Turned off and on again, no day with any time off in it is counted: the
+// daily run starts at From, and counts saved during the day before it are
+// refused.
+func TestWeakOffAndOnAgain(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	all := WeakWho{Everyone: true}
+	ws := map[string]string{}
+	for _, name := range []string{"theirs", "never"} {
+		w, err := db.MakeWorkspace(ctx, name, name, workspaces.Person{ID: "1", Login: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws[name] = w.ID
+		for _, repo := range []string{"app", "new"} {
+			weakExec(t, db, `INSERT INTO org_repos (repo, org, taken, org_id) VALUES ($1, $2, now(), $3)`, name+"-gh/"+repo, name+"-gh", w.ID)
+		}
+	}
+	at := func(day int, hour time.Duration) time.Time { return weakDay.AddDate(0, 0, day).Add(hour * time.Hour) }
+	c := []weakspot.Count{{Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Tally: weakspot.Tally{Count: 1, Chances: 1}}}
+	press := []weakspot.Count{{Spot: weakspot.Spot{Kind: weakspot.PressFailed, What: "POST /r/{owner}/{name}/settings 422"}, Tally: weakspot.Tally{Count: 1, Chances: 1}}}
+	save := func(repo string, day int) {
+		t.Helper()
+		if err := db.SaveWeakCounts(ctx, repo, at(day, 0), "", weakspot.FromEvents(), c); err != nil {
+			t.Fatal(err)
+		}
+		// A refused form or a slow page, saved during the day.
+		if err := db.AddWeakCounts(ctx, repo, at(day, 12), "", press); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counted := func(repo string) (out []int) {
+		t.Helper()
+		days, err := db.WeakDays(ctx, all, at(-40, 0), at(40, 0), at(0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range days {
+			if d.Repo == repo && d.Spot.Kind == weakspot.PromiseBroken {
+				out = append(out, int(d.Date.Sub(weakDay)/(24*time.Hour)))
+			}
+		}
+		return out
+	}
+	from := func(now time.Time) map[string]time.Time {
+		t.Helper()
+		weakExec(t, db, `INSERT INTO events (repo, kind, at, detail) SELECT r, 'ci_passed', $2, '' FROM unnest($1::text[]) r`,
+			[]string{"theirs-gh/app", "theirs-gh/new", "never-gh/app"}, now)
+		repos, err := db.WeakRepos(ctx, all, now.Add(-time.Hour), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]time.Time{}
+		for _, r := range repos {
+			out[r.Repo] = r.From
+		}
+		return out
+	}
+
+	save("theirs-gh/app", -1)
+	if err := db.SetWeakOff(ctx, ws["theirs"], true, at(0, 10)); err != nil {
+		t.Fatal(err)
+	}
+	// Off for several days.
+	for day := range 4 {
+		save("theirs-gh/app", day)
+	}
+	if err := db.SetWeakOff(ctx, ws["theirs"], false, at(3, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := db.WeakOff(ctx, ws["theirs"]); err != nil || off {
+		t.Errorf("on again reads as off: %v, %v", off, err)
+	}
+	got := from(at(3, 11))
+	if !got["theirs-gh/app"].Equal(at(4, 0)) || !got["never-gh/app"].IsZero() {
+		t.Errorf("from %v, want the day after it was turned on again, and none for a workspace that never turned it off", got)
+	}
+	for day := 2; day < 6; day++ {
+		save("theirs-gh/app", day)
+	}
+	if days := counted("theirs-gh/app"); !slices.Equal(days, []int{4, 5}) {
+		t.Errorf("counted days %v, want 4 and 5 only", days)
+	}
+	if err := db.SetWeakOff(ctx, ws["theirs"], false, at(5, 10)); err != nil { // on twice moves nothing
+		t.Fatal(err)
+	}
+	if got := from(at(5, 11)); !got["theirs-gh/app"].Equal(at(4, 0)) {
+		t.Errorf("turned on twice: from %v", got["theirs-gh/app"])
+	}
+
+	// Off and on again on one day.
+	if err := db.SetWeakOff(ctx, ws["theirs"], true, at(6, 9)); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := db.WeakOff(ctx, ws["theirs"]); err != nil || !off || counted("theirs-gh/app") != nil {
+		t.Errorf("off again: %v, %v, and its counts %v are still there", off, err, counted("theirs-gh/app"))
+	}
+	if err := db.SetWeakOff(ctx, ws["theirs"], false, at(6, 10)); err != nil {
+		t.Fatal(err)
+	}
+	got = from(at(6, 11))
+	if !got["theirs-gh/app"].Equal(at(7, 0)) || !got["theirs-gh/new"].Equal(at(7, 0)) {
+		t.Errorf("from %v, want the next day, for a repository first seen now too", got)
+	}
+	for day := 5; day < 8; day++ {
+		save("theirs-gh/app", day)
+		save("theirs-gh/new", day)
+		save("never-gh/app", day)
+	}
+	if days := counted("theirs-gh/app"); !slices.Equal(days, []int{7}) {
+		t.Errorf("off and on one day: counted %v, want 7 only", days)
+	}
+	if days := counted("theirs-gh/new"); !slices.Equal(days, []int{7}) {
+		t.Errorf("first seen after on again: counted %v, want 7 only", days)
+	}
+	if days := counted("never-gh/app"); !slices.Equal(days, []int{5, 6, 7}) {
+		t.Errorf("never turned off: counted %v", days)
+	}
+	var presses int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM weak_days WHERE repo LIKE 'theirs-gh/%' AND kind = $1 AND day < $2`,
+		weakspot.PressFailed, at(7, 0)).Scan(&presses); err != nil || presses != 0 {
+		t.Errorf("%d refused forms saved from a day it was off in (%v)", presses, err)
+	}
+
+	// What is remembered goes with the workspace.
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM weak_off`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("%d turned on again kept, want 1 (%v)", left, err)
+	}
+	if err := db.DeleteWorkspace(ctx, ws["theirs"], workspaces.Person{ID: "1", Login: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM weak_off`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d kept after the workspace was deleted (%v)", left, err)
+	}
+}
+
+func TestCleanWeakOnAgain(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	w, err := db.MakeWorkspace(ctx, "theirs", "theirs", workspaces.Person{ID: "1", Login: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, off := range []bool{true, false} {
+		if err := db.SetWeakOff(ctx, w.ID, off, weakDay); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := db.CleanWeakDays(ctx, WeakOnFrom(weakDay).Add(KeepWeakDays)); err != nil || n != 0 {
+		t.Errorf("cleaned %d too soon, %v", n, err)
+	}
+	if n, err := db.CleanWeakDays(ctx, WeakOnFrom(weakDay).Add(KeepWeakDays+25*time.Hour)); err != nil || n != 1 {
+		t.Errorf("cleaned %d, want the one turned on again long ago, %v", n, err)
+	}
+}

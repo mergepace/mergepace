@@ -610,8 +610,8 @@ With `weak_spots.everyone: true`, Mergepace counts where it gets in the way in e
 
 - what is counted: numbers for each repository and day, and the repository's rough type, never who did it, code, titles or what anyone typed;
 - that it belongs to a repository in your database, kept 90 days. Don't call it anonymous: it isn't, there;
-- that a problem seen in 3 or more workspaces can become a public task with no name in it;
-- how to turn it off: an admin of the workspace, on the workspace's **Workspace** page, under **Help improve Mergepace**. That deletes what was counted at once.
+- that a problem seen in 3 or more workspaces can become a public task with no name in it, and that you can also make a public task of a problem fewer workspaces have;
+- how to turn it off: an admin of the workspace, on the workspace's **Workspace** page, under **Help improve Mergepace**. That deletes what was counted at once. Turned on again, counting starts the next day (UTC), so nothing from the days it was off is counted.
 
 ### Find errors in the log
 
