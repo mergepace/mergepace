@@ -165,7 +165,7 @@ const MaxHeldQueue = 50
 
 // waitsForPerson says a task waits for a person to act on it.
 func waitsForPerson(waitsFor string) bool {
-	return waitsFor == NeedsPersonWaits || waitsFor == NeedsFixWaits || waitsFor == GivenBackWaits || waitsFor == ErrorAgainWaits
+	return waitsFor == NeedsPersonWaits || waitsFor == ForPersonWaits || waitsFor == NeedsFixWaits || waitsFor == GivenBackWaits || waitsFor == ErrorAgainWaits
 }
 
 // Queue is what comes next in a repository.
