@@ -119,3 +119,24 @@ func TestRequestsWithoutTheirStore(t *testing.T) {
 		t.Fatalf("requests: %v %v", list, err)
 	}
 }
+
+// "Couldn't try it" asks for nothing (#1524): NewestAsk leaves it out, so a
+// kind's request for changes before it still counts, and NewestCouldntTry
+// finds it.
+func TestCouldntTryIsNoAsk(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	list := []ChangeRequest{{ID: "ask", Kind: "Try the app", At: at}, {ID: "couldnt", Kind: "try the app", CouldntTry: true, At: at.Add(time.Minute)}}
+	if r, ok := NewestAsk(list, "Try the app"); !ok || r.ID != "ask" {
+		t.Fatalf("newest ask: %+v %v", r, ok)
+	}
+	if r, ok := NewestCouldntTry(list, "TRY THE APP"); !ok || r.ID != "couldnt" {
+		t.Fatalf("newest couldn't try: %+v %v", r, ok)
+	}
+	if _, ok := NewestAsk(list[1:], "Try the app"); ok {
+		t.Fatal("couldn't try counted as a request for changes")
+	}
+	if _, ok := NewestCouldntTry(list[:1], "Try the app"); ok {
+		t.Fatal("a request for changes counted as couldn't try")
+	}
+}

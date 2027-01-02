@@ -646,6 +646,8 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	r := uiRow{Title: "Approve", Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
+	case p.CouldntTry != nil:
+		r = d.couldntTryRow(p, r)
 	case p.YouMerge:
 		r.Title = "Merge"
 		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
@@ -880,6 +882,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if n := d.RiskyNew; n != nil {
 		add(d.riskyNewRow(n))
+	}
+	if n := d.Over.CouldntTry; n != nil {
+		add(d.couldntTryStreakRow(*n))
 	}
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))

@@ -29,26 +29,17 @@ func tryAppStartApp(t *testing.T, startKind string) *Server {
 	return app
 }
 
-// A Try the app run can't approve, even with its kind saved as needed and
-// whatever case its start's kind was saved in (#1726); the refusal says
-// what to do next. The Database kind's run, needed, still approves.
-func TestTryAppCantApprove(t *testing.T) {
+// A Try the app run approves as every kind does once it is needed
+// (#1524), whatever case its start's kind was saved in; advice only, it is
+// refused as every advice only kind is, with what to do next. The Database
+// kind's run, needed, still approves.
+func TestTryAppApprovesWhenNeeded(t *testing.T) {
 	t.Parallel()
 	for _, startKind := range []string{reviewkinds.TryItName, " try the APP "} {
 		app := tryAppStartApp(t, startKind)
 		ctx := context.Background()
-		want := KindCantApprove(reviewkinds.TryItName, "s-00000000f1")
-		if why, err := app.roleRefusal(ctx, "acme/app", "tryit-a-s-00000000f1", "", "", useApprove); err != nil || why != want {
-			t.Fatalf("kind %q: Try the app's approval: %q %v", startKind, why, err)
-		}
-		if why, err := app.roleRefusal(ctx, "acme/app", "tryit-a", "s-00000000f1", "", useApprove); err != nil || why != want {
-			t.Fatalf("kind %q: Try the app's start key: %q %v", startKind, why, err)
-		}
-		if err := app.mcpRoleCheck(ctx, "acme/app", "tryit-a-s-00000000f1", useApprove); err == nil || userErr(err) != want {
-			t.Fatalf("kind %q: connector: %v", startKind, err)
-		}
-		if !strings.Contains(want, "Send your findings with request_changes") {
-			t.Fatalf("the refusal doesn't say what to do: %q", want)
+		if why, err := app.roleRefusal(ctx, "acme/app", "tryit-a-s-00000000f1", "", "", useApprove); err != nil || why != "" {
+			t.Fatalf("kind %q: needed Try the app's approval: %q %v", startKind, why, err)
 		}
 		if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a-s-00000000e1", "", "", useApprove); err != nil || why != "" {
 			t.Fatalf("needed Database kind's approval: %q %v", why, err)
@@ -57,18 +48,35 @@ func TestTryAppCantApprove(t *testing.T) {
 			t.Fatalf("general reviewer refused: %q %v", why, err)
 		}
 	}
+	app := tryAppStartApp(t, reviewkinds.TryItName)
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		for i := range st.Kinds {
+			if reviewkinds.IsTryIt(st.Kinds[i].Name) {
+				st.Kinds[i].Advice = true
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := KindCantApprove("try the app", "s-00000000f1") // its saved name
+	if why, err := app.roleRefusal(context.Background(), "acme/app", "tryit-a-s-00000000f1", "", "", useApprove); err != nil || why != want {
+		t.Fatalf("advice only Try the app's approval: %q %v", why, err)
+	}
+	if !strings.Contains(want, "Send your findings with request_changes") {
+		t.Fatalf("the refusal doesn't say what to do: %q", want)
+	}
 }
 
-// While the kinds in force can't be read, a Try the app run is still
-// refused (fail closed), and so is another kind's (errStartUnread).
+// While the kinds in force can't be read, a Try the app run is refused
+// (fail closed: errStartUnread), as another kind's is.
 func TestTryAppCantApproveKindsUnread(t *testing.T) {
 	t.Parallel()
 	app := tryAppStartApp(t, reviewkinds.TryItName)
 	app.LevelsOn = func(context.Context) bool { return true }
 	app.LevelsDB = func() LevelsStore { return nil }
 	ctx := context.Background()
-	if why, err := app.roleRefusal(ctx, "acme/app", "tryit-a-s-00000000f1", "", "", useApprove); err != nil || why != KindCantApprove(reviewkinds.TryItName, "s-00000000f1") {
-		t.Fatalf("Try the app with kinds unread: %q %v", why, err)
+	if why, err := app.roleRefusal(ctx, "acme/app", "tryit-a-s-00000000f1", "", "", useApprove); err == nil && why == "" {
+		t.Fatal("Try the app approved while the kinds can't be read")
 	}
 	if why, err := app.roleRefusal(ctx, "acme/app", "kind-reviewer-a-s-00000000e1", "", "", useApprove); err == nil && why == "" {
 		t.Fatal("Database kind approved while the kinds can't be read")

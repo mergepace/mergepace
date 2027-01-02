@@ -134,6 +134,9 @@ type overviewPull struct {
 	// Summary is the helper's short lines for the person who must approve
 	// (approver_summary.go); nil for none.
 	Summary *ApproverSummary
+	// CouldntTry: needed kinds hold it because their reviewer couldn't
+	// try its head (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryNeed
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -171,6 +174,9 @@ type overview struct {
 	Label string
 	// MainRed is nil while main is green.
 	MainRed *overviewMainRed
+	// CouldntTry is the row after Try the app couldn't try several pull
+	// requests in a row (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryStreak
 }
 
 // conflicts are the pull requests that conflict with their base branch, in
@@ -313,6 +319,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		for _, it := range ans.checklist {
 			item.Checklist = append(item.Checklist, it.Text)
 		}
+		item.CouldntTry = couldntTryNeedOf(ans)
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -329,10 +336,11 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	})
 	for _, p := range o.Pulls {
 		// One a Cause holds waits for that, not for an approval.
-		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge) {
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
+	o.CouldntTry = couldntTryStreakFor(ctx, s, repo)
 	st := s.setupStateFor(ctx, repo)
 	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional, o.SetupUnread = st.Todo, st.Req, st.Need, st.Optional, st.Unread
 	if n := o.needOfCause(); n != nil {
