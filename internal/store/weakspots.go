@@ -65,21 +65,26 @@ type WeakRepo struct {
 	Since, Through time.Time
 	Types          []string
 	Typed          time.Time
+	// From is the first day that may be counted, for a workspace that
+	// turned counting off and on again; zero for one that never did.
+	From time.Time
 }
 
 // weakReposSQL lists the repositories counted among those named by the
 // query put in place of %s: $1 the operator's own names, $2 everyone, $3
 // when a workspace is no longer new. A repository in no workspace counts as
 // new, and one whose workspace turned it off is left out, whoever's it is.
+// One whose workspace turned it on again has from, the first day counted.
 const weakReposSQL = `WITH named AS (%s), placed AS (
 		SELECT n.repo, coalesce(o.org_id, org_id_of_login(split_part(n.repo, '/', 1))) AS org_id
 		FROM named n LEFT JOIN org_repos o ON o.repo = n.repo)
 	SELECT p.repo, coalesce(p.org_id::text, split_part(p.repo, '/', 1)) AS workspace,
 		(split_part(p.repo, '/', 1) = ANY($1) OR coalesce(lower(w.name) = ANY($1) OR w.slug = ANY($1), false)) AS own,
 		coalesce(w.made_at > $3, true) AS new,
-		r.since, r.through, coalesce(r.types, '{}') AS types, r.typed
+		r.since, r.through, coalesce(r.types, '{}') AS types, r.typed, f.on_from
 	FROM placed p LEFT JOIN workspaces w ON w.id = p.org_id LEFT JOIN weak_repos r ON r.repo = p.repo
-	WHERE NOT EXISTS (SELECT 1 FROM weak_off f WHERE f.org_id = p.org_id)
+		LEFT JOIN weak_off f ON f.org_id = p.org_id
+	WHERE (f.org_id IS NULL OR f.on_from IS NOT NULL)
 		AND ($2 OR split_part(p.repo, '/', 1) = ANY($1) OR lower(w.name) = ANY($1) OR w.slug = ANY($1))
 	ORDER BY p.repo`
 
@@ -100,9 +105,9 @@ func (db *DB) weakRepos(ctx context.Context, named string, who WeakWho, now time
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (WeakRepo, error) {
 		var r WeakRepo
-		var since, through, typed *time.Time
-		err := row.Scan(&r.Repo, &r.Workspace, &r.Own, &r.New, &since, &through, &r.Types, &typed)
-		r.Since, r.Through, r.Typed = timeOf(since), timeOf(through), timeOf(typed)
+		var since, through, typed, from *time.Time
+		err := row.Scan(&r.Repo, &r.Workspace, &r.Own, &r.New, &since, &through, &r.Types, &typed, &from)
+		r.Since, r.Through, r.Typed, r.From = timeOf(since), timeOf(through), timeOf(typed), timeOf(from)
 		return r, err
 	})
 }
@@ -196,11 +201,12 @@ func only(kinds []weakspot.Kind, counts []weakspot.Count) []weakspot.Count {
 
 // weakSeen notes that repo is counted, from day on, and holds its row until
 // the transaction ends, so two copies never add to one day at once. on is
-// false when its workspace turned counting off: nothing is saved then,
-// whatever was read before.
+// false when its workspace turned counting off, or day is before the first
+// whole day after it was turned on again: nothing is saved then, whatever
+// was read before.
 func weakSeen(ctx context.Context, tx pgx.Tx, repo string, day time.Time) (on bool, err error) {
 	tag, err := tx.Exec(ctx, `INSERT INTO weak_repos (repo, since, through) SELECT $1, $2, $2::date - 1
-		WHERE NOT EXISTS (SELECT 1 FROM weak_off f WHERE f.org_id = coalesce(
+		WHERE NOT EXISTS (SELECT 1 FROM weak_off f WHERE (f.on_from IS NULL OR $2::date < f.on_from) AND f.org_id = coalesce(
 			(SELECT org_id FROM org_repos WHERE repo = $1 AND org_id IS NOT NULL), org_id_of_login(split_part($1, '/', 1))))
 		ON CONFLICT (repo) DO UPDATE SET since = LEAST(weak_repos.since, excluded.since)`, repo, day)
 	return tag.RowsAffected() > 0, err
@@ -240,14 +246,17 @@ func (db *DB) SaveWeakTypes(ctx context.Context, repo string, types []string, no
 }
 
 // SetWeakOff turns counting off, or on again, for workspace id. Off deletes
-// its counts at once.
+// its counts at once. On again keeps its row with the first whole UTC day
+// after now, so no day with any time off in it is counted.
 func (db *DB) SetWeakOff(ctx context.Context, id string, off bool, now time.Time) error {
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		if !off {
-			_, err := tx.Exec(ctx, `DELETE FROM weak_off WHERE org_id = $1`, id)
+			_, err := tx.Exec(ctx, `UPDATE weak_off SET on_from = $2 WHERE org_id = $1 AND on_from IS NULL`,
+				id, WeakOnFrom(now))
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO weak_off (org_id, at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, now); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO weak_off (org_id, at) VALUES ($1, $2)
+			ON CONFLICT (org_id) DO UPDATE SET at = excluded.at, on_from = NULL WHERE weak_off.on_from IS NOT NULL`, id, now); err != nil {
 			return err
 		}
 		for _, t := range []string{"weak_days", "weak_repos"} {
@@ -260,14 +269,20 @@ func (db *DB) SetWeakOff(ctx context.Context, id string, off bool, now time.Time
 	})
 }
 
-// WeakOff says whether workspace id turned counting off.
+// WeakOnFrom is the first day counted for a workspace that turns counting
+// on again at now: the first whole UTC day after it.
+func WeakOnFrom(now time.Time) time.Time { return weakspot.Today(now).AddDate(0, 0, 1) }
+
+// WeakOff says whether workspace id has counting off now; one that turned it
+// on again isn't.
 func (db *DB) WeakOff(ctx context.Context, id string) (off bool, err error) {
-	err = db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM weak_off WHERE org_id = $1)`, id).Scan(&off)
+	err = db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM weak_off WHERE org_id = $1 AND on_from IS NULL)`, id).Scan(&off)
 	return off, err
 }
 
-// CleanWeakDays drops the counts older than KeepWeakDays, and what is kept
-// of a repository not counted since.
+// CleanWeakDays drops the counts older than KeepWeakDays, what is kept of a
+// repository not counted since, and when a workspace turned counting on
+// again once that is longer ago than any run counts back.
 func (db *DB) CleanWeakDays(ctx context.Context, now time.Time) (int64, error) {
 	old := now.Add(-KeepWeakDays)
 	n, err := db.deleteBatched(ctx, "weak_days", "day < $1", old)
@@ -275,7 +290,11 @@ func (db *DB) CleanWeakDays(ctx context.Context, now time.Time) (int64, error) {
 		return n, err
 	}
 	m, err := db.deleteBatched(ctx, "weak_repos", "through < $1", old)
-	return n + m, err
+	if err != nil {
+		return n + m, err
+	}
+	o, err := db.deleteBatched(ctx, "weak_off", "on_from < $1", old)
+	return n + m + o, err
 }
 
 // weakEventsSQL counts a day's events by kind and code: $1 the repository,

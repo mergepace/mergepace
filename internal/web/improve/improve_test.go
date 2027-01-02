@@ -51,8 +51,28 @@ func TestSwitch(t *testing.T) {
 			continue
 		}
 		code, done, failed = s.Press(context.Background(), c.admin, false, "octo", time.Time{})
-		if code != 200 || f.off || failed != "" || !strings.Contains(done, "is on. Counting starts again") {
+		if code != 200 || f.off || failed != "" || !strings.Contains(done, "is on. Counting starts again tomorrow.") {
 			t.Errorf("%s, on again: %d, off %v, %q %q", name, code, f.off, done, failed)
 		}
+	}
+}
+
+// The list says how settings are kept, and that a task can come from fewer
+// than 3 workspaces when whoever runs the server makes one.
+func TestSwitchSaysWhatIsKept(t *testing.T) {
+	t.Parallel()
+	s := Switch{Store: &fakeStore{}, Everyone: true, ID: "w", Name: "FABRIKAM", Log: slog.New(slog.DiscardHandler)}
+	rows := s.Row(context.Background(), true, "/post")
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v", rows)
+	}
+	all := strings.Join(rows[0].Details, "\n")
+	for _, want := range []string{"up, down, on or off", "Never the number or text they were changed to", "Whoever runs this server can also make a public task of a problem fewer workspaces have"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the list doesn't say %q:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "never their values") {
+		t.Errorf("the list still says values are never kept:\n%s", all)
 	}
 }
