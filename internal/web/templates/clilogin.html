@@ -25,7 +25,7 @@
   <dl>
     <dt>Code</dt><dd>{{.UserCode}}</dd>
     <dt>Machine</dt><dd>{{if .Machine}}{{.Machine}}{{else}}(not given){{end}}</dd>
-    <dt>From</dt><dd>{{.From}}</dd>
+    {{if .From}}<dt>From</dt><dd>{{.From}}</dd>{{end}}
     <dt>Asked at</dt><dd>{{when .Asked}}</dd>
   </dl>
   {{else}}
@@ -130,7 +130,7 @@
   <p class="hint">Setup code <strong>{{.Code}}</strong>: it works once, until {{when .Expires}}, and only you can approve it. Never send it to anyone. This page asks you to approve when the machine uses it.</p>
   {{else if eq .State "used"}}
   <div class="ask" role="alert">
-    <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} ({{.From}}, {{when .Used}}) used your code {{.Code}}. Approve?</strong></p>
+    <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} {{if .From}}({{.From}}, {{when .Used}}) used your code {{.Code}}{{else}}used your code {{.Code}} at {{when .Used}}{{end}}. Approve?</strong></p>
     <p class="hint">It gets {{len .Choice.Roles}} key{{if gt (len .Choice.Roles) 1}}s{{end}} ({{template "andlist" .Choice.Roles}}) for {{join .Choice.Repos ", "}}. Only approve if you just ran the line there yourself.</p>
     <p class="hint">{{or .Agent "Its agent"}} then answers one short question there, on your own account, to show that it can work.{{with .Pulls.On}} Mergepace will also open the pull requests for its finished work in {{join . ", "}}, because agents on a computer can't.{{end}}{{with .Pulls.Admin}} In {{join . ", "}} its finished work waits for a person to open the pull request, until an admin turns on <strong>Merging › An agent can't open its pull request</strong>.{{end}}</p>
     {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}

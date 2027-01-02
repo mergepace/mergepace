@@ -1261,6 +1261,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	now := s.Now()
 	for _, l := range s.Router.Leases.Active(repo, now) {
 		wk := working{Lease: l, Left: left(l.Expires.Sub(now)), Title: q.Titles[l.Task], Quiet: quietText(l.LastNews(), now)}
+		_, wk.Maker = s.holderMaker(l)
 		if !l.Granted.IsZero() {
 			wk.Since = agoMark(l.Granted, now)
 		}

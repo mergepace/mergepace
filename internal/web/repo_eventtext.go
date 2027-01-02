@@ -459,6 +459,20 @@ func eventTextAt(e events.Event, now time.Time) string {
 // with one ("builder-a", "reviewer") reads as that role on the pages.
 var agentRoles = []string{"builder", "reviewer", "planner", "deputy"}
 
+// agentShown is how a page names an agent whose program is known (#1800,
+// #1938): "Codex (alice)". The person it works for is the login in front of
+// its name, else maker, the account that made the key it claimed with (what
+// Mergepace saved with the claim, cut by agentname.Program). "" when the
+// program isn't known: the caller then shows the agent's name as before. It
+// is for showing only: no rule, limit or approval reads it.
+func agentShown(program, agent, maker string) string {
+	owner := lease.Owner(agent)
+	if owner == "" {
+		owner = maker
+	}
+	return agentname.Shown(program, "", owner)
+}
+
 // claimShown is who took a claim when its program is known (#1800):
 // "Codex (alice)", the person the agent works for being the login in front
 // of its name, else the maker of the key it claimed with. "" for every other
@@ -467,11 +481,7 @@ func claimShown(e events.Event) string {
 	if e.Kind != events.ClaimGranted {
 		return ""
 	}
-	owner := lease.Owner(e.Agent)
-	if owner == "" {
-		owner = e.Maker
-	}
-	return agentname.Shown(e.Program, "", owner)
+	return agentShown(e.Program, e.Agent, e.Maker)
 }
 
 // whoText names an agent for a sentence on a page: its role ("Builder")
@@ -659,6 +669,9 @@ type working struct {
 	// ago"); the session name and files go behind "Details".
 	Since string
 	Left  string
+	// Maker is who made the key the claim was made with (holderMaker):
+	// shown behind the program when the agent's name has no login.
+	Maker string
 	// Quiet is "quiet for 1 h" when the agent hasn't been heard from for
 	// stuck.ClaimQuietAfter, and "" otherwise; it replaces Left.
 	Quiet string
