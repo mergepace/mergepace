@@ -46,7 +46,8 @@ type Within func(ctx context.Context, tx any, granted Lease, takenOver []Lease) 
 // is granted only when that transaction commits: its event is sent only
 // then, and on a backend without transactions (memory) a grant with
 // within is refused (ErrNoTransaction). by is who claims: its holder and
-// its program (Lease.Program, #1800), saved with the claim.
+// its program and machine (Lease.Program, Lease.Machine, #1800), saved
+// with the claim.
 func (s *Store) GrantReserved(repo, agent string, by By, task string, paths []string, ttl time.Duration, now time.Time, check func(active []Lease) error, within Within) (Lease, error) {
 	var l Lease
 	var expired []Lease
@@ -60,7 +61,7 @@ func (s *Store) GrantReserved(repo, agent string, by By, task string, paths []st
 					return Changes{}, err
 				}
 			}
-			l = Lease{ID: newID(), Repo: repo, Agent: agent, Task: task, Paths: paths, Granted: now, Expires: now.Add(ttl), LastSeen: now, Holder: holder, Program: by.Program}
+			l = Lease{ID: newID(), Repo: repo, Agent: agent, Task: task, Paths: paths, Granted: now, Expires: now.Add(ttl), LastSeen: now, Holder: holder, Program: by.Program, Machine: by.Machine}
 			if first := heldSince(marks, agent, holder, task, now); first.Before(now) {
 				l.Granted, l.Renewed = first, now
 			}
@@ -211,7 +212,7 @@ func (s *Store) TakeOverReserved(want []string, repo, agent string, by By, task 
 			}
 		}
 		l = Lease{ID: newID(), Repo: repo, Agent: agent, Task: task, Paths: paths, Granted: now, Expires: now.Add(ttl), LastSeen: now,
-			From: strings.Join(from, ", "), FromQuiet: fromQuiet, Holder: holder, Program: by.Program}
+			From: strings.Join(from, ", "), FromQuiet: fromQuiet, Holder: holder, Program: by.Program, Machine: by.Machine}
 		// A claim of this very agent (same name, start ID included) keeps
 		// its first grant time; one taken from another agent counts from
 		// now, when this agent took it (#2232).

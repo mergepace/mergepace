@@ -60,13 +60,21 @@ type Lease struct {
 	// limit or approval reads it. Like Holder it is kept in the lease file
 	// and the database, never sent.
 	Program string `json:"-"`
+	// Machine is the name of the machine the claim's agent runs on, as
+	// the waiting worker that took its start said ("build-1"; cut by
+	// agentname.Program), or "" when not known (a connector session,
+	// claims made before it was kept). Outside text, for showing only, like
+	// Program; kept in the lease file and the database, never sent.
+	Machine string `json:"-"`
 }
 
-// By is who makes a claim: its holder (see Lease.Holder) and the program
-// its agent runs (see Lease.Program).
+// By is who makes a claim: its holder (see Lease.Holder), the program its
+// agent runs (see Lease.Program) and the machine it runs on (see
+// Lease.Machine).
 type By struct {
 	Holder  string
 	Program string
+	Machine string
 }
 
 // MayBeHeldBy reports whether a caller that is holder h may be this
@@ -98,6 +106,7 @@ type fileLease struct {
 	Lease
 	Holder  string `json:"holder,omitempty"`
 	Program string `json:"program,omitempty"`
+	Machine string `json:"machine,omitempty"`
 }
 
 // LastNews is the last time the claim's agent was heard from: the latest of
@@ -367,7 +376,7 @@ func Open(path string) (*Store, error) {
 	}
 	for _, f := range list {
 		l := f.Lease
-		l.Holder, l.Program = f.Holder, f.Program
+		l.Holder, l.Program, l.Machine = f.Holder, f.Program, f.Machine
 		m.leases[l.ID] = l
 	}
 	return s, nil
