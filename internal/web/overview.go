@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"net/http"
 	"slices"
 	"sort"
@@ -139,6 +140,11 @@ type overviewPull struct {
 	// CouldntTry: needed kinds hold it because their reviewer couldn't
 	// try its head (#1524, needsperson_tryit.go); nil otherwise.
 	CouldntTry *couldntTryNeed
+	// Unclaimed: it is ready, but names no task an agent took, so Mergepace
+	// doesn't merge it (unclaimedWhy). Turn is whose turn it is on it,
+	// decided once for every page (internal/whoseturn).
+	Unclaimed bool
+	Turn      whoseturn.Turn
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -322,6 +328,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Checklist = append(item.Checklist, it.Text)
 		}
 		item.CouldntTry = couldntTryNeedOf(ans)
+		item.Unclaimed = ph.Phase == stats.PhaseReady && isUnclaimedWhy(held)
+		item.Turn = whoseturn.Decide(whoseturn.Facts{Phase: ph.Phase, Unclaimed: item.Unclaimed, YouMerge: item.YouMerge, ByAgent: ans.byAgent,
+			AgentComing: ans.byAgent && noBuilderNext(ph.Phase, holds, p.Number, now) == "", Asked: reviewAsk(ans), Host: s.wordsOf(repo).Title})
+		if item.Turn.Who == whoseturn.Author {
+			item.Next = item.Turn.Words // not "the agent fixes it": none is coming
+		}
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -338,7 +350,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	})
 	for _, p := range o.Pulls {
 		// One a Cause holds waits for that, not for an approval.
-		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil) {
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil || p.Turn.NeedsYou) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
@@ -656,6 +668,15 @@ func overviewNext(phase string, ans mergeAnswer, held string, itself bool) strin
 			return ans.Needs
 		}
 		return "The merge rules hold it."
+	}
+	return ""
+}
+
+// reviewAsk is the first line of what the reviewer asked, as saved with the
+// verdict; "" when it isn't known.
+func reviewAsk(ans mergeAnswer) string {
+	if ans.changesAsked {
+		return ans.changesAskedLine
 	}
 	return ""
 }
