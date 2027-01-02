@@ -826,6 +826,9 @@ type overviewIn struct {
 	// repository's own states.
 	NoDatabase bool
 	AgentsOff  bool
+	// Paused is the repository's pause in force (nil: not paused). It is
+	// the answer before any sentence about tasks or merging (#1814).
+	Paused *settings.Pause
 }
 
 // What the status card says for the whole server (design, Overview
@@ -868,6 +871,9 @@ func overviewStatus(in overviewIn) overviewCard {
 	if in.AgentsOff {
 		return overviewCard{Tone: "warn", Title: agentsOffTitle, Text: agentsOffText, Link: agentsOffLink, LinkText: "How ↗"}
 	}
+	if in.Paused != nil {
+		return pausedCard(in.Paused)
+	}
 	if m := in.Over.MainRed; m != nil {
 		w := mainFailingWords(m.Failing)
 		text := "Mergepace stopped merging here: only the fix for main may merge. Agents keep working; merges wait for the fix. When " + w.passes + " again, this turns green and merging starts again by itself."
@@ -900,6 +906,17 @@ func overviewStatus(in overviewIn) overviewCard {
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
 	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
+}
+
+// pausedCard is the status card of a paused repository: what is stopped
+// first, so a newcomer never waits for tasks that can't start. Resume is
+// the pause banner's button, shown under it.
+func pausedCard(p *settings.Pause) overviewCard {
+	end := "you resume"
+	if !p.Until.IsZero() {
+		end = whenText(p.Until)
+	}
+	return overviewCard{Tone: "warn", Title: "Paused until " + end + ". Nothing starts and nothing merges."}
 }
 
 // noTasksElsewhere is the empty Today for a repository on another host: its
