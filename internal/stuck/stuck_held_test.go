@@ -257,16 +257,16 @@ func TestFailingNotFixedText(t *testing.T) {
 		// A failed duplicate-code step is no test: the line names the job
 		// and links it, and never says "tests" (#328).
 		"named job": {starting: true, job: "test (rest)", url: "https://git.example/run/9",
-			why: "The CI check test (rest) has been failing on PR #913 for 2 h 40 min (https://git.example/run/9), and no agent is fixing it.",
+			why: "PR #913 can't merge yet. The CI check test (rest) has been failing for 2 h 40 min (https://git.example/run/9). No agent has tried yet. Nobody is on it now. Mergepace starts one as soon as it may.",
 			fix: "Mergepace starts a builder to fix it, one for each new commit."},
 		"never tried, starting": {starting: true,
-			why: "A CI check has been failing on PR #913 for 2 h 40 min, and no agent is fixing it.",
+			why: "PR #913 can't merge yet. A CI check has been failing for 2 h 40 min. No agent has tried yet. Nobody is on it now. Mergepace starts one as soon as it may.",
 			fix: "Mergepace starts a builder to fix it, one for each new commit."},
 		"tried": {tried: at(2*time.Hour + 35*time.Minute), starting: true,
-			why: "A CI check has been failing on PR #913 for 2 h 40 min. A builder tried to fix it 2 h 35 min ago and stopped without a fix; no agent is on it now.",
+			why: "PR #913 can't merge yet. A CI check has been failing for 2 h 40 min. An agent last tried 2 h 35 min ago and stopped without a fix. Nobody is on it now.",
 			fix: "Read the builder's comment on the pull request, then push a fix or close the pull request."},
 		"not starting": {
-			why: "A CI check has been failing on PR #913 for 2 h 40 min, and no agent is fixing it.",
+			why: "PR #913 can't merge yet. A CI check has been failing for 2 h 40 min. No agent has tried yet. Nobody is on it now.",
 			fix: "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or fix it yourself."},
 	} {
 		got := Find(Facts{Now: now, Events: recent, LastAsked: at(tick), MainTests: TestsPassing, Starting: c.starting,
