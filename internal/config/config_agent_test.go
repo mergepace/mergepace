@@ -425,26 +425,37 @@ func TestServerFileReferences(t *testing.T) {
 	})
 }
 
-// branch_updates writes a merge commit to the repository, so it is off
-// unless the file says on, and a value Mergepace can't read counts as off.
-func TestBranchUpdatesOptIn(t *testing.T) {
+// branch_updates is on where nobody set it (owner, 2027-01-01; #1916):
+// the default is "not set", which counts as on and as the default, so the
+// server tells a repository before the first update there. "off" stays
+// off, and a value Mergepace can't read counts as off.
+func TestBranchUpdatesOnByDefault(t *testing.T) {
 	t.Parallel()
 
 	c := Default()
-	if c.BranchUpdatesOn() {
-		t.Fatal("branch_updates is on by default")
+	if !c.BranchUpdatesOn() || !c.BranchUpdatesDefault() {
+		t.Fatal("branch_updates isn't on by default")
 	}
-	for v, want := range map[string]bool{"": false, "off": false, "on": true, " ON ": true, "yes": false} {
+	for v, want := range map[string]bool{"": true, "off": false, " OFF ": false, "on": true, " ON ": true, "yes": false, "false": false} {
 		c.BranchUpdates = v
 		if got := c.BranchUpdatesOn(); got != want {
 			t.Errorf("BranchUpdatesOn(%q) = %v, want %v", v, got, want)
+		}
+		if got := c.BranchUpdatesDefault(); got != (v == "") {
+			t.Errorf("BranchUpdatesDefault(%q) = %v", v, got)
 		}
 	}
 	c.BranchUpdates = "sometimes"
 	if err := c.Validate(); err == nil {
 		t.Error("Validate accepted branch_updates: sometimes")
 	}
+	// The server's file saying off turns the default off.
+	f, err := parse(Default(), "mergepace.yml", []byte("branch_updates: off\n"))
+	if err != nil || f.BranchUpdatesOn() || f.BranchUpdatesDefault() {
+		t.Fatalf("file off: on %v, default %v, %v", f.BranchUpdatesOn(), f.BranchUpdatesDefault(), err)
+	}
 }
+
 func TestNotMineOtherPRs(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

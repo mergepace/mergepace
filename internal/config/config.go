@@ -281,11 +281,6 @@ type Config struct {
 		// default: it writes to the repository's CI, so it is opt-in).
 		StartEvent bool `yaml:"start_event"`
 	} `yaml:"launch"`
-	// Revert controls auto-revert of the commit that broke the default branch.
-	Revert struct {
-		Enabled       bool `yaml:"enabled"`
-		MaxAgeMinutes int  `yaml:"max_age_minutes"`
-	} `yaml:"revert"`
 	// Handoff tunes pending hand-offs (#6213): a builder pushed its work
 	// but couldn't open the pull request.
 	Handoff struct {
@@ -303,9 +298,11 @@ type Config struct {
 	Conflicts string `yaml:"-"` // a repository setting only, not a file key
 	// BranchUpdates lets Mergepace merge the default branch into an agent's
 	// pull request itself when only that branch moved under it (#3856):
-	// "on" or "off" (the default). It writes a merge commit to the
-	// repository, so it is opt-in. A value Mergepace can't read counts as
-	// "off" (BranchUpdatesOn).
+	// "on", "off", or "" for not set, which is on (owner, 2027-01-01;
+	// defaults design, #1916). A value set nowhere is Mergepace's default:
+	// the server tells each repository before its first update there
+	// (internal/newdefaults). A value Mergepace can't read counts as "off"
+	// (BranchUpdatesOn).
 	BranchUpdates string `yaml:"branch_updates"`
 	// DocsTasks turns on docs tasks (launch design, "A ready-made team",
 	// part 2): "on" or "off" (the default). They are made only once
@@ -616,14 +613,12 @@ func Default() Config {
 	c.Leases.TTLMinutes = 120
 	c.Retention.RawDays = DefaultRawDays
 	c.Merging.Enabled = true // owner, 2026-11-05: on by default (AGENTS.md, Practice)
-	c.Revert.Enabled = false
-	c.Revert.MaxAgeMinutes = 60
 	c.Handoff.OpenPullRequest = false
 	c.Merge = mergerule.Default()
 	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
 	c.Conflicts = "on"
 	c.DocsTasks = "off"
-	c.BranchUpdates = "off"
+	c.BranchUpdates = "" // not set: on, Mergepace's default (BranchUpdatesDefault)
 	c.Docs.Paths = []string{"docs/**", "README*"}
 	c.ReleaseNotes = "off"
 	c.ReleaseNotesPath = DefaultReleaseNotesPath
@@ -695,7 +690,16 @@ func parse(c Config, path string, b []byte) (Config, error) {
 	// merge.train and merge.train_size sit under merge: without being
 	// merge rules: read on their own, and only their "not found" dropped.
 	train := readTrain(b)
-	if err := train.drop(dec.Decode(&c)); err != nil && !errors.Is(err, io.EOF) {
+	// An old file may still have a revert: section (two settings that were
+	// planned and never used). It is read and ignored, whatever is in it:
+	// merge.auto_revert is the setting that undoes a merge.
+	w := struct {
+		Config `yaml:",inline"`
+		Revert yaml.Node `yaml:"revert"`
+	}{Config: c}
+	err := train.drop(dec.Decode(&w))
+	c = w.Config
+	if err != nil && !errors.Is(err, io.EOF) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := train.apply(&c); err != nil {

@@ -69,10 +69,19 @@ func (c Config) ConflictsOn() bool {
 }
 
 // BranchUpdatesOn reports whether Mergepace may merge the default branch
-// into an agent's pull request itself: branch_updates is "on". Anything
-// else, or a value it can't read, counts as off (fail closed).
+// into an agent's pull request itself: branch_updates is "on" or not set,
+// the default (owner, 2027-01-01). Anything else, or a value it can't
+// read, counts as off (fail closed).
 func (c Config) BranchUpdatesOn() bool {
-	return strings.EqualFold(strings.TrimSpace(c.BranchUpdates), "on")
+	v := strings.ToLower(strings.TrimSpace(c.BranchUpdates))
+	return v == "" || v == "on"
+}
+
+// BranchUpdatesDefault reports whether branch_updates is on only because
+// nobody set it: it then waits until the repository was told
+// (internal/newdefaults).
+func (c Config) BranchUpdatesDefault() bool {
+	return strings.TrimSpace(c.BranchUpdates) == ""
 }
 
 // Train is merge.train, merge.train_size and merge.trains_at_once.

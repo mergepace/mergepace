@@ -283,6 +283,15 @@ type orgGroup struct {
 	// Invite leads to the workspace's invite form, for whoever may invite
 	// there (withRulesGaps); "" otherwise.
 	Invite string
+	// Held: the card while the person's list is checked (homeChecking):
+	// its name and its repositories' names only, every other part held in
+	// its place, hidden; heldRows are its rows.
+	Held     bool
+	heldRows []uiRow
+	failed   bool // the check failed: nothing is coming, so no shapes
+	// order is where each repository (lower case) was in the saved list a
+	// waiting page showed (keepOrder): Short keeps it. Nil: needs you first.
+	order map[string]int
 
 	all     []string // every repository of the group, before the page picks
 	waiting int64    // seconds, summed over its repositories
@@ -344,13 +353,19 @@ type orgData struct {
 	// Reading: the person's list of repositories is still being read and
 	// none is saved yet; the page shows only that (homeReading).
 	Reading bool
-	// Checking are the names of the person's saved list while this copy
+	// Checking are the cards of the person's saved list while this copy
 	// reads it again (homeChecking): names and links only, no numbers,
 	// since the person may have lost access to some (fail closed).
-	Checking  []uiRow
-	Groups    []orgGroup
-	NeedsYou  []orgNeed // the first orgNeedsMax
-	NeedsMore []orgNeed
+	Checking []orgGroup
+	// Kept: the groups and rows keep the order the saved list had while it
+	// was checked (keepOrder), so nothing moves when this page replaces it.
+	Kept bool
+	// CheckFailed: the read that should confirm the list ended without
+	// doing so; the page says so and offers to try again.
+	CheckFailed bool
+	Groups      []orgGroup
+	NeedsYou    []orgNeed // the first orgNeedsMax
+	NeedsMore   []orgNeed
 	// list is what needs the person in every repository of the page
 	// (withNeeds): Needs, each row's count and the lines are from it. Nil
 	// while the page has only names (homeChecking).

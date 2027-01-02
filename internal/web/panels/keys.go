@@ -180,7 +180,13 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 	case "conflicts":
 		st.Conflicts, problem = word(base.ConflictsOn())
 	case "branch_updates":
-		st.BranchUpdates, problem = word(base.BranchUpdatesOn())
+		// Saved as picked, also where it equals the server's: an "off" saved
+		// as nothing would turn on with the default (#1916), and an "on"
+		// picked here needs no notice.
+		if text != on && text != off {
+			return pickOne
+		}
+		st.BranchUpdates = text
 	case "mergepace_merges":
 		switch text {
 		case on:

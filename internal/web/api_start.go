@@ -734,8 +734,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		kindNeeded bool // a reviewer of a needed kind (#1234): it approves
 	)
 	switch st.Role {
-	case launcher.RoleBuilder:
-		text = s.builderText(ctx, st.Repo)
+	case launcher.RoleBuilder, launcher.RolePlanner:
+		// Written below, once what it depends on is read: the steps for the
+		// reason it was started (textScope).
 	case launcher.RoleReviewer:
 		text = s.reviewerText(ctx, st.Repo)
 		if st.Kind != "" {
@@ -745,8 +746,6 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 			}
 			text, kindNeeded = t, needed
 		}
-	case launcher.RolePlanner:
-		text = s.plannerText(ctx, st.Repo)
 	case launcher.RoleImprover:
 		text = prompts.Improving(st.Repo, st.Rule)
 	case launcher.RoleQA:
@@ -821,6 +820,21 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		}
 		return ans, err
 	}
+	// What the text depends on is read first: whether the start takes new
+	// work and which blocks its data has (#1968).
+	var take *bool
+	var noNewWorkWhy string
+	if st.Role == launcher.RoleBuilder {
+		t, w := s.takeNewWorkFor(ctx, st, tier)
+		take, noNewWorkWhy = &t, w
+	}
+	sdata := s.startDataFor(ctx, st)
+	switch st.Role {
+	case launcher.RoleBuilder:
+		text = s.builderText(ctx, st.Repo, textScope(why.Rule, take, sdata, st.Role))
+	case launcher.RolePlanner:
+		text = s.plannerText(ctx, st.Repo, textScope(why.Rule, take, sdata, st.Role))
+	}
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read
 	}
@@ -879,11 +893,10 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 			}
 		}
 	}
-	if st.Role == launcher.RoleBuilder {
-		take, why := s.takeNewWorkFor(ctx, st, tier)
-		ans.TakeNewWork, ans.NoNewWorkWhy = &take, why
+	if take != nil {
+		ans.TakeNewWork, ans.NoNewWorkWhy = take, noNewWorkWhy
 	}
-	ans.Data = s.startDataFor(ctx, st)
+	ans.Data = sdata
 	ans.FailingLogs = s.startFailingLogs(ctx, st)
 	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
@@ -1208,12 +1221,12 @@ func (s *Server) designPaths(ctx context.Context, repo string) []string {
 // plannerText is the planner role text start_info gives for repo, with its
 // labels, skip limit, away date, design paths and whether Mergepace writes
 // its tasks.
-func (s *Server) plannerText(ctx context.Context, repo string) string {
+func (s *Server) plannerText(ctx context.Context, repo string, sc ...prompts.Scope) string {
 	l, _ := s.plannerLabelSet(repo)
 	pl := l.skipLimit()
 	pl.Question, pl.Task, pl.Plan, pl.Strong, pl.Light = s.questionLabel(repo), l.Task, l.Plan, l.Strong, l.Light
 	pl.WritesTasks = plannerTasksOf(s).writes(ctx, repo)
-	return prompts.PlannerFor(repo, pl, s.awayEnds(repo), s.designPaths(ctx, repo))
+	return prompts.PlannerScoped(repo, pl, s.awayEnds(repo), s.designPaths(ctx, repo), scopeOf(sc))
 }
 
 // plannerLabels are repo's task and plan labels, for the planner's role

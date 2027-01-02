@@ -57,11 +57,6 @@ leases:
 merging:
   enabled: true           # Mergepace merges agents' pull requests the merge rules allow (needs the app's Contents and Pull requests: read and write); false turns it off for every repository
 
-# Planned, not used yet: setting these changes nothing today.
-revert:
-  enabled: false          # automatic revert of the commit that breaks main (opt-in)
-  max_age_minutes: 60     # only revert commits merged this recently
-
 # When a builder pushes its work but can't open the pull request, Mergepace
 # opens it itself. Off by default: it writes to your repository.
 # handoff:

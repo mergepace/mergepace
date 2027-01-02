@@ -345,15 +345,24 @@ func TestBranchUpdatesSetting(t *testing.T) {
 	t.Parallel()
 
 	base := config.Default()
-	if (Settings{}).Apply(base).BranchUpdatesOn() {
-		t.Fatal("branch_updates is on without a saved setting")
+	// Nothing saved: on, as Mergepace's default (#1916).
+	if c := (Settings{}).Apply(base); !c.BranchUpdatesOn() || !c.BranchUpdatesDefault() {
+		t.Fatal("branch_updates isn't on by default without a saved setting")
 	}
-	if !(Settings{BranchUpdates: "on"}).Apply(base).BranchUpdatesOn() {
-		t.Error("a saved on doesn't turn it on")
+	// A person's own "off" stays off, over the default and over a server's on.
+	if c := (Settings{BranchUpdates: "off"}).Apply(base); c.BranchUpdatesOn() || c.BranchUpdatesDefault() {
+		t.Error("a saved off doesn't turn the default off")
+	}
+	if c := (Settings{BranchUpdates: "on"}).Apply(base); !c.BranchUpdatesOn() || c.BranchUpdatesDefault() {
+		t.Error("a saved on doesn't count as chosen")
 	}
 	base.BranchUpdates = "on"
 	if (Settings{BranchUpdates: "off"}).Apply(base).BranchUpdatesOn() {
 		t.Error("a saved off doesn't turn it off")
+	}
+	// A saved value Mergepace can't read counts as off.
+	if (Settings{BranchUpdates: "maybe"}).Apply(config.Default()).BranchUpdatesOn() {
+		t.Error("a value Mergepace can't read counts as on")
 	}
 	if (Settings{BranchUpdates: "maybe"}).Validate() == nil {
 		t.Error("Validate accepted maybe")
