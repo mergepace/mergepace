@@ -3,6 +3,8 @@ package duework
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -11,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -444,5 +448,55 @@ func TestLateReadsSavedFinishes(t *testing.T) {
 	l, err := s2.Late(context.Background(), c.Now())
 	if err == nil || len(l) != 1 {
 		t.Fatalf("late = %v, err = %v", l, err)
+	}
+}
+
+type methodJob struct{}
+
+func (methodJob) run(context.Context, string, time.Time) (time.Time, error) { return time.Time{}, nil }
+
+// A broken job's issue names the job's own code, not this scheduler, and
+// says its cause (#2008).
+func TestBrokenJobIssueNamesTheJobsCode(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	c := problems.New(func() time.Time { return at })
+	s, err := New(&lateStore{}, Options{Holder: "a", Now: func() time.Time { return at }, Log: slog.New(c.Watch(slog.NewTextHandler(io.Discard, nil)))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(Job{Name: "closure", Run: func(context.Context, string, time.Time) (time.Time, error) { return time.Time{}, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Register(Job{Name: "method", Run: methodJob{}.run}); err != nil {
+		t.Fatal(err)
+	}
+	for range problems.Often {
+		for _, job := range []string{"closure", "method"} {
+			s.logFailed(store.DuePair{Job: job, Repo: "acme/app"}, Ran{Failures: BrokenAfter, Err: fmt.Errorf("reading acme/app: %w", &integration.Error{Status: 403})})
+		}
+	}
+	got := map[string]problems.Problem{}
+	for _, p := range c.Due() {
+		got[p.Job] = p
+	}
+	want := map[string]string{
+		"closure": "duework.TestBrokenJobIssueNamesTheJobsCode.func", // the closure itself
+		"method":  "duework.TestBrokenJobIssueNamesTheJobsCode",      // a method value's wrapper has no file: where it is registered
+	}
+	for job, fn := range want {
+		p := got[job]
+		if p.JobFile != "internal/duework/scheduler_test.go" || strings.TrimRight(p.JobFunc, "0123456789") != fn {
+			t.Errorf("job %s: from %q %q, want the job's own code %q", job, p.JobFile, p.JobFunc, fn)
+		}
+		body := p.Body("abc")
+		for _, w := range []string{"in the job `" + job + "`", "Paths: internal/duework/scheduler_test.go", "Cause, from the type of error: refused (401 or 403)."} {
+			if !strings.Contains(body, w) {
+				t.Errorf("job %s: body lacks %q:\n%s", job, w, body)
+			}
+		}
+		if strings.Contains(body, "acme") {
+			t.Errorf("job %s: the repository got into the issue:\n%s", job, body)
+		}
 	}
 }
