@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"errors"
+	"github.com/mergepace/mergepace/internal/reqid"
 	"io"
 	"log/slog"
 	"net/http"
@@ -303,5 +304,33 @@ func TestPanicTextNamesReportWhenReportsOn(t *testing.T) {
 	}
 	if got := ask(false); strings.Contains(got, "Report a problem") {
 		t.Fatalf("signed out: %q, want no Report a problem", got)
+	}
+}
+
+func TestRequestIDOnServerError(t *testing.T) {
+	t.Parallel()
+
+	const trace = "4bf92f3577b34da6a3ce929d0e0e4736"
+	app, _, _ := errSite(t)
+	var seen string
+	h := app.countErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = reqid.From(r.Context())
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	serve := func(traceparent string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		if traceparent != "" {
+			r.Header.Set("traceparent", traceparent)
+		}
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := serve("00-" + trace + "-00f067aa0ba902b7-01"); w.Header().Get(reqid.Header) != trace || seen != trace {
+		t.Fatalf("header %q, context %q, want the traceparent's trace ID", w.Header().Get(reqid.Header), seen)
+	}
+	w := serve("not a trace <script>")
+	if got := w.Header().Get(reqid.Header); !reqid.Valid(got) || seen != got {
+		t.Fatalf("header %q, context %q, want a new valid ID", got, seen)
 	}
 }

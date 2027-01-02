@@ -1267,6 +1267,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /start", s.ui(s.startPage))
 	mux.Handle("GET /start/part", s.ui(s.startPart))
 	mux.Handle("GET /start/task", s.ui(s.startTask))
+	mux.Handle("POST "+stopWaitingPath, s.ui(stopWaiting(s)))
 	mux.Handle("POST /r/{owner}/{name}/start/land", s.settingsUI(s.startLanding))
 	mux.Handle("POST /r/{owner}/{name}/start/on", s.settingsUI(startOn(s)))
 	mux.Handle("GET /installed", s.ui(s.installed))

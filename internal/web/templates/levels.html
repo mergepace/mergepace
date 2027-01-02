@@ -101,12 +101,15 @@
 {{define "new-org-form"}}{{with .NewOrg}}
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{template "looser" .Ask}}
-  {{if .CanMake}}<form method="post" action="{{.Post}}" class="mp-panel-form">
+  {{if .InstallFirst}}<p>First, install Mergepace on the {{hostName}} account that holds your code.</p>
+    <p class="actions"><a class="button primary" href="{{.Install}}" rel="noopener noreferrer">Install on {{hostName}} ↗</a></p>
+    <p class="hint">{{hostName}} brings you back here. <a href="{{.EmptyHref}}">Make an empty workspace instead</a></p>
+  {{else if .CanMake}}<form method="post" action="{{.Post}}" class="mp-panel-form">
     <label class="mp-panel-field"><span>Name</span><input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></label>
     <p class="hint">Its address comes from the name.</p>
     {{if .Code}}<div class="mp-panel-ask"><p class="mp-panel-q">Where's the code?</p>
     {{template "choices" .Code}}</div>{{end}}
-    {{if or .Partly .Install (not .Code)}}<p class="hint">{{if .Partly}}Mergepace couldn't check every {{hostName}} account just now: reload the page to see the rest. {{else if not .Code}}No {{hostName}} account of yours is free for a new workspace. {{end}}{{with .Install}}Not here? <a href="{{.}}" rel="noopener noreferrer">Install Mergepace on the account ↗</a> first, then open this page again.{{end}}</p>{{end}}
+    {{if or .Partly .Install (not .Code)}}<p class="hint">{{if .Partly}}Mergepace couldn't check every {{hostName}} account just now: reload the page to see the rest. {{else if not .Code}}No {{hostName}} account of yours is free for a new workspace. {{end}}{{with .Install}}Not here? <a href="{{.}}" rel="noopener noreferrer">Install Mergepace on the account ↗</a> first: {{hostName}} brings you back here.{{end}}</p>{{end}}
     <div class="mp-panel-actions"><button type="submit" class="primary">Make workspace</button></div>
   </form>{{end}}
 {{end}}{{end}}

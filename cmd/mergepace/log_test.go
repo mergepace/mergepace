@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/reqid"
 	"github.com/mergepace/mergepace/internal/safe"
 )
 
@@ -107,5 +108,24 @@ func TestLoggerBadValue(t *testing.T) {
 	_, err := newLogger(&bytes.Buffer{}, "yaml", "x")
 	if err == nil || !strings.Contains(err.Error(), "write json") || !strings.Contains(err.Error(), "MERGEPACE_LOG") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLogRequestID(t *testing.T) {
+	t.Parallel()
+	var b bytes.Buffer
+	log, err := newLogger(&b, "json", "v9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "4bf92f3577b34da6a3ce929d0e0e4736"
+	log.WarnContext(reqid.With(context.Background(), id), "in a request")
+	log.Warn("from a timer")
+	got := jsonLines(t, &b)
+	if got[0]["request_id"] != id {
+		t.Fatalf("request line: %v, want request_id %s", got[0], id)
+	}
+	if _, ok := got[1]["request_id"]; ok {
+		t.Fatalf("timer line has a request_id: %v", got[1])
 	}
 }

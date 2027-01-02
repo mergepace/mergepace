@@ -84,6 +84,10 @@ func (h *Host) serveApp(w http.ResponseWriter, r *http.Request) bool {
 			list = append(list, jsonObj{"id": installID(o), "account": account(o)})
 		}
 		return reply(200, list)
+	case p == "/app/installation-requests" && get:
+		// Every simulated account is installed already: nobody waits for
+		// an owner's yes.
+		return reply(200, []any{})
 	case strings.HasPrefix(p, "/app/installations/") && strings.HasSuffix(p, "/access_tokens") && r.Method == http.MethodPost:
 		// Every token is Mergepace's own (serverToken): its calls are
 		// counted per installation by that.
