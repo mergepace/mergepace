@@ -76,7 +76,7 @@ func TestLooksSecretPassesWordsAboutSecrets(t *testing.T) {
 			t.Errorf("%q refused", ok)
 		}
 	}
-	for _, bad := range []string{"password = \"" + "hunter2hunter2" + "\"", "-----BEGIN RSA PRIVATE KEY-----", "AKIA" + "ABCDEFGHIJKLMNOP"} {
+	for _, bad := range []string{"password = \"" + "hunter2hunter2" + "\"", "-----BEGIN RSA " + "PRIVATE KEY-----", "AKIA" + "ABCDEFGHIJKLMNOP"} {
 		if !agentrules.LooksSecret(bad) {
 			t.Errorf("%q passed", bad)
 		}
