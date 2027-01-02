@@ -65,10 +65,23 @@ nothing is made until you press **Make and connect**.
 You can pick a code account you own that no team uses in Mergepace yet.
 Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
-press **Install Mergepace on the account** first, then open the page again.
+press **Install Mergepace on the account**: GitHub brings you back to
+**New workspace**, with the account to pick.
+
+With no account of yours free, the page starts with that step: "First,
+install Mergepace on the GitHub account that holds your code." and
+**Install on GitHub**. To make a workspace without code anyway, press **Make
+an empty workspace instead**.
 
 **I'll add it later**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
+
+If you install Mergepace on an organization you don't own, GitHub asks one
+of its owners to accept it. Mergepace remembers that you asked: until they
+accept, Home says "Waiting for an owner of {account} to accept Mergepace." on
+any device you sign in on (only you see it). Once they accept, your next
+visit goes on with setup. Press **Stop waiting** to install somewhere else
+instead; after 30 days the wait ends by itself.
 
 ## Settings › Workspace
 
