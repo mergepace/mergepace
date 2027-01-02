@@ -1241,6 +1241,9 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// The router's list, shared with claim_task: a webhook (an issue
 		// labelled or unlabelled) reads it again.
 		f.Asked, f.AskedUnread, f.QuestionLabel = s.Router.Asked(ctx, repo)
+		// Tasks that say "For: a person" get no fixer (#1986), from the
+		// same list.
+		f.TaskForPerson, f.TaskForPersonUnread = s.Router.ForPersonTasks(ctx, repo)
 	}
 	fillQuestionLabel(&f, cfg.Tasks.QuestionLabel)
 	// Pull requests that wait for another task (#132).

@@ -79,3 +79,25 @@ func (r *Router) claimForPerson(ctx context.Context, repo, agent, task string) (
 	}
 	return Result{}, false
 }
+
+// ForPersonTasks lists, in lower case, the repository's tasks whose text
+// says "For: a person" (#1986): the dispatcher starts no builder to fix the
+// pull request of one. Tasks someone already holds on the git host are
+// included. unread is true when the tasks can't be read (the caller holds
+// back, fail closed). It reads the router's shared task list, as Asked does.
+func (r *Router) ForPersonTasks(ctx context.Context, repo string) (refs map[string]bool, unread bool) {
+	tasks, held, _, err := r.readTaskLists(ctx, repo, false)
+	if err != nil {
+		r.logger().Warn("route: the tasks can't be read to tell which are for a person", "repo", repo, "err", err)
+		return nil, true
+	}
+	for _, t := range append(tasks, held...) {
+		if t.forPerson {
+			if refs == nil {
+				refs = map[string]bool{}
+			}
+			refs[strings.ToLower(t.Ref)] = true
+		}
+	}
+	return refs, false
+}

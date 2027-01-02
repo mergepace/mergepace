@@ -406,6 +406,16 @@ in any case, in every task source, and not inside a code block; any other
 words after `For:` change nothing. Take the line out and the task goes out as
 usual.
 
+The task's pull request is the person's too. When a review asks for changes,
+its tests fail, it has a merge conflict or its checks are missing, no builder
+is started to fix it, and **Needs you** has one row, such as "Changes asked on
+#12. It is yours to fix." The row goes when a new commit is pushed or the pull
+request merges or closes. Reviewers are still started for it, it merges by the
+same rules, and Mergepace still brings it up to date with main when
+`branch_updates` is on. A pull request that fixes a red main is still fixed by
+agents. While the tasks can't be read, no builder is started for any fix until
+they can.
+
 ### A pull request never waits for its own task
 
 A pull request waits for the tasks on its `After:` lines, but never for the

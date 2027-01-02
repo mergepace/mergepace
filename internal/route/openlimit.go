@@ -48,6 +48,7 @@ var heldForPersonCodes = map[dispatch.HoldCode]bool{
 	dispatch.HeldSilentFixer:     true,
 	dispatch.HeldChangesNotFixed: true,
 	dispatch.HeldPersonPushes:    true,
+	dispatch.HeldForPerson:       true,
 	dispatch.HeldNotOwned:        true,
 }
 

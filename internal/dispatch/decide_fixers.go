@@ -193,6 +193,9 @@ func (d *decider) changes(which prs) {
 		if d.waitsForAnswer(c.PR, c.Task) {
 			continue
 		}
+		if d.forPerson(c.PR, c.Task, c.FixMain, "Changes asked") {
+			continue
+		}
 		if d.emptyPR(c.PR, c.Task) {
 			continue
 		}
@@ -331,7 +334,7 @@ func (d *decider) sendBack(which prs) {
 			d.holdReason(HeldAgentWorking, b.PR, "", fmt.Sprintf("An agent already has the task for #%d, which breaks a house rule.", b.PR))
 			continue
 		}
-		if d.waitsForAnswer(b.PR, b.Task) || d.emptyPR(b.PR, b.Task) {
+		if d.waitsForAnswer(b.PR, b.Task) || d.emptyPR(b.PR, b.Task) || d.forPerson(b.PR, b.Task, b.FixMain, "A house rule broken") {
 			continue
 		}
 		if d.fixing(b.PR) {
@@ -885,7 +888,7 @@ func (d *decider) ciFailing(which prs) {
 		// A fixer recovery asked for uses one of the head's remaining tries.
 		asked := !triesLeft && d.recoveryFixLeft(c)
 		triesLeft = triesLeft || asked
-		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.emptyPR(c.PR, c.Task) || !triesLeft || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) || d.holdRefusedFix(RuleCIFailing, c.PR, c.Head, c.Task) {
+		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.emptyPR(c.PR, c.Task) || d.forPerson(c.PR, c.Task, c.FixMain, "Tests failing") || !triesLeft || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) || d.holdRefusedFix(RuleCIFailing, c.PR, c.Head, c.Task) {
 			continue
 		}
 		if reran && rr.going {
@@ -970,7 +973,7 @@ func (d *decider) conflicts(which prs) {
 		if which.skip(c.FixMain) {
 			continue
 		}
-		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.startsFor(RoleBuilder, RuleConflict, c.PR, c.Head) > 0 || d.refusedConflictCapped(c.PR, c.Head) || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) {
+		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.forPerson(c.PR, c.Task, c.FixMain, "A conflict with the base branch") || d.startsFor(RoleBuilder, RuleConflict, c.PR, c.Head) > 0 || d.refusedConflictCapped(c.PR, c.Head) || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) {
 			continue
 		}
 		d.start(conflictStart(c, f.Repo))
@@ -1032,7 +1035,7 @@ func (d *decider) checks(which prs) {
 		// ChecksTries per base, up to MaxFixTriesPerHead (#6458): one that
 		// left without a report is followed by one more, and a moved base
 		// gives another round.
-		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || !d.fixTriesLeft(RuleChecks, c.PR, c.Head, ChecksTries) || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) || d.holdRefusedFix(RuleChecks, c.PR, c.Head, c.Task) {
+		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.forPerson(c.PR, c.Task, c.FixMain, "Checks missing") || !d.fixTriesLeft(RuleChecks, c.PR, c.Head, ChecksTries) || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) || d.holdRefusedFix(RuleChecks, c.PR, c.Head, c.Task) {
 			continue
 		}
 		d.start(checksStart(c, f.Repo))

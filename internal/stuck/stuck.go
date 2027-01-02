@@ -1151,7 +1151,7 @@ func Find(f Facts) []Item {
 				add(SendBackRounds, "PR "+h.PR, h.Since, 0, h.Why, sendBackRoundsFix(h.PR))
 				continue
 			}
-		case heldPersonPushes, heldStartApproved, heldApprovedNoLine, heldReviewStands, heldChangesAnswered:
+		case heldPersonPushes, heldForPerson, heldStartApproved, heldApprovedNoLine, heldReviewStands, heldChangesAnswered:
 			if listed[h.PR] {
 				continue // the pull request's own item already says it
 			}

@@ -104,6 +104,7 @@ const (
 	heldWaitsForMain     = "waits_for_main"
 	heldWaitsForTask     = "waits_for_task"
 	heldPersonPushes     = "person_pushes"
+	heldForPerson        = "for_person"
 	heldNotOwned         = "not_owned"
 	heldOrgMergeCap      = "org_merge_cap"
 )
@@ -338,6 +339,8 @@ func heldFix(h HeldReason, now time.Time) string {
 		return waitsForTaskFix(h.PR)
 	case heldPersonPushes:
 		return personPushesFix(h.PR)
+	case heldForPerson:
+		return forPersonFix(h.PR)
 	case heldNotOwned:
 		return notOwnedFix(h.PR)
 	case heldSendBackRounds:
@@ -733,7 +736,7 @@ func cutLink(fix, marker, suffix string) (words, page string, ok bool) {
 // reviewer Mergepace started approved it (another start counts as the same
 // reviewer), approved without the Approve line, a person's review stands,
 // or the builder answered.
-var changesHolds = []string{heldPersonPushes, heldStartApproved, heldApprovedNoLine, heldReviewStands, heldChangesAnswered}
+var changesHolds = []string{heldPersonPushes, heldForPerson, heldStartApproved, heldApprovedNoLine, heldReviewStands, heldChangesAnswered}
 
 // waitsForMainFix is what a person does about pull request pr (e.g. "#12")
 // whose failing tests all fail on main too (dispatch.HeldWaitsForMain,
@@ -749,6 +752,13 @@ func waitsForMainFix(pr string) string {
 // builder is started for it.
 func personPushesFix(pr string) string {
 	return "Push the requested changes to " + cmp.Or(pr, "the pull request") + " yourself, or ask for them again if they are no longer needed: agents never edit agent rules, .mergepace.yml or CI files, so no builder is started."
+}
+
+// forPersonFix is what a person does about pull request pr (e.g. "#12")
+// whose task says "For: a person" and that needs a fix (dispatch.HeldForPerson,
+// #1986): fix it themselves, as no builder is started for it.
+func forPersonFix(pr string) string {
+	return "Fix " + cmp.Or(pr, "the pull request") + " yourself: its task says a person does it, so no builder is started. Take the line \"For: a person\" out of the task and a builder is started as usual."
 }
 
 // notOwnedFix is what a person does about pull request pr (e.g. "#12")

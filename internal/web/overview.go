@@ -703,7 +703,7 @@ func noBuilderNext(phase string, holds []dispatch.HeldReason, pr int, now time.T
 var noBuilderHold = map[dispatch.HoldCode]bool{
 	dispatch.HeldOpenQuestion: true, dispatch.HeldSilentFixer: true, dispatch.HeldChangesNotFixed: true,
 	dispatch.HeldNoChanges: true, dispatch.HeldSendBackRounds: true, dispatch.HeldReviewRounds: true,
-	dispatch.HeldPersonPushes: true, dispatch.HeldNeedsPerson: true, dispatch.HeldWaitsForMain: true,
+	dispatch.HeldPersonPushes: true, dispatch.HeldForPerson: true, dispatch.HeldNeedsPerson: true, dispatch.HeldWaitsForMain: true,
 	dispatch.HeldWaitsForTask: true, dispatch.HeldNotOwned: true,
 }
 
