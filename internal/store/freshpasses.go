@@ -115,6 +115,34 @@ func (db *DB) TakeFreshPass(ctx context.Context, repo string, p FreshPass, expir
 	return other, taken, nil
 }
 
+// DropFreshPass ends pr's pass in repo when it was taken at or before upTo
+// (#1804): the pull request was closed without merging, got a new commit
+// at upTo, or is no longer allowed to merge. A pass taken after upTo (on
+// the new commit, or after a reopen) is kept. ended says whether a pass
+// ended; then waiting is the other pull requests of repo held for something other than a moved
+// base branch (they may wait for pr), at most MaxFreshPerRepo, lowest
+// first, so each is checked again once. A pass
+// is never taken here, so it needs no lock: a copy taking one at the same
+// moment sees pr's pass or not, and either only holds more.
+func (db *DB) DropFreshPass(ctx context.Context, repo string, pr int, upTo time.Time) (ended bool, waiting []int, err error) {
+	if repo == "" || pr <= 0 {
+		return false, nil, errors.New("store: ending a fresh-base pass needs a repository and a pull request")
+	}
+	key := strings.ToLower(repo)
+	tag, err := db.pool.Exec(ctx, `UPDATE fresh_passes SET passed_at = NULL
+		WHERE repo_key = $1 AND pr = $2 AND passed_at IS NOT NULL AND passed_at <= $3`, key, pr, upTo.UTC())
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, nil, err
+	}
+	rows, err := db.pool.Query(ctx, `SELECT pr FROM fresh_passes
+		WHERE repo_key = $1 AND pr <> $2 AND held AND NOT moved ORDER BY pr LIMIT $3`, key, pr, MaxFreshPerRepo)
+	if err != nil {
+		return true, nil, err
+	}
+	waiting, err = pgx.CollectRows(rows, pgx.RowTo[int])
+	return true, waiting, err
+}
+
 // NoteFreshHold saves h as the fresh-base answer for h.PR in repo at now,
 // and returns since when h.Head has been held with h.Title: the saved
 // Since when the same head was held with the same title already (by any

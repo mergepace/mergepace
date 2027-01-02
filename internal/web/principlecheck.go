@@ -493,11 +493,13 @@ func isPrivate(ctx context.Context, s *Server, repo string) bool {
 }
 
 // repoVisibility is whether a repository is private, its owner's account
-// ID when the answer said it (0 when it didn't), and when that was learned.
+// ID when the answer said it (0 when it didn't), and when that was learned;
+// saved is when the answer was last sent to the database (visibleDB).
 type repoVisibility struct {
 	private bool
 	ownerID int64
 	at      time.Time
+	saved   time.Time
 }
 
 const (
@@ -525,7 +527,9 @@ func (s *Server) knownPrivate(repo string) (private, ok bool) {
 func (s *Server) keepVisibility(repo string, private bool) { s.keepRepoFacts(repo, private, 0) }
 
 // keepRepoFacts keeps whether repo is private and its owner's account ID
-// (0: not known), from a read of the repository.
+// (0: not known), from a read of the repository. The answer is saved in
+// the database too, for what pages say (saveVisibility), unless the same
+// one was saved in the last visibilitySaveAgain.
 func (s *Server) keepRepoFacts(repo string, private bool, ownerID int64) {
 	q := s.queue()
 	q.mu.Lock()
@@ -534,8 +538,9 @@ func (s *Server) keepRepoFacts(repo string, private bool, ownerID int64) {
 		q.visible = map[string]repoVisibility{}
 	}
 	key := strings.ToLower(repo)
-	if _, have := q.visible[key]; !have && len(q.visible) >= visibilityMost {
-		now := s.Now()
+	now := s.Now()
+	prev, have := q.visible[key]
+	if !have && len(q.visible) >= visibilityMost {
 		for k, v := range q.visible {
 			if now.Sub(v.at) >= visibilityTTL {
 				delete(q.visible, k)
@@ -548,7 +553,115 @@ func (s *Server) keepRepoFacts(repo string, private bool, ownerID int64) {
 			}
 		}
 	}
-	q.visible[key] = repoVisibility{private: private, ownerID: ownerID, at: s.Now()}
+	v := repoVisibility{private: private, ownerID: ownerID, at: now, saved: prev.saved}
+	if q.visibleDB != nil && (!have || prev.private != private || prev.saved.IsZero() || now.Sub(prev.saved) >= visibilitySaveAgain) {
+		v.saved = now
+		saveVisibility(s, q.visibleDB, repo, private, now)
+	}
+	q.visible[key] = v
+}
+
+// VisibilityStore saves whether each repository is private, with when it
+// was learned, so what pages say about it is the same after a restart and
+// on every server copy (#1756). Only pages read it: every check that
+// decides who gets a private file or a rule asks as before (isPrivate,
+// readVisibility). *store.DB is one.
+type VisibilityStore interface {
+	// SaveRepoVisibility keeps one answer; an older one never replaces a
+	// newer one.
+	SaveRepoVisibility(ctx context.Context, repo string, private bool, at time.Time) error
+	// SavedPrivate is the saved answers of repos (lower-case names), in
+	// one read; one never saved isn't in it.
+	SavedPrivate(ctx context.Context, repos []string) (map[string]store.RepoVisibility, error)
+	// ForgetRepoVisibility deletes the saved answers of repos.
+	ForgetRepoVisibility(ctx context.Context, repos []string) error
+}
+
+// KeepVisibility has s save each answer of whether a repository is
+// private in db (#1756). Set before the server starts.
+func KeepVisibility(s *Server, db VisibilityStore) {
+	q := s.queue()
+	q.mu.Lock()
+	q.visibleDB = db
+	q.mu.Unlock()
+}
+
+// visibilityStore is the store KeepVisibility set, or nil.
+func visibilityStore(s *Server) VisibilityStore {
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.visibleDB
+}
+
+// visibilitySaveAgain is how long an unchanged answer goes before it is
+// saved again with its new time.
+const visibilitySaveAgain = time.Hour
+
+// visibilitySaveWait bounds one save of an answer.
+const visibilitySaveWait = 10 * time.Second
+
+// saveVisibility saves, in the background, that repo is private (or not),
+// as learned at at. A failed save is logged: the page counts from what was
+// saved before, and the next answer saves again.
+func saveVisibility(s *Server, db VisibilityStore, repo string, private bool, at time.Time) {
+	if db == nil {
+		return
+	}
+	s.goBackground("save visibility", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), visibilitySaveWait)
+		defer cancel()
+		if err := db.SaveRepoVisibility(ctx, repo, private, at); err != nil && s.Log != nil {
+			s.Log.Warn("couldn't save whether a repository is private", "repo", repo, "err", err)
+		}
+	})
+}
+
+// forgetSavedVisibility deletes the saved answers of repos: deleted from
+// the code host, or the app removed from them. A failed delete is logged:
+// only a repository still listed is counted, so a row left behind changes
+// no count.
+func forgetSavedVisibility(ctx context.Context, s *Server, repos []string) {
+	db := visibilityStore(s)
+	if db == nil || len(repos) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, visibilitySaveWait)
+	defer cancel()
+	if err := db.ForgetRepoVisibility(ctx, repos); err != nil && s.Log != nil {
+		s.Log.Warn("couldn't delete whether repositories are private", "repos", len(repos), "err", err)
+	}
+}
+
+// publicCount is how many of repos may be public, for what a page says
+// ("Who gets it?"): from the saved answers, read in one query, or the one
+// kept here when it is newer (a save on its way). One never learned counts
+// as public (fail closed). No read of the code host.
+func publicCount(ctx context.Context, s *Server, repos []string) int {
+	var saved map[string]store.RepoVisibility
+	if db := visibilityStore(s); db != nil && len(repos) > 0 {
+		got, err := db.SavedPrivate(ctx, repos)
+		if err == nil {
+			saved = got
+		} else if s.Log != nil {
+			s.Log.Warn("couldn't read whether repositories are private", "repos", len(repos), "err", err)
+		}
+	}
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := 0
+	for _, repo := range repos {
+		key := strings.ToLower(repo)
+		sv, ok := saved[key]
+		if kept, have := q.visible[key]; have && (!ok || kept.at.After(sv.At)) {
+			sv, ok = store.RepoVisibility{Private: kept.private, At: kept.at}, true
+		}
+		if !ok || !sv.Private {
+			n++
+		}
+	}
+	return n
 }
 
 // forgetVisibility drops the kept answer for repo, so the next check

@@ -8,6 +8,8 @@ Each repository has a **mode**. It says how much Mergepace does there:
 | **Hand out work** | yes | yes | no: people merge |
 | **Full** | yes | yes | yes, what the [merge rules](merge-rules.md) allow |
 
+On the Merging page the same three choices read **Nobody, only watch**, **People** (agents get tasks, a person merges each change) and **Mergepace** (agents get tasks, and Mergepace merges what your rules allow).
+
 A repository nobody has set a mode for is in **Full**, as before modes
 existed. The exception is a repository new to Mergepace, with no saved
 settings, no events and no claims yet: it starts in **Watch only**. That is

@@ -242,47 +242,12 @@ func (r RunUsage) Required() error {
 	return nil
 }
 
-// QuietHours are the UTC hours, per weekday, when Mergepace starts no
-// agent and hands out no task.
+// QuietHours are the hours, per weekday, when Mergepace starts no agent and
+// hands out no task. The keys "mon" to "sun" are hours of universal time (what
+// was always saved). Hours on another clock are kept under "Zone|day" (see
+// quiethours_zone.go), so levels in different zones add up without a
+// conversion, and each is checked on its own clock.
 type QuietHours map[string][]int
-
-// Validate checks the weekdays and hours (0 to 23, each once).
-func (q QuietHours) Validate() error {
-	for _, day := range sortedKeys(q) {
-		if !slices.Contains(Weekdays, day) {
-			return fmt.Errorf("Quiet hours are set per weekday (%s), not %q. Remove it.", strings.Join(Weekdays, ", "), day)
-		}
-		seen := map[int]bool{}
-		for _, h := range q[day] {
-			if h < 0 || h > 23 {
-				return fmt.Errorf("Quiet hours are UTC hours from 0 to 23, not %d (%s). Change it.", h, day)
-			}
-			if seen[h] {
-				return fmt.Errorf("Hour %d is listed twice on %s. List each hour once.", h, day)
-			}
-			seen[h] = true
-		}
-	}
-	return nil
-}
-
-// Quiet reports whether hour (UTC) on day is quiet.
-func (q QuietHours) Quiet(day string, hour int) bool { return slices.Contains(q[day], hour) }
-
-// Add is q with every hour of more added (never fewer: "only stricter").
-func (q QuietHours) Add(more QuietHours) QuietHours {
-	out := QuietHours{}
-	for _, src := range []QuietHours{q, more} {
-		for d, hs := range src {
-			out[d] = append(out[d], hs...)
-		}
-	}
-	for d := range out {
-		slices.Sort(out[d])
-		out[d] = slices.Compact(out[d])
-	}
-	return out
-}
 
 // BiggestTask is "Biggest task": a task whose estimate is above Amount is
 // shown as too big; with HoldBig next_task skips it too.
