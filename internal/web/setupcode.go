@@ -228,6 +228,9 @@ type setupCodeRow struct {
 	// Next marks the row whose button is the page's one filled button:
 	// the first that asks "Approve?", else the first line to copy.
 	Next bool
+	// Fresh marks the newest line to copy, which Make the line answers
+	// with the focus on its heading.
+	Fresh bool
 }
 
 type setupCodePage struct {
@@ -253,6 +256,9 @@ type setupCodePage struct {
 	// Back is the Agents screen's address when the rows are shown there:
 	// Approve and the refresh come back to it ("" on /cli/setup).
 	Back string
+	// Focus: the part is the answer to Make the line, so the keyboard
+	// and a screen reader start at the new line's heading.
+	Focus bool
 }
 
 // cliSetup is GET /cli/setup: the person's codes and the form for a new
@@ -346,6 +352,7 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Expires.After(rows[j].Expires) })
+	rows = onlyNewestLines(rows)
 	image := s.workerImage()
 	for i := range rows {
 		rows[i].Index = i
@@ -375,6 +382,50 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 	}
 	markNext(rows)
 	return rows, failed
+}
+
+// choiceKey is what makes two codes the same choice: the repositories, the
+// roles and the agent (not the sizes, the slots or the service).
+func choiceKey(c setupChoice) string {
+	norm := func(v []string) string {
+		v = slices.Clone(v)
+		for i := range v {
+			v[i] = strings.ToLower(v[i])
+		}
+		slices.Sort(v)
+		return strings.Join(v, ",")
+	}
+	return norm(c.Repos) + "|" + norm(c.Roles) + "|" + c.Agent
+}
+
+// onlyNewestLines leaves out the lines to copy nobody needs, from rows
+// newest first: of the unused codes for one choice only the newest stays
+// (the older ones end by themselves), and none stays once a computer used
+// a newer code for that choice. A code a computer used always stays, so its
+// question is never hidden. A code made after the computer connected is a
+// new line (another computer), so it stays.
+func onlyNewestLines(rows []setupCodeRow) []setupCodeRow {
+	connected := map[string]time.Time{} // choice: when its newest connected code ends
+	for _, r := range rows {
+		if r.State != setupWaiting {
+			if k := choiceKey(r.Choice); r.Expires.After(connected[k]) {
+				connected[k] = r.Expires
+			}
+		}
+	}
+	shown := map[string]bool{}
+	out := rows[:0:0]
+	for _, r := range rows {
+		if r.State == setupWaiting {
+			k := choiceKey(r.Choice)
+			if shown[k] || connected[k].After(r.Expires) {
+				continue
+			}
+			shown[k] = true
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // workerImageEnv names the operator's worker container image (design:
@@ -506,30 +557,30 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 		problem = "Pick another agent: " + why + "."
 	}
 	if problem != "" {
-		s.renderSetup(w, r, http.StatusUnprocessableEntity, problem)
+		setupRefused(s, w, r, http.StatusUnprocessableEntity, problem)
 		return
 	}
 	// Checked now, so a code that can't be approved isn't made; checked
 	// again, fresh, on Approve.
 	for _, repo := range ch.Repos {
 		if !s.canSee(r, repo) {
-			s.renderSetup(w, r, http.StatusForbidden, "You can't open "+repo+" on GitHub, or the Mergepace app isn't installed on it.")
+			setupRefused(s, w, r, http.StatusForbidden, "You can't open "+repo+" on GitHub, or the Mergepace app isn't installed on it.")
 			return
 		}
 		if _, _, msg := s.tokenMaker(r, repo); msg != "" {
-			s.renderSetup(w, r, http.StatusForbidden, msg)
+			setupRefused(s, w, r, http.StatusForbidden, msg)
 			return
 		}
 	}
 	if slices.Contains(ch.Roles, agenttoken.RolePlanner) {
 		if msg := s.plannerOff(ch.Repos); msg != "" {
-			s.renderSetup(w, r, http.StatusUnprocessableEntity, msg)
+			setupRefused(s, w, r, http.StatusUnprocessableEntity, msg)
 			return
 		}
 	}
 	owner := s.setupOwner(w, r, true)
 	if owner == "" {
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	now := s.Now()
@@ -548,7 +599,7 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 	}
 	if mine >= setupPerPerson || len(c.byCode) >= setupCodesMax {
 		c.mu.Unlock()
-		s.renderSetup(w, r, http.StatusTooManyRequests, msgSetupEnough)
+		setupRefused(s, w, r, http.StatusTooManyRequests, msgSetupEnough)
 		return
 	}
 	var code string
@@ -564,13 +615,49 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 	}
 	if code == "" {
 		c.mu.Unlock()
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	c.byCode[code] = &setupReq{code: code, owner: owner, choice: ch, made: now, expires: now.Add(setupCodeFor), state: setupWaiting}
 	c.mu.Unlock()
+	setupMade(s, w, r, owner)
+}
+
+// setupMade answers a press of Make the line that made a code: for htmx
+// only the part with the lines, the new one at its heading; else the page
+// again (303), at the lines.
+func setupMade(s *Server, w http.ResponseWriter, r *http.Request, owner string) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, setupBackOr(r.PostForm.Get("back")), http.StatusSeeOther)
+	if !setupPressed(r) {
+		http.Redirect(w, r, setupBackOr(r.PostForm.Get("back"))+"#"+setupLinesID, http.StatusSeeOther)
+		return
+	}
+	rows, failed := s.setupRows(r, owner)
+	if i := slices.IndexFunc(rows, func(x setupCodeRow) bool { return x.State == setupWaiting }); i >= 0 {
+		rows[i].Fresh = true
+	}
+	s.render(w, "clilogin", "setuprows", setupCodePage{Rows: rows, ReadFailed: failed, Back: setupBack(r.PostForm.Get("back")), Focus: true})
+}
+
+// setupPressed is true for Make the line sent by htmx from the lines' part.
+func setupPressed(r *http.Request) bool {
+	return isHX(r) && r.Header.Get("HX-Target") == setupLinesID
+}
+
+// setupLinesID is the part of the page that holds the lines to copy.
+const setupLinesID = "setup-lines"
+
+// setupRefused says why Make the line was refused. For htmx it is said next
+// to the button and the lines stay; else it is the whole page, as before.
+func setupRefused(s *Server, w http.ResponseWriter, r *http.Request, status int, problem string) {
+	if !setupPressed(r) || problem == "" {
+		s.renderSetup(w, r, status, problem)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("HX-Retarget", "#setup-problem")
+	w.Header().Set("HX-Reswap", "innerHTML")
+	s.render(w, "clilogin", "setupproblem", setupCodePage{Problem: problem})
 }
 
 // msgSetupEnough is why no more codes are made for now.
@@ -583,7 +670,7 @@ func (s *Server) setupMakeSaved(w http.ResponseWriter, r *http.Request, db SignI
 	defer cancel()
 	choice, err := json.Marshal(ch)
 	if err != nil {
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	for range 5 {
@@ -596,19 +683,19 @@ func (s *Server) setupMakeSaved(w http.ResponseWriter, r *http.Request, db SignI
 			Choice: choice, Made: now, Expires: now.Add(setupCodeFor), State: setupWaiting}, setupPerPerson, setupCodesMax, now)
 		switch {
 		case errors.Is(err, store.ErrFull):
-			s.renderSetup(w, r, http.StatusTooManyRequests, msgSetupEnough)
+			setupRefused(s, w, r, http.StatusTooManyRequests, msgSetupEnough)
 			return
 		case err != nil:
 			s.Log.Warn("keeping a setup code in the database", "err", err)
-			s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again in a moment.")
+			setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again in a moment.")
 			return
 		case !taken:
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, setupBackOr(r.PostForm.Get("back")), http.StatusSeeOther)
+			setupMade(s, w, r, owner)
 			return
 		}
 	}
-	s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+	setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 }
 
 // openSetup is a saved setup code as kept in memory, its code and keys

@@ -133,9 +133,9 @@
   {{template "cicard" .}}
   {{else}}
   <div id="setup-here">
-  {{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}
+  <div id="setup-lines" data-asks>{{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}</div>
   {{if .CanWrite}}
-  <form method="post" action="/cli/setup" hx-boost="true">
+  <form method="post" action="/cli/setup" hx-post="/cli/setup" hx-target="#setup-lines" hx-swap="innerHTML">
     <input type="hidden" name="repo" value="{{.Repo}}">
     <input type="hidden" name="back" value="{{.Add.Back}}">
     {{if and .Add.Named .Add.Named.Preset}}<input type="hidden" name="agent" value="{{.Add.Named.Preset}}">{{else}}
@@ -161,6 +161,7 @@
       <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
     </details>
     <button type="submit" class="make-line">Make the line to copy</button>
+    <div id="setup-problem" data-asks></div>
   </form>
   {{else}}<p role="note" class="note">Making the line needs write access to the repository.</p>{{end}}
   </div>

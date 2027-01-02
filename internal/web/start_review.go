@@ -39,6 +39,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // What is handed over is bounded.
@@ -205,12 +206,14 @@ func (s *Server) requestChangesTool() mcp.Tool {
 			"latest commit, with your findings. Mergepace takes the kind from your run's start, so don't send one. Use this, never a comment, " +
 			"for your verdict: it holds the pull request until your kind approves a later commit or a person approves, and starts a builder " +
 			"to fix the findings. An advice only kind may call it too: its findings show on the merge check, and nothing waits. " +
+			"The Try the app reviewer that couldn't start the app sends couldnt_try true, with why as findings: that asks for no change. " +
 			"Send key (the approval_key start_info gave your run) when you have one.",
 		InputSchema: obj(map[string]any{"repo": repoProp, "agent": agentProp, "key": approvalKeyProp,
 			"pr":   map[string]any{"type": "integer", "minimum": 1, "description": "The pull request number."},
 			"head": map[string]any{"type": "string", "maxLength": 64, "description": "The full SHA of the commit you reviewed (the pull request's latest)."},
 			"findings": map[string]any{"type": "string", "maxLength": approvals.MaxFindings,
-				"description": "What has to change, and where (file and line), in plain words: the blocking findings only."},
+				"description": "What has to change, and where (file and line), in plain words: the blocking findings only. With couldnt_try, why you couldn't try it."},
+			"couldnt_try": couldntTryProp,
 		}, "agent", "pr", "head", "findings"),
 		Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 			if sentKind(args) {
@@ -219,6 +222,7 @@ func (s *Server) requestChangesTool() mcp.Tool {
 			var a struct {
 				Repo, Agent, Head, Key, Findings string
 				PR                               int
+				CouldntTry                       bool `json:"couldnt_try"`
 			}
 			if err := decode(args, &a); err != nil {
 				return nil, err
@@ -252,7 +256,7 @@ func (s *Server) requestChangesTool() mcp.Tool {
 				return nil, &mcp.UserError{Msg: errNoAccount.Error()}
 			}
 			s.seen(mcpHolder(ctx), repo, agent)
-			r, err := s.askChanges(ctx, repo, a.PR, name, a.Head, findings, b)
+			r, err := s.askChanges(ctx, repo, a.PR, name, a.Head, findings, b, a.CouldntTry)
 			if err != nil {
 				msg, _ := askFail(repo, err)
 				return nil, &mcp.UserError{Msg: msg}
@@ -309,7 +313,7 @@ func (s *Server) apiRequestChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.seen(r.Context(), req.Repo, req.Agent)
-	c, err := s.askChanges(r.Context(), req.Repo, req.PR, approverName(r.Context(), req.Agent), req.Head, findings, b)
+	c, err := s.askChanges(r.Context(), req.Repo, req.PR, approverName(r.Context(), req.Agent), req.Head, findings, b, req.CouldntTry)
 	if err != nil {
 		msg, code := askFail(req.Repo, err)
 		writeErr(w, code, msg)
@@ -320,6 +324,9 @@ func (s *Server) apiRequestChanges(w http.ResponseWriter, r *http.Request) {
 
 // askAnswer is request_changes' answer for the saved request r.
 func askAnswer(r approvals.ChangeRequest) map[string]any {
+	if r.CouldntTry {
+		return couldntTryAnswer(r)
+	}
 	msg := fmt.Sprintf("Saved: the %s reviewer asked for changes on %s. Mergepace holds #%d and starts a builder to fix them; "+
 		"your kind is asked again on its next commit. Stop now.", r.Kind, short(r.SHA), r.PR)
 	if r.Advice {
@@ -344,7 +351,10 @@ func askFail(repo string, err error) (string, int) {
 // run wasn't started to review for a kind still in force: the kind is the
 // start's own (approvalKind). A start or kinds that can't be read refuse
 // (fail closed). An advice only kind's request is saved as advice.
-func (s *Server) askChanges(ctx context.Context, repo string, pr int, agent, head, findings string, b binding) (approvals.ChangeRequest, error) {
+// With couldntTry it is the Try the app reviewer's "couldn't try it"
+// (#1524): saved the same way, with findings its reason, and refused for
+// any other kind.
+func (s *Server) askChanges(ctx context.Context, repo string, pr int, agent, head, findings string, b binding, couldntTry bool) (approvals.ChangeRequest, error) {
 	agent = strings.TrimSpace(agent)
 	head = strings.ToLower(strings.TrimSpace(head))
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -380,15 +390,18 @@ func (s *Server) askChanges(ctx context.Context, repo string, pr int, agent, hea
 	if !ok {
 		return approvals.ChangeRequest{}, &approveError{fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s, so its request would hold nothing. Stop: there is nothing to review.", kind, repo)}
 	}
+	if couldntTry && !reviewkinds.IsTryIt(k.Name) {
+		return approvals.ChangeRequest{}, &approveError{couldntTryNotTryIt(k.Name)}
+	}
 	r := approvals.ChangeRequest{ID: approvals.NewRequestID(), Repo: repo, PR: pr, SHA: p.Head.SHA, Kind: strings.TrimSpace(k.Name),
-		Agent: agent, Findings: findings, Advice: !k.Needed(), At: s.Now().UTC()}
+		Agent: agent, Findings: findings, Advice: !k.Needed(), CouldntTry: couldntTry, At: s.Now().UTC()}
 	if err := s.Approvals.AskChanges(ctx, r); err != nil {
 		s.Log.Warn("couldn't save a request for changes", "repo", repo, "pr", pr, "err", err)
 		return approvals.ChangeRequest{}, errAskNotSaved
 	}
 	s.forgetPR(repo, pr)
 	s.queueCheck(repo, pr)
-	s.Log.Info("changes asked through Mergepace", "repo", repo, "pr", pr, "agent", agent, "kind", r.Kind, "advice", r.Advice)
+	s.Log.Info("changes asked through Mergepace", "repo", repo, "pr", pr, "agent", agent, "kind", r.Kind, "advice", r.Advice, "couldnt_try", r.CouldntTry)
 	return r, nil
 }
 
@@ -404,7 +417,7 @@ func kindChangeRequest(ans mergeAnswer, number int, head, task string) *dispatch
 	}
 	var newest *approvals.ChangeRequest
 	for i, r := range ans.kindAsks {
-		if !r.Advice && r.SHA == head && (newest == nil || r.At.After(newest.At)) {
+		if !r.Advice && !r.CouldntTry && r.SHA == head && (newest == nil || r.At.After(newest.At)) {
 			newest = &ans.kindAsks[i]
 		}
 	}
@@ -427,4 +440,34 @@ func (s *Server) kindFixFindings(ctx context.Context, repo, reviewID string) *fi
 		return &fixFindings{Note: noFixFindingsNote}
 	}
 	return &fixFindings{Note: fixFindingsNote, Reviewer: "the " + r.Kind + " reviewer", Body: cutRunes(r.Findings, reviewBodyMax)}
+}
+
+// "Couldn't try it" (docs/design/kinds/tryit.md, "When it can't try";
+// #1524): a Try the app run that couldn't start the app says so with
+// request_changes and couldnt_try, its reason as findings. It is saved as a
+// change request marked CouldntTry, and it is neither an approval nor a
+// request for changes: it starts no builder and lifts nothing. Advice
+// only, the pull request goes on and the check says so; needed, the kind's
+// approval is still missing, so the pull request waits for it or a
+// person's, and Needs you says why (needsperson_tryit.go).
+
+// couldntTryProp is request_changes' couldnt_try.
+var couldntTryProp = map[string]any{"type": "boolean",
+	"description": "Only for the Try the app reviewer: true when you couldn't start the app, with why in findings. It asks for no change."}
+
+// couldntTryNotTryIt is request_changes' refusal of couldnt_try from a run
+// of another kind.
+func couldntTryNotTryIt(kind string) string {
+	return fmt.Sprintf("Only the %s reviewer sends couldnt_try. This run reviews for %s: send your findings without it, or send nothing when nothing has to change.",
+		reviewkinds.TryItName, strings.TrimSpace(kind))
+}
+
+// couldntTryAnswer is request_changes' answer for r, a saved "couldn't try
+// it".
+func couldntTryAnswer(r approvals.ChangeRequest) map[string]any {
+	msg := fmt.Sprintf("Saved: the %s reviewer couldn't try %s. That is no approval and no request for changes; the merge check says so. This kind is advice only here, so nothing waits for it. Stop now.", r.Kind, short(r.SHA))
+	if !r.Advice {
+		msg = fmt.Sprintf("Saved: the %s reviewer couldn't try %s. That is no approval and no request for changes: #%d waits for this kind's approval or a person's, and Today's Needs you says why. Stop now.", r.Kind, short(r.SHA), r.PR)
+	}
+	return map[string]any{"status": "couldnt_try", "repo": r.Repo, "pr": r.PR, "head": r.SHA, "kind": r.Kind, "advice": r.Advice, "couldnt_try": true, "message": msg}
 }

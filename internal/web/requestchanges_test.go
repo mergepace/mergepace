@@ -48,7 +48,7 @@ func (k *kindKeys) ask(id, findings string) (approvals.ChangeRequest, error) {
 	if err != nil {
 		return approvals.ChangeRequest{}, err
 	}
-	return k.app.askChanges(ctx, "acme/app", 42, name, "abc123", findings, b)
+	return k.app.askChanges(ctx, "acme/app", 42, name, "abc123", findings, b, false)
 }
 
 // approve approves #42's head through start id's approval key.
@@ -187,7 +187,7 @@ func TestAdviceKindRequestHoldsNothing(t *testing.T) {
 	t.Parallel()
 	app, _, can := kindKeySite(t, true)
 	keys := &kindKeys{t: t, app: app}
-	r, err := app.askChanges(connectorCtx("octo", 1), "acme/app", 42, "octo/rev-s-00000000e1", "abc123", "A slow query.", binding{connector: true, maker: 1})
+	r, err := app.askChanges(connectorCtx("octo", 1), "acme/app", 42, "octo/rev-s-00000000e1", "abc123", "A slow query.", binding{connector: true, maker: 1}, false)
 	if err != nil {
 		t.Fatalf("the advice kind's request: %v", err)
 	}
@@ -233,12 +233,12 @@ func TestRequestChangesRefusals(t *testing.T) {
 		t.Fatalf("a call naming a kind: %v", err)
 	}
 	for _, agent := range []string{"octo/rev-s-00000000a1", "octo/builder-s-00000000b1", "octo/rev"} {
-		_, err := app.askChanges(ctx, "acme/app", 42, agent, "abc123", "x", binding{connector: true, maker: 1})
+		_, err := app.askChanges(ctx, "acme/app", 42, agent, "abc123", "x", binding{connector: true, maker: 1}, false)
 		if msg, _ := askFail("acme/app", err); err == nil || msg != askNotKind {
 			t.Errorf("%s: %v", agent, err)
 		}
 	}
-	if _, err := app.askChanges(ctx, "acme/app", 42, "octo/rev-s-00000000e1", "def456", "x", binding{connector: true, maker: 1}); err == nil || !strings.Contains(err.Error(), "its latest commit is abc123") {
+	if _, err := app.askChanges(ctx, "acme/app", 42, "octo/rev-s-00000000e1", "def456", "x", binding{connector: true, maker: 1}, false); err == nil || !strings.Contains(err.Error(), "its latest commit is abc123") {
 		t.Errorf("a request on another commit: %v", err)
 	}
 	if list, _ := app.Approvals.Requests(context.Background(), "acme/app", 42); len(list) != 0 {
