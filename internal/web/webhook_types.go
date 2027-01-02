@@ -574,10 +574,13 @@ type webhookPR struct {
 }
 
 // webhookReview is the review in a pull_request_review payload. Its text
-// is never read.
+// (Body) and address (HTMLURL) are outside text, kept on its event only to
+// show (#1948): no rule or decision reads them.
 type webhookReview struct {
 	State    string `json:"state"` // "approved", "changes_requested", "commented", "dismissed"
 	CommitID string `json:"commit_id"`
+	Body     string `json:"body"`
+	HTMLURL  string `json:"html_url"`
 	User     struct {
 		Login string `json:"login"`
 	} `json:"user"`

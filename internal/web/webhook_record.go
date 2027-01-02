@@ -135,7 +135,7 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 		}
 		e := events.Event{Repo: repo, Kind: kind, PR: pr.Number, Agent: pr.User.Login, Detail: detail}
 		if kind == events.PRMerged {
-			e.Title = mergedTitle(pr.Title)
+			e.Title = events.TitleLine(pr.Title)
 		}
 		e.RepoPublic = kind == events.PRMerged && pr.Base.Repo != nil && pr.Base.Repo.Visibility == "public"
 		if who == "agent" {
@@ -243,7 +243,8 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 			head = pr.Head.SHA
 		}
 		s.Events.Add(events.Event{Repo: repo, Kind: events.Review, PR: pr.Number, Agent: review.User.Login,
-			Detail: verdict + " " + head12(head)})
+			Detail: verdict + " " + head12(head), Title: events.TitleLine(events.FirstLine(review.Body)),
+			Link: events.ReviewLink(repo, pr.Number, review.HTMLURL)})
 	}
 }
 
@@ -820,16 +821,6 @@ func (p *webhookPayload) recent(event string, now time.Time) bool {
 	}
 	t, err := time.Parse(time.RFC3339, text)
 	return err == nil && !t.Before(now.Add(-hookRecentFor)) && !t.After(now.Add(hookAheadMax))
-}
-
-// mergedTitle is a pull request's title cut for its pr_merged event: one
-// line, at most events.TitleMax characters.
-func mergedTitle(t string) string {
-	t = strings.Join(strings.Fields(t), " ")
-	if r := []rune(t); len(r) > events.TitleMax {
-		t = string(r[:events.TitleMax-1]) + "…"
-	}
-	return t
 }
 
 // accountHolder keeps an account out of credits, and reads the holds of
