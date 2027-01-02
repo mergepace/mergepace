@@ -23,8 +23,8 @@ func TestKeysOverHTMX(t *testing.T) {
 	app.Now = clock.now
 	_, team := getTeam(t, http.DefaultClient, srv.URL+"/r/acme/app/agents")
 	page := []byte(team)
-	// The /cli/setup form goes to another page: hx-boost.
-	for _, w := range []string{`hx-post="/connect/tokens" hx-target="#keys-card"`, `id="keys-card"`, `action="/cli/setup" hx-boost="true"`} {
+	// The /cli/setup form answers in place (#setup-lines); without script it goes to that page.
+	for _, w := range []string{`hx-post="/connect/tokens" hx-target="#keys-card"`, `id="keys-card"`, `action="/cli/setup" hx-post="/cli/setup" hx-target="#setup-lines"`} {
 		if !strings.Contains(string(page), w) {
 			t.Errorf("the Agents page lacks %q", w)
 		}

@@ -650,13 +650,18 @@ var smallNumbers = []string{"zero", "one", "two", "three", "four", "five", "six"
 // request does it (own) and a claim on task was given back within
 // releaseGrace of now: the work was just handed in, so nothing is granted
 // (ok true). The release marks are shared by every server copy.
-func (r *Router) handedIn(repo, task string, paths []string, own map[int]string, now time.Time) (Result, bool, error) {
+func (r *Router) handedIn(repo, task string, paths []string, own map[int]string, snap *snapshot, now time.Time) (Result, bool, error) {
 	marks, err := r.Leases.ReadReleased(repo, now)
 	if err != nil {
 		return Result{}, false, err
 	}
 	for _, m := range marks {
 		if m.Task != task || !now.Before(m.At.Add(releaseGrace)) {
+			continue
+		}
+		// Tests failed or changes were asked after the give-back: the pull
+		// request is known and there is work on it (fixnow.go).
+		if r.fixNowFor(repo, task, m, snap) {
 			continue
 		}
 		t := Task{Ref: task, Paths: paths}
@@ -678,9 +683,13 @@ func (r *Router) HandedIn(repo string, now time.Time) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(marks) == 0 {
+		return nil, nil
+	}
+	snap := r.cachedSnapshot(repo) // no read of the git host; nil waits
 	var out map[string]bool
 	for _, m := range marks {
-		if !now.Before(m.At.Add(releaseGrace)) {
+		if !now.Before(m.At.Add(releaseGrace)) || r.fixNowFor(repo, m.Task, m, snap) {
 			continue
 		}
 		if out == nil {

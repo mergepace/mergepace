@@ -102,3 +102,30 @@ func TestAgentProgramIsSaved(t *testing.T) {
 		}
 	}
 }
+
+// A start's connection kind is read with the start (#1800): a claim made
+// with its key names the agent the kind always starts when no worker said
+// which. A start whose connection is gone, or no start, has none.
+func TestStartLauncherKind(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	l := testLauncher(t, "l-kind0000001", "acme/app")
+	if err := db.AddLauncher(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	for id, launcherID := range map[string]string{"s-c1": l.ID, "s-c2": "l-gone0000001"} {
+		if err := db.AddStart(ctx, launcher.Start{ID: id, Repo: "acme/app", LauncherID: launcherID, Role: "builder", Reason: "1 free task", At: now, Result: launcher.ResultPending}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kind, ok, err := db.StartLauncherKind(ctx, "Acme/App", "s-c1"); err != nil || !ok || kind != l.Kind {
+		t.Errorf("start s-c1: %q %v %v, want %q", kind, ok, err, l.Kind)
+	}
+	for _, id := range []string{"s-c2", "s-c3"} {
+		if kind, ok, err := db.StartLauncherKind(ctx, "acme/app", id); err != nil || ok || kind != "" {
+			t.Errorf("start %s: %q %v %v, want none", id, kind, ok, err)
+		}
+	}
+}
