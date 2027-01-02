@@ -1049,6 +1049,13 @@ func TestTrainEndedBranchDeletedOnceTheHostIsBack(t *testing.T) {
 		t.Fatalf("no wait saved to delete the branch again (next %v)", next)
 	}
 
+	// A restart, or another copy taking the saved row: this copy's memory
+	// is empty, only the test's stand-ins for the database and host stay.
+	old := app.train()
+	app.per.train.clear()
+	fresh := app.train()
+	fresh.ops, fresh.store, fresh.markStore, fresh.host, fresh.line, fresh.ciDelay = old.ops, old.store, old.markStore, old.host, old.line, old.ciDelay
+
 	host.set(false)
 	clock.add(trainReadRetry + time.Second)
 	rep, err := app.Due.RunDue(context.Background(), time.Minute)

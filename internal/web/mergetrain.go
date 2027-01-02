@@ -176,7 +176,6 @@ type trainState struct {
 	busy    map[string]bool                    // lower-case repo → building or landing here
 	landing map[string]mergequeue.TrainPull    // lower-case repo → the train's pull request this copy merges now
 	ciWait  map[string]bool                    // lower-case repo → a CI read is coming
-	dropped map[string]bool                    // lower-case repo → an ended train's branch couldn't be deleted yet (trainSweepBranches)
 	lifted  map[string]int                     // lower-case repo → the train whose pause a merge decision found lifted (trainPaused)
 	gathers mergequeue.Gathers                 // the first train after merging starts again (trainGatherChecked)
 	ciDelay time.Duration
@@ -197,7 +196,6 @@ func (s *Server) train() *trainState {
 			busy:    map[string]bool{},
 			landing: map[string]mergequeue.TrainPull{},
 			ciWait:  map[string]bool{},
-			dropped: map[string]bool{},
 			lifted:  map[string]int{},
 			ciDelay: trainCIDelay,
 		}
@@ -1926,11 +1924,12 @@ func trainReadJobOf(s *Server, repos func(context.Context) ([]string, error)) du
 // that fails returns its error: the scheduler tries again after the
 // limit's reset or its growing wait, for this repository only.
 func runTrainRead(ctx context.Context, s *Server, repo string) (time.Time, error) {
-	if trainDropPending(s, repo) {
-		if err := trainSweepBranches(background(ctx, "merge train"), s, repo); err != nil {
-			return time.Time{}, err
-		}
-		trainDropSet(s, repo, false)
+	// The job runs only for a saved wait (a failed read or delete), a train
+	// gone unsaved, or a repository's first save, never on each read, so
+	// sweeping here (also with trains off: the train that ended may be why) needs no memory on any copy and adds no branch list to
+	// the normal read path.
+	if err := trainSweepBranches(background(ctx, "merge train"), s, repo); err != nil {
+		return time.Time{}, err
 	}
 	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
 		return time.Time{}, nil // no train runs here: nothing to read
@@ -2009,7 +2008,7 @@ func trainStuckItem(ctx context.Context, s *Server, repo string, now time.Time) 
 // can't be read or the delete fails, the branch would stay for good (nothing
 // else asks for it again), so the same saved wait as a failed CI read is
 // kept (trainReadLater): the train read job then runs trainSweepBranches
-// again, on any server copy, until the branch is gone.
+// again, on any server copy and after a restart, until the branch is gone.
 func trainDropBranchKept(ctx context.Context, s *Server, repo, branch string) {
 	h := s.trainHost()
 	if h == nil || branch == "" {
@@ -2027,30 +2026,8 @@ func trainDropBranchKept(ctx context.Context, s *Server, repo, branch string) {
 	}()
 	if err != nil {
 		s.Log.Warn("merge train: couldn't delete an ended train's branch; Mergepace tries again by itself", "repo", repo, "branch", branch, "err", err)
-		trainDropSet(s, repo, true)
 		trainReadLater(ctx, s, repo, err)
 	}
-}
-
-// trainDropSet remembers (or forgets) that repo has an ended train's branch
-// still to delete. Only this copy's memory: the wait itself is saved, and the
-// branch is also found again by the next sweep, which lists the branches.
-func trainDropSet(s *Server, repo string, pending bool) {
-	st := s.train()
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if pending {
-		st.dropped[strings.ToLower(repo)] = true
-	} else {
-		delete(st.dropped, strings.ToLower(repo))
-	}
-}
-
-func trainDropPending(s *Server, repo string) bool {
-	st := s.train()
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.dropped[strings.ToLower(repo)]
 }
 
 // trainBranchesListed is how many of a repository's branches one sweep reads.
