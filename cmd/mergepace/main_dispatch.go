@@ -206,6 +206,7 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 	// access to the repository (#5313), or its agent is turned off on this
 	// server (#1721).
 	k.runner.AddersGone = web.LaunchersStopped(app)
+	k.runner.ComputerNames = web.ComputerNames(app)
 	// A broken launcher gets a Test start on its own now and then (#2448).
 	k.runner.TryBroken = app.TryBrokenLaunchers
 	app.Launch.Kick = k.Changed                         // a launcher added, resumed or tested

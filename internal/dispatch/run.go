@@ -294,6 +294,11 @@ type Runner struct {
 	// start either), with the launchers the run read; nil means none. It
 	// may call the code host, but only when no answer is kept (#5313).
 	AddersGone func(ctx context.Context, repo string, launchers []launcher.Launcher) map[string]string
+	// ComputerNames names repo's computers by worker key ID ("Codex on
+	// build-1"), for the hold that says they are busy (#1901). Optional:
+	// without it, or for a key it doesn't know, the hold says "A
+	// computer".
+	ComputerNames func(ctx context.Context, repo string) map[string]string
 	// TryBroken gives each of repo's broken launchers whose trial is due
 	// (launcher.TrialDue) a Test start, so one whose cause went away works
 	// again with no one pressing Test (#2448). It is called once per run,
@@ -625,6 +630,11 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 		names := p.downOnce(now)
 		if len(names) > 0 {
 			h.Why = "no connection is working: " + joinNamed(names) + "." + genericNextStep(names)
+		}
+		if runs, ok := p.allBusy(now); ok && len(p.nearLimit(now)) == 0 {
+			// Every computer that could take the work works (#1901): not
+			// a connection to fix.
+			h.Why = busyWhy(runs, r.computerNames(ctx, repo))
 		}
 		if len(p.nearLimit(now)) > 0 {
 			h.Code = HoldHourlyLimit
@@ -971,4 +981,12 @@ func (r *Runner) lastSeen(repo string) func(string) (time.Time, bool) {
 		return nil
 	}
 	return func(id string) (time.Time, bool) { return r.LastSeen(repo, id) }
+}
+
+// computerNames is ComputerNames' answer, or none.
+func (r *Runner) computerNames(ctx context.Context, repo string) map[string]string {
+	if r.ComputerNames == nil {
+		return nil
+	}
+	return r.ComputerNames(ctx, repo)
 }
