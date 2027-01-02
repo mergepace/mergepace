@@ -434,3 +434,32 @@ func TestWeekIsSavedWithTheRow(t *testing.T) {
 		t.Errorf("a failed read lost the week: %+v", v.Week)
 	}
 }
+
+func TestStepsApprovalWhileTestsFail(t *testing.T) {
+	t.Parallel()
+	at := func(m int) time.Time { return time.Date(2026, 12, 25, 12, m, 0, 0, time.UTC) }
+	var got []string
+	for _, s := range Steps([]events.Event{{Kind: events.PROpened, At: at(1)}, {Kind: events.CIFailed, At: at(2)},
+		{Kind: events.Approved, At: at(3)}, {Kind: events.PRMerged, At: at(4)}}) {
+		got = append(got, s.Words)
+	}
+	want := "A reviewer agent approved it. Mergepace still waited, because tests failed."
+	if len(got) != 4 || got[2] != want {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestAgeLine(t *testing.T) {
+	t.Parallel()
+	quiet := Screen{Ago: "55 minutes ago"}
+	if got := quiet.AgeLine(); got != "Nothing has moved for 55 minutes" {
+		t.Error(got)
+	}
+	busy := Screen{Ago: "55 minutes ago", View: livepage.View{Changes: []livepage.ChangeView{{Title: "x"}}}}
+	if got := busy.AgeLine(); got != "Updated 55 minutes ago" {
+		t.Error(got)
+	}
+	if got := (Screen{Ago: "just now"}).AgeLine(); got != "Updated just now" {
+		t.Error(got)
+	}
+}

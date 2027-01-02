@@ -1072,9 +1072,12 @@ older than those in force, and checks that pull request again.
   lets nothing merge says "Blocked: your rules say nobody merges this".
   `can_merge` says under `needs` what comes next: "Its tests fail. Fix them
   on its branch, then ask again when they have finished." when only the
-  failed tests stand in the way, and "These rules don't allow merging it. A
-  person can change the rules." when the rules wouldn't let it merge with
-  passing tests either.
+  failed tests stand in the way, "No tests have run on this commit. Start
+  them, or add a test run, then ask again." when no test ran on it at all,
+  "Its tests were stopped. Run them again." when they were stopped or
+  cancelled, and "These rules don't allow merging it. A person can change
+  the rules." only when the rules wouldn't let it merge with passing tests
+  either.
 
 The check's text says why in a sentence or two, then **Next:** (what
 happens next, and who does it: "Nothing to do. Mergepace merges it.", or "A
@@ -1890,10 +1893,13 @@ Mergepace looks at what changed on its base branch (main) since then:
 - Several pull requests in one folder are ready at once: Mergepace lets one
   through and the others say "Waiting: #N merges first". Once #N merges,
   main moved under them, so each is updated and tested again before it
-  merges: one pull request per folder per CI run. If #N doesn't merge, the
-  others go on after 10 minutes. This holds across every copy of the
-  Mergepace server and after a restart: which pull requests went first is
-  saved in the database.
+  merges: one pull request per folder per CI run. If #N is closed without
+  merging, gets a new commit, or can't merge any more (its check no longer
+  says it may), the others are checked again at once and the next one goes
+  through; #N, reopened or on its new commit, then waits its turn. If #N
+  just doesn't merge, the others go on after 10 minutes. This holds across
+  every copy of the Mergepace server and after a restart: which pull
+  requests went first is saved in the database.
 - Mergepace can't read what changed on main, or which pull requests went
   first: nothing merges until it can (it reads again within a minute).
 

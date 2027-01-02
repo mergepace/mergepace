@@ -785,6 +785,9 @@ func (s *Server) limitLooser(c *levelCall, d levels.Def, def limitDef, ownNow an
 		if gone > 0 {
 			return []string{"Looser: " + plural(gone, "hour a week is", "hours a week are") + " no longer quiet."}
 		}
+		if b.Loosens(a, s.now()) { // hours on another clock: what they mean decides
+			return []string{"Looser: some hours are no longer quiet."}
+		}
 		return nil
 	}
 	if def.Form {

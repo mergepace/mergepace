@@ -407,7 +407,7 @@ Mergepace merge what the rules allow too, pick **Mergepace** under **Merging ›
 
 If the pull request is ready and the rules allow an agent to merge it,
 Mergepace merges it itself, on the exact commit it checked. You can turn
-that off in **Merging › Who merges**, under **Changed less often** (**Mergepace presses the button**).
+that off in **Merging › Who merges**, under **Changed less often** (**Who presses merge**: **Mergepace** or **The agent that built it**; the rules are the same for both).
 
 Next: check the Report after a few days, and read
 [Concepts](../concepts.md) for what each state means.

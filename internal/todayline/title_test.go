@@ -24,3 +24,25 @@ func TestTitles(t *testing.T) {
 		t.Errorf("PullTitle = %q", got)
 	}
 }
+
+func TestPlain(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ in, want string }{
+		{"feat: add a page", "Add a page"},
+		{"fix(web): stop the flicker", "Stop the flicker"},
+		{"docs!: rewrite", "Rewrite"},
+		{"Feat(a-b): x", "X"},
+		{"Login: keep the name", "Login: keep the name"},
+		{"feat:", "feat:"},
+		{"fix(: x", "fix(: x"},
+		{"fix(): x", "fix(): x"},
+		{"plain title", "plain title"},
+	} {
+		if got := Plain(c.in); got != c.want {
+			t.Errorf("Plain(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	if got := PullTitle("fix: a bug", 7); got != "A bug" {
+		t.Errorf("PullTitle = %q", got)
+	}
+}
