@@ -12,6 +12,12 @@
 {{end}}
 {{/* While no agent is connected that step is the page's one button; the steps after it show as on Today. */}}{{if not .AgentsPage.First}}{{template "firstnext" .}}{{end}}
 {{with .AgentsPage}}<div id="agents" data-parts="{{.Parts}}">
+<section class="mp-section agents-now" aria-labelledby="agents-now-title">
+  <h2 id="agents-now-title">Now</h2>
+  <p><strong>{{.Now.Title}}</strong>{{with .Now.Line}}. {{localTimes .}}{{end}}</p>
+  {{with .Working}}{{template "rows" .}}{{end}}
+  {{if not .First}}<p class="actions"><a class="button primary" href="/r/{{$.Repo}}/agents?open=addagent" hx-get="/r/{{$.Repo}}/panel/addagent" hx-target="#panel" hx-swap="outerHTML">Add an agent</a></p>{{end}}
+</section>
 {{with .First}}<section class="mp-section agents-first" aria-labelledby="agents-first-title">
   <h2 id="agents-first-title">No agent is connected</h2>
   <p>An agent takes a task, writes the code and opens a pull request. Connect a routine, a computer or your CI, and Mergepace starts it when there is work. In a chat app, you tell it to take a task.</p>
@@ -20,8 +26,9 @@
 {{with howStrip $.Repo}}{{template "howitworks-plain" .}}{{end}}{{end}}
 {{with .Nobody}}{{template "notice" .}}{{end}}
 {{with .Differs}}<p id="team-differs">{{.Line}}</p>{{end}}
-{{range .Sections}}{{template "mp-features" .}}
-{{end}}{{if .Posted}}{{template "usage" $}}{{end}}</div>{{end}}
+{{if .First}}<details class="ui-fold" id="agents-settings"><summary>Settings you can set first</summary>{{range .Sections}}{{template "mp-features" .}}
+{{end}}{{template "agents-off" .}}</details>{{else}}{{range .Sections}}{{template "mp-features" .}}
+{{end}}{{template "agents-off" .}}{{end}}{{if .Posted}}{{template "usage" $}}{{end}}</div>{{end}}
 {{end}}
 {{end}}
 
@@ -595,3 +602,6 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     {{if not .Add.Opened}}{{if .Edit}}<form method="post" action="{{.Add.Action}}" hx-post="{{.Add.Action}}" hx-vals='{"from":"team"}' hx-target="#team-usage" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Add the usage report</button></form>{{else}}<span><button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span></span>{{end}}{{end}}
   </div>{{end}}
 
+
+{{/* agents-off is the jobs that are off, folded under how many there are. */}}
+{{define "agents-off"}}{{if .OffTitle}}<details class="ui-fold" id="agents-off"><summary>{{.OffTitle}}</summary>{{template "mp-features" .OffJobs}}</details>{{end}}{{end}}

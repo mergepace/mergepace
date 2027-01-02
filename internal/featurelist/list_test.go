@@ -409,3 +409,32 @@ func TestAgentsSettingsSayWhatTheyDo(t *testing.T) {
 		t.Errorf("Delete leftover branches says %q", f.About)
 	}
 }
+
+// A choice that answers nothing alone says what it is.
+func TestChoicesSayWhatTheyAre(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ id, key, bare string }{
+		{"planner", "planner", "Everything"},
+		{"helper", "recovery.helper", "Mergepace's"},
+	} {
+		f, ok := featurelist.ByID(c.id)
+		if !ok {
+			t.Fatalf("no feature %q", c.id)
+		}
+		found := false
+		for _, a := range f.Asks {
+			if a.Key != c.key {
+				continue
+			}
+			found = true
+			for _, o := range a.Choices {
+				if o.Name == c.bare {
+					t.Errorf("%s option %q is a bare word: say what it is", c.key, o.Name)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s has no ask %q", c.id, c.key)
+		}
+	}
+}
