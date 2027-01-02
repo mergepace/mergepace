@@ -75,7 +75,7 @@ server file, never log them, and send them only to your provider.
   `unlimited` for a workspace always wins.
 - **Settings › Plan** lists each of the person's workspaces with its
   plan, its use this month and **Upgrade** (or **Manage plan** once it
-  pays); from 80% of the cap, All repositories shows **Upgrade** too. Only
+  pays); from 80% of the cap, Home shows **Upgrade** too. Only
   admins can use them. A workspace that pays goes to your portal,
   never to a second checkout.
 - When a plan's cap gets bigger (0, no cap, is the biggest), the month's
@@ -86,7 +86,7 @@ server file, never log them, and send them only to your provider.
   checks with the hosted model (it can add its own model key in **Agents › AI helper**).
   A plan's checks replace `recovery.checks_a_month` for the hosted model.
 - If Mergepace can't read a workspace's plan, it holds new work for
-  that workspace until it can (fail closed), and All repositories says
+  that workspace until it can (fail closed), and Home says
   so. Merges, reviews and fixes go on.
 - Plans are kept by the account's name. If an account is
   renamed on the code host, its plan stays under the old name: move it by

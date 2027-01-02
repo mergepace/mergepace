@@ -19,6 +19,9 @@ start to end. You don't need to write code to read this page.
 - **Tests**, also called **CI**: checks a computer runs on each pull request,
   to see that what worked before still works. Green means they passed, red
   means something broke.
+- **Commit**: one saved step of a change.
+- **Branch**: a copy of the code to work on.
+- **Label**: a tag on an issue or pull request.
 - **Reviewer agent**: a second AI agent, which you connect, that reads a
   change before it merges. It approves the change, or says what to fix. Your
   rules say when its approval counts.
@@ -46,8 +49,10 @@ merged. **Today** tells you when something needs you.
 
 ## What you decide
 
-You pick how careful Mergepace is: **Careful**, the default, has a reviewer
-read every change except docs. You can change it any time on **Merging**.
+You pick how careful Mergepace is. Careful, the default: a reviewer agent
+reads every change, except small document changes, and a person approves
+risky files, such as sign-in and keys. You can change it any time on
+**Merging**.
 
 Do your agents already open pull requests? Then you can skip the tasks: they
 add one label, and the change goes on from step 4. See

@@ -403,15 +403,15 @@ tasks)."
   asks the code host nothing, so it shows at once.
 - The card is left out until a new task has a saved result.
 
-## How All repositories is grouped
+## How Home is grouped
 
-With repositories from one organization, **All repositories** is one plain
+With repositories from one organization, **Home** is one plain
 list. With repositories from two or more, each organization has its own group
 under its name. **New group** stays above the list either way.
 
-## The numbers line on All repositories
+## The numbers line on Home
 
-Under each group on **All repositories**, one line sums the last 7 days:
+Under each group on **Home**, one line sums the last 7 days:
 "2 repositories · 31 merged · 140 days of waiting in total · biggest wait:
 tasks waiting for an agent · about 9.1M tokens · 3 suggestions".
 
