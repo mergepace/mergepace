@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -47,5 +48,54 @@ func TestGitHubLimitOutLeavesOutWhatItDoesNotKnow(t *testing.T) {
 	}
 	if _, ok := GitHubLimitOut("", o, now, Links{}); ok {
 		t.Fatal("a notice was made without a repository")
+	}
+}
+
+// #2007: the limit running out tells the admins of the installation's
+// repositories, once for each time, from what the store knows.
+func TestTellLimitOutReachesOwnersAdminsOnce(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2027, 1, 2, 12, 30, 0, 0, time.UTC)
+	mem := NewMemory()
+	for _, v := range []Viewer{
+		{Person: 1, Login: "ann", Repo: "acme/app", Access: "admin", Seen: now.Add(-time.Hour)},
+		{Person: 2, Login: "bo", Repo: "acme/app", Access: "write", Seen: now.Add(-time.Hour)},
+		{Person: 3, Login: "cy", Repo: "other/app", Access: "admin", Seen: now.Add(-time.Hour)},
+	} {
+		if err := mem.SeeRepo(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An Access that asks GitHub must never be used: the limit is out.
+	r := Recipients{Access: func(context.Context, Viewer) (string, error) { t.Error("looked up access"); return "", nil }}
+	o := LimitOut{Owner: "Acme", Until: now.Add(27 * time.Minute), Top: "dispatcher", TopCalls: 30, Calls: 100, Case: 5}
+	for i := 0; i < 2; i++ { // the second: another server copy, or a restart
+		if err := TellLimitOut(ctx, mem, r, Links{}, o, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(person int64) int {
+		items, err := mem.Items(ctx, person, now.Add(-24*time.Hour), 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	if n := count(1); n != 1 {
+		t.Fatalf("the admin got %d notices, want 1", n)
+	}
+	if count(2) != 0 || count(3) != 0 {
+		t.Fatal("a writer, or an admin of another owner, was told")
+	}
+	o.Case = 6 // the next time it runs out
+	if err := TellLimitOut(ctx, mem, r, Links{}, o, now); err != nil || count(1) != 2 {
+		t.Fatalf("after a second outage: err %v, %d notices, want 2", err, count(1))
+	}
+	// The App's own calls and a missing case tell nobody.
+	TellLimitOut(ctx, mem, r, Links{}, LimitOut{Owner: "app", Until: o.Until, Case: 7}, now)
+	TellLimitOut(ctx, mem, r, Links{}, LimitOut{Owner: "acme", Until: o.Until}, now)
+	if n := count(1); n != 2 {
+		t.Fatalf("got %d notices, want still 2", n)
 	}
 }

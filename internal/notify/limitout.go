@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -57,4 +58,47 @@ func GitHubLimitOut(repo string, o LimitOut, now time.Time, l Links) (Draft, boo
 	}
 	d.Key = KindLimitOut + ":" + strings.ToLower(o.Owner) + ":" + strconv.FormatInt(o.Case, 10)
 	return d, true
+}
+
+// LimitOutRepos is the most repositories one limit running out tells the
+// admins of: a server with more has the rest told when they open one.
+const LimitOutRepos = 200
+
+// TellLimitOut gives the admins of the repositories under o's installation
+// the GitHub-limit notice (GitHubLimitOut), one each per repository and time
+// it ran out (o.Case): delivering it again, from another server copy or
+// after a restart, adds nothing. The installation "token" is one budget for
+// every repository; any other is its owner's, and "app" (the App's own
+// calls, which belong to no repository) tells nobody.
+//
+// It reads only the store: the people are those it knows have admin access,
+// as they last had it (r.Access is left nil, so no GitHub call is made), so
+// it works while GitHub refuses Mergepace's calls.
+func TellLimitOut(ctx context.Context, st Store, r Recipients, l Links, o LimitOut, now time.Time) error {
+	if st == nil || o.Case <= 0 || o.Owner == "" || o.Owner == "app" {
+		return nil
+	}
+	r.Access = nil
+	repos, err := st.ViewedRepos(ctx, now.Add(-SeenFor))
+	if err != nil {
+		return err
+	}
+	told := 0
+	for _, repo := range repos {
+		owner, _, _ := strings.Cut(repo, "/")
+		if o.Owner != "token" && !strings.EqualFold(owner, o.Owner) {
+			continue
+		}
+		if told++; told > LimitOutRepos {
+			break
+		}
+		d, ok := GitHubLimitOut(repo, o, now, l)
+		if !ok {
+			continue
+		}
+		if _, err := Deliver(ctx, st, d, r, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
