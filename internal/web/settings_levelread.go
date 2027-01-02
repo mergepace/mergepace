@@ -1176,6 +1176,9 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 		// repository's CI.
 		on, ok := r.Value.(bool)
 		cfg.CI.RerunFailedOnMain = on && ok
+		// A level's value, on or off, leaves nothing to Mergepace's
+		// default (#1918).
+		cfg.CI.RerunFailedOnMainSet = true
 	}
 	cfg.CI.RerunFailedOnMainHeldOff = !cfg.CI.RerunFailedOnMain && heldOff(eff.Get(levels.RerunFailedOnMain))
 	for k, field := range map[levels.Setting]**bool{levels.ApprovalCarriesOver: &cfg.Merge.ApprovalCarriesOver, levels.AutoRevert: &cfg.Merge.AutoRevert} {

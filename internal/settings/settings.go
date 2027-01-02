@@ -368,6 +368,13 @@ type Settings struct {
 	// adding a computer that builds asks before it turns it on again. It
 	// allows and refuses nothing itself.
 	OpenPullsOff OnlyTrue `json:"open_pull_requests_off,omitempty"`
+	// RerunStoppedOff and RerunFlakyOff: somebody turned RerunStopped or
+	// RerunFlaky off here (the Merging page, or the notice's Turn off), so
+	// Mergepace's default (on where agents may take tasks and the code
+	// host lets it write to CI, #1918) doesn't turn it on. What a
+	// settings file turns on stays on.
+	RerunStoppedOff OnlyTrue `json:"rerun_stopped_on_pulls_off,omitempty"`
+	RerunFlakyOff   OnlyTrue `json:"rerun_reported_flaky_on_pulls_off,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),
@@ -570,6 +577,10 @@ func (st Settings) Apply(base config.Config) config.Config {
 	c.Merging.LinkedFolders = base.LockedLinkedFolders(linked)
 	c.CI.RerunStoppedOnPulls = c.CI.RerunStoppedOnPulls || bool(st.RerunStopped)
 	c.CI.RerunReportedFlakyOnPulls = c.CI.RerunReportedFlakyOnPulls || bool(st.RerunFlaky)
+	// A choice here, on or off, leaves nothing to Mergepace's default.
+	c.CI.RerunStoppedOnPullsSet = c.CI.RerunStoppedOnPullsSet || bool(st.RerunStopped) || bool(st.RerunStoppedOff)
+	c.CI.RerunReportedFlakyOnPullsSet = c.CI.RerunReportedFlakyOnPullsSet || bool(st.RerunFlaky) || bool(st.RerunFlakyOff)
+	c.CI.RerunFailedOnMainSet = c.CI.RerunFailedOnMainSet || st.RerunFailedOnMain != nil
 	c.Flaky.Saved = bool(st.FlakyIssues)
 	c.Handoff.OpenPullRequest = c.Handoff.OpenPullRequest || bool(st.OpenPulls)
 	if v := strings.TrimSpace(st.Conflicts); v != "" {

@@ -190,6 +190,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// ci.rerun_failed_on_main may also be turned on in a repository's own
 	// .mergepace.yml (the server's file through configFor).
 	app.Router.RerunOn = app.RerunFailedOnMain
+	// Where nobody chose them, the three re-runs are on by default where
+	// agents may take tasks and the code host lets Mergepace write to CI,
+	// once the repository was told (#1918).
+	app.Router.RerunByDefault = app.RerunByDefault
 	// handoff.open_pull_request and agents.authors in a repository's own
 	// .mergepace.yml count too (#6598).
 	app.Router.RepoFile = app.RepoFileSettings

@@ -258,6 +258,12 @@ type Router struct {
 	// turns it on through Config, ConfigFor). nil: only the server's file
 	// counts.
 	RerunOn func(ctx context.Context, repo string) bool
+	// RerunByDefault, when set, reports whether the re-run setting key
+	// (config.RerunKeys) is on in repo only by Mergepace's default
+	// (RerunDefault, #1918); act: a re-run is about to be asked for, so
+	// the repository is told first when it wasn't. It is asked only when
+	// nobody turned the setting on. nil: the default is off.
+	RerunByDefault func(ctx context.Context, repo, key string, act bool) bool
 	// RepoFile, when set, puts repo's own .mergepace.yml settings the
 	// router reads (handoff.open_pull_request, agents.authors; #6598) on
 	// top of the settings in force. It never fails: a file that can't be

@@ -83,6 +83,11 @@ type repoAlerts struct {
 	// RerunReportedFlakyOnPulls is true when the file turns
 	// ci.rerun_reported_flaky_on_pulls on, read the same fail-closed way.
 	RerunReportedFlakyOnPulls bool
+	// RerunOff is, for each of config.RerunKeys, whether the file keeps it
+	// off: false there, or any value that isn't true (config.RepoRerunOff),
+	// so Mergepace's default doesn't turn it on (#1918). A file that
+	// isn't there keeps nothing off.
+	RerunOff rerunOff
 	// NotMineOtherPRs is the file's ci.not_mine_other_prs (2 to 20), or 0
 	// when not set or not readable.
 	NotMineOtherPRs int
@@ -364,6 +369,7 @@ func (s *Server) repoAlertsFor(ctx context.Context, repo string, fresh time.Dura
 		a.RerunFailedOnMain = config.RepoRerunFailedOnMain(body)
 		a.RerunStoppedOnPulls = config.RepoRerunStoppedOnPulls(body)
 		a.RerunReportedFlakyOnPulls = config.RepoRerunReportedFlakyOnPulls(body)
+		a.RerunOff = rerunOffIn(body)
 		a.NotMineOtherPRs = config.RepoNotMineOtherPRs(body)
 		a.Router = config.RepoRouter(body)
 		if err := config.RepoAppErrors(body); err != nil {

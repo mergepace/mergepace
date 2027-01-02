@@ -162,8 +162,12 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	}
 	onOff("Only known agents", before.OnlyKnownAgents, after.OnlyKnownAgents, false)
 	// What Mergepace may write to the repository (merging.Switches).
-	onOff("Run stopped tests again on pull requests", was.CI.RerunStoppedOnPulls, now.CI.RerunStoppedOnPulls, true)
-	onOff("Run tests that fail at random again on pull requests", was.CI.RerunReportedFlakyOnPulls, now.CI.RerunReportedFlakyOnPulls, true)
+	// Left to Mergepace's default reads as on (#1918), so turning the
+	// default off is told as "on → off".
+	onOff(rerunStoppedName, was.CI.RerunStoppedOnPulls || was.RerunDefault(config.RerunStoppedOnPullsKey),
+		now.CI.RerunStoppedOnPulls || now.RerunDefault(config.RerunStoppedOnPullsKey), true)
+	onOff(rerunFlakyName, was.CI.RerunReportedFlakyOnPulls || was.RerunDefault(config.RerunReportedFlakyOnPullsKey),
+		now.CI.RerunReportedFlakyOnPulls || now.RerunDefault(config.RerunReportedFlakyOnPullsKey), true)
 	onOff("A task for each test that fails at random", was.Flaky.Saved, now.Flaky.Saved, true)
 	onOff("Open an agent's pull request for it", was.Handoff.OpenPullRequest, now.Handoff.OpenPullRequest, true)
 	// Named, so an "off" is told from "never chosen" by the newest line
@@ -211,6 +215,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents, st.LandLabel = nil, false, nil
 	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls, st.OpenPullsOff = false, false, false, false, false
+	st.RerunStoppedOff, st.RerunFlakyOff = false, false
 	st.BranchUpdates = ""
 	st.AgentRules, st.PrincipleOverrides, st.AgentReferences = nil, nil, nil
 	sources := st.SourcesOn()

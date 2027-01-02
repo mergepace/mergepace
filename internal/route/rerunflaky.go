@@ -64,19 +64,25 @@ type commitRunner interface {
 	CICommitRuns(ctx context.Context, owner, name, sha string, n int) ([]codehost.Run, error)
 }
 
-// RerunReportedFlakyOnFor reports whether repo turned
-// ci.rerun_reported_flaky_on_pulls on: in its settings as the router reads
-// them (the server's file), or, through own, in its own .mergepace.yml.
+// RerunReportedFlakyOnFor reports whether ci.rerun_reported_flaky_on_pulls
+// is on for repo, as RerunStoppedOnFor reads ci.rerun_stopped_on_pulls:
+// turned on in its settings or its own .mergepace.yml, or else on by
+// Mergepace's default where the repository was told (this only reads).
 // Settings that can't be read count as off (fail closed: the re-run writes
 // to the repository's CI).
 func (r *Router) RerunReportedFlakyOnFor(ctx context.Context, repo string, own func(ctx context.Context, repo string) bool) bool {
-	return r.ciOnFor(ctx, repo, own, func(c config.Config) bool { return c.CI.RerunReportedFlakyOnPulls })
+	return r.ciOnFor(ctx, repo, own, config.RerunReportedFlakyOnPullsKey, false, rerunFlakyOf)
 }
 
-// ciOnFor reports whether on says repo's settings as the router reads them
-// turn a CI setting on, or, through own, its own .mergepace.yml does.
+// rerunFlakyOf is ci.rerun_reported_flaky_on_pulls as c turns it on.
+func rerunFlakyOf(c config.Config) bool { return c.CI.RerunReportedFlakyOnPulls }
+
+// ciOnFor reports whether the re-run setting key is on for repo: on says
+// repo's settings as the router reads them turn it on, or, through own,
+// its own .mergepace.yml does, or else it is left to Mergepace's default
+// and that is on (rerunByDefault; act: a re-run is about to be asked for).
 // Settings that can't be read count as off (fail closed).
-func (r *Router) ciOnFor(ctx context.Context, repo string, own func(ctx context.Context, repo string) bool, on func(config.Config) bool) bool {
+func (r *Router) ciOnFor(ctx context.Context, repo string, own func(ctx context.Context, repo string) bool, key string, act bool, on func(config.Config) bool) bool {
 	if r == nil {
 		return false
 	}
@@ -84,7 +90,10 @@ func (r *Router) ciOnFor(ctx context.Context, repo string, own func(ctx context.
 	if err != nil {
 		return false
 	}
-	return on(cfg) || (own != nil && own(ctx, repo))
+	if on(cfg) || (own != nil && own(ctx, repo)) {
+		return true
+	}
+	return cfg.RerunDefault(key) && r.rerunByDefault(ctx, repo, key, act)
 }
 
 // RerunReportedFlaky re-runs, once, the failed jobs of head, the newest
@@ -100,7 +109,7 @@ func (r *Router) RerunReportedFlaky(ctx context.Context, repo string, pr int, he
 	if r == nil || pr <= 0 || head == "" {
 		return FlakyRerunOff, nil
 	}
-	if !r.RerunReportedFlakyOnFor(ctx, repo, own) {
+	if !r.ciOnFor(ctx, repo, own, config.RerunReportedFlakyOnPullsKey, true, rerunFlakyOf) {
 		return FlakyRerunOff, nil
 	}
 	return r.rerunCommitFailed(ctx, repo, head, first, nil)

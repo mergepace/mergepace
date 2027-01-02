@@ -224,17 +224,13 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 		}
 		st.LinkedFolders = &list
 	case "ci.rerun_stopped_on_pulls":
-		return onlyTrue(&st.RerunStopped, text)
+		return onlyTrueOrOff(&st.RerunStopped, &st.RerunStoppedOff, text)
 	case "ci.rerun_reported_flaky_on_pulls":
-		return onlyTrue(&st.RerunFlaky, text)
+		return onlyTrueOrOff(&st.RerunFlaky, &st.RerunFlakyOff, text)
 	case "flaky.issues":
 		return onlyTrue(&st.FlakyIssues, text)
 	case "handoff.open_pull_request":
-		problem := onlyTrue(&st.OpenPulls, text)
-		if problem == "" {
-			st.OpenPullsOff = !st.OpenPulls
-		}
-		return problem
+		return onlyTrueOrOff(&st.OpenPulls, &st.OpenPullsOff, text)
 	default:
 		return pickOne
 	}
@@ -248,6 +244,17 @@ func onlyTrue(into *settings.OnlyTrue, text string) string {
 	}
 	*into = settings.OnlyTrue(text == on)
 	return ""
+}
+
+// onlyTrueOrOff is onlyTrue for a setting that is on by default somewhere,
+// whose "off" is saved too (off), so Mergepace's default never turns it on
+// again (defaults design, section 2).
+func onlyTrueOrOff(into, off *settings.OnlyTrue, text string) string {
+	problem := onlyTrue(into, text)
+	if problem == "" {
+		*off = !*into
+	}
+	return problem
 }
 
 // AnyRepo is a repository's level for working with its values alone, where

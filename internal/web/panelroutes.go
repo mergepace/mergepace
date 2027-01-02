@@ -908,6 +908,8 @@ func (v *panelValues) Value(key string) panels.Value {
 	case "ci.rerun_failed_on_main":
 		if a, kept := v.s.statusIssue.getAlerts(v.sp.repo); kept && a.RerunFailedOnMain {
 			out.V, out.Locked = true, "The repository's settings file turns it on. Change it there."
+		} else if on, _ := out.V.(bool); !on && v.sp.repo != "" && v.s.rerunDefaultShown(v.ctx, v.sp.repo, key) {
+			out.V = true // on by Mergepace's default (#1918); off saves the repository's own off
 		}
 	}
 	return out

@@ -24,6 +24,12 @@ const (
 	// HandoffOpen is handoff.open_pull_request: Mergepace opens the pull
 	// request for a branch a builder handed over when it couldn't (#1917).
 	HandoffOpen = "handoff.open_pull_request"
+	// Reruns is the three re-runs, ci.rerun_failed_on_main,
+	// ci.rerun_stopped_on_pulls and ci.rerun_reported_flaky_on_pulls:
+	// Mergepace runs failed or stopped tests once more (#1918). They are
+	// one line with one Turn off on the notice (design, section 3), so
+	// they are told and answered together under this one name.
+	Reruns = "ci.reruns"
 )
 
 // Wait is how long a notice starts nothing for, counted from when it was
@@ -63,6 +69,7 @@ func List() []Def {
 		{Key: BranchUpdates, Line: "Bring a pull request up to date with main", Panel: "/merging?open=conflict"},
 		{Key: HandoffOpen, Line: "Open the pull request when an agent can't", Panel: "/merging?open=cantopen",
 			Changes: "Open an agent's pull request for it"},
+		{Key: Reruns, Line: "Run failed or stopped tests once more", Panel: "/merging?open=flaky"},
 	}
 }
 
@@ -250,6 +257,22 @@ func Gate(ctx context.Context, db Store, repo, setting string, now time.Time, ch
 		return false, false, err
 	}
 	return false, true, nil
+}
+
+// ToldOn reports, reading only what is saved, whether repo was told about
+// setting and nobody answered it off: it acts, or will once Wait passes.
+// Unlike Coming, nothing told yet is no, for a setting that is told only
+// once the code host allows it (Reruns). What can't be read is no.
+func ToldOn(ctx context.Context, db Store, repo, setting string) bool {
+	if db == nil {
+		return false
+	}
+	saved, err := db.NewDefaultsTold(ctx, repo)
+	if err != nil {
+		return false
+	}
+	t, ok := Find(saved, setting)
+	return ok && !t.At.IsZero() && (t.Answer == "" || t.Answer == AnswerKept)
 }
 
 // Coming reports, reading only what is saved, whether setting, on in repo

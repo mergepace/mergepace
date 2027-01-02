@@ -221,8 +221,11 @@ func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
 		f.TrainPause = s.trainPauseShown(ctx, repo)
 	}
 	f.Short, f.AskWho = shortLines(ctx, s, repo, f.Policy, f.LevelLine != "")
+	// The panel's value is on by Mergepace's default too (#1918); only a
+	// person's on can wait for a permission (no row asks for it because
+	// of the default).
 	f.OnMain = panels.On(text("ci.rerun_failed_on_main")) || panels.On(v.Value("ci.rerun_failed_on_main").Text)
-	f.RerunWaits = s.rerunNotAllowed(repo, f.OnMain)
+	f.RerunWaits = s.rerunNotAllowed(repo, f.OnMain && !s.rerunDefaultShown(ctx, repo, config.RerunFailedOnMainKey))
 	f.OnPulls = panels.On(v.kept("ci.rerun_stopped_on_pulls").Text) || panels.On(v.kept("ci.rerun_reported_flaky_on_pulls").Text)
 	f.OnTasks = panels.On(v.kept("flaky.issues").Text)
 	t, ok := (*pickerTree)(nil), false
@@ -720,10 +723,12 @@ func (v *panelValues) switchValue(key string) (panels.Value, bool) {
 	switch key {
 	case "merging.land":
 		return v.landValue(), true
-	case "ci.rerun_stopped_on_pulls":
+	case config.RerunStoppedOnPullsKey:
 		saved, server, file = bool(v.st.RerunStopped), v.base.CI.RerunStoppedOnPulls, a.RerunStoppedOnPulls
-	case "ci.rerun_reported_flaky_on_pulls":
+		byDefault = !saved && !server && !file && v.s.rerunDefaultShown(v.ctx, v.sp.repo, key)
+	case config.RerunReportedFlakyOnPullsKey:
 		saved, server, file = bool(v.st.RerunFlaky), v.base.CI.RerunReportedFlakyOnPulls, a.RerunReportedFlakyOnPulls
+		byDefault = !saved && !server && !file && v.s.rerunDefaultShown(v.ctx, v.sp.repo, key)
 	case "flaky.issues":
 		saved, file = bool(v.st.FlakyIssues), a.FlakyIssues
 	case "handoff.open_pull_request":
