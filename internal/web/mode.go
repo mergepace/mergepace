@@ -29,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/prompts"
@@ -233,13 +234,14 @@ func (s *Server) modeMerge(ans *mergeAnswer) {
 	ans.Why, ans.Needs = why, needs
 }
 
-// builderText is the builder role text start_info gives for repo, with
+// builderText is the builder role text start_info gives for repo (all of
+// it, or only the steps of sc), with
 // the repository's own question label (tasks.question_label) and most
 // minutes per run (textLimits). Outside Full (or while the mode can't be
 // read) people merge, so it says never to merge.
-func (s *Server) builderText(ctx context.Context, repo string) string {
+func (s *Server) builderText(ctx context.Context, repo string, sc ...prompts.Scope) string {
 	m, known := s.modeOf(repo)
-	return prompts.BuilderWith(repo, s.questionLabel(repo), !known || m != settings.ModeFull, s.textLimits(ctx, repo))
+	return prompts.BuilderScoped(repo, s.questionLabel(repo), !known || m != settings.ModeFull, s.textLimits(ctx, repo), scopeOf(sc))
 }
 
 // reviewerText is the reviewer role text start_info gives for repo, with
@@ -1079,4 +1081,31 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+
+// textScope is which steps of a builder's or planner's role text a start
+// gets: the ones for its rule (why.rule), without "How to take new work"
+// when the start takes none, and for a planner the steps of the blocks its
+// data has. It is built from what start_info reads before the text is
+// written, so the text's version (saved with the start) is that of the text
+// the run got.
+func textScope(rule string, take *bool, data *startData, role launcher.Role) prompts.Scope {
+	sc := prompts.Scope{Rule: rule, NoNewWork: take != nil && !*take}
+	if role == launcher.RolePlanner {
+		b := prompts.Blocks{}
+		if data != nil {
+			b = prompts.Blocks{Waiting: len(data.WaitingFollowUps) > 0, FollowUps: len(data.FollowUps) > 0,
+				Findings: data.RepeatedFindings != nil, SetAside: len(data.SetAside) > 0 || len(data.ApplySplit) > 0}
+		}
+		sc.Blocks = &b
+	}
+	return sc
+}
+
+// scopeOf is the one scope a role text is asked for; none is the whole text.
+func scopeOf(sc []prompts.Scope) prompts.Scope {
+	if len(sc) == 0 {
+		return prompts.Scope{}
+	}
+	return sc[0]
 }

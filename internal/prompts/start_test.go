@@ -476,3 +476,12 @@ func TestTaskTextFieldsUnplaced(t *testing.T) {
 		t.Errorf("unplaced text not capped: %d", n)
 	}
 }
+
+func TestWithRoleTextHoldsBoth(t *testing.T) {
+	t.Parallel()
+	s := Start{Repo: "acme/app", Agent: "builder-a", StartID: "s-1", Rule: "new_work"}
+	got := WithRoleText("ROLE TEXT", s)
+	if want := "ROLE TEXT\n\n" + StartMessage(s); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

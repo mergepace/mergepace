@@ -185,7 +185,7 @@ mergepace prompttest --agent claude
 | `--yes` | Start without asking first. |
 | `--json` | Print the report as JSON. |
 
-The report gives, for each case, how many runs passed, what failed in one line, the time and the tokens when the agent's output has them. It names the agent, the model when known, and the version of the role text.
+The report gives, for each case, how many runs passed, what failed in one line, the time, the tokens and the cost when the agent's output has them, then the cost of all runs together. A cost is the agent's own estimate, not money charged (on an agent plan nothing extra is charged). When only some runs gave one, the line says how many ("from 2 of 3 runs"); when none did, it says so and never shows 0. Costs in different currencies are never added together. It names the agent, the model when known, and the version of the role text.
 
 ### start-info
 

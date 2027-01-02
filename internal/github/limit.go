@@ -212,6 +212,9 @@ type state struct {
 	// clients is the shared client each key's calls go through
 	// (redirect.go), at most maxClients.
 	clients map[string]*integration.Client
+	// onOut is told when an hourly limit runs out (limitout.go); nil: no
+	// one.
+	onOut func(LimitOut)
 }
 
 // keyFor is the installation a request path uses: with a GitHub App,
@@ -707,7 +710,16 @@ func (c *Client) afterKey(ctx context.Context, key, scope string, resp *http.Res
 		e.until, e.secondary = until, secondary
 	}
 	until = e.until
+	var out LimitOut
+	hook := c.st.onOut
+	tell := started && !secondary && !isPersonKey(key) // a person's own limit is theirs, not the server's
+	if tell {
+		out = e.limitOut(key, now)
+	}
 	c.st.mu.Unlock()
+	if tell {
+		sendLimitOut(hook, out)
+	}
 	if started {
 		c.log().Warn("github: rate limit started", "installation", displayKey(key), "caller", callerOf(ctx),
 			"status", resp.StatusCode, "secondary", secondary, "until", until.UTC().Format(time.RFC3339))

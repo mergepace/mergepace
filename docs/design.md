@@ -63,11 +63,13 @@ Always between `pace.min_agents` and `pace.max_agents`.
   - guessing paths for issues that list none;
   - checking whether an existing open lease format (e.g. git refs) can be reused.
 
-## Automatic revert (next, opt-in)
+## Automatic revert (built as `merge.auto_revert`, opt-in)
+
+`merge.auto_revert` does this (see the merge rules); the older `revert.enabled` and `revert.max_age_minutes` were never used and an old `revert:` section is ignored. The plan below is the original one.
 
 When the default branch goes red after a merge:
 1. Find the merge that turned it red (the first failing run after the last green one).
-2. If it is recent (`revert.max_age_minutes`) and reverts cleanly, open and merge a revert pull request with a plain note.
+2. If it is recent (a recent merge) and reverts cleanly, open and merge a revert pull request with a plain note.
 3. Reopen the original work for its author.
 
 Off by default. Never reverts a revert.
