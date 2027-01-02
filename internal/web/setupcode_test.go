@@ -44,7 +44,7 @@ func makeSetupCode(t *testing.T, c *http.Client, site string, v url.Values) stri
 	t.Helper()
 	resp, _ := postSetupForm(t, c, site, site+"/cli/setup", v)
 	// Never put in a link: the screen goes back to its own address.
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/cli/setup" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/cli/setup#setup-lines" {
 		t.Fatalf("make: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	_, page := get(t, c, site+"/cli/setup")
