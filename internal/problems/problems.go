@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"regexp"
 	"runtime"
 	"strings"
@@ -56,6 +57,10 @@ const module = "github.com/mergepace/mergepace/"
 // plainValue still refuses a value that doesn't look like one.
 var kept = map[string]bool{"route": true, "status": true, "job": true, "page": true, "block": true, "tool": true, "section": true}
 
+// funcName is a function's name as the runtime writes it, within its
+// package: "web.(*Server).digest-fm", "main.jobs.func3".
+var funcName = regexp.MustCompile(`^[A-Za-z0-9_.()*\[\],-]{1,200}$`)
+
 var plainValue = regexp.MustCompile(`^[A-Za-z0-9 _.,:{}/$'()-]{1,100}$`)
 
 // Problem is one kind of error, as an issue tells it.
@@ -66,11 +71,18 @@ type Problem struct {
 	File   string   // the source file it comes from, from the repository's root ("" when not known)
 	Func   string   // the function
 	Kind   string   // the Go type of the error, never its text
+	Cause  Cause    // what the error comes from, from its type ("": no error on the line)
+	Job    string   // the background job the line is about ("" for none)
 	Stack  []string // a crash's own frames, "internal/web/x.go:12 web.(*Server).page"
 	Crash  bool
 	Cut    bool // something that looked like outside text was cut from Text
 	Count  int  // sightings in Window
 	First  time.Time
+	// JobFile and JobFunc are where the job's own code is (from where it
+	// is registered, duework), so its issue names them rather than the
+	// scheduler that logged the line. They are not part of Key, so a
+	// job's issue keeps its title.
+	JobFile, JobFunc string
 }
 
 // Key names the kind: the same error keeps it across versions, so it holds
@@ -124,7 +136,8 @@ func (c *Collector) add(p Problem) {
 		k.p.Count, k.p.First = 0, now
 	}
 	k.p.Count++
-	k.p.Stack, k.p.Kind, k.p.Cut = p.Stack, p.Kind, k.p.Cut || p.Cut
+	k.p.Stack, k.p.Kind, k.p.Cause, k.p.Cut = p.Stack, p.Kind, p.Cause, k.p.Cut || p.Cut
+	k.p.JobFile, k.p.JobFunc = p.JobFile, p.JobFunc
 	if k.due(now) {
 		select {
 		case c.wake <- struct{}{}:
@@ -221,6 +234,7 @@ func (h handler) problem(r slog.Record) (Problem, bool) {
 	}
 	p := Problem{Text: plain(r.Message), Cut: outside.MatchString(r.Message)}
 	ends := false
+	var jobFunc, jobFile string
 	read := func(a slog.Attr) bool {
 		switch v := a.Value.Resolve(); a.Key {
 		case "stack":
@@ -228,13 +242,20 @@ func (h handler) problem(r slog.Record) (Problem, bool) {
 		case "err":
 			if err, ok := v.Any().(error); ok {
 				ends = ends || errors.Is(err, context.Canceled)
-				p.Kind = fmt.Sprintf("%T", err)
+				p.Kind, p.Cause = fmt.Sprintf("%T", err), causeOf(err)
 			}
 		case "status":
 			p.Status = plainAttr(v.String())
+		case JobFuncKey:
+			jobFunc = v.String()
+		case JobFileKey:
+			jobFile = v.String()
 		default:
 			if kept[a.Key] {
 				p.Where = cmp.Or(p.Where, plainAttr(v.String()))
+			}
+			if a.Key == "job" {
+				p.Job = cmp.Or(p.Job, plainAttr(v.String()))
 			}
 		}
 		return true
@@ -251,6 +272,9 @@ func (h handler) problem(r slog.Record) (Problem, bool) {
 		return Problem{}, false
 	}
 	p.File, p.Func = source(r.PC)
+	if p.Job != "" {
+		p.JobFile, p.JobFunc = jobSource(jobFunc, jobFile)
+	}
 	if len(p.Stack) > 0 { // where it crashed, not where that was logged
 		p.File, p.Func = splitFrame(p.Stack[0])
 	}
@@ -287,6 +311,25 @@ func plain(msg string) string {
 		msg = string(r[:200]) + "…"
 	}
 	return msg
+}
+
+// JobFuncKey and JobFileKey are the attributes a background job's log line
+// names its code with: the function's full name and its file, as the
+// runtime tells them (duework). Only a function of this repository is
+// kept, as a file from the repository's root.
+const (
+	JobFuncKey = "job_func"
+	JobFileKey = "job_file"
+)
+
+// jobSource is a job's file and function, or "" for both when they aren't
+// this repository's or don't look like names from the source code.
+func jobSource(fn, file string) (string, string) {
+	f, n := splitFrame(frame(fn, file, 0))
+	if !strings.HasSuffix(f, ".go") || plainAttr(f) != f || outside.MatchString(path.Base(f)) || !funcName.MatchString(n) || outside.MatchString(n) {
+		return "", ""
+	}
+	return f, n
 }
 
 // source is the file and function that wrote the log line.

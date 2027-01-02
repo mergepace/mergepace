@@ -164,6 +164,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	// page form, for people with write access only (flakyclose_item.go, #332).
 	mux.Handle("POST /r/{owner}/{name}"+flakyClosePath, s.ui(s.flakyClosePress))
 	mux.Handle("POST /r/{owner}/{name}"+doneClosePath, s.ui(doneClosePress(s)))
+	mux.Handle("POST /r/{owner}/{name}"+newDefaultsPath, s.ui(newDefaultsPress(s)))
 	// "Pause everything" and "Resume" on the pages (pause.go).
 	mux.Handle("POST /r/{owner}/{name}/pause", s.ui(s.pausePage))
 	mux.Handle("POST /r/{owner}/{name}/resume", s.ui(s.resumePage))

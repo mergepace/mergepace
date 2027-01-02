@@ -1,6 +1,7 @@
 package problems
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -123,17 +124,27 @@ func (p Problem) Body(version string) string {
 	if p.Crash {
 		why = "The live server crashed here and went on. Seen " + wording.Count(p.Count, "time", "times") + " since " + p.First.UTC().Format("2 Jan, 15:04") + " UTC"
 	}
-	if p.Where != "" {
+	if p.Job != "" {
+		why += ", in the job " + message.Quote(p.Job, 100)
+	} else if p.Where != "" {
 		why += ", in " + message.Quote(p.Where, 100)
 	}
+	why += ". Cause, from the type of error: " + string(p.cause()) + "."
 	next := "find the cause and fix that, with a test that fails without the fix. Don't only hide the log line."
 	t := taskform.Task{Title: p.Title(), DoneWhen: []string{"The error no longer happens, or it is handled and logged as a warning because nothing is broken."}}
-	if p.File != "" {
-		t.Paths = []taskform.Path{{Name: p.File}, {Name: strings.TrimSuffix(p.File, ".go") + "_test.go"}}
+	file, fn := p.File, p.Func
+	if p.JobFile != "" { // the job's own code, not the scheduler that logged it
+		file, fn = p.JobFile, p.JobFunc
+	}
+	if file != "" {
+		t.Paths = []taskform.Path{{Name: file}, {Name: strings.TrimSuffix(file, ".go") + "_test.go"}}
 	}
 	detail := []string{}
-	if p.File != "" {
-		detail = append(detail, "- From: `"+p.File+"`, `"+p.Func+"`.")
+	if file != "" {
+		detail = append(detail, "- From: `"+file+"`, `"+fn+"`.")
+	}
+	if p.JobFile != "" && p.File != "" {
+		detail = append(detail, "- Logged by: `"+p.File+"`, `"+p.Func+"`.")
 	}
 	if p.Kind != "" {
 		detail = append(detail, "- Type of error: `"+p.Kind+"`.")
@@ -158,6 +169,9 @@ func taskIssue(m message.Message, t taskform.Task) string {
 	return message.Issue(m).Body
 }
 
+// cause is p's cause, CauseUnknown when the line had no error.
+func (p Problem) cause() Cause { return cmp.Or(p.Cause, CauseUnknown) }
+
 // AgainComment says a closed problem came back.
 func (p Problem) AgainComment(version string) string {
 	return message.Comment(message.Message{What: "This happened again on the live server, " + wording.Count(p.Count, "time", "times"),
@@ -177,10 +191,10 @@ func togetherBody(ps []Problem, version string) string {
 			break
 		}
 		fmt.Fprintf(&b, "- %s", message.Quote(p.what(), 120))
-		if p.File != "" {
-			fmt.Fprintf(&b, " in `%s`", p.File)
+		if f := cmp.Or(p.JobFile, p.File); f != "" {
+			fmt.Fprintf(&b, " in `%s`", f)
 		}
-		b.WriteString("\n")
+		fmt.Fprintf(&b, ", cause: %s\n", p.cause())
 	}
 	return taskIssue(message.Message{
 		Why:    wording.Count(len(ps), "kind", "kinds") + " of errors came within minutes of each other on the live server. They likely share one cause, such as the database not answering, so this is one issue:\n\n" + strings.TrimRight(b.String(), "\n"),

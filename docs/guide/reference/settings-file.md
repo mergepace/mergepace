@@ -820,7 +820,7 @@ it does know.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `branch_updates` | `on` or `off` | `off` | When `on`, Mergepace merges the default branch into an agent's pull request itself when only that branch moved under it, or when its tests failed while main was failing and main passes again (at most three pull requests each time), once per commit. It pushes the merge commit with the Mergepace GitHub App, which needs write access to contents and pull requests. If GitHub refuses (a conflict, or a new push), a builder is started as usual. When `off`, a builder does it. Any other value counts as `off`. It is also under **Merging › A change falls behind or conflicts**. |
+| `branch_updates` | `on` or `off` | `on` | When `on`, Mergepace merges the default branch into an agent's pull request itself when only that branch moved under it, or when its tests failed while main was failing and main passes again (at most three pull requests each time), once per commit. It pushes the merge commit with the Mergepace GitHub App, which needs write access to contents and pull requests. If GitHub refuses (a conflict, or a new push), a builder is started as usual. When `off`, a builder does it. Any other value counts as `off`. Where nobody set it, it is on, and a repository is told first: **Needs you** shows a notice with **Turn off**, and nothing is pushed there until 24 hours after that notice, or until someone presses **Keep it on**. It is also under **Merging › A change falls behind or conflicts**, where "off" is saved as off. |
 
 ## Docs and release notes
 
