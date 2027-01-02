@@ -281,11 +281,6 @@ type Config struct {
 		// default: it writes to the repository's CI, so it is opt-in).
 		StartEvent bool `yaml:"start_event"`
 	} `yaml:"launch"`
-	// Revert controls auto-revert of the commit that broke the default branch.
-	Revert struct {
-		Enabled       bool `yaml:"enabled"`
-		MaxAgeMinutes int  `yaml:"max_age_minutes"`
-	} `yaml:"revert"`
 	// Handoff tunes pending hand-offs (#6213): a builder pushed its work
 	// but couldn't open the pull request.
 	Handoff struct {
@@ -618,8 +613,6 @@ func Default() Config {
 	c.Leases.TTLMinutes = 120
 	c.Retention.RawDays = DefaultRawDays
 	c.Merging.Enabled = true // owner, 2026-11-05: on by default (AGENTS.md, Practice)
-	c.Revert.Enabled = false
-	c.Revert.MaxAgeMinutes = 60
 	c.Handoff.OpenPullRequest = false
 	c.Merge = mergerule.Default()
 	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
@@ -697,7 +690,16 @@ func parse(c Config, path string, b []byte) (Config, error) {
 	// merge.train and merge.train_size sit under merge: without being
 	// merge rules: read on their own, and only their "not found" dropped.
 	train := readTrain(b)
-	if err := train.drop(dec.Decode(&c)); err != nil && !errors.Is(err, io.EOF) {
+	// An old file may still have a revert: section (two settings that were
+	// planned and never used). It is read and ignored, whatever is in it:
+	// merge.auto_revert is the setting that undoes a merge.
+	w := struct {
+		Config `yaml:",inline"`
+		Revert yaml.Node `yaml:"revert"`
+	}{Config: c}
+	err := train.drop(dec.Decode(&w))
+	c = w.Config
+	if err != nil && !errors.Is(err, io.EOF) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := train.apply(&c); err != nil {

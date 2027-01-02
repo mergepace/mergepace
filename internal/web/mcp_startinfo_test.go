@@ -84,7 +84,7 @@ func TestStartInfoThroughTheConnector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Repo != "acme/app" || got.Role != "builder" || got.Tier != "standard" || got.Why.Rule != "new_work" || got.Why.Task != "#5" ||
-		!strings.HasPrefix(got.RoleText, strings.TrimRight(prompts.Builder("acme/app", ""), "\n")) || len(got.RoleTextVersion) != 12 {
+		!strings.HasPrefix(got.RoleText, strings.TrimRight(prompts.BuilderScoped("acme/app", "", false, prompts.Limits{}, prompts.Scope{Rule: "new_work"}), "\n")) || len(got.RoleTextVersion) != 12 {
 		t.Fatalf("answer: %+v", got)
 	}
 	waitCallIn(t, ch, "acme/app s-00000000b1")
@@ -105,7 +105,7 @@ func TestStartInfoThroughTheConnector(t *testing.T) {
 		c.Tasks.QuestionLabel = "waiting on you"
 		return c, nil
 	}
-	if got, err := ask(octo, `{"start_id":"s-00000000b1","repo":"acme/app"}`); err != nil || !strings.HasPrefix(got.RoleText, strings.TrimRight(prompts.Builder("acme/app", "waiting on you"), "\n")) ||
+	if got, err := ask(octo, `{"start_id":"s-00000000b1","repo":"acme/app"}`); err != nil || !strings.HasPrefix(got.RoleText, strings.TrimRight(prompts.BuilderScoped("acme/app", "waiting on you", false, prompts.Limits{}, prompts.Scope{Rule: "new_work"}), "\n")) ||
 		!strings.Contains(got.RoleText, `"waiting on you"`) {
 		t.Fatalf("asking again: %v %s", err, got.RoleText)
 	}
