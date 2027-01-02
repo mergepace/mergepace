@@ -107,6 +107,26 @@ func TestTurnedOffIn(t *testing.T) {
 	}
 }
 
+// #1917: handoff.open_pull_request is on the list, with its panel, and the
+// list of changes' own name for it tells its "off".
+func TestHandoffOpenListed(t *testing.T) {
+	t.Parallel()
+	d, ok := Lookup(HandoffOpen)
+	if !ok || d.Line != "Open the pull request when an agent can't" || d.Panel != "/merging?open=cantopen" {
+		t.Fatalf("Lookup: %+v %v", d, ok)
+	}
+	if !TurnedOffIn([]string{"Open an agent's pull request for it: on → off"}, d) {
+		t.Fatal("an off in the list of changes isn't told")
+	}
+	if TurnedOffIn([]string{"Open an agent's pull request for it: off → on"}, d) {
+		t.Fatal("an on in the list of changes counts as off")
+	}
+	n := NoticeFor("acme/app", []Told{{Setting: BranchUpdates, At: t0}, {Setting: HandoffOpen, At: t0}}, t0)
+	if n.Title != "Mergepace now does two more things by itself in acme/app" || len(n.Lines) != 2 || n.Lines[1].Key != HandoffOpen {
+		t.Fatalf("notice: %+v", n)
+	}
+}
+
 // mem is a Store in memory.
 type mem struct {
 	told map[string]Told
