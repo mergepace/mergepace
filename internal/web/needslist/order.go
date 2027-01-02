@@ -2,6 +2,7 @@ package needslist
 
 import (
 	"cmp"
+	"html/template"
 	"regexp"
 	"slices"
 	"strconv"
@@ -53,20 +54,52 @@ func Order(rows []ui.Row) {
 func OnePerChange(rows []ui.Row) []ui.Row {
 	quiet := func(r ui.Row) bool { return r.OnIt || r.NoRush }
 	out := make([]ui.Row, 0, len(rows))
-	at := map[int]int{}
+	at, more := map[string]int{}, map[string]int{}
 	for _, r := range rows {
-		i, seen := at[r.Change]
+		key := r.Cause
+		if r.Change != 0 {
+			key = "PR #" + strconv.Itoa(r.Change)
+		}
+		i, seen := at[key]
 		switch {
-		case r.Change == 0 || !seen:
-			at[r.Change] = len(out)
+		case key == "" || !seen:
+			if key != "" {
+				at[key] = len(out)
+			}
 			out = append(out, r)
+			continue
 		case quiet(out[i]) && !quiet(r):
 			out[i] = join(r, out[i])
 		default:
 			out[i] = join(out[i], r)
 		}
+		if r.Change == 0 {
+			more[key]++
+		}
+	}
+	for key, n := range more {
+		out[at[key]] = saysMore(out[at[key]], n)
 	}
 	return out
+}
+
+// saysMore adds to r's line how many more rows with its cause it stands for.
+func saysMore(r ui.Row, n int) ui.Row {
+	note := plural(n, "more waits", "more wait") + " for this"
+	if r.LineHTML != "" {
+		r.LineHTML += " · " + template.HTML(template.HTMLEscapeString(note))
+	} else {
+		r.Line = strings.TrimSpace(r.Line + " · " + note)
+		r.Line = strings.TrimPrefix(r.Line, "· ")
+	}
+	return r
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
 }
 
 // join is r with what other, about the same pull request, says and offers.
