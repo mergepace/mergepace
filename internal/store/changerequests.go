@@ -18,13 +18,13 @@ import (
 
 var _ approvals.RequestStore = (*ApprovalRows)(nil)
 
-const changeRequestColumns = `id, repo, pr, sha, kind, agent, findings, advice, at`
+const changeRequestColumns = `id, repo, pr, sha, kind, agent, findings, advice, at, couldnt_try`
 
 // AddChangeRequest saves r. The same ID again changes nothing.
 func (r *ApprovalRows) AddChangeRequest(ctx context.Context, c approvals.ChangeRequest) error {
-	_, err := r.db.pool.Exec(ctx, `INSERT INTO change_requests (`+changeRequestColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+	_, err := r.db.pool.Exec(ctx, `INSERT INTO change_requests (`+changeRequestColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (repo, id) DO NOTHING`,
-		c.ID, strings.ToLower(c.Repo), c.PR, c.SHA, c.Kind, c.Agent, c.Findings, c.Advice, c.At.UTC())
+		c.ID, strings.ToLower(c.Repo), c.PR, c.SHA, c.Kind, c.Agent, c.Findings, c.Advice, c.At.UTC(), c.CouldntTry)
 	return err
 }
 
@@ -60,7 +60,7 @@ func (r *ApprovalRows) ChangeRequestByID(ctx context.Context, repo, id string) (
 
 func scanChangeRequest(row pgx.CollectableRow) (approvals.ChangeRequest, error) {
 	var c approvals.ChangeRequest
-	err := row.Scan(&c.ID, &c.Repo, &c.PR, &c.SHA, &c.Kind, &c.Agent, &c.Findings, &c.Advice, &c.At)
+	err := row.Scan(&c.ID, &c.Repo, &c.PR, &c.SHA, &c.Kind, &c.Agent, &c.Findings, &c.Advice, &c.At, &c.CouldntTry)
 	c.At = c.At.UTC()
 	return c, err
 }
