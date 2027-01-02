@@ -362,6 +362,10 @@ func principlesVersion(st settings.Settings) string {
 	return hex.EncodeToString(sum[:12])
 }
 
+// numberChoiceField is sent by either answer to "Check 50 too?": once it is
+// there, the save doesn't ask again.
+const numberChoiceField = knowledge.NumberChoiceField
+
 // principleSummary is a checked rule in a Saved line: who checks it, then
 // what happens when it fails.
 func principleSummary(b agentrules.Block) string {
@@ -506,6 +510,15 @@ func ruleLevelWords(f agentrules.From) string {
 	return f.Level
 }
 
+// numberChange is ", 400 lines → 50 lines" for a check whose number changed,
+// "" for any other change.
+func numberChange(was, now *principles.Check) string {
+	if was == nil || now == nil || was.Kind != now.Kind || was.Max == now.Max || principles.Unit(now.Kind, now.Max) == "" {
+		return ""
+	}
+	return ", " + principles.Unit(was.Kind, was.Max) + " → " + principles.Unit(now.Kind, now.Max)
+}
+
 // principleSaved says a save in a Saved line, and what undoes it.
 func principleSaved(action string, was, now *agentrules.Block, newID string) (text string, undo principleUndo) {
 	switch {
@@ -514,7 +527,7 @@ func principleSaved(action string, was, now *agentrules.Block, newID string) (te
 	case was == nil && now != nil:
 		return "“" + now.Title + "” → added: " + principleSummary(*now), principleUndo{principleRemove, principleForm{ID: newID}}
 	case was != nil && now != nil:
-		return "“" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now), principleUndo{principleSave, formOf(*was)}
+		return "“" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now) + numberChange(was.Check, now.Check), principleUndo{principleSave, formOf(*was)}
 	}
 	return "house rules", principleUndo{}
 }
@@ -622,6 +635,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		unchanged
 		stale
 		ask
+		askNumber // the words now give another number than the check's
 		refused
 	)
 	var (
@@ -635,6 +649,8 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		was, now                 *agentrules.Block
 		before                   []agentrules.Block // the blocks before a pack was added
 		overrideTo, prevOverride string
+		askedNumber              int // the number the new words give, to ask about
+		askedCheck               *principles.Check
 	)
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
 		lines, was, now = nil, nil, nil
@@ -664,6 +680,12 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 				was = &old
 				nb := newBlock
 				nb.ID, nb.References = old.ID, old.References
+				if nb.Check != nil && r.PostFormValue(numberChoiceField) == "" {
+					if n, ask := principles.NumberAsk(old.Check, old.Text, nb.Text, nb.Check.Max); ask {
+						out, askedNumber, askedCheck = askNumber, n, old.Check
+						return
+					}
+				}
 				if r.PostFormValue(knowledge.RolesSent) != "1" { // a panel that doesn't ask who reads it
 					nb.Roles = old.Roles
 				}
@@ -747,6 +769,9 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		show(http.StatusConflict, func(v *principlesView) {
 			v.Looser, v.Confirm = lines, looserKey(lines)
 		})
+		return
+	case out == askNumber:
+		problem(http.StatusConflict, principles.NumberAskWords(askedCheck, askedNumber))
 		return
 	case out == unchanged:
 		show(http.StatusOK, func(v *principlesView) { v.Unchanged = true })
