@@ -80,30 +80,30 @@
 {{if not .CanEdit}}<p class="hint">{{or .EditNote "Only the repository's admins can change where tasks come from."}}</p>{{end}}{{end}}
 </div>{{end}}
 
-{{/* "Error tool", in the panel of Errors from your app on Work (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
-{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
-  <h2 id="error-tool-title">Error tool</h2>
+{{/* A signed webhook's card (integrations.go, webhookTool): the error tool, in the panel of Errors from your app on Work (docs/design/errors, "What a person sees"), and the preview webhook, in the panel of Try the app (docs/design/kinds/tryit.md). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
+{{define "webhook-card-loading"}}<section class="card" id="{{.Tool.ID}}" aria-labelledby="{{.Tool.ID}}-title" hx-get="/r/{{.Repo}}/{{.Tool.ID}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
+  <h2 id="{{.Tool.ID}}-title">{{.Tool.Title}}</h2>
   <p class="hint">Reading…</p>
 </section>{{end}}
 
 {{/* The card itself. Connect makes the address and the signing secret; the secret is shown this once, in an answer that is never compressed or kept. */}}
-{{define "error-tool-card"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title">
-  <h2 id="error-tool-title">Error tool</h2>
-  {{if .Closed}}<p class="hint">This server doesn't take errors from your app.{{if .Connected}} This tool was connected before. Remove it to delete its signing secret.{{end}}</p>{{else}}<p class="hint">Send the errors your app hits in production here. Mergepace counts them, and what you picked for Errors from your app says what happens next.</p>{{end}}
+{{define "webhook-card"}}<section class="card" id="{{.Tool.ID}}" aria-labelledby="{{.Tool.ID}}-title">
+  <h2 id="{{.Tool.ID}}-title">{{.Tool.Title}}</h2>
+  {{if .Closed}}<p class="hint">{{.Tool.ClosedText}}{{if .Connected}} {{.Tool.ClosedBefore}}{{end}}</p>{{else}}<p class="hint">{{.Tool.About}}</p>{{end}}
   {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
   {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
   {{if .Connected}}
-  <p>Your tool posts each error to this address, signed with the secret:</p>
-  {{template "copyline" (dict "ID" "error-tool-address" "Label" "Address" "Text" .Address)}}
-  {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
-  <p class="hint">{{.Counted}}</p>
+  <p>{{.Tool.Posts}}</p>
+  {{template "copyline" (dict "ID" (print .Tool.ID "-address") "Label" "Address" "Text" .Address)}}
+  {{with .Made}}{{template "copyline" (dict "ID" (print $.Tool.ID "-secret") "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
+  {{with .Counted}}<p class="hint">{{.}}</p>{{end}}
   {{end}}
   {{if and .Closed (not .Connected)}}{{else if .CanEdit}}
-  <form method="post" action="/r/{{.Repo}}/error-tool" hx-post="/r/{{.Repo}}/error-tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
+  <form method="post" action="/r/{{.Repo}}/{{.Tool.ID}}" hx-post="/r/{{.Repo}}/{{.Tool.ID}}" hx-target="#{{.Tool.ID}}" hx-swap="outerHTML" hx-sync="this:drop">
     <p class="actions">{{if .Connected}}{{if not .Closed}}<button type="submit" name="action" value="test" class="secondary">Test</button>
     {{end}}<button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
   </form>
   {{else if .Off}}<p class="hint">{{.Off}}</p>
   {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It isn't connected.{{end}} Only the repository's admins can change it.</p>{{end}}
-  <p class="hint"><a href="/docs/errors">How to send errors</a></p>
+  <p class="hint"><a href="{{.Tool.Docs}}">{{.Tool.DocsText}}</a></p>
 </section>{{end}}
