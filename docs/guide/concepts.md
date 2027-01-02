@@ -140,7 +140,8 @@ in the same limits and budgets as any other.
 Merge rules decide who may merge each pull request. **Merging › How careful** asks one question, how careful Mergepace should be:
 
 - **Careful** (the default): a reviewer agent reads every change, except
-  docs.
+  small changes under `docs/` or to a README, CHANGELOG or CONTRIBUTING
+  file. Prompts, skills and agent files always get a look.
 - **Balanced**: big or risky changes get a reviewer; small ones merge once
   tests pass.
 - **Fast**: green tests are enough, except for risky files.

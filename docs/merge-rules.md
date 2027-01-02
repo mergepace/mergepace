@@ -64,7 +64,7 @@ else" asks if that is stricter (see [Outside its task's Paths](#outside-its-task
 | Answer on the page | `preset:` name | Agents merge on their own | Everything else | Risky files and open alerts |
 | --- | --- | --- | --- | --- |
 | **Only people approve** | `people_approve` | Nothing | 1 person approves | 1 person approves |
-| **Careful** (Recommended) | `only_docs` | Changes only to documents and pictures under `docs/**` and to `**/*.md`, 300 lines or fewer (code under `docs/` counts as risky) | A reviewer agent approves | 1 person approves |
+| **Careful** (Recommended) | `only_docs` | Small changes, 300 lines or fewer, only under `docs/**` or to a `README.md`, `CHANGELOG.md` or `CONTRIBUTING.md` in any folder (code under `docs/` counts as risky; prompts, skills and agent files always get a look) | A reviewer agent approves | 1 person approves |
 | **Balanced** | `small_changes` | 300 lines and 15 files or fewer | A reviewer agent approves | 1 person approves |
 | **Fast** | `tests_pass` | Everything else | (nothing left) | 1 person approves |
 
@@ -96,10 +96,16 @@ strictest: picking an answer then asks first and lists what it removes.
 passing, nobody merges; risky files, 1 person; security alert
 open, 1 person; changes files outside its task's Paths, a reviewer agent;
 only docs, at most 300 lines, the agent merges; anything else, a reviewer
-agent. "Only docs" means documents and pictures under
-`docs/` and Markdown files anywhere: code under `docs/` (what a docs build
-runs, scripts and pages a site serves, hidden files) is on the risky-files
-list, and that line comes first.
+agent. In one sentence: a small change merges unread only when every file
+is under `docs/` or is a `README.md`, `CHANGELOG.md` or `CONTRIBUTING.md`
+in any folder (letter case aside). Any other Markdown file (a policy, terms,
+a runbook, a prompt) gets what "Everything else" asks. Files that steer
+agents always get a look, under `docs/` too: `**/SKILL.md` and anything in a
+`prompts/`, `skills/` or `agents/` folder. Code under `docs/` (what a docs
+build runs, scripts and pages a site serves, hidden files) is on the
+risky-files list, and that line comes first. Careful saved before 2 January
+2027 listed `**/*.md` in its Docs line: it is still Careful, and decides the
+same way as above.
 
 **When nobody else can approve.** While nothing is saved (no rules for the
 repository, its project or its organization, and no `merge` section in the

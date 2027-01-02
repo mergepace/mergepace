@@ -498,3 +498,96 @@ func TestDecideTestsFailed(t *testing.T) {
 		t.Errorf("passing: %+v", d)
 	}
 }
+
+// #1997: on "Only docs" (Careful), a small change merges unread only under
+// docs/** or to a well-known project file in any folder; other Markdown and
+// the files that steer agents, under docs/ too, get what "Anything else"
+// asks. The other answers stay as they were. The Docs line saved before
+// #1997 decides the same, and still reads back as "Only docs".
+func TestCarefulDocsUnread(t *testing.T) {
+	t.Parallel()
+	unread := []string{"docs/guide.md", "docs/img/a.png", "README.md", "web/readme.md", "CHANGELOG.md", "sub/Contributing.md"}
+	looked := []string{"privacy-policy.md", "legal/terms.md", "runbooks/restore.md", "skills/refund/SKILL.md",
+		"tools/skill.md", "prompts/triage.md", "docs/prompts/triage.md", "docs/skills/refund/SKILL.md",
+		"skills/README.md", "agents/builder.md", "docs/agents/builder.md", "src/agents/README.md"}
+	type want struct{ unread, looked string } // the line deciding each group
+	answers := map[string]want{
+		MergeNothing:    {"Everything else", "Everything else"},
+		MergeOnlyDocs:   {LineDocs, "Everything else"},
+		MergeSmall:      {LineSmall, LineSmall},
+		MergeEverything: {"Everything else", "Everything else"},
+	}
+	for answer, w := range answers {
+		p := Answers{AgentsMerge: answer, Rest: agent, Risky: person1, RiskyFiles: []string{RiskyMarker}}.Lines()
+		policies := map[string]Policy{"now": p}
+		if answer == MergeOnlyDocs {
+			old := p
+			old.Rules = slices.Clone(p.Rules)
+			old.Rules[len(old.Rules)-1].When = oldDocsRule.When
+			policies["saved before #1997"] = old
+		}
+		for saved, p := range policies {
+			for _, group := range []struct {
+				files []string
+				line  string
+			}{{unread, w.unread}, {looked, w.looked}} {
+				for _, file := range group.files {
+					d := p.Decide(Facts{Files: []string{file}, Lines: 10, CI: Passing})
+					merges := answer == MergeEverything || group.line == LineDocs || group.line == LineSmall
+					if d.Name != group.line || d.Allowed != merges {
+						t.Errorf("%s (%s), %s: decided by %q (allowed %v), want %q", answer, saved, file, d.Name, d.Allowed, group.line)
+					}
+				}
+			}
+			if a, _, ok := ReadBack(p); !ok || a.AgentsMerge != answer {
+				t.Errorf("%s (%s) reads back as %q (%v)", answer, saved, a.AgentsMerge, ok)
+			}
+		}
+	}
+	// A whole pull request: one prompt among docs is enough to need a look.
+	p, _ := Preset("only_docs")
+	d := p.Decide(Facts{Files: []string{"docs/a.md", "docs/prompts/b.md"}, Lines: 10, CI: Passing})
+	if d.Allowed || d.Name != "Everything else" || !strings.Contains(d.Why, "docs/prompts/b.md steers agents") {
+		t.Errorf("docs with a prompt: %q allowed %v, reason %q", d.Name, d.Allowed, d.Why)
+	}
+	// The older saved line matches any Markdown, and says why it doesn't
+	// apply.
+	old := p
+	old.Rules = slices.Clone(p.Rules)
+	old.Rules[len(old.Rules)-1].When = oldDocsRule.When
+	d = old.Decide(Facts{Files: []string{"README.md", "policy/terms.md"}, Lines: 10, CI: Passing})
+	if d.Allowed || !strings.Contains(d.Why, "policy/terms.md isn't under docs/") {
+		t.Errorf("a README with a policy: %q allowed %v, reason %q", d.Name, d.Allowed, d.Why)
+	}
+}
+
+// #1997: Careful saved with the Docs line from before #1997 is still
+// Careful: the preset name is kept, start again reads it as "Only docs",
+// and choosing Careful again says nothing gets looser or changes.
+func TestCarefulOldDocsLineStaysCareful(t *testing.T) {
+	t.Parallel()
+	p, _ := Preset("only_docs")
+	old := p
+	old.Rules = slices.Clone(p.Rules)
+	old.Rules[len(old.Rules)-1].When = oldDocsRule.When
+	if got := old.Normalize().Preset; got != "only_docs" {
+		t.Errorf("Normalize keeps preset %q, want only_docs", got)
+	}
+	a := StartAgain(old)
+	if a.AgentsMerge != MergeOnlyDocs {
+		t.Errorf("start again: %q, want %q", a.AgentsMerge, MergeOnlyDocs)
+	}
+	want, _ := presetAnswers("only_docs")
+	want.RiskyFiles = []string{RiskyMarker}
+	for _, c := range Changes(old, want) {
+		if c.Kind != ChangeFilled && c.Text != "Nothing gets looser." {
+			t.Errorf("choosing Careful again: %v", c)
+		}
+	}
+	// Own rules keep the older line as written: only Careful's is held to it.
+	own := old
+	own.Rules = append(slices.Clone(old.Rules), Rule{Name: "Hold", When: Cond{Labels: []string{"hold"}}, Then: never})
+	if d := own.Decide(Facts{Files: []string{"legal/terms.md"}, Lines: 10, CI: Passing}); !d.Allowed {
+		t.Errorf("own rules with the older Docs line: %q not allowed (%s)", d.Name, d.Why)
+	}
+}

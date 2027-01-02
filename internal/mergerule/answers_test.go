@@ -29,8 +29,10 @@ func head(then Outcome) []Rule {
 }
 
 var (
-	docsRule  = Rule{Name: "Docs", When: Cond{OnlyIn: []string{"docs/**", "**/*.md"}, MaxLines: 300}, Then: merges}
-	smallRule = Rule{Name: "Small change", When: Cond{MaxLines: 300, MaxFiles: 15}, Then: merges}
+	docsRule = Rule{Name: "Docs", When: Cond{OnlyIn: []string{"docs/**", "**/README.md", "**/CHANGELOG.md", "**/CONTRIBUTING.md"}, MaxLines: 300}, Then: merges}
+	// oldDocsRule is the Docs line as "Only docs" wrote it before #1997.
+	oldDocsRule = Rule{Name: "Docs", When: Cond{OnlyIn: []string{"docs/**", "**/*.md"}, MaxLines: 300}, Then: merges}
+	smallRule   = Rule{Name: "Small change", When: Cond{MaxLines: 300, MaxFiles: 15}, Then: merges}
 )
 
 // outsideRule is the "Outside its task's Paths" line asking then.

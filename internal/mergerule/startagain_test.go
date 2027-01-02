@@ -844,7 +844,7 @@ func TestChangesReportsEveryLoosening(t *testing.T) {
 // line whose pull requests all stopped at a saved line with the same
 // outcome isn't called looser because of saved lines after it.
 func TestChangesNewLineSameOutcomeNotLooser(t *testing.T) {
-	broadDocs := Rule{Name: "All docs", When: Cond{OnlyIn: []string{"docs/**", "**/*.md"}}, Then: merges}
+	broadDocs := Rule{Name: "All docs", When: Cond{OnlyIn: append([]string{"**/*.md"}, docsRule.When.OnlyIn...)}, Then: merges}
 	saved := Policy{Rules: []Rule{testsRule, riskyRule(person1), alertsRule(person1), broadDocs,
 		{Name: "Hold", When: Cond{OnlyIn: []string{"docs/**"}}, Then: never}}, Default: agent}
 	for _, c := range Changes(saved, Answers{MergeOnlyDocs, agent, person1, risky}) {
