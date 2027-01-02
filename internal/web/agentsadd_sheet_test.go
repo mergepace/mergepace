@@ -157,6 +157,7 @@ func TestPickNamedAgent(t *testing.T) {
 		{query: "agent=cursor&how=ci", agent: "cursor", how: howSignIn}, // the way of the agent picked before
 		{query: "agent=copilot", agent: "copilot", how: howAssign},
 		{query: "agent=opencode", agent: "opencode", how: howComputer},
+		{query: "agent=copilot&how=computer", agent: "copilot", how: howComputer},
 		{query: "agent=other", agent: agentOther, how: howConnector},
 		// Links from before the names.
 		{query: "add=routine", agent: "claude", how: "routine"},
@@ -214,7 +215,9 @@ func TestAddAgentByName(t *testing.T) {
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot")
 	has(t, page, "assign it to Copilot", "there is nothing to connect")
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot&how=computer")
-	has(t, page, "copilot --no-ask-user --allow-tool=write --allow-tool=shell", "/{repo}.git")
+	// The same setup as the other agents', with no steps of its own.
+	has(t, page, `<input type="hidden" name="agent" value="copilot">`)
+	lacks(t, page, "This needs the mergepace program on it", "copilot --no-ask-user", "npm install -g @github/copilot\ncopilot login")
 }
 
 // The guide's steps for an agent that signs in itself carry this server's

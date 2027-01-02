@@ -469,7 +469,7 @@ func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 		other.Ways = append(other.Ways, way)
 	}
 	// It works on the main code host only: a task there is assigned to it.
-	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
+	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Preset: "copilot", Docs: "docs/launchers/copilot.md"}
 	if !a.Alone && !reviews && hostInfo(s.Router, d.Repo) == nil {
 		copilot.Ways = []uiChoice{{Value: howAssign, Title: "On " + hostName, Line: "You assign it a task there.", Icon: "chat"}}
 		if d.TokensOn {
@@ -623,16 +623,6 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 		add("Hand it a task", "Open a ready issue on "+hostName+" and assign it to Copilot. Mergepace counts the task as taken once it's assigned.", "", "")
 		add("Let its tests run", "Press Approve and run workflows on its pull requests, unless you turned that off in Copilot's settings for this repository.", "", "")
 		add("Merge its work", "Copilot doesn't ask Mergepace, so a person merges its pull requests when your rules allow.", "", "")
-	case how == howComputer && n.Value == "copilot":
-		out.Docs = s.guideDocs("docs/agents/your-own-agent.md")
-		login := "mergepace login"
-		if server := strings.TrimSpace(s.PublicURL); server != "" {
-			login += " --server " + server
-		}
-		add("Install Copilot's command line and sign in", "Run these on the computer.", "Commands to run", "npm install -g @github/copilot\ncopilot login")
-		add("Sign the computer in to Mergepace", "This needs the mergepace program on it.", "Command to sign in", login)
-		add("Start the worker", "Copilot can then run any command in its folder without asking, so use a computer or container of its own.", "Command to start it",
-			`mergepace work --agent "copilot --no-ask-user --allow-tool=write --allow-tool=shell" --clone "`+s.webBase()+`/{repo}.git"`)
 	default:
 		return nil
 	}
@@ -703,7 +693,7 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 		}
 		return out
 	}
-	if how == howComputer && n.Preset+n.Value != "copilot" {
+	if how == howComputer {
 		for _, row := range d.Add.Rows {
 			if row.State != setupDone || !slices.Contains(row.Choice.Repos, d.Repo) || n.Preset != "" && n.Preset != row.Choice.Agent {
 				continue
