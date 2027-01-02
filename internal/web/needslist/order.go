@@ -12,6 +12,9 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
+// QuestionsTitle is the heading over what asks the person a question.
+const QuestionsTitle = "Questions"
+
 // LaterTitle is the heading over what holds nothing up.
 const LaterTitle = "When you have time"
 
@@ -190,6 +193,9 @@ func (g Group) Now() []Item {
 func (g Group) Questions() []Item {
 	return g.pick(func(it Item) bool { return it.Asks && !it.First })
 }
+
+// QuestionsTitle is the heading over Questions.
+func (Group) QuestionsTitle() string { return QuestionsTitle }
 
 // LaterTitle is the heading over Later.
 func (Group) LaterTitle() string { return LaterTitle }

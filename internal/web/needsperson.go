@@ -735,7 +735,10 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 		if p.Can > 0 {
 			// Not the person's to approve: others can, so it isn't counted for them.
 			r.Title, r.Pill = "Approval of", &uiPill{Text: waitingPill, Tone: toneWarn}
-			r.Line = "Only " + can[len("only "):] + " approve it."
+			r.Line = "Only 1 other person can approve it."
+			if p.Can > 1 {
+				r.Line = fmt.Sprintf("Only %d other people can approve it.", p.Can)
+			}
 		}
 		r.Action = needLink("Add a reviewer account", mergingAt(d.Repo, "z_trusted"))
 		r.Also = []*uiAction{needLink("Change the rule", mergingPath(d.Repo))}
