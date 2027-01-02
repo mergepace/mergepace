@@ -328,7 +328,8 @@ func TestPrincipleCheckUsesRepositoryOverride(t *testing.T) {
 	}
 	app.forgetMerge("acme/app")
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST completed failure Blocked: fails “Small pull requests”" {
+	// The same commit's run is updated: its ID was kept from the first post.
+	if got := lastOf(t, posted(h)); got != "PATCH completed failure Blocked: fails “Small pull requests”" {
 		t.Fatalf("with the override: posted %q", got)
 	}
 
