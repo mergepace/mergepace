@@ -628,7 +628,7 @@ var defs = append([]Def{
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.PlannerLevel reads it), never as not set.
 	rankedDef(Planner, "Planner", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: repositories can only move towards off", config.PlannerLevels, config.CleanPlanner),
-	{Setting: PlannerSkipLimit, Name: "Skips before a task rests", Today: "Settings.PlannerSkipLimit",
+	{Setting: PlannerSkipLimit, Name: "Tasks that can't start", Today: "Settings.PlannerSkipLimit",
 		StricterWay: "fewer skips: repositories can only lower it, and can't turn it off while a level above has it on", zero: 0,
 		allowed: fmt.Sprintf("a whole number of skips in 24 hours from %d (off) to %d", config.MinPlannerSkipLimit, config.MaxPlannerSkipLimit),
 		ok: func(v any) bool {

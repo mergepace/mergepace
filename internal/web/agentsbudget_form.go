@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // ---- The usage budget form (#3139) ----------------------------------------
@@ -135,7 +136,9 @@ type usageBudgetView struct {
 	Cover string
 	// Used is what the last 7 days came to ("1.3M"); "" when not known.
 	Used string
-	Open bool
+	// UsedNote says it in words, with how text is counted ("" when Used is).
+	UsedNote string
+	Open     bool
 	// Res is what a post just left: the Saved line, a question, a problem.
 	Res *budgetResult
 	// Notify: the choice shows "Only tell me" (the budget's own, or a
@@ -346,6 +349,7 @@ func (s *Server) budgetViewFor(r *http.Request, repo string, res *budgetResult) 
 	}
 	if v.CanEdit && v.Locked == "" && v.Note == "" {
 		v.Picks, v.Cover, v.Used = s.budgetPicks(ctx, repo)
+		v.UsedNote = agentspage.BudgetNote(v.Used)
 	}
 	res = v.Res
 	v.Open = res.Saved || res.Ask != nil || res.Problem != "" || res.Stale || res.Prefill != nil

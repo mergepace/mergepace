@@ -381,3 +381,31 @@ func TestOffers(t *testing.T) {
 		}
 	}
 }
+
+// The Agents page's settings say what they do (#1818): no "weighted tokens",
+// no "rests", and a job that is off says what to press.
+func TestAgentsSettingsSayWhatTheyDo(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string]string{
+		"budget":    "The most tokens your agents may use in a day or a week.",
+		"perfolder": "When a folder has this many open changes, new tasks there wait.",
+		"z_skip":    "Tasks that can't start",
+		"z_nostart": "Agents already working carry on.",
+		"z_mw":      "When this many agents already wait, the next one is told to try later.",
+		"z_checks":  "After this, you get Mergepace's own explanation, without AI.",
+		"planner":   "First connect an agent for this job: press Add an agent and pick Planner.",
+		"qa":        "First connect an agent for this job: press Add an agent and pick QA tester.",
+	} {
+		f, ok := featurelist.ByID(id)
+		if !ok {
+			t.Errorf("%s: no such feature", id)
+			continue
+		}
+		if !slices.Contains([]string{f.Name, f.Line, f.Needs}, want) {
+			t.Errorf("%s: want %q among its name, line and needs, got %q, %q, %q", id, want, f.Name, f.Line, f.Needs)
+		}
+	}
+	if f, _ := featurelist.ByID("z_leftover"); !strings.Contains(f.About, "also work that never merged") {
+		t.Errorf("Delete leftover branches says %q", f.About)
+	}
+}
