@@ -149,6 +149,9 @@ type checkQueue struct {
 	// by a webhook (lower-case repo → answer), so the merge check asks the
 	// code host only when it isn't known (principlecheck.go; bounded).
 	visible map[string]repoVisibility
+	// visibleDB, when set (KeepVisibility), saves each answer in the
+	// database for what pages say (#1756); the checks never read it.
+	visibleDB VisibilityStore
 	// sweepPos: where the open pull request sweep starts in a repository
 	// it cut off last round (lower-case repo → index into its agent pull
 	// requests); sweepFails: how it backs off agent pull requests whose
