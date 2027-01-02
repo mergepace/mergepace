@@ -187,7 +187,7 @@ func TestComputersOfListsSavedLeft(t *testing.T) {
 	book := shareComputers(t, app, db)
 	now := app.Now()
 	for _, n := range []string{"n1", "n2", "n3", "n4", "ended"} {
-		app.Issued.Add(agenttoken.Claims{Nonce: n, By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"}, Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
+		issueWorkerKey(app, n)
 	}
 	if _, err := app.Issued.Cancel("ended", "octo", now); err != nil {
 		t.Fatal(err)
