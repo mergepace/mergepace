@@ -341,7 +341,7 @@ func (r *Router) pickAs(repo, agent string, by lease.By, snap *snapshot, tasks [
 			switch h.class {
 			case heldReleased:
 				holds++
-			case heldPerson:
+			case heldPerson, heldForPerson:
 				people++
 			case heldAside:
 				aside++
@@ -473,16 +473,17 @@ func (r *Router) pickAs(repo, agent string, by lease.By, snap *snapshot, tasks [
 type holdClass int
 
 const (
-	heldNone     holdClass = iota // free: handed out now
-	heldReleased                  // its claim was just given back
-	heldPerson                    // held for a person (needsperson.go), or its Paths line can't be read
-	heldUnread                    // its Paths line can't be read (a person corrects it)
-	heldAside                     // set aside after review rounds, or too big
-	heldDone                      // done by a merged pull request
-	heldStronger                  // needs a stronger agent than maxTier
-	heldAfter                     // waits for other tasks ("After:")
-	heldPaths                     // waits for a planner to write its Paths (paths_wait.go)
-	heldFiles                     // waits for files of an open pull request or claim
+	heldNone      holdClass = iota // free: handed out now
+	heldReleased                   // its claim was just given back
+	heldPerson                     // held for a person (needsperson.go), or its Paths line can't be read
+	heldForPerson                  // its text says only a person does it (forperson.go)
+	heldUnread                     // its Paths line can't be read (a person corrects it)
+	heldAside                      // set aside after review rounds, or too big
+	heldDone                       // done by a merged pull request
+	heldStronger                   // needs a stronger agent than maxTier
+	heldAfter                      // waits for other tasks ("After:")
+	heldPaths                      // waits for a planner to write its Paths (paths_wait.go)
+	heldFiles                      // waits for files of an open pull request or claim
 )
 
 // hold is why one task isn't handed out now: its Skip, as next_task gives
@@ -551,6 +552,10 @@ func (c *holdCtx) holdOf(t Task) hold {
 	// again.
 	if t.edited != nil {
 		return hold{class: heldPerson, skip: editedSkip(t), waits: editedWaits(t)}
+	}
+	// Its text says only a person does it (forperson.go), allowed or not.
+	if t.forPerson {
+		return hold{class: heldForPerson, skip: forPersonSkip(t), waits: ForPersonWaits}
 	}
 	// Set aside after too many review rounds, or too big (taskholds.go):
 	// another task goes out instead.
@@ -858,4 +863,4 @@ func (r *Router) CachedTier(repo, ref string) string {
 }
 
 // needsPeopleReason is the wait answer when every free task needs a person.
-const needsPeopleReason = "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths or After: line can't be read must have that line corrected on the issue, and one edited after it was labelled by someone without write access must be labelled again by a maintainer (each skip says which). Stop here."
+const needsPeopleReason = "Every free task needs a person first: one whose Paths line is missing or could change agent rules, .mergepace.yml or CI must be allowed on the repository's Today page, one whose Paths or After: line can't be read must have that line corrected on the issue, one edited after it was labelled by someone without write access must be labelled again by a maintainer, and one whose text says 'For: a person' is done by a person (each skip says which). Stop here."

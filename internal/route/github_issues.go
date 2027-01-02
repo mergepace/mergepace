@@ -288,6 +288,7 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			SourceName: "github",
 			after:      ParseAfterRefs(is.Body),
 			afterMany:  tooManyAfterRefs(is.Body),
+			forPerson:  ParseForPerson(is.Body),
 			// Counts only as a task Mergepace wrote for a planner: held
 			// for a person on a risky Paths line, whatever ideas says.
 			plannerOnly:   plannerOnly,

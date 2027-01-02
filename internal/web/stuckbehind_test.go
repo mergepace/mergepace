@@ -25,6 +25,7 @@ func TestStuckPRsBehindMain(t *testing.T) {
 		trainOn     bool   // a merge train runs for the repository
 		train       string // the merge.train setting ("" keeps the default)
 		fix         string // the fix wanted when want
+		told        bool   // what the repository was told is kept (#1916)
 	}{
 		"held, moved":        {held: true, moved: true, want: true, conflicts: "off", updates: "off", fix: behindFixUpdatesOff},
 		"held, not moved":    {held: true, conflicts: "off", updates: "off"},
@@ -34,9 +35,16 @@ func TestStuckPRsBehindMain(t *testing.T) {
 		"given up, train":    {held: true, moved: true, want: true, conflicts: "off", updates: "on", gaveUp: true, train: "auto", fix: behindFixTrainCI},
 		"given up, no train": {held: true, moved: true, want: true, conflicts: "off", updates: "on", gaveUp: true, train: "off", fix: behindFixUpdate},
 		"a train runs":       {held: true, moved: true, conflicts: "off", updates: "off", trainOn: true},
+		// On only by default (#1916): it comes once the repository was
+		// told, which needs somewhere to keep that.
+		"on by default":               {held: true, moved: true, conflicts: "off", told: true},
+		"on by default, kept nowhere": {held: true, moved: true, want: true, conflicts: "off", fix: behindFixUpdatesOff},
 	} {
 		app, h := approvedSite(t, true)
 		app.Settings.Base.Conflicts, app.Settings.Base.BranchUpdates = c.conflicts, c.updates
+		if c.told {
+			keepTold(app)
+		}
 		if c.train != "" {
 			app.Settings.Base.Train.Mode = c.train
 		}

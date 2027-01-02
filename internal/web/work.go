@@ -507,6 +507,8 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 		return "Ready for the next free agent", ui.StateNext
 	case route.NeedsPersonWaits:
 		return "Waits for you to allow it", ui.StateStop
+	case route.ForPersonWaits:
+		return "Waits for a person to do it", ui.StateStop
 	case route.NeedsFixWaits:
 		switch {
 		case t.PathsUnread.IsAfter():

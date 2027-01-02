@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/jobwatch"
+	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -111,6 +116,7 @@ type Scheduler struct {
 	mu     sync.Mutex
 	jobs   map[string]Job
 	names  []string
+	source map[string]source    // job → where its code is, for the log
 	synced map[string]time.Time // job → when its repositories were last read here
 
 	nudge chan struct{} // a wake on this copy: Loop looks at once
@@ -150,7 +156,7 @@ func New(st Store, o Options) (*Scheduler, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, synced: map[string]time.Time{}, nudge: make(chan struct{}, 1),
+	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, source: map[string]source{}, synced: map[string]time.Time{}, nudge: make(chan struct{}, 1),
 		// RunDue backs off by itself, and must never sleep in a request.
 		guard: &safe.Guard{Log: o.Log, Now: o.Now, Sleep: func(context.Context, time.Duration) {}}}, nil
 }
@@ -164,12 +170,14 @@ func (s *Scheduler) Register(j Job) error {
 	if j.Run == nil {
 		return fmt.Errorf("due work: job %q has nothing to run", j.Name)
 	}
+	src := sourceOf(j.Run, 2)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.jobs[j.Name]; ok {
 		return fmt.Errorf("due work: job %q is registered twice", j.Name)
 	}
 	s.jobs[j.Name] = j
+	s.source[j.Name] = src
 	s.names = append(s.names, j.Name)
 	return nil
 }
@@ -266,7 +274,8 @@ type Pair struct {
 
 // Ran is one pair RunDue ran: Err is the run's failure (nil when it
 // worked), Next when it is next due (zero: when woken) and Failures its
-// failures in a row.
+// failures in a row. A run a service's rate limit refused has its Err, but
+// isn't one of the Failures.
 type Ran struct {
 	Job      string
 	Repo     string
@@ -410,7 +419,10 @@ func (s *Scheduler) runPair(ctx context.Context, p store.DuePair) (r Ran, ran bo
 	if r.Err == nil {
 		s.watch.Done(p.Job, end) // a run with nothing to do counts too
 	}
-	if r.Err != nil {
+	if until, limited := s.afterLimit(r.Err, end); limited {
+		r.Failures, r.Next = failures, until
+		s.o.Log.Warn("background job waits for a service's rate limit to reset; it runs again by itself", "job", p.Job, "repo", p.Repo, "retry_at", r.Next, "err", r.Err)
+	} else if r.Err != nil {
 		r.Failures = failures + 1
 		r.Next = end.Add(s.backoff(r.Failures))
 		s.logFailed(p, r)
@@ -436,10 +448,30 @@ const BrokenAfter = 5
 // later try.
 func (s *Scheduler) logFailed(p store.DuePair, r Ran) {
 	if r.Failures == BrokenAfter {
-		s.o.Log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+		s.mu.Lock()
+		src := s.source[p.Job]
+		s.mu.Unlock()
+		s.o.Log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err,
+			problems.JobFuncKey, src.fn, problems.JobFileKey, src.file)
 		return
 	}
 	s.o.Log.Warn("background job failed; trying it again later for this repository", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+}
+
+// limitSpread spreads the runs that waited for one rate limit over the
+// minute after it resets, so they don't all call the service at once.
+const limitSpread = time.Minute
+
+// afterLimit says when a run that ended at end with err runs again, when err
+// is a service's rate limit still in force: just after it resets, or after
+// MaxBackoff if that is sooner. Such a run waits, it didn't fail: nothing is
+// broken, and trying sooner can't work.
+func (s *Scheduler) afterLimit(err error, end time.Time) (next time.Time, limited bool) {
+	l, ok := integration.AsLimit(err)
+	if !ok || !l.LimitedUntil().After(end) {
+		return time.Time{}, false
+	}
+	return end.Add(min(l.LimitedUntil().Sub(end), s.o.MaxBackoff) + rand.N(limitSpread)), true
 }
 
 // backoff is the wait after failures failures in a row.
@@ -495,4 +527,26 @@ func (s *Scheduler) Late(ctx context.Context, now time.Time) ([]jobwatch.Late, e
 		}
 	}
 	return out, err
+}
+
+// source is where a job's code is: a function's full name and its file, as
+// the runtime tells them.
+type source struct{ fn, file string }
+
+// sourceOf is where run is written, so a broken job's issue names the
+// job's own file rather than this scheduler (#2008). A method value
+// (s.digest) has only a wrapper the compiler wrote, with no file of its
+// own: then it is the code that registered the job, skip frames above
+// sourceOf.
+func sourceOf(run any, skip int) source {
+	if f := runtime.FuncForPC(reflect.ValueOf(run).Pointer()); f != nil {
+		if file, _ := f.FileLine(f.Entry()); strings.HasSuffix(file, ".go") {
+			return source{fn: f.Name(), file: file}
+		}
+	}
+	pc, file, _, ok := runtime.Caller(skip)
+	if f := runtime.FuncForPC(pc); ok && f != nil {
+		return source{fn: f.Name(), file: file}
+	}
+	return source{}
 }

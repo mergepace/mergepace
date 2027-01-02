@@ -229,8 +229,10 @@ type Settings struct {
 	// saved value Mergepace can't read counts as off.
 	Conflicts string `json:"conflicts,omitempty"`
 	// BranchUpdates is config.Config.BranchUpdates for this repository: ""
-	// keeps the server's (off unless the file says on), "on" or "off"
-	// replaces it. A saved value Mergepace can't read counts as off.
+	// keeps the server's (on, Mergepace's default, unless the server's file
+	// says off), "on" or "off" replaces it. A person's "off" is always
+	// saved as "off" (#1916). A saved value Mergepace can't read counts as
+	// off.
 	BranchUpdates string `json:"branch_updates,omitempty"`
 	// Train and TrainSize are merge.train and merge.train_size
 	// (config.Config.Train) for this repository: "" and 0 keep the

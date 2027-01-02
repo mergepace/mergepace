@@ -14,6 +14,7 @@ Examples:
 - Error: a background job failed `duework.BrokenAfter` (5) times in a row, logged on the fifth failure only.
 - Error: a background job couldn't be registered, so it never runs.
 - Warning: a background job failed once or twice; it is tried again with a longer wait.
+- Warning: a service's rate limit refused a background job; it runs again just after the reset. That is never a failure, however often it happens.
 - Warning: the helper answered 429 or 500; Mergepace uses the rules' words now and asks again next time.
 
 ## The "slow page" line

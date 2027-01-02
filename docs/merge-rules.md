@@ -1835,11 +1835,17 @@ Mergepace looks at what changed on its base branch (main) since then:
   GitHub (or merge main into the branch and push) so CI runs on the merged
   result; it merges once that passes. For an agent's pull request Mergepace
   starts one builder to do this (once per commit, under the same limits and
-  the same **Fix merge conflicts** switch as a conflict). Turn on **Merge
-  main into an agent's pull request when only main moved** (`branch_updates`
-  in `.mergepace.yml`, off by default because it writes to your repository)
-  and Mergepace pushes the merge commit to the branch itself instead (once
-  per commit), with no builder and no wait for other pull requests' files.
+  the same **Fix merge conflicts** switch as a conflict). Unless you turn it
+  off, Mergepace pushes the merge commit to the branch itself instead (once
+  per commit), with no builder and no wait for other pull requests' files:
+  **Mergepace updates it first, when it can?** under **Merging › A change
+  falls behind or conflicts** (`branch_updates` in `.mergepace.yml`). It is
+  on where nobody set it. Before its first update in a repository where
+  nobody turned it on, **Needs you** shows the people who may change the
+  settings "Mergepace now does one more thing by itself", with **Turn off**
+  and **Keep it on**: nothing is pushed for 24 hours after that notice was
+  saved, or until someone presses **Keep it on**. An "off" you saved stays
+  off, and so does a value Mergepace can't read.
   If GitHub refuses (a conflict, or the branch moved meanwhile), one builder
   is started, as for a conflict. In Watch only, or while starting agents is
   paused, Mergepace doesn't update the branch either. A pull request a
@@ -1939,7 +1945,7 @@ branch is updated with main.
 It applies to people's pull requests too (the
 merge rules check waits, as while tests fail on main). It never holds the
 fix for main. Mergepace updates a branch itself only when `branch_updates`
-is on and the pull request is an agent's (see above); otherwise the agent
+is on (the default, see above) and the pull request is an agent's; otherwise the agent
 or a person does it. If GitHub refuses with "no permission" (403), the GitHub
 App lacks **Contents: Read and write** (see `docs/github-app.md`): Mergepace
 tries that head once, says so in the log and on the pull request's hold, and

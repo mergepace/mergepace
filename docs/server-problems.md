@@ -103,7 +103,11 @@ An improver run on the server's own repository also gets the list, once a week, 
 
 ## What an issue says
 
-The log line's own words, the kind of page (`GET /r/{owner}/{name}`), the files and functions it came from, the type of the error, the version, and how often it happened. It has the label `bug` and the label that makes an issue a task (`tasks.label`), and a `Paths:` line, so an agent can start on it.
+The log line's own words, the kind of page (`GET /r/{owner}/{name}`), the files and functions it came from, the type of the error, its cause, the version, and how often it happened. It has the label `bug` and the label that makes an issue a task (`tasks.label`), and a `Paths:` line, so an agent can start on it.
+
+- **Cause**: one of a fixed list, worked out from the error's type, never its text: a rate limit (the code host's or another service's), no answer in time, the database, refused (401 or 403), not found (404), another service's fault (5xx), or "not known". The one issue for many kinds of errors at once gives each kind its cause.
+- **A background job that keeps failing**: the issue says "in the job" and its name, and its `Paths:` line names the job's own source file (where its code is, or else where it is registered), not the code that runs every job. That one is still listed, as "Logged by".
+- The title stays the same for the same error, whatever its cause, so an open issue is still found.
 
 Agents may take a new issue without a person allowing it, while its text is exactly what Mergepace wrote. Change the text, and it waits for you: take the task label off and add it again. These wait for a person to add the task label from the start:
 
