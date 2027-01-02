@@ -1,6 +1,6 @@
 # Your own agent (`--agent "<command>"`)
 
-The worker runs [Claude Code](claude.md), [Codex](codex.md), [OpenCode](opencode.md), [Google Antigravity](antigravity.md) and [GitHub Copilot's command line](copilot.md) through agent adapters that know their options and read their usage. Any other command works too:
+The worker runs [Claude Code](claude.md), [Codex](codex.md), [OpenCode](opencode.md), [Google Antigravity](antigravity.md), [Grok Build](grok-build.md) and [GitHub Copilot's command line](copilot.md) through agent adapters that know their options and read their usage. Any other command works too:
 
 ```sh
 mergepace work --agent "./my-agent.sh"

@@ -32,7 +32,7 @@ repository's top folder:
 | --- | --- |
 | Claude Code | `CLAUDE.md` |
 | Codex | `AGENTS.md` |
-| Cursor | `AGENTS.md`, or a rule in `.cursor/rules` |
+| Grok Build (formerly Cursor) | `AGENTS.md`, or a rule in `.cursor/rules` |
 | Orca | It runs other agents, such as Claude Code or Codex: the file of the one you use there |
 | T3 Code | The same as Orca: the file of the agent you use there |
 

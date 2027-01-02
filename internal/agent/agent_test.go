@@ -19,7 +19,7 @@ func TestAdaptersPassTheKit(t *testing.T) {
 }
 
 func TestRegistered(t *testing.T) {
-	if got := strings.Join(agent.Names(), ","); got != "antigravity,claude,codex,copilot,opencode" {
+	if got := strings.Join(agent.Names(), ","); got != "antigravity,claude,codex,copilot,grok,opencode" {
 		t.Fatalf("names %q", got)
 	}
 	// A machine with several agents keeps the one it ran before.
@@ -27,7 +27,7 @@ func TestRegistered(t *testing.T) {
 	for _, a := range agent.All() {
 		order = append(order, a.Name())
 	}
-	if got := strings.Join(order, ","); got != "claude,codex,opencode,antigravity,copilot" {
+	if got := strings.Join(order, ","); got != "claude,codex,opencode,antigravity,copilot,grok" {
 		t.Errorf("order %q", got)
 	}
 	if _, ok := agent.For("nope"); ok {
@@ -265,5 +265,14 @@ func TestSkillsOnlyArgs(t *testing.T) {
 	}
 	if _, ok := agent.SkillsOnlyArgs(nil); ok {
 		t.Fatal("no adapter can limit skills")
+	}
+}
+
+// wantCommand checks that a's command for the task is want, with the
+// person's own arguments (--model m) before the task.
+func wantCommand(t *testing.T, a agent.Adapter, want []string) {
+	t.Helper()
+	if got := a.Command([]string{"--model", "m"}, "do it"); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

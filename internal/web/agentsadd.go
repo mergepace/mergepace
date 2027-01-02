@@ -403,6 +403,8 @@ const agentOther = "other"
 // namedAgent is one name of "Which agent?".
 type namedAgent struct {
 	Value, Title string
+	// Formerly is its old name, shown beside the new one where it is picked.
+	Formerly string
 	// Preset is its agent adapter's name, which the worker and CI steps then
 	// don't ask for; "" for none.
 	Preset string
@@ -410,6 +412,14 @@ type namedAgent struct {
 	Docs string
 	// Ways are where it can run, the recommended one first.
 	Ways []uiChoice
+}
+
+// pickTitle is n's name where it is picked: "Grok Build (formerly Cursor)".
+func (n namedAgent) pickTitle() string {
+	if n.Formerly == "" {
+		return n.Title
+	}
+	return n.Title + " (formerly " + n.Formerly + ")"
 }
 
 // has reports whether n can run the way how.
@@ -479,7 +489,8 @@ func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 	return []namedAgent{
 		{Value: "claude", Title: "Claude Code", Preset: "claude", Docs: "docs/launchers/claude-code.md", Ways: append([]uiChoice{routine}, machine...)},
 		{Value: "codex", Title: "Codex", Preset: "codex", Docs: "docs/launchers/codex.md", Ways: slices.Concat(signIn, machine)},
-		{Value: "cursor", Title: "Cursor", Docs: "docs/launchers/cursor.md", Ways: signIn},
+		// The value stays "cursor": addresses and saved switches keep working.
+		{Value: "cursor", Title: "Grok Build", Formerly: "Cursor", Preset: "grok", Docs: "docs/agents/grok-build.md", Ways: slices.Concat(signIn, machine[:min(1, len(machine))])},
 		copilot,
 		{Value: "opencode", Title: "OpenCode", Preset: "opencode", Docs: "docs/agents/opencode.md", Ways: machine},
 		// No CI: its docs give no way to sign in to its plan there.
@@ -551,7 +562,7 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 	a.Named, a.How = pickNamed(names, q, form, made)
 	a.Names = &uiChoices{Name: "agent", Label: "Which agent?"}
 	for _, n := range names {
-		a.Names.Items = append(a.Names.Items, uiChoice{Value: n.Value, Title: n.Title, On: a.Named != nil && a.Named.Value == n.Value})
+		a.Names.Items = append(a.Names.Items, uiChoice{Value: n.Value, Title: n.pickTitle(), On: a.Named != nil && a.Named.Value == n.Value})
 	}
 	if a.Named == nil {
 		return
@@ -612,9 +623,9 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 			Copy: &sheetCopy{ID: "short-copy-login", Label: "Command to sign in", Value: "codex mcp login mergepace"}}
 	case how == howSignIn && n.Value == "cursor":
 		address, _ := json.Marshal(d.ConnectorURL) // a string always marshals
-		add("Add Mergepace to Cursor", "In Cursor's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Cursor asks.", "Text for Cursor's settings",
+		add("Add Mergepace to Grok Build", "In Grok Build's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Grok Build asks.", "Text for Grok Build's settings",
 			"{\n  \"mcpServers\": {\n    \"mergepace\": { \"url\": "+string(address)+" }\n  }\n}")
-		give(" For Cursor's cloud agents, a team admin adds the server in Cursor's dashboard instead.")
+		give(" For its cloud agents, a team admin adds the server in its dashboard instead.")
 	case how == howSignIn && n.Value == "antigravity":
 		add("Add Mergepace to Antigravity", "In Antigravity, open Plugins, then Installed. Next to MCP Servers, press +, then Custom, and paste this address. Then press Authenticate and sign in with "+hostName+".", "Address to paste", d.ConnectorURL)
 		give(" When it asks, allow Mergepace's tools.")
