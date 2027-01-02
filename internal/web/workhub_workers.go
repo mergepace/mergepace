@@ -100,17 +100,18 @@ func (h *workHub) saveComputer(ctx context.Context, c workerstate.Computer) erro
 // ones can't be read, this copy's own, as waitingWorkers lists them.
 func computersOf(ctx context.Context, s *Server, repo string) []workerLine {
 	var saved []workerstate.Computer
+	read := false
 	if b := s.hub.book(); b != nil && repo != "" {
 		ctx, cancel := context.WithTimeout(ctx, pageWait(computersWait))
 		got, err := b.ComputersLeft(ctx, repo, s.Now())
 		cancel()
 		if err == nil {
-			saved = got
+			saved, read = got, true
 		} else if !errors.Is(err, ErrNoDatabase) {
 			s.Log.Warn("reading the computers that left", "repo", repo, "err", err)
 		}
 	}
-	return workersWith(s, repo, saved)
+	return workersWith(s, repo, saved, read)
 }
 
 // goneOf is w as Stops remembers it once its wait ended at now.
@@ -160,13 +161,13 @@ func agentLine(l *workerLine, w *waiter) {
 // agents run as (what its last wait said, ?agents=). At most 20, in a
 // steady order.
 func (s *Server) waitingWorkers(repo string) []workerLine {
-	return workersWith(s, repo, nil)
+	return workersWith(s, repo, nil, false)
 }
 
 // workersWith is waitingWorkers with saved, the computers that left as the
-// database keeps them, listed too: once each, with the later of the two
-// times where this copy remembers one as well.
-func workersWith(s *Server, repo string, saved []workerstate.Computer) []workerLine {
+// database keeps them (read: it could be read), listed too
+// (workerstate.AllLeft).
+func workersWith(s *Server, repo string, saved []workerstate.Computer, read bool) []workerLine {
 	if repo == "" {
 		return nil
 	}
@@ -196,7 +197,7 @@ func workersWith(s *Server, repo string, saved []workerstate.Computer) []workerL
 		out = append(out, l)
 	}
 	waitsNow := func(key string) bool { return h.waiting[key] != nil || listed[key] }
-	out = append(out, leftLines(s, workerstate.AllLeft(h.left.In(strings.ToLower(repo), now, waitsNow), saved, waitsNow, agentTitle))...)
+	out = append(out, leftLines(s, workerstate.AllLeft(h.left.In(strings.ToLower(repo), now, waitsNow), saved, read, waitsNow, agentTitle))...)
 	for _, o := range h.outdatedIn(strings.ToLower(repo), now) {
 		out = append(out, workerLine{By: cmpOr(o.by, "this server"), Role: o.role, Update: true, UpdateLine: o.line})
 	}

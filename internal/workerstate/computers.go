@@ -39,16 +39,27 @@ const SaveEvery = time.Minute
 
 // AllLeft is the computers that left, once for each key: gone, those this
 // copy remembers (Stops.In), and saved, those the database keeps, with
-// the later of the two times. A saved one whose key waits here now
-// (waitsNow) is left out. title names an agent's kind ("" when it isn't
-// known). Newest first, in a steady order.
-func AllLeft(gone []Stopped, saved []Computer, waitsNow func(key string) bool, title func(agent string) string) []Stopped {
-	byKey := make(map[string]Stopped, len(gone)+len(saved))
+// the later of the two times. read says saved could be read: then the
+// database decides which left (one waiting on another copy, or whose key
+// ended, isn't in it), and gone only adds a later time; otherwise gone is
+// all there is. A saved one whose key waits here now (waitsNow) is left
+// out. title names an agent's kind ("" when it isn't known). Newest first,
+// in a steady order.
+func AllLeft(gone []Stopped, saved []Computer, read bool, waitsNow func(key string) bool, title func(agent string) string) []Stopped {
+	mine := make(map[string]Stopped, len(gone))
 	for _, g := range gone {
-		byKey[g.Key] = g
+		mine[g.Key] = g
+	}
+	byKey := mine
+	if read {
+		byKey = make(map[string]Stopped, len(saved))
 	}
 	for _, c := range saved {
-		if g, ok := byKey[c.KeyID]; ok && !c.At.After(g.At) || waitsNow(c.KeyID) {
+		if waitsNow(c.KeyID) {
+			continue
+		}
+		if g, ok := mine[c.KeyID]; ok && !c.At.After(g.At) {
+			byKey[c.KeyID] = g
 			continue
 		}
 		name := Agent{Title: title(c.Agent), Machine: Machine(c.Machine)}.Name()

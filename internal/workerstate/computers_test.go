@@ -29,18 +29,31 @@ func TestAllLeft(t *testing.T) {
 		}
 		return ""
 	}
-	var got []string
-	for _, g := range AllLeft(gone, saved, func(k string) bool { return k == "waits" }, title) {
-		got = append(got, g.Key+"|"+g.Name+"|"+g.Start+"|"+at.Sub(g.At).String())
+	list := func(gone []Stopped, saved []Computer, read bool) string {
+		var got []string
+		for _, g := range AllLeft(gone, saved, read, func(k string) bool { return k == "waits" }, title) {
+			got = append(got, g.Key+"|"+g.Name+"|"+g.Start+"|"+at.Sub(g.At).String())
+		}
+		return strings.Join(got, "\n")
 	}
+	got := list(gone, saved, true)
 	want := []string{
 		"k1|Codex on here|" + DefaultStart + "|1m0s",
 		"k2|Codex on new|/opt/mergepace work|1h0m0s",
 		"k3|The worker on build-1|" + DefaultStart + "|2h0m0s",
 		"k4|The worker on badb|" + DefaultStart + "|2h0m0s",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("left:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if got != strings.Join(want, "\n") {
+		t.Fatalf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	// Read: one this copy remembers that the database doesn't list (it
+	// waits on another copy, or its key ended) isn't listed.
+	if got := list(gone, saved[2:3], true); got != "k3|The worker on build-1|"+DefaultStart+"|2h0m0s" {
+		t.Fatalf("only saved ones: %s", got)
+	}
+	// Not read: this copy's own, as before.
+	if got, want := list(gone, nil, false), "k1|Codex on here|"+DefaultStart+"|1m0s\nk2|Codex on old|"+DefaultStart+"|3h0m0s"; got != want {
+		t.Fatalf("unread:\n%s\nwant:\n%s", got, want)
 	}
 }
 
