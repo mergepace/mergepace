@@ -181,7 +181,8 @@ rule groups them:
   `GEMINI.md`, `CONVENTIONS.md`, `.claude/**`, `.cursor/**`, `.codex/**`,
   `.cursorrules`, `.windsurfrules`, `.windsurf/**`, `.github/copilot-instructions.md`,
   `.clinerules`, `.clinerules/**`, `.roo/**`, `.aider*`, `.continue/**`,
-  `.amazonq/**`, `.junie/**`, `.kiro/**`, `.gemini/**`, `CLAUDE.local.md`,
+  `.amazonq/**`, `.junie/**`, `.kiro/**`, `.gemini/**`, `.grok/**`,
+  `CLAUDE.local.md`,
   and `.mcp.json` (the MCP servers, so the tools, an agent gets);
 - Mergepace and owners: `.mergepace.yml`, `CODEOWNERS`.
 
