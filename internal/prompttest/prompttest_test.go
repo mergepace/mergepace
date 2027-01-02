@@ -314,3 +314,78 @@ func TestPromptTestMissingTextsFileSaysSo(t *testing.T) {
 		t.Errorf("a missing text file: %v", err)
 	}
 }
+
+// costCollector reports a fixed cost (nil for none) and some tokens.
+type costCollector struct{ cost *usage.Cost }
+
+func (f costCollector) Write(p []byte) (int, error) { return len(p), nil }
+func (f costCollector) Report(bool) (usage.Report, bool) {
+	a := int64(10)
+	return usage.Report{Tokens: usage.Tokens{Read: &a}, Cost: f.cost}, true
+}
+
+func usd(micros int64, cur string) *usage.Cost {
+	return &usage.Cost{Micros: &micros, Currency: cur, Estimate: true}
+}
+
+func TestPromptTestReportCost(t *testing.T) {
+	t.Parallel()
+	c, _ := CaseByName("reviewer-clean")
+	cases := []Case{c}
+	a := AgentFunc(func(ctx context.Context, r Run) ([]byte, error) { approve(t, r); return []byte("out"), nil })
+	report := func(costs ...*usage.Cost) (Report, string) {
+		var n int
+		cfg := Config{Agent: a, Runs: len(costs), Timeout: time.Minute, Collector: func() usage.Collector {
+			n++
+			return costCollector{costs[n-1]}
+		}}
+		rep, err := RunAll(context.Background(), cfg, "fake", cases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		rep.WriteText(&b)
+		return rep, b.String()
+	}
+	t.Run("every run", func(t *testing.T) {
+		rep, text := report(usd(400_000, "USD"), usd(440_000, "USD"))
+		if len(rep.Costs) != 1 || rep.Costs[0].Micros != 840_000 || rep.Costs[0].Runs != 2 {
+			t.Errorf("costs: %+v", rep.Costs)
+		}
+		if !strings.Contains(text, "about US$0.84 (the agent's own estimate)") || strings.Contains(text, "from 2 of") {
+			t.Errorf("text:\n%s", text)
+		}
+		if !strings.Contains(text, "All runs: about US$0.84") {
+			t.Errorf("no total:\n%s", text)
+		}
+	})
+	t.Run("some runs", func(t *testing.T) {
+		rep, text := report(usd(400_000, "USD"), nil, usd(440_000, "USD"))
+		if rep.Costs[0].Runs != 2 || !strings.Contains(text, "from 2 of 3 runs") {
+			t.Errorf("costs %+v text:\n%s", rep.Costs, text)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		rep, text := report(nil, nil)
+		if len(rep.Costs) != 0 || len(rep.Cases[0].Costs) != 0 || strings.Contains(text, "US$") || strings.Contains(text, "0.00") {
+			t.Errorf("costs %+v text:\n%s", rep.Costs, text)
+		}
+		if strings.Count(text, "cost not in its output") != 2 {
+			t.Errorf("text:\n%s", text)
+		}
+		var js bytes.Buffer
+		_ = rep.WriteJSON(&js)
+		if strings.Contains(js.String(), `"costs"`) || !strings.Contains(js.String(), `"tokens":20`) {
+			t.Errorf("json: %s", js.String())
+		}
+	})
+	t.Run("two currencies are not added", func(t *testing.T) {
+		rep, text := report(usd(1_000_000, "USD"), usd(2_000_000, "EUR"))
+		if len(rep.Costs) != 2 || rep.Costs[0].Currency != "EUR" || rep.Costs[0].Micros != 2_000_000 || rep.Costs[1].Micros != 1_000_000 {
+			t.Errorf("costs: %+v", rep.Costs)
+		}
+		if !strings.Contains(text, "US$1.00") || !strings.Contains(text, "EUR 2.00") {
+			t.Errorf("text:\n%s", text)
+		}
+	})
+}
