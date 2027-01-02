@@ -519,6 +519,12 @@ see this hour's use for the repository's installation in the Report: open
 > dispatcher 200, report 130; 700 of them answered from the cache) ·
 > 3,760 left until 13:00 UTC.
 
+All repositories of the installation share that limit. When less than a
+fifth of it is left, a repository that used more than half by itself waits
+for the reset, merge checks included, so the others can go on. Nothing waits
+for this while only one repository is active. Each server copy counts its
+own calls for it.
+
 With the database (`DATABASE_URL`), every server copy saves its counts
 about once a minute, at the turn of the hour and when it stops, so the line
 adds up all copies, and a restart or a deploy loses at most about a minute
