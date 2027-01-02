@@ -258,9 +258,9 @@ async function look(page, where, width) {
   // always fit, a real workspace's don't.
   await page.evaluate(() => {
     const say = (sel, words) => document.querySelectorAll(sel).forEach((el) => { el.textContent = words; });
-    say(".appbar .crumbs a", "long-workspace");
-    say(".appbar .repo-name", "long-repository-name");
-    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "long-repository-name. Change repository");
+    say(".appbar .crumbs a", "long-workspace-name-with-forty-letters-ab");
+    say(".appbar .repo-name", "long-repository-name-with-forty-letters-a");
+    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "long-repository-name-with-forty-letters-a. Change repository");
     const pill = document.querySelector(".appbar .needs-pill");
     if (pill) { pill.hidden = false; pill.textContent = "14 need you"; const said = pill.getAttribute("aria-label"); if (said) pill.setAttribute("aria-label", said.replace(/^\d+ needs?/, "14 need")); }
   });
