@@ -46,3 +46,21 @@ func TestPlain(t *testing.T) {
 		t.Errorf("PullTitle = %q", got)
 	}
 }
+
+func TestRunTitle(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		pr, task string
+		review   bool
+		want     string
+	}{
+		{"Fix login", "Task", false, "Fix login"},
+		{"", "Roles", false, "Roles"},
+		{"#55", "", false, "Fixing pull request #55"},
+		{"", "", true, "Reviewing pull request #55"},
+	} {
+		if got := RunTitle(c.pr, c.task, 55, c.review); got != c.want {
+			t.Errorf("RunTitle(%q, %q) = %q, want %q", c.pr, c.task, got, c.want)
+		}
+	}
+}

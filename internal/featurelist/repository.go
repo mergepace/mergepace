@@ -82,7 +82,7 @@ func isSetting(s levels.Setting) bool { _, ok := levels.Lookup(s); return ok }
 
 var todayFeatures = []Feature{
 	{ID: "pause", Name: "Pause", Line: "Nothing new starts or merges until you resume.", Page: Today, Section: "Do",
-		Words:  w("pause all stop agents holiday vacation resume emergency halt freeze break off shut quit switch"),
+		Words:  w("pause all stop agents holiday vacation resume emergency halt freeze break off shut quit switch everything tonight night weekend"),
 		About:  "Everything stops here: merging, starting agents and handing out work.",
 		Routes: r("pause", "resume")},
 	{ID: "away", Name: "Go away", Line: "Only urgent alerts reach you.", Page: Today, Section: "Do",

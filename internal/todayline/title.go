@@ -82,3 +82,19 @@ func Opened(pulls []Pull) map[string]bool {
 	}
 	return out
 }
+
+// RunTitle is what a run on pull request n is called: the pull request's
+// title, else its task's, else in words what the agent does ("Fixing pull
+// request #55"), never that no title is known. reviewing picks the verb.
+func RunTitle(prTitle, taskTitle string, n int, reviewing bool) string {
+	ref := "PR #" + strconv.Itoa(n)
+	for _, t := range []string{prTitle, taskTitle} {
+		if t = Titled(t, ref); t != "" {
+			return t
+		}
+	}
+	if reviewing {
+		return "Reviewing pull request #" + strconv.Itoa(n)
+	}
+	return "Fixing pull request #" + strconv.Itoa(n)
+}

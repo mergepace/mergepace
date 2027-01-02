@@ -140,19 +140,9 @@ func sudoArgv(agentUser, runner string, args ...string) []string {
 }
 
 // workerSecrets is what the agent users must not be able to open: the
-// worker keys and their folder (with the settings file in it).
-func workerSecrets() []string {
-	var out []string
-	if d, err := keyDir(); err == nil {
-		out = append(out, d)
-	}
-	for _, r := range workerRoles {
-		if p, err := keyPath(r); err == nil {
-			out = append(out, p)
-		}
-	}
-	return out
-}
+// worker keys and their folders (with the settings files in them), of
+// every setup on this computer (#1899), not only the one that runs.
+func workerSecrets() []string { return setupSecrets() }
 
 // checkAgentUser asks the runner, as the agent user, to open the worker's
 // secrets: the worker starts only if it can open none, and it isn't root

@@ -35,6 +35,10 @@ row of Work, Agents, Knowledge and Merging, at 390 and 1280 px, picks another
 choice, saves it (saying yes to "Looser:"), undoes it, saves it again and opens
 it again: the panel always shows what is saved.
 
+`mainmerges.mjs` (`TestMainMergesFitBrowser`, `internal/web/mainmerges_browser_test.go`)
+measures the newest merges in main's block at 320 to 1280 px: a title keeps room
+to read, whatever its time says.
+
 `refresh.mjs` (`TestRefreshKeepsStateBrowser`, `internal/web/refresh_browser_test.go`)
 opens Today signed in, at 390 and 1280 px, and checks that a refresh keeps
 the folds, the focus and the scroll position, that a press counts when a
