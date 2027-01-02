@@ -192,6 +192,14 @@ func (c *firstClock) add(d time.Duration) { c.ahead.Add(int64(d)) }
 type firstSetup struct {
 	mu    sync.Mutex
 	label setupcheck.Row
+	// extra are the other rows a test adds (the tests row).
+	extra []setupcheck.Row
+}
+
+func (f *firstSetup) setExtra(rows ...setupcheck.Row) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.extra = rows
 }
 
 func (f *firstSetup) set(r setupcheck.Row) {
@@ -203,7 +211,7 @@ func (f *firstSetup) set(r setupcheck.Row) {
 func (f *firstSetup) Latest(string) ([]setupcheck.Row, time.Time, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return []setupcheck.Row{f.label}, time.Now(), true
+	return append([]setupcheck.Row{f.label}, f.extra...), time.Now(), true
 }
 
 // labelMissingRow and labelThereRow are the task label row, as the Setup
@@ -1095,9 +1103,9 @@ func TestFirstRunWalksAllFourScreens(t *testing.T) {
 		t.Fatal("picking the rules in force saved rules")
 	}
 	body = pageOK(t, browser, site.URL+loc)
-	if screenOf(body) != stepTour || !strings.Contains(body, "Step 4 of 4") || strings.Count(body, `class="mp-card `) != len(repoTabs) ||
-		!strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, `<a class="button primary" href="/r/acme/app/today">Go to Today</a>`) ||
-		!strings.Contains(body, "Create the label") {
+	if screenOf(body) != stepTour || !strings.Contains(body, "Step 4 of 4") || strings.Contains(body, `class="mp-card `) ||
+		strings.Contains(body, `id="first-on"`) || !strings.Contains(body, "It&#39;s on") || !strings.Contains(body, ">Go to Today</a>") ||
+		!strings.Contains(body, "Create the label") || !strings.Contains(body, "Write a first task") {
 		t.Fatalf("screen 4\n%s", body)
 	}
 
@@ -1124,8 +1132,8 @@ func TestFirstRunTourSaysItOnlyWatches(t *testing.T) {
 	setModeForTest(t, app, "acme/app", settings.ModeWatch)
 	browser, _ := signIn(t, site, "good")
 	body := pageOK(t, browser, site.URL+"/start?repo=acme/app&step=tour")
-	if !strings.Contains(body, "Mergepace is only watching for now, so agents get no tasks yet.") || !strings.Contains(body, "Open Today") {
-		t.Fatalf("the tour of a repository that is only watched\n%s", body)
+	if !strings.Contains(body, firstOnLine) || !strings.Contains(body, `id="first-on"`) || strings.Contains(body, "Open Today") {
+		t.Fatalf("the last screen of a repository that is only watched\n%s", body)
 	}
 }
 

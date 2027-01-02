@@ -91,7 +91,7 @@ const columnHas = async (name, word) => {
   }
 };
 
-// First run: install, connect an agent, pick how careful, take the tour.
+// First run: install, connect an agent, pick how careful, turn it on.
 page = await signedIn(env.E2E_FIRST_BASE, env.E2E_FIRST_COOKIE);
 await step("first run: install", async () => {
   await page.goto(env.E2E_FIRST_BASE + "/");
@@ -118,6 +118,9 @@ await step("first run: connect an agent", async () => {
 await step("first run: pick how careful", async () => {
   await page.locator("button", { hasText: "Use this" }).click();
   await page.getByText("Step 4 of 4").waitFor();
+  // The last screen is a true list with one button, not a tour.
+  await page.getByText("Installed", { exact: true }).waitFor();
+  await page.locator("button", { hasText: "Turn it on" }).or(page.getByText("It's on")).first().waitFor();
 });
 await step("first run: done", async () => {
   await happens("first task");
