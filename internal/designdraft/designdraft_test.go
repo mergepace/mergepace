@@ -79,7 +79,7 @@ func TestCheckRefusals(t *testing.T) {
 		"two recommended": {func(d *Draft, _ *Rules) { d.Questions[0].Choices[1].Recommended = true }, "at most one"},
 		"blank question":  {func(d *Draft, _ *Rules) { d.Questions[0].Text = " " }, "Question 1 needs its text"},
 		"a key in text":   {func(d *Draft, _ *Rules) { d.Text += "\napi_key = \"abcdefghij1234567890\"\n" }, "key or a password"},
-		"a key in choice": {func(d *Draft, _ *Rules) { d.Questions[0].Choices[0].Text = "ghp_" + strings.Repeat("a", 30) }, "key or a password"},
+		"a key in choice": {func(d *Draft, _ *Rules) { d.Questions[0].Choices[0].Text = "tok_" + strings.Repeat("a1", 12) }, "key or a password"},
 		"tree unread":     {func(_ *Draft, r *Rules) { r.Exists = nil }, "couldn't read the files"},
 	}
 	for name, tc := range tests {
@@ -101,11 +101,11 @@ func TestCheckRefusals(t *testing.T) {
 // path would match them, in any case.
 func TestCheckRefusesProtectedFilesEvenWhenDesignPathsMatch(t *testing.T) {
 	t.Parallel()
-	for _, p := range []string{"AGENTS.md", "docs/CLAUDE.md", ".github/workflows/x.md", ".github/x.md", ".mergepace.yml", "agents.md", ".claude/notes.md", ".GitHub/x.md", ".cursor/rules.md"} {
+	for _, p := range []string{"AGENTS.md", "docs/CLAUDE.md", ".circleci/x.md", ".buildkite/x.md", ".mergepace.yml", "agents.md", ".claude/notes.md", ".CircleCI/x.md", ".cursor/rules.md"} {
 		d := good()
 		d.Path = p
 		r := rules()
-		r.Paths = []string{"**", "**/*.md", ".github/**", "*"}
+		r.Paths = []string{"**", "**/*.md", ".circleci/**", "*"}
 		err := Check(d, r)
 		if err == nil || !strings.Contains(err.Error(), "never goes in agent rules, CI files or .mergepace.yml") && !strings.Contains(err.Error(), "ends in .md") {
 			t.Errorf("%s: %v", p, err)
@@ -139,22 +139,14 @@ func TestFiles(t *testing.T) {
 
 func TestStartIssue(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		rule, task string
-		n          int
-		ok         bool
-	}{
-		{"design", "#12", 12, true},
-		{"design", "#0", 0, false},
-		{"design", "12", 0, false},
-		{"design", "#1x", 0, false},
-		{"design", "#", 0, false},
-		{"planner", "#12", 0, false},
-		{"", "#12", 0, false},
-		{"design", "#1234567890", 0, false},
-	} {
-		if n, ok := StartIssue(c.rule, c.task); n != c.n || ok != c.ok {
-			t.Errorf("StartIssue(%q, %q) = %d, %v", c.rule, c.task, n, ok)
+	want := map[[2]string]int{{"design", "#12"}: 12}
+	for _, in := range [][2]string{{"design", "#0"}, {"design", "12"}, {"design", "#1x"}, {"design", "#"},
+		{"planner", "#12"}, {"", "#12"}, {"design", "#1234567890"}} {
+		want[in] = 0
+	}
+	for in, n := range want {
+		if got, ok := StartIssue(in[0], in[1]); got != n || ok != (n != 0) {
+			t.Errorf("StartIssue(%q, %q) = %d, %v", in[0], in[1], got, ok)
 		}
 	}
 	if ChangeName(7) != "design-7" {

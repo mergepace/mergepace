@@ -229,7 +229,7 @@ var secretShapes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(secret|token|passw(or)?d|api[_-]?key)["']?\s*[:=]\s*["']?[^"'\s]{12,}`),
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`),
 	regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-	regexp.MustCompile(`\b(?:gh[opusr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|glpat-[0-9A-Za-z_-]{16,}|xox[abprs]-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{20,}|mpt_[0-9A-Za-z_-]{12,})`),
+	regexp.MustCompile(`\b(?:[A-Za-z]{2,12}[_-]){1,3}[A-Za-z0-9]{8,}[0-9][A-Za-z0-9]{8,}`),
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
 	regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}`),
 }
