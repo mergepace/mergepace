@@ -17,7 +17,7 @@ type Cause string
 // The causes an issue may name. CauseUnknown is every other error, and a
 // log line without one.
 const (
-	CauseLimit    Cause = "GitHub's or another service's rate limit"
+	CauseLimit    Cause = "a rate limit (the code host's or another service's)"
 	CauseDatabase Cause = "the database"
 	CauseTimeout  Cause = "no answer in time"
 	CauseRefused  Cause = "refused (401 or 403)"
@@ -26,8 +26,11 @@ const (
 	CauseUnknown  Cause = "not known"
 )
 
-// databasePkgs start the package path of the types a database error has.
-var databasePkgs = []string{"github.com/jackc/pgx/", "database/sql"}
+// databasePkg says whether a type's package is a database driver's: this
+// server's PostgreSQL driver (pgx) or Go's own database/sql.
+func databasePkg(pkg string) bool {
+	return pkg == "database/sql" || strings.Contains(pkg, "/jackc/pgx/")
+}
 
 // causeOf is err's cause. The checks go from the most telling: a limit
 // says why a call failed better than the status it answered with, and a
@@ -90,17 +93,17 @@ func walk(err error, f func(error)) {
 	visit(err)
 }
 
+// fromDatabase says whether e is a database's error: one that holds an SQL
+// state (any driver's server error), or of a driver's own type.
 func fromDatabase(e error) bool {
+	if _, ok := e.(interface{ SQLState() string }); ok {
+		return true
+	}
 	t := reflect.TypeOf(e)
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	for _, p := range databasePkgs {
-		if strings.HasPrefix(t.PkgPath(), p) {
-			return true
-		}
-	}
-	return false
+	return databasePkg(t.PkgPath())
 }
 
 func timedOut(e error) bool {

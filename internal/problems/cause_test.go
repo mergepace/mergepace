@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"github.com/mergepace/mergepace/internal/integration"
 )
 
@@ -24,6 +22,28 @@ type hostError struct {
 }
 
 func (e *hostError) Error() string { return fmt.Sprintf("%s returned %d", e.Path, e.Status) }
+
+// sqlError is a database server's error, as a driver gives it.
+type sqlError struct{}
+
+func (*sqlError) Error() string    { return "duplicate key for acme" }
+func (*sqlError) SQLState() string { return "23505" }
+
+func TestDatabasePackages(t *testing.T) {
+	t.Parallel()
+	drivers := []string{"database/sql", "host.example/jackc/pgx/v5/pgconn", "host.example/jackc/pgx/v5"}
+	others := []string{"errors", "net", "example.com/mergepace/internal/store"}
+	for _, pkg := range drivers {
+		if !databasePkg(pkg) {
+			t.Errorf("%s isn't counted as a database driver", pkg)
+		}
+	}
+	for _, pkg := range others {
+		if databasePkg(pkg) {
+			t.Errorf("%s is counted as a database driver", pkg)
+		}
+	}
+}
 
 type limitError struct{ until time.Time }
 
@@ -45,8 +65,8 @@ func TestCauseFromTheErrorsType(t *testing.T) {
 		{"plain", errors.New("acme/app broke"), CauseUnknown},
 		{"limit", wrap(&limitError{until: soon}), CauseLimit},
 		{"shared client's limit", wrap(&integration.Error{Status: 429, RateLimited: true, Until: soon}), CauseLimit},
-		{"database", wrap(&pgconn.PgError{Code: "23505"}), CauseDatabase},
-		{"database that timed out", errors.Join(context.DeadlineExceeded, &pgconn.PgError{}), CauseDatabase},
+		{"database", wrap(&sqlError{}), CauseDatabase},
+		{"database that timed out", errors.Join(context.DeadlineExceeded, &sqlError{}), CauseDatabase},
 		{"deadline", wrap(context.DeadlineExceeded), CauseTimeout},
 		{"shared client's timeout", wrap(&integration.Error{Timeout: true}), CauseTimeout},
 		{"os deadline", wrap(os.ErrDeadlineExceeded), CauseTimeout},
@@ -77,7 +97,7 @@ func TestJobIssueSaysItsCauseAndNothingFromOutside(t *testing.T) {
 		wantFile       string
 	}{
 		{"this repository's", module + "internal/web.(*Server).digestJob", "/home/acme/src/internal/web/digest.go", "internal/web/digest.go"},
-		{"another module's", "github.com/acme/evil.run", "/home/acme/evil/run.go", ""},
+		{"another module's", "example.com/acme/evil.run", "/home/acme/evil/run.go", ""},
 		{"an address for a file", module + "internal/web.run", "https://x.test/acme/0123456789abcdef.go", ""},
 		{"a name for a file", module + "internal/web.run", "/tmp/jo@acme.test.go", ""},
 		{"a name in the function", module + "internal/web.run<jo@acme.test>", "/src/internal/web/run.go", ""},
