@@ -744,6 +744,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// (#736): a job on the due-work scheduler, woken when a case opens.
 	if keeper != nil {
 		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, toldFor(app, keeper.conn.Load, log), log))
+		// GitHub's hourly limit running out (#2007): its admins are told at
+		// once, and the operator's case closes when it is back.
+		loops.keep(ctx, keepLimitOut(due, app, keeper.conn.Load, toldFor(app, keeper.conn.Load, log), log))
 	}
 	// Weak spots (docs/design/weakspots): one daily job for all copies, and
 	// the counts each copy keeps in memory; the counts live in the
