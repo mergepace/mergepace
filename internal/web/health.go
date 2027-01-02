@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/jobwatch"
 )
 
@@ -37,6 +39,14 @@ const (
 	// webhookQuiet is how long without a webhook /healthz/deep allows
 	// while the GitHub App is installed somewhere.
 	webhookQuiet = 30 * time.Minute
+	// deliveryAsk is the shortest time between two questions to GitHub about
+	// the app's newest webhook delivery, for one server copy. It is only a
+	// backstop for a quiet night: an event can't tell "no webhook came"
+	// from "none was sent", and only GitHub knows which.
+	deliveryAsk = 10 * time.Minute
+	// deliverySlack allows for clocks that differ a little between GitHub
+	// and this server.
+	deliverySlack = time.Minute
 	// deepReuse is how long one /healthz/deep or /healthz/app answer is
 	// reused, so a public address can't make the server ping its database
 	// or list installations on every request.
@@ -72,6 +82,18 @@ type health struct {
 	// lateLogged holds the jobs whose lateness is already in the log, so a
 	// late job is one Error line, not one on every answer.
 	lateLogged map[string]bool
+	// deliveries reads the app's newest webhook deliveries; nil asks the
+	// GitHub App (tests set it).
+	deliveries func(ctx context.Context) ([]ghapp.Delivery, error)
+	// askedAt and askedProblem are the last answer about the newest
+	// delivery ("" when GitHub sent nothing that was lost); askedFor is the
+	// last webhook time it was asked for, so a webhook starts a new question.
+	askedAt      time.Time
+	askedFor     time.Time
+	askedProblem string
+	// failing is whether /healthz/deep was failing at its last answer, so
+	// the log has one line when it starts and one when it is well.
+	failing bool
 }
 
 // SetLateJobs sets what /healthz/deep asks for the background jobs that
@@ -160,6 +182,7 @@ func (s *Server) noteWebhook() {
 	now := s.Now()
 	s.health.mu.Lock()
 	s.health.lastHook = now
+	s.health.askedAt = time.Time{}
 	s.health.mu.Unlock()
 }
 
@@ -188,7 +211,29 @@ func (s *Server) sinceWebhook(now time.Time) time.Duration {
 // neither, so a host's probes never fail when webhooks are quiet or
 // errors spike.
 func (s *Server) healthzDeep(w http.ResponseWriter, r *http.Request) {
-	s.sayHealth(w, s.health.deep.get(r.Context(), s.Now, s.deepProblem))
+	s.sayHealth(w, s.health.deep.get(r.Context(), s.Now, func(ctx context.Context, now time.Time) string {
+		problem := s.deepProblem(ctx, now)
+		s.health.logChange(s.Log, problem)
+		return problem
+	}))
+}
+
+// logChange writes one warning when /healthz/deep starts to fail, saying
+// why, and one line when it is well again: never one per request.
+func (h *health) logChange(log *slog.Logger, problem string) {
+	h.mu.Lock()
+	was := h.failing
+	h.failing = problem != ""
+	h.mu.Unlock()
+	if log == nil {
+		log = slog.Default()
+	}
+	switch {
+	case problem != "" && !was:
+		log.Warn("/healthz/deep started to fail, so an uptime check will say down", "why", problem)
+	case problem == "" && was:
+		log.Info("/healthz/deep is well again")
+	}
 }
 
 // healthzApp is the address a public status page watches (#1567): 200 when
@@ -274,8 +319,47 @@ func (s *Server) deepProblem(ctx context.Context, now time.Time) string {
 	if quiet < webhookQuiet || !s.hasInstallations(ctx) {
 		return ""
 	}
+	if !s.health.deliveryLost(ctx, now, s.App) {
+		return "" // GitHub sent nothing that is missing: the team is quiet
+	}
 	return fmt.Sprintf("no webhook for %d minutes: check the GitHub App's webhook deliveries", int(quiet/time.Minute))
 }
+
+// deliveryLost asks GitHub for the app's newest webhook delivery (at most
+// once per deliveryAsk, and only while no webhook comes) and says whether
+// it failed or never arrived here. When GitHub can't be asked it says true,
+// so a webhook outage is never hidden.
+func (h *health) deliveryLost(ctx context.Context, now time.Time, app *ghapp.App) bool {
+	h.mu.Lock()
+	last := h.lastHook
+	if !h.askedAt.IsZero() && h.askedFor.Equal(last) && now.Sub(h.askedAt) < deliveryAsk && !now.Before(h.askedAt) {
+		lost := h.askedProblem != ""
+		h.mu.Unlock()
+		return lost
+	}
+	read := h.deliveries
+	h.mu.Unlock()
+	if read == nil {
+		if app == nil {
+			read = func(context.Context) ([]ghapp.Delivery, error) { return nil, errNoApp }
+		} else {
+			read = app.HookDeliveries
+		}
+	}
+	lost := "GitHub could not be asked"
+	if list, err := read(ctx); err == nil {
+		lost = ""
+		if d, ok := ghapp.Newest(list); ok && (d.Failed() || d.DeliveredAt.After(last.Add(deliverySlack))) {
+			lost = "a delivery failed or never arrived"
+		}
+	}
+	h.mu.Lock()
+	h.askedAt, h.askedFor, h.askedProblem = now, last, lost
+	h.mu.Unlock()
+	return lost != ""
+}
+
+var errNoApp = errors.New("no GitHub App")
 
 // hasInstallations says whether the GitHub App is installed on any
 // repository (the list is reused for five minutes). When GitHub can't be
