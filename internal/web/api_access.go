@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -472,7 +473,9 @@ func roleReports(w http.ResponseWriter, r *http.Request) bool {
 // can't be read (a store that reads no single start included): the name is
 // only shown, so a read that fails never stops the claim.
 func startProgram(ctx context.Context, starts LauncherStore, repo, startID string) string {
-	r, ok := starts.(StartReader)
+	r, ok := starts.(interface {
+		Start(ctx context.Context, repo, startID string) (launcher.Start, bool, error)
+	})
 	if !ok || startID == "" {
 		return ""
 	}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // A claim's event keeps the program its agent runs (#1800), cut to plain
@@ -150,3 +152,116 @@ func (p *programStarts) AckStartAs(_ context.Context, _, _, _, _, program string
 
 // plainAcks is a start store that can't keep the program.
 type plainAcks struct{ WorkerStarts }
+
+// A worker that names its agent when it confirms a start on
+// /api/v1/work/ack gets that name on the claims its start key makes, and a
+// start whose worker named none gets none (#1800): the whole path, through
+// the handlers, from the ack to the claim's lease and its event.
+func TestStartKeyClaimsKeepTheWorkersAgent(t *testing.T) {
+	t.Parallel()
+	app, srv, db := workHubServerWith(t, func(db *stateLaunchers) LauncherStore { return &programAckStarts{stateLaunchers: db} })
+	setModeForTest(t, app, "acme/app", settings.ModeFull) // not a new repository: it starts in Watch only (#1612)
+	app.WaitLength = 5 * time.Second
+	wtok, _ := worker(t, app, "builder")
+	kind := workerKind{app}
+	for _, c := range []struct{ id, body, task, path, want string }{
+		{"s-0000c0de", `,"agent":"Codex"`, "#21", "a.go", "Codex"},
+		{"s-0000c0df", ``, "#22", "b.go", ""},
+	} {
+		req := record(t, db, c.id, "builder", app.Now())
+		got := waitFor(srv.URL+"/api/v1/work/wait?tiers=standard", wtok)
+		waitUntil(t, "a worker to be waiting", func() bool { return kind.Available("acme/app", "builder", "standard") })
+		done := make(chan launcher.Outcome, 1)
+		go func() {
+			out, _ := kind.Start(context.Background(), launcher.Launcher{Tier: "standard"}, "", req)
+			done <- out
+		}()
+		if offer, _ := (<-got)["start"].(map[string]any); offer == nil || offer["start_id"] != c.id {
+			t.Fatalf("%s: offer %v", c.id, offer)
+		}
+		code, ack := post(t, srv.URL+"/api/v1/work/ack", wtok, `{"start_id":"`+c.id+`"`+c.body+`}`)
+		if code != http.StatusOK {
+			t.Fatalf("%s: ack %d %v", c.id, code, ack)
+		}
+		<-done
+		key, _ := ack["token"].(string)
+		agent := "builder-" + c.id
+		code, out := post(t, srv.URL+"/api/v1/claim", key, `{"repo":"acme/app","agent":"`+agent+`","task":"`+c.task+`","paths":["`+c.path+`"]}`)
+		if code != http.StatusOK {
+			t.Fatalf("%s: claim %d %v", c.id, code, out)
+		}
+		var l *lease.Lease
+		for _, a := range app.Router.Leases.Active("acme/app", app.Now()) {
+			if a.Task == c.task {
+				l = &a
+			}
+		}
+		if l == nil || l.Program != c.want {
+			t.Fatalf("%s: lease %+v, want program %q", c.id, l, c.want)
+		}
+		// The server turns a granted claim into its event as main wires
+		// it (lease.Store.OnEvent → ClaimEvent).
+		app.ClaimEvent("granted", *l)
+		settleBackground(t, app)
+		found := false
+		for _, e := range app.Events.Recent("acme/app", 50) {
+			if e.Kind == events.ClaimGranted && e.Task == c.task {
+				found = true
+				if e.Program != c.want {
+					t.Errorf("%s: claim_granted program %q, want %q", c.id, e.Program, c.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no claim_granted event", c.id)
+		}
+	}
+}
+
+// programAckStarts is the waiting-worker start store that also keeps the
+// program a worker confirmed a start with, and reads one start by ID, as
+// store.DB does.
+type programAckStarts struct{ *stateLaunchers }
+
+func (p *programAckStarts) AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
+	st, ok, err := p.AckStart(ctx, startID, holder, runID, detail, now)
+	if ok {
+		p.each("", startID, func(s *launcher.Start) { s.Program = program })
+		st.Program = program
+	}
+	return st, ok, err
+}
+
+func (p *programAckStarts) Start(_ context.Context, repo, id string) (st launcher.Start, ok bool, _ error) {
+	p.each(repo, id, func(s *launcher.Start) { st, ok = *s, true })
+	return st, ok, nil
+}
+
+// A task's page says which agent is writing the change (#1800): "Codex
+// (alice) is writing the change" for a claim whose agent runs Codex, the
+// same words in the quiet note, and the agent's own name as before when no
+// program is known.
+func TestTaskPageNamesTheAgent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	claim := func(task, program string, last time.Time) working {
+		return working{Lease: lease.Lease{Repo: "acme/app", Agent: "alice/builder-1", Task: task, Program: program, Granted: last, LastSeen: last}}
+	}
+	quiet := now.Add(-3 * time.Hour)
+	if q := quietText(quiet, now); q == "" {
+		t.Fatal("the quiet claims aren't quiet: pick an older time")
+	}
+	d := liveData{Repo: "acme/app", Working: []working{
+		claim("#1", "Codex", now), claim("#2", "Codex", quiet), claim("#3", "", now), claim("#4", "", quiet),
+	}}
+	for task, want := range map[string]string{
+		"#1": "Codex (alice) is writing the change",
+		"#2": "Codex (alice) is " + quietText(quiet, now),
+		"#3": shownName("alice/builder-1") + " is writing the change", // as before
+		"#4": shownName("alice/builder-1") + " is " + quietText(quiet, now),
+	} {
+		if p := placeTask(d, task, 0, now); p.Note != want {
+			t.Errorf("%s: note %q, want %q", task, p.Note, want)
+		}
+	}
+}
