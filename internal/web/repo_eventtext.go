@@ -74,6 +74,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 	default:
 		who = whoText(e.Agent)
 	}
+	if shown := claimShown(e); shown != "" {
+		who = shown
+	}
 	task := taskText(e.Task)
 	switch e.Kind {
 	case events.ClaimGranted:
@@ -456,6 +459,31 @@ func eventTextAt(e events.Event, now time.Time) string {
 // with one ("builder-a", "reviewer") reads as that role on the pages.
 var agentRoles = []string{"builder", "reviewer", "planner", "deputy"}
 
+// agentShown is how a page names an agent whose program is known (#1800,
+// #1938): "Codex (alice)". The person it works for is the login in front of
+// its name, else maker, the account that made the key it claimed with (what
+// Mergepace saved with the claim, cut by agentname.Program). "" when the
+// program isn't known: the caller then shows the agent's name as before. It
+// is for showing only: no rule, limit or approval reads it.
+func agentShown(program, agent, maker string) string {
+	owner := lease.Owner(agent)
+	if owner == "" {
+		owner = maker
+	}
+	return agentname.Shown(program, "", owner)
+}
+
+// claimShown is who took a claim when its program is known (#1800):
+// "Codex (alice)", the person the agent works for being the login in front
+// of its name, else the maker of the key it claimed with. "" for every other
+// event and for a claim whose program isn't known: those read as before.
+func claimShown(e events.Event) string {
+	if e.Kind != events.ClaimGranted {
+		return ""
+	}
+	return agentShown(e.Program, e.Agent, e.Maker)
+}
+
 // whoText names an agent for a sentence on a page: its role ("Builder")
 // when its name begins with one, else its name without the account and
 // start ID in front and behind ("laptop-1"); a login that isn't an agent's
@@ -528,7 +556,7 @@ func launcherWords(detail string) (what, rest string) {
 // ID and address. Empty when the sentence says it all.
 func eventHover(e events.Event) string {
 	var parts []string
-	if e.Agent != "" && e.Agent != whoText(e.Agent) {
+	if e.Agent != "" && (e.Agent != whoText(e.Agent) || claimShown(e) != "") {
 		parts = append(parts, "Account and run: "+e.Agent)
 	}
 	if t := taskText(e.Task); t != e.Task {
@@ -641,6 +669,9 @@ type working struct {
 	// ago"); the session name and files go behind "Details".
 	Since string
 	Left  string
+	// Maker is who made the key the claim was made with (holderMaker):
+	// shown behind the program when the agent's name has no login.
+	Maker string
 	// Quiet is "quiet for 1 h" when the agent hasn't been heard from for
 	// stuck.ClaimQuietAfter, and "" otherwise; it replaces Left.
 	Quiet string

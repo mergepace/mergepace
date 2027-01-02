@@ -33,22 +33,23 @@
     <input type="hidden" name="open" value="addagent">{{with .Add.FromStart}}<input type="hidden" name="from" value="start">{{end}}{{with .Add.For}}<input type="hidden" name="role" value="{{.}}">{{range $.Add.Tiers}}<input type="hidden" name="tier" value="{{.}}">{{end}}<input type="hidden" name="slots" value="{{$.Add.Slots}}">{{end}}
     <h3>Which agent?</h3>
     {{template "choices" .Add.Names}}
-    {{with .Add.Ways}}<h3 id="add-ways"{{if $.Add.FocusWays}} tabindex="-1" data-focus{{end}}>Where does it run?</h3>
+    {{with .Add.Ways}}<h3 id="add-ways"{{if $.Add.FocusWays}} data-show{{end}}>Where does it run?</h3>
     {{template "choices" .}}{{end}}
     <noscript><button type="submit">Show its steps</button></noscript>
-  </form>{{end}}{{end}}
+  </form>{{with .Add.Named}}{{if or $.Add.Focus $.Add.FocusWays}}<p class="sr-only" role="status">Steps for {{.Title}} are below</p>{{end}}{{end}}{{end}}{{end}}
   {{if and .APIOn (not .TokensOn)}}<p role="note" class="note">This server has GitHub sign-in for agents turned off, so only agents that run commands can connect, using the server's shared key. {{if .Admin}}Turn sign-in on with the <code>MERGEPACE_TOKEN_KEY</code> setting.{{else}}If you need more, ask whoever runs this server to turn on access keys for each repository and sign-in with GitHub.{{end}}</p>{{end}}
   {{if eq .Add.For "reviewer"}}<p class="hint">Only agents that can review here are named. One you sign in yourself acts as your account, so its review doesn't count on pull requests opened under it.</p>{{end}}
   {{if .Add.Alone}}<p>It reads text from strangers, so it gets this one job. Give it a sign-in that can only read your code: it never writes on {{hostName}}.</p>{{end}}
   <p class="hint">Agents ask Mergepace for their next task and get one whose files no one else is touching.</p>
   <p class="hint">An agent's own key stays on your computer or in your CI's secrets.{{with .Add.ModelKeyHref}} A key for the AI helper is added <a href="{{.}}">under AI helper</a>.{{end}}</p>
-  {{with .Add.Named}}<div id="agent-steps" role="group" aria-label="The steps for {{.Title}}" tabindex="-1"{{if $.Add.Focus}} data-focus{{end}}>{{end}}
+  {{with .Add.Named}}<div id="agent-steps" role="group" aria-label="The steps for {{.Title}}" tabindex="-1"{{if $.Add.Focus}} data-show{{end}}>{{end}}
   {{with .Add.Short}}
   <h3>{{$.Add.Named.Title}}</h3>
   <ol class="steps">{{range .Steps}}
     <li><strong>{{.Title}}</strong><br>{{.Text}}
       {{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}</li>{{end}}
   </ol>
+  {{with .IfNot}}<details class="ui-fold"><summary>{{.Title}}</summary><p>{{.Text}}</p>{{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}</details>{{end}}
   {{with .Docs}}<p><a href="{{.}}" rel="noopener noreferrer">The guide for {{$.Add.Named.Title}}</a></p>{{end}}
   {{end}}
   {{if and .ConnectorURL (or (not .Add.Names) (eq .Add.How "connector"))}}
@@ -74,7 +75,7 @@
   {{template "launcherform" launcherFormOf $ .}}{{end}}{{end}}
   {{range .Add.Forms}}{{if eq $.Add.How .ID}}
   <h3 id="{{.ID}}">{{.Tile}}</h3>
-  <p>{{if eq .Kind "issue_label"}}For an agent that starts by itself when an issue gets a label. When there is work, Mergepace adds the label to a task, and your agent starts.{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
+  <p>{{if eq .Kind "issue_label"}}For an agent that starts by itself when an issue gets a label. When there is work, Mergepace adds the label to a task, and your agent starts.{{with .Docs}} <a href="{{.}}" rel="noopener noreferrer">The steps</a>{{end}}{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
   {{template "launcherform" launcherFormOf $ .}}
   {{end}}{{end}}
   {{end}}
@@ -101,7 +102,7 @@
   {{if or .Add.Planner .Add.Improver}}<p id="planner-agent">{{if .Add.Planner}}The planner is on{{if .Add.Improver}} and so is the improver{{end}}{{else}}The improver is on{{end}}, so routines and webhooks you add from now on serve every role: build, review{{if and .Add.Planner .Add.Improver}}, plan (answer builders' questions) and improve{{else if .Add.Planner}} and plan (answer builders' questions){{else}} and improve{{end}}. One added before keeps the roles it has.</p>{{end}}
   {{if or .Add.Other .Add.Events}}<details{{if or .Add.Planner .Add.Improver}} open{{end}}>
     <summary id="other">Other ways</summary>
-    <ul>{{range .Add.Other}}<li>{{if .Docs}}<a href="{{.Docs}}" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}</li>{{end}}</ul>
+    <ul>{{range .Add.Other}}<li>{{if .Docs}}<a href="{{.Docs}}" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Line}}: {{.}}{{end}}</li>{{end}}</ul>
     {{with .Add.Events}}
     <details id="github-events">
       <summary>For engineers: start it on GitHub events</summary>
@@ -132,9 +133,9 @@
   {{template "cicard" .}}
   {{else}}
   <div id="setup-here">
-  {{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}
+  <div id="setup-lines" data-asks>{{template "setuprows" setupRowsOf .Add.Rows .Add.RowsFailed .Add.Back}}</div>
   {{if .CanWrite}}
-  <form method="post" action="/cli/setup" hx-boost="true">
+  <form method="post" action="/cli/setup" hx-post="/cli/setup" hx-target="#setup-lines" hx-swap="innerHTML">
     <input type="hidden" name="repo" value="{{.Repo}}">
     <input type="hidden" name="back" value="{{.Add.Back}}">
     {{if and .Add.Named .Add.Named.Preset}}<input type="hidden" name="agent" value="{{.Add.Named.Preset}}">{{else}}
@@ -159,7 +160,10 @@
       <label>Agents at once on the machine <input type="number" name="slots" min="1" max="{{.Add.MaxSlots}}" value="{{.Add.Slots}}"></label>
       <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
     </details>
+    {{with .Add.Before}}<p id="before-start">Before you start: on that computer, {{with .SignIn}}sign in to {{$.Add.Before.Title}} with {{template "copyline" (dict "ID" "before-signin" "Label" "Command to sign in to the agent" "Text" .)}}{{else}}make sure {{.Title}} is signed in{{end}}.{{with .Install}} Not there yet? Install it with {{template "copyline" (dict "ID" "before-install" "Label" "Command to install the agent" "Text" .)}}.{{end}}</p>
+    {{else}}<p id="before-start">Before you start: install the agent on that computer and sign in to it there.</p>{{end}}
     <button type="submit" class="make-line">Make the line to copy</button>
+    <div id="setup-problem" data-asks></div>
   </form>
   {{else}}<p role="note" class="note">Making the line needs write access to the repository.</p>{{end}}
   </div>
@@ -169,7 +173,9 @@
 {{/* add-seen is the last step of Add an agent: whether it has connected. It asks for itself again until it has (agentsSeenPart). */}}
 {{define "add-seen"}}<div id="add-seen"{{with .Ask}} hx-get="{{.}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
   <h3>Has it connected?</h3>
-  <p role="status"{{if .Who}} class="ok"{{end}}>{{if .Who}}{{.Who}} is connected.{{else if .Text}}{{.Text}}{{else}}Waiting for {{.Wait}} to connect…{{end}}</p>
+  <p role="status"{{if or .Who .Signed}} class="ok"{{end}}>{{if .Who}}✓ {{.Who}} is connected.{{with .At}} It asked for a task at {{localTimes .}}.{{end}}{{else if .Signed}}✓ {{.Signed}} is signed in. Last step: say this to {{.Signed}}.{{else if .Text}}{{.Text}}{{else if .Slow}}Nothing yet. Did you say the line to your agent? Most often it's the sign-in.{{else}}Waiting for {{.Wait}} to connect…{{end}}</p>
+  {{if and .Slow (not .Who) (not .Text)}}<p class="hint">Check that {{.Wait}} shows Mergepace as signed in, then say the line below to it again, in your copy of the repository.</p>{{end}}
+  {{with .Say}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}
 </div>{{end}}
 
 {{/* "Access keys" on the Agents tab, and what its Make the key, Cancel this key and Cancel every key here answer with over htmx (server.go): the block, with what happened at its top. */}}
@@ -416,7 +422,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <p class="hint">A paused agent finishes or gives back the task it has. Its access key and its connection pause too.</p></section>
   {{else}}{{if and (ne $of "connections") $conns}}<p class="hint">None has asked for work yet. It shows up here after its first request.</p>{{end}}{{end}}
   {{$workers := .Workers}}{{with $workers}}<section aria-labelledby="workers-waiting-title"><h3 id="workers-waiting-title">Computers</h3>
-  <ul>{{range .}}<li>{{with .Name}}{{.}}: {{end}}{{.By}}'s {{.Role}}{{if not .Name}} worker{{end}}.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{if not .Next.IsZero}} It is tried again {{when .Next}}.{{end}}{{end}}</li>{{end}}</ul></section>{{end}}
+  <ul>{{range .}}<li>{{if and .Busy (not .Agent)}}{{or .Name "A computer"}}: {{if .Href}}<a href="{{.Href}}">{{.Busy}}</a>{{else}}{{.Busy}}{{end}}.{{else if .Left}}{{or .Name "A computer"}}, last here {{when .At}}. Start it again on that computer with <code>{{.Start}}</code>.{{else}}{{with .Name}}{{.}}: {{end}}{{.By}}'s {{.Role}}{{if not .Name}} worker{{end}}.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{if not .Next.IsZero}} It is tried again {{when .Next}}.{{end}}{{end}}{{with .Start}} If its window closed, start it again on its computer with <code>{{.}}</code>.{{end}}{{end}}</li>{{end}}</ul></section>{{end}}
   {{if $conns}}<section aria-labelledby="starts"><h3 id="starts">{{if eq $of "connections"}}Connected{{else}}How they start{{end}}</h3>
   {{range $conns}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>
   {{else if and (eq $of "connections") (not $workers)}}<p class="hint">Nothing is connected yet.</p>{{end}}

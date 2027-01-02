@@ -98,3 +98,14 @@ func TestTestedTogetherRowWords(t *testing.T) {
 		t.Errorf("detail: %q", got)
 	}
 }
+
+// #1905: the proxy row also says the address of a computer waiting for
+// approval is missing until the header is set.
+func TestProxyRowSaysTheAddressIsMissing(t *testing.T) {
+	t.Parallel()
+	row, ok := ProxyRow(Facts{ProxyHeader: "X-Real-IP"})
+	if !ok || !strings.Contains(row.Detail, "Set MERGEPACE_CLIENT_IP_HEADER to X-Real-IP") ||
+		!strings.Contains(row.Detail, "Until then, the address of a computer waiting for approval is missing.") {
+		t.Fatalf("row: %+v %v", row, ok)
+	}
+}

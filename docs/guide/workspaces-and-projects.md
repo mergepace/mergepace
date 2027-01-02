@@ -83,7 +83,7 @@ workspace. Each row shows the value now and opens a panel:
   **Disconnect** for those who may. **Connect another account** lists the
   accounts of your repositories that aren't in it yet.
 - **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
-- **Download everything**: who changed what, and all numbers.
+- **Download everything**: the recent changes with **Restore**, then **Everything changed here**, every change kept for the workspace, and **Download (CSV)**, a compressed file (`.csv.gz`) named after the workspace, with who changed what and when.
 - **Delete this workspace**, for its owners.
 
 On a server that counts where Mergepace gets in the way of every workspace, there is also **Help improve Mergepace**. It lists what is counted (numbers for each repository and day) and what never is (who did it, code, titles, what anyone typed). An admin of the workspace can turn it off, which deletes what was counted at once. Your server doesn't show it? Then it doesn't count your workspace, unless whoever runs it listed that workspace as their own.
@@ -232,7 +232,7 @@ is disconnected. The workspace keeps its other code, groups and connections.
 ## On a shared server with a monthly cap
 
 Some shared servers cap how many agent pull requests each workspace
-merges a month. From 80% of the cap, All repositories shows a line such as
+merges a month. From 80% of the cap, Home shows a line such as
 "240 of 300 merged agent pull requests this month · resets 1 Feb" and an
 item under Needs you. At the cap, the workspace keeps its full pace for
 7 more days, then new work starts at the Low pace (2 agents at once) until

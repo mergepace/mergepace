@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 )
 
 // The watchdog in the server (#3938, #3950): the no-stall rules of
@@ -284,7 +285,7 @@ func (s *Server) slotStallLine(repo string, pulls []watchdogPull) string {
 // noFixerLine is the held line for a failing agent pull request nobody is
 // coming to fix (invariant 6, #3952).
 func noFixerLine(pr int) string {
-	return fmt.Sprintf("No fixer is coming for #%d: its tests fail and no agent is on the way to fix them.", pr)
+	return fmt.Sprintf("#%d can't merge yet: its tests fail. %s", pr, whoseturn.NobodyOnIt)
 }
 
 // noteHealed saves that the watchdog fixed x by itself, for the Report

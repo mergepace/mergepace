@@ -260,6 +260,15 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 	// Mergepace can say why it ended without a fix or an answer (#6617).
 	words := &endWords{}
 	ctx = context.WithValue(ctx, endWordsKey{}, words)
+	// The run's sign of life while it goes on (work_alive.go, #1861): its
+	// agent ends when Mergepace answers that the task went to the next
+	// agent. Stopped last, after the start's end below.
+	ctx, aliveDone := w.keepAlive(ctx, sk.Token, w.name+"-"+sk.StartID, repo)
+	defer func() {
+		if aliveDone() {
+			err = nil // ended on purpose: not an error of the agent
+		}
+	}()
 	switch {
 	case w.key.Token != "":
 		defer func() { w.call(context.Background(), "/api/v1/work/end", w.key.Token, words.body(sk.Token), nil) }()
@@ -655,6 +664,8 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 			}
 		}
 		defer func() { w.endDir(ctx, dir, repo, startID, was, ended, time.Now()) }()
+		// Commits that carry no computer's own address (#1904).
+		ctx = withAuthor(ctx, os.Environ(), vars, dir, authorName(w.adapter()))
 		writeRunName(dir, agent, startID)
 		if sk, _ := ctx.Value(skillsKey{}).([]startSkill); role != recoveryRole {
 			// The role's skills, until the run ends (#175).

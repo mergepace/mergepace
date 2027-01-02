@@ -343,7 +343,7 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			buildersList(ctx, s, r, &d)
 		}
 		if f.ID == agentspage.Connections && d.CanAdmin {
-			d.Workers = s.waitingWorkers(sp.repo)
+			d.Workers = computersOf(ctx, s, sp.repo)
 		}
 		d.AgentsPage.Facts.Say(f.ID, p.Row)
 		if f.ID == agentspage.Builders || f.ID == agentspage.Connections {

@@ -9,6 +9,7 @@ package dispatch
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,107 @@ type slot struct {
 	// start; creditsTried once a start through it was picked as that try.
 	credits                  *interrupted.AccountHold
 	creditsTry, creditsTried bool
+	// busy is the runs that still work through this waiting-worker
+	// launcher (BusyRuns): while none of its workers waits, it is busy,
+	// not missing (#1901).
+	busy []BusyRun
 }
+
+// BusyRun is a run a worker took and that still works: read from the
+// saved starts, so it is the same on every server copy and after a
+// restart (#1901).
+type BusyRun struct {
+	// Holder is the worker key's ID (the nonce) the start went to.
+	Holder     string
+	LauncherID string
+	// Task is the task's reference and PR its pull request; both may be
+	// empty.
+	Task string
+	PR   int
+}
+
+// BusyRuns is the starts among starts that a worker confirmed and whose
+// run still works at now (StartRunning: the one rule the dispatcher and
+// the agent count use), oldest first as given.
+func BusyRuns(starts []launcher.Start, now time.Time) []BusyRun {
+	var out []BusyRun
+	for _, st := range starts {
+		if st.Offer != launcher.OfferSent || st.Holder == "" || st.Result != launcher.ResultSent {
+			continue
+		}
+		d := Start{Role: Role(st.Role), At: st.At, CalledIn: !st.CalledIn.IsZero(), LastSeen: st.CalledIn, Ended: !st.Ended.IsZero()}
+		if !StartRunning(d, now) {
+			continue
+		}
+		out = append(out, BusyRun{Holder: st.Holder, LauncherID: st.LauncherID, Task: st.Task, PR: st.PR})
+	}
+	return out
+}
+
+// Ref is what the run works on, as a person reads it: "#55", or "a
+// task" when the start names none.
+func (b BusyRun) Ref() string {
+	switch {
+	case b.Task != "":
+		return b.Task
+	case b.PR > 0:
+		return "#" + strconv.Itoa(b.PR)
+	}
+	return "a task"
+}
+
+// BusyLine is "Codex on build-1 works on #55" for runs of one computer
+// named name ("a computer" when unknown): one line, however many runs.
+func BusyLine(name string, runs []BusyRun) string {
+	if name == "" {
+		name = "A computer"
+	}
+	refs := make([]string, 0, len(runs))
+	for _, r := range runs {
+		refs = append(refs, r.Ref())
+	}
+	return name + " works on " + strings.Join(refs, " and ")
+}
+
+// busyWhy is the hold's sentence when every launcher that could take the
+// work is busy with runs (names: each computer's name by worker key).
+func busyWhy(runs []BusyRun, names map[string]string) string {
+	by := map[string][]BusyRun{}
+	var order []string
+	for _, r := range runs {
+		if _, ok := by[r.Holder]; !ok {
+			order = append(order, r.Holder)
+		}
+		by[r.Holder] = append(by[r.Holder], r)
+	}
+	lines := make([]string, 0, len(order))
+	for _, h := range order {
+		lines = append(lines, BusyLine(names[h], by[h]))
+	}
+	return "Its computer is busy: " + joinNamed(lines) + ". New work starts when it is done."
+}
+
+// allBusy reports whether every launcher that is down for builders or
+// reviewers is down only because its workers are busy, and returns their
+// runs. False when none is busy or any other is down for another reason.
+func (p *pool) allBusy(now time.Time) ([]BusyRun, bool) {
+	var runs []BusyRun
+	for _, s := range p.slots {
+		for _, lr := range s.l.Serves() {
+			if (lr != launcher.RoleBuilder && lr != launcher.RoleReviewer) || !startsByDispatcher(s.l, lr) || s.ok(lr, now) {
+				continue
+			}
+			if s.why(lr, now) != whyBusy {
+				return nil, false
+			}
+			runs = append(runs, s.busy...)
+		}
+	}
+	return runs, len(runs) > 0
+}
+
+// whyBusy is slot.why's state for a launcher whose workers all work.
+const whyBusy = "busy with a run"
 
 // addersGone marks the launchers in gone with their reason
 // (Runner.AddersGone).
@@ -109,6 +210,11 @@ func (r *Runner) newPool(repo string, launchers []launcher.Launcher, starts []la
 		}
 		p.slots = append(p.slots, s)
 		byID[l.ID] = s
+	}
+	for _, b := range BusyRuns(starts, now) {
+		if s := byID[b.LauncherID]; s != nil && WaitsForWork(s.kind) {
+			s.busy = append(s.busy, b)
+		}
 	}
 	hourAgo := now.Add(-time.Hour)
 	fails := map[*slot][]time.Time{}
@@ -610,6 +716,9 @@ func (s *slot) why(role launcher.Role, now time.Time) string {
 		return "limited"
 	case s.nearHourlyLimit():
 		return "near its hourly limit"
+	}
+	if len(s.busy) > 0 {
+		return whyBusy
 	}
 	return "waiting for a worker to connect"
 }

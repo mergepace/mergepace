@@ -43,6 +43,10 @@ type Handoff struct {
 	Agent   string
 	Paths   []string
 	SavedAt time.Time
+	// LastError is why Mergepace's last try at opening the pull request
+	// failed, in plain words ("" when none did). It is saved beside the
+	// hand-off; the builder never sends it.
+	LastError string
 }
 
 // UnfinishedWhy is the Why of a hand-off Mergepace saved itself, for a run

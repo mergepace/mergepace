@@ -850,38 +850,15 @@ func TestDeleteIntegrationInUseMeanwhile(t *testing.T) {
 // script makes nothing; someone who can't connect sees no button.
 func TestErrorToolCard(t *testing.T) {
 	t.Parallel()
-	srv, app, _, c := signedInMergeSite(t)
-	db := &fakeConnections{}
-	app.Connectables = &integration.Registry[integration.Connectable]{}
-	integration.RegisterConnectableIn(app.Connectables, apperrors.Webhook{})
-	app.Connections = db
-	sealer, err := secret.NewSealer("error tool test key: at least thirty-two characters")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.Launch.Sealer = sealer
-	app.Log = slog.New(slog.DiscardHandler)
+	site, app, _, c, db := webhookCardSite(t, apperrors.Webhook{})
 	app.Config.AppErrors.Orgs = []string{"acme"}
-	leadsTo(t, c, srv.URL, "/r/acme/app/error-tool", "/r/acme/app/tasks?open=errors")
-	wantIn(t, "Errors from your app", getPanel(t, c, srv.URL, "errors"), `hx-get="/r/acme/app/error-tool"`, "Error tool", "Reading…")
-	code, card := getHX(t, c, srv.URL+"/r/acme/app/error-tool")
+	leadsTo(t, c, site, "/r/acme/app/error-tool", "/r/acme/app/tasks?open=errors")
+	wantIn(t, "Errors from your app", getPanel(t, c, site, "errors"), `hx-get="/r/acme/app/error-tool"`, "Error tool", "Reading…")
+	_, card := getHX(t, c, site+"/r/acme/app/error-tool")
 	wantIn(t, "card", card, "Connect")
-	_ = code
 	press := func(action string, hx bool) (*http.Response, string) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/error-tool", strings.NewReader("action="+action))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Origin", srv.URL)
-		if hx {
-			req.Header.Set("HX-Request", "true")
-		}
-		resp, err := c.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return resp, string(b)
+		return pressWebhookCard(t, c, site, "/r/acme/app/error-tool", action, hx)
 	}
 	if resp, _ := press("connect", false); resp.StatusCode != http.StatusBadRequest || len(db.rows) != 0 {
 		t.Fatalf("a press without script made %d rows (status %d)", len(db.rows), resp.StatusCode)
@@ -895,7 +872,7 @@ func TestErrorToolCard(t *testing.T) {
 	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || !strings.Contains(b, "Ready") || strings.Contains(b, `id="error-tool-secret"`) {
 		t.Fatalf("test: %d\n%s", resp.StatusCode, b)
 	}
-	if _, card = getHX(t, c, srv.URL+"/r/acme/app/error-tool"); strings.Contains(card, `id="error-tool-secret"`) || !strings.Contains(card, "shown once") {
+	if _, card = getHX(t, c, site+"/r/acme/app/error-tool"); strings.Contains(card, `id="error-tool-secret"`) || !strings.Contains(card, "shown once") {
 		t.Fatalf("the secret came back:\n%s", card)
 	}
 	resp, b = press("remove", true)
@@ -908,22 +885,16 @@ func TestErrorToolCard(t *testing.T) {
 // on Work, to be seen and removed; nothing can be connected or chosen there.
 func TestErrorToolShowsWhereNotOffered(t *testing.T) {
 	t.Parallel()
-	srv, app, _, c := signedInMergeSite(t)
-	db := &fakeConnections{}
-	app.Connectables = &integration.Registry[integration.Connectable]{}
-	integration.RegisterConnectableIn(app.Connectables, apperrors.Webhook{})
-	app.Connections = db
-	app.Launch.Sealer, _ = secret.NewSealer("error tool test key: at least thirty-two characters")
-	app.Log = slog.New(slog.DiscardHandler)
+	site, app, _, c, db := webhookCardSite(t, apperrors.Webhook{})
 	const at = "/r/acme/app"
 	press := func(action string) string {
 		t.Helper()
-		_, _, b := panelHX(t, c, srv.URL, http.MethodPost, at+"/error-tool", url.Values{"action": {action}})
+		_, _, b := panelHX(t, c, site, http.MethodPost, at+"/error-tool", url.Values{"action": {action}})
 		return b
 	}
 	row := func() bool {
 		t.Helper()
-		_, work := get(t, c, srv.URL+at+"/tasks")
+		_, work := get(t, c, site+at+"/tasks")
 		return strings.Contains(work, `id="feature-errors"`)
 	}
 	if row() {
@@ -942,15 +913,15 @@ func TestErrorToolShowsWhereNotOffered(t *testing.T) {
 	if !row() {
 		t.Error("Work hides a tool that is connected")
 	}
-	panel := getPanel(t, c, srv.URL, "errors")
+	panel := getPanel(t, c, site, "errors")
 	wantIn(t, "panel", panel, "A tool is still connected", `hx-get="/r/acme/app/error-tool"`)
 	if strings.Contains(panel, `name="app_errors.act"`) || strings.Contains(panel, "feature-z_sees") {
 		t.Errorf("the panel offers a choice this server doesn't:\n%s", panel)
 	}
-	if code, _, _ := panelHX(t, c, srv.URL, http.MethodPost, at+"/panel/errors", url.Values{"app_errors.act": {"fix"}}); code != http.StatusNotFound {
+	if code, _, _ := panelHX(t, c, site, http.MethodPost, at+"/panel/errors", url.Values{"app_errors.act": {"fix"}}); code != http.StatusNotFound {
 		t.Errorf("saving a choice there answered %d, want 404", code)
 	}
-	_, card := getHX(t, c, srv.URL+at+"/error-tool")
+	_, card := getHX(t, c, site+at+"/error-tool")
 	if !strings.Contains(card, `value="remove"`) || strings.Contains(card, `value="connect"`) || strings.Contains(card, `value="test"`) {
 		t.Errorf("the card must offer Remove alone:\n%s", card)
 	}

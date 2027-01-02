@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
@@ -45,12 +46,36 @@ func (s *Server) pendingHandoffs(ctx context.Context, repo string, now time.Time
 	for _, st := range interrupted.Waiting(s.savedStops(ctx, repo), now) {
 		stopped[strings.ToLower(st.Task)] = true
 	}
+	// Mergepace's own events say a pull request was opened from a branch
+	// before the open pull requests' list does.
+	opened := handoffsOpened(s.Events, repo)
+	opens := s.handoffOpenOn(repo) // unreadable counts as off: the line shows at once
 	var out []stuck.PendingHandoff
 	for _, h := range rows {
 		if now.Sub(h.SavedAt) >= handoffShowFor || h.Unfinished() && stopped[strings.ToLower(h.Task)] {
 			continue
 		}
-		out = append(out, stuck.PendingHandoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Unfinished: h.Unfinished(), Since: h.SavedAt})
+		if at, ok := opened[strings.ToLower(h.Task)+"\n"+h.Branch]; ok && !at.Before(h.SavedAt) {
+			continue
+		}
+		out = append(out, stuck.PendingHandoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Unfinished: h.Unfinished(), Since: h.SavedAt,
+			Opens: opens, Error: h.LastError})
+	}
+	return out
+}
+
+// handoffsOpened is when a pull request was opened from each hand-off's
+// branch, by lower-case task and branch joined by a newline, from repo's
+// events.
+func handoffsOpened(log *events.Log, repo string) map[string]time.Time {
+	if log == nil {
+		return nil
+	}
+	out := map[string]time.Time{}
+	for _, e := range log.Recent(repo, events.KeepPerRepo) {
+		if e.Kind == events.HandoffPROpened && e.Task != "" && e.Detail != "" && e.At.After(out[strings.ToLower(e.Task)+"\n"+e.Detail]) {
+			out[strings.ToLower(e.Task)+"\n"+e.Detail] = e.At
+		}
 	}
 	return out
 }

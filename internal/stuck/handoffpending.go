@@ -25,7 +25,16 @@ type PendingHandoff struct {
 	// work may be half-done, and Why is Mergepace's own line.
 	Unfinished bool
 	Since      time.Time
+	// Opens: Mergepace opens this pull request itself
+	// (handoff.open_pull_request is on). Off or unreadable: false, and the
+	// line shows at once. Error is why its last try failed, in plain words.
+	Opens bool
+	Error string
 }
+
+// HandoffOpenGrace is how long after a hand-off Mergepace is given to open
+// the pull request itself before Today says it wasn't opened.
+const HandoffOpenGrace = 2 * time.Minute
 
 // maxHandoffWhy is the longest builder line an item quotes.
 const maxHandoffWhy = 160
@@ -43,6 +52,9 @@ func handoffPendingItems(f Facts) []Item {
 		if len(out) == MaxItems {
 			break
 		}
+		if h.Opens && !h.Unfinished && f.Now.Sub(h.Since) < HandoffOpenGrace {
+			continue // Mergepace is opening it: nothing is wrong yet
+		}
 		if h.Unfinished {
 			out = append(out, Item{Kind: HandoffPending, Ref: task, Since: h.Since,
 				Why: fmt.Sprintf("The agent on %s stopped before it finished. The work it pushed is saved on %s.", task, branch),
@@ -53,8 +65,14 @@ func handoffPendingItems(f Facts) []Item {
 		if line := handoffLine(h.Why); line != "" {
 			why += fmt.Sprintf(" The builder wrote: %q", line)
 		}
-		out = append(out, Item{Kind: HandoffPending, Ref: task, Since: h.Since, Why: why,
-			Fix: fmt.Sprintf("The next builder will continue from that branch and open the pull request. To do it yourself, open a pull request from %s.", branch)})
+		fix := fmt.Sprintf("The next builder will continue from that branch and open the pull request. To do it yourself, open a pull request from %s.", branch)
+		if h.Opens {
+			if line := handoffLine(h.Error); line != "" {
+				why += fmt.Sprintf(" Mergepace tried to open it and couldn't: %q", line)
+			}
+			fix = fmt.Sprintf("Mergepace tries again when something changes, and the next builder can continue from that branch. To do it yourself, open a pull request from %s.", branch)
+		}
+		out = append(out, Item{Kind: HandoffPending, Ref: task, Since: h.Since, Why: why, Fix: fix})
 	}
 	return out
 }

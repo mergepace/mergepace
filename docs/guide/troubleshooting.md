@@ -111,7 +111,15 @@ change falls behind or conflicts**) and agents allowed to start; with it off, no
 three pull requests are updated each time main turns green.
 
 <a id="no-fixer-update"></a>
-**"No fixer is coming for #N: its tests fail and no agent is on the way to fix them."**
+**"#N can't merge yet: its tests fail. Nobody is on it now."**
+The same lines show on Today, under Needs you, and on the change's own
+page. On Today › Needs you there are two buttons: **Start an agent again**
+(anyone with write access; one run, inside "Most agents at once" and the
+day's starts, and a double press starts one; if a limit, a pause or a
+missing connection stops it, the answer says which) and **See the failing
+test**. The change's own page has the same lines and the same
+**Start an agent again**, for the same people; someone without write access
+sees the lines and no button, and can ask someone who has it.
 Every builder started for the pull request's commit stopped without a fix,
 often because the failure isn't its own (a flaky test, a slow runner's time
 limit) or the files it needed were held by another pull request. Mergepace
@@ -444,6 +452,12 @@ finish.": nothing to change, ask again once they have passed.
 When they failed and only they stand in the way, it says "Its tests fail.
 Fix them on its branch, then ask again when they have finished.": the
 agent fixes them, no person needs to change the rules.
+When no test has run on the commit at all, it says "No tests have run on
+this commit. Start them, or add a test run, then ask again.", and when they
+were stopped or cancelled, "Its tests were stopped. Run them again.". The
+pull request's check, its page and **Needs you** say the same. "These rules
+don't allow merging it. A person can change the rules." is left for rules
+that wouldn't let it merge even with passing tests.
 
 <a id="fix-main-not-recognised"></a>
 **"This pull request says it fixes main, but it isn't on the branch Mergepace gave the fix-main task, so it waits like any other."**

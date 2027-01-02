@@ -1,6 +1,7 @@
 package reviewkinds
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -88,5 +89,29 @@ func TestGuideIn(t *testing.T) {
 		if got := GuideIn(c.tree, c.whole); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// Three pull requests in a row that Try the app couldn't try, each counted
+// once by its newest start, make the row; one it tried in between, or
+// fewer than three, don't (#1524). It asks no more than it needs.
+func TestCouldntInARow(t *testing.T) {
+	t.Parallel()
+	couldntOn := map[Tried]bool{{7, "c7"}: true, {6, "c6"}: true, {5, "c5"}: true, {4, "c4"}: true, {3, "b3"}: true}
+	asked := 0
+	couldnt := func(pr int, head string) bool { asked++; return couldntOn[Tried{pr, head}] }
+	tries := []Tried{{7, "c7"}, {7, "old"}, {6, "c6"}, {5, "c5"}, {4, "c4"}}
+	if got := CouldntInARow(tries, couldnt); !slices.Equal(got, []int{7, 6, 5}) || asked != CouldntRow {
+		t.Fatalf("three in a row: %v, asked %d", got, asked)
+	}
+	// #6's newest start was tried: the row stops there.
+	if got := CouldntInARow([]Tried{{7, "c7"}, {6, "c6b"}, {6, "c6"}, {5, "c5"}}, couldnt); !slices.Equal(got, []int{7}) {
+		t.Fatalf("tried in between: %v", got)
+	}
+	if got := CouldntInARow([]Tried{{3, "b3"}, {4, "c4"}}, couldnt); len(got) != 2 || len(got) >= CouldntRow {
+		t.Fatalf("two: %v", got)
+	}
+	if got := CouldntInARow(nil, couldnt); len(got) != 0 {
+		t.Fatalf("none: %v", got)
 	}
 }

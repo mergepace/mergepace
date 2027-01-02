@@ -310,7 +310,8 @@ The parts, one by one:
   with one line for each kind. It happens now and then; if the same line
   shows every day, something keeps stalling, so report it as a bug. A
   failing agent pull request that no agent is coming to fix shows on Today
-  under Needs you as "No fixer is coming for #N", with what to do.
+  under Needs you as "#N can't merge yet: its tests fail. Nobody is on it
+  now.", with what to do.
 - **Agents**: one row for each agent that worked in the period: tasks
   taken and given back, pull requests opened and merged, how long its
   pull requests usually took to merge, rounds of changes asked, runs and
@@ -403,15 +404,15 @@ tasks)."
   asks the code host nothing, so it shows at once.
 - The card is left out until a new task has a saved result.
 
-## How All repositories is grouped
+## How Home is grouped
 
-With repositories from one organization, **All repositories** is one plain
+With repositories from one organization, **Home** is one plain
 list. With repositories from two or more, each organization has its own group
 under its name. **New group** stays above the list either way.
 
-## The numbers line on All repositories
+## The numbers line on Home
 
-Under each group on **All repositories**, one line sums the last 7 days:
+Under each group on **Home**, one line sums the last 7 days:
 "2 repositories · 31 merged · 140 days of waiting in total · biggest wait:
 tasks waiting for an agent · about 9.1M tokens · 3 suggestions".
 

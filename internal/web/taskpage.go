@@ -25,6 +25,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -290,10 +291,11 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 			continue
 		}
 		p.Found, p.Step, p.State, p.Since = true, colWorking, ui.StateNow, w.Granted
-		p.Agent, p.Held, p.Note = w.Agent, w.Paths, shownName(w.Agent)+" is writing the change"
+		who := cmpOr(agentShown(w.Program, w.Agent, w.Maker), shownName(w.Agent)) // "Codex (alice)" when known (#1800)
+		p.Agent, p.Held, p.Note = w.Agent, w.Paths, who+" is writing the change"
 		p.Title, p.Link = cmpOr(w.Title, p.Title), cmpOr(w.URL, p.Link)
 		if q := quietText(w.LastNews(), now); q != "" {
-			p.State, p.Note = ui.StateHold, shownName(w.Agent)+" is "+q
+			p.State, p.Note = ui.StateHold, who+" is "+q
 		}
 		break
 	}
@@ -824,6 +826,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	if !merged && !closed {
 		v.Stop = taskStopFor(ctx, s, r, d, place, v)
+		v.Quiet = route.TaskQuietLine(ctx, routerLeases(s.Router), workerSignerOf(s.Launch.Store), repo, v.Task, s.started, s.Now())
 	}
 	if r.URL.Query().Get("stopped") == "1" {
 		v.Stopped = stoppedNotice
@@ -1179,9 +1182,13 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		return a
 	case p.Pull != nil && p.Pull.Cause != "":
 		return p.Pull.causeAction(repo)
+	case p.Pull != nil && p.Pull.Unclaimed:
+		return turnAction("Waits for you to merge it", *p.Pull)
 	case p.Pull != nil && p.Pull.Phase == stats.PhaseChangesAsked:
 		ans, _, _ := s.keptDecision(repo, v.PR)
 		return changesAskedAction(*p.Pull, ans, s.wordsOf(repo).Title)
+	case p.Pull != nil && p.Pull.Turn.Who == whoseturn.Author:
+		return withStartAgain(turnAction("Waits for its author", *p.Pull), d, repo, v.Self, v.PR)
 	case p.Pull != nil && p.Approvers != "":
 		a := &taskAction{Ask: p.State == ui.StateStop, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: strings.TrimSpace(p.Approvers + " " + sentenceOf(p.Pull.Facts)), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {
@@ -1539,6 +1546,8 @@ func heldForReview(p overviewPull, ans mergeAnswer, ok bool) string {
 // from its row's sentence: an agent, or what holds the fix (who acts then).
 func changesAskedNext(p overviewPull) string {
 	switch {
+	case p.Turn.Who == whoseturn.Author:
+		return "No agent is coming, so it waits for its author."
 	case p.Next == "" || p.Next == overviewNext(stats.PhaseChangesAsked, mergeAnswer{}, "", false):
 		return "An agent fixes it next."
 	}
@@ -1551,12 +1560,23 @@ func changesAskedNext(p overviewPull) string {
 // it, and a link to the review on the code host (title: its name). Nothing
 // is read.
 func changesAskedAction(p overviewPull, ans mergeAnswer, title string) *taskAction {
-	a := &taskAction{Title: "Changes asked", Line: "A reviewer asked for changes. " + changesAskedNext(p)}
+	a := &taskAction{Title: "Changes asked", Line: "A reviewer asked for changes. " + changesAskedNext(p), Ask: p.Turn.NeedsYou}
 	if ans.changesAsked && ans.changesAskedLine != "" {
 		a.Title, a.Words, a.Line = "The reviewer asks", ans.changesAskedLine, changesAskedNext(p)
 	}
 	if strings.HasPrefix(p.Link, "https://") {
 		a.Own = &ui.Action{Label: "Read the review on " + title, Href: p.Link}
+	}
+	return a
+}
+
+// turnAction is the card of a pull request that waits for a person by
+// whoseturn's answer: green but naming no task (Mergepace doesn't merge it),
+// or failing tests or changes asked with no agent coming (its author's turn).
+func turnAction(title string, p overviewPull) *taskAction {
+	a := &taskAction{Ask: true, Title: title, Line: p.Turn.Words}
+	if strings.HasPrefix(p.Link, "https://") {
+		a.Buttons = []*ui.Action{{Label: p.Turn.Action, Href: p.Link, Primary: true}}
 	}
 	return a
 }

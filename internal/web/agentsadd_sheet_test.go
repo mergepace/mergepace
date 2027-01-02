@@ -157,6 +157,7 @@ func TestPickNamedAgent(t *testing.T) {
 		{query: "agent=cursor&how=ci", agent: "cursor", how: howSignIn}, // the way of the agent picked before
 		{query: "agent=copilot", agent: "copilot", how: howAssign},
 		{query: "agent=opencode", agent: "opencode", how: howComputer},
+		{query: "agent=copilot&how=computer", agent: "copilot", how: howComputer},
 		{query: "agent=other", agent: agentOther, how: howConnector},
 		// Links from before the names.
 		{query: "add=routine", agent: "claude", how: "routine"},
@@ -199,19 +200,24 @@ func TestAddAgentByName(t *testing.T) {
 	has(t, page, `aria-label="Which agent?"`, `name="agent" value="claude"`, `name="tier" value="strong"`)
 	lacks(t, page, where, `id="agent-steps"`, `name="agent" value="claude" checked`)
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude")
-	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `<h3 id="add-ways" tabindex="-1" data-focus>`, "Waiting for Claude Code to connect…")
-	lacks(t, page, `data-autosubmit`, `id="agent-steps" role="group" aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
-	// Picking where it runs next puts the focus on its steps.
+	has(t, page, `name="agent" value="claude" checked`, where, `name="how" value="routine" checked`, `<h3 id="routine">`, `<h3 id="add-ways" data-show>`, `role="status">Steps for Claude Code are below</p>`, "Waiting for Claude Code to connect…")
+	lacks(t, page, `data-autosubmit`, `id="agent-steps" role="group" aria-label="The steps for Claude Code" tabindex="-1" data-show`, `data-focus`)
+	// Picking where it runs next brings its steps into view, and the focus stays on the pick.
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=claude&how=routine")
-	has(t, page, `aria-label="The steps for Claude Code" tabindex="-1" data-focus`)
-	lacks(t, page, `id="add-ways" tabindex`)
+	has(t, page, `aria-label="The steps for Claude Code" tabindex="-1" data-show`, `Steps for Claude Code are below</p>`)
+	lacks(t, page, `id="add-ways" data-show`, `data-focus`)
+	// Nothing was picked just now (no pick in the request): nothing is announced.
+	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?role=builder&tier=strong")
+	lacks(t, page, "are below</p>")
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=opencode")
 	has(t, page, where, `<input type="hidden" name="agent" value="opencode">`)
 	lacks(t, page, `<h3 id="routine">`, `<select id="add-agent"`)
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot")
 	has(t, page, "assign it to Copilot", "there is nothing to connect")
 	_, page = getHX(t, c, srv.URL+"/r/acme/app/panel/addagent?agent=copilot&how=computer")
-	has(t, page, "copilot --no-ask-user --allow-tool=write --allow-tool=shell", "/{repo}.git")
+	// The same setup as the other agents', with no steps of its own.
+	has(t, page, `<input type="hidden" name="agent" value="copilot">`)
+	lacks(t, page, "This needs the mergepace program on it", "copilot --no-ask-user", "npm install -g @github/copilot\ncopilot login")
 }
 
 // The guide's steps for an agent that signs in itself carry this server's
@@ -221,7 +227,7 @@ func TestAddAgentSignInSteps(t *testing.T) {
 	app, _, _ := launcherServer(t)
 	d := &pageData{Repo: "acme/app", ConnectorURL: "https://mp.example.com/mcp"}
 	for agent, want := range map[string]string{
-		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp\ncodex mcp login mergepace",
+		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp",
 		"cursor": `"mergepace": { "url": "https://mp.example.com/mcp" }`,
 
 		"antigravity": "https://mp.example.com/mcp",
@@ -230,6 +236,11 @@ func TestAddAgentSignInSteps(t *testing.T) {
 		if got == nil || len(got.Steps) != 2 || !strings.Contains(got.Steps[0].Copy.Value, want) || got.Steps[1].Copy.Value != "Get your next task from Mergepace in acme/app." {
 			t.Errorf("%s: %+v", agent, got)
 		}
+	}
+	got := app.shortStepsOf(d, namedAgent{Value: "codex"}, howSignIn)
+	if strings.Contains(got.Steps[0].Copy.Value, "login") || got.IfNot == nil || got.IfNot.Copy.Value != "codex mcp login mergepace" ||
+		!strings.HasPrefix(got.Steps[1].Text, "In your copy of the repository, say this to Codex.") || !strings.Contains(got.Steps[1].Text, "Codex asks before it makes a branch and before it pushes. Say yes, for this repository.") {
+		t.Errorf("codex: one command, the login under If it doesn't work, and what to say: %+v", got)
 	}
 }
 

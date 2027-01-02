@@ -50,6 +50,20 @@ func TestStartBuilderOnStuckItems(t *testing.T) {
 // startBuilderSite is heldSite (octo signed in with permission perm) that
 // starts agents: one builder connection, the kicks counted, and Today's
 // cards showing line.
+// wantPressRefused presses "Start an agent" on #42 stuck as kind, with the
+// given access, and fails unless the press is refused and nothing is asked
+// or started.
+func wantPressRefused(t *testing.T, perm, kind string) {
+	t.Helper()
+	app, _, kicks, press := startBuilderSite(t, perm, stuckPRLine(kind))
+	if body := press(url.Values{"pr": {"42"}}); !strings.Contains(body, startBuilderRefused) {
+		t.Errorf("not refused:\n%s", body)
+	}
+	if len(asks(app)) != 0 || kicks() != 0 {
+		t.Errorf("refused press started: %d asks, %d kicks", len(asks(app)), kicks())
+	}
+}
+
 func startBuilderSite(t *testing.T, perm string, line stuckLine) (app *Server, db *fakeLaunchers, kicks func() int, press func(v url.Values) string) {
 	t.Helper()
 	app, db, kicks, press, _ = startBuilderSiteLive(t, perm, line)
@@ -187,13 +201,7 @@ func TestStartBuilderRefused(t *testing.T) {
 	t.Parallel()
 	t.Run("write access only", func(t *testing.T) {
 		t.Parallel()
-		app, _, kicks, press := startBuilderSite(t, "write", stuckPRLine(stuck.ChangesNotFixed))
-		if body := press(url.Values{"pr": {"42"}}); !strings.Contains(body, startBuilderRefused) {
-			t.Errorf("not refused:\n%s", body)
-		}
-		if len(asks(app)) != 0 || kicks() != 0 {
-			t.Errorf("refused press asked: %d asks, %d kicks", len(asks(app)), kicks())
-		}
+		wantPressRefused(t, "write", stuck.ChangesNotFixed)
 	})
 	t.Run("an agent's call", func(t *testing.T) {
 		t.Parallel()

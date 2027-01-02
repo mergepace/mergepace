@@ -82,7 +82,7 @@ func isSetting(s levels.Setting) bool { _, ok := levels.Lookup(s); return ok }
 
 var todayFeatures = []Feature{
 	{ID: "pause", Name: "Pause", Line: "Nothing new starts or merges until you resume.", Page: Today, Section: "Do",
-		Words:  w("pause all stop agents holiday vacation resume emergency halt freeze break off shut quit switch"),
+		Words:  w("pause all stop agents holiday vacation resume emergency halt freeze break off shut quit switch everything tonight night weekend"),
 		About:  "Everything stops here: merging, starting agents and handing out work.",
 		Routes: r("pause", "resume")},
 	{ID: "away", Name: "Go away", Line: "Only urgent alerts reach you.", Page: Today, Section: "Do",
@@ -166,7 +166,7 @@ var agentsFeatures = []Feature{
 	{ID: "reviewers", Name: "Reviewers", Line: "Read each change before it merges.", Page: Agents, Section: "Who does what",
 		Words: w("approve approval review second reviewer pause one check read opinion critic look quality inspect"), Settings: one(levels.ReviewParallel),
 		About:  "Agents that read a change and approve it or send it back.",
-		Routes: r("setup/reviewers-run-as-me"),
+		Routes: r("setup/reviewers-run-as-me", "preview-webhook"),
 		Asks:   []Ask{number("review_parallel", "How many at once?", "reviewers", "1 | 2 | 3")}},
 	{ID: "z_kinds", Of: "builders", Name: "Kinds of work", Line: "Some files get their own reviewer, and builders are told more about them.",
 		Words: w("kinds database security design files reviewer builder told bug fix clean-up"), Settings: one(levels.Kinds),

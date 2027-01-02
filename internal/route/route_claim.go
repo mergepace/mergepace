@@ -155,7 +155,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 	reserved := ws.reserved
 	holder := HolderFrom(ctx)
 	if task == FixMainRef {
-		return r.claimFixMain(repo, agent, holder, snap, h)
+		return r.claimFixMain(repo, agent, byFrom(ctx), snap, h)
 	}
 	// The settings in force, read once for this decision: none may be used
 	// on an error, so nothing is granted (ConfigFor).
@@ -232,7 +232,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 		// pull request was just handed in, so the task isn't taken straight
 		// back (#2258): release_claim said it stays held. Review findings
 		// and failing CI on it come later, and are claimed then.
-		if res, ok, err := r.handedIn(repo, task, paths, own, now); err != nil || ok {
+		if res, ok, err := r.handedIn(repo, task, paths, own, snap, now); err != nil || ok {
 			return res, err
 		}
 	}
@@ -307,7 +307,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 				return r.startCheck(repo, snap, a, lim, -r.lentTo(repo, task, a))
 			})
 		}
-		l, err := r.Leases.GrantReserved(repo, agent, holder, task, paths, ttl, now, gate, within)
+		l, err := r.Leases.GrantReserved(repo, agent, byFrom(ctx), task, paths, ttl, now, gate, within)
 		if res, refused := h.usageRefused(err, w); refused {
 			res.Task = &t
 			return res, nil
@@ -336,7 +336,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 			}
 		}
 	}
-	l, err := r.Leases.TakeOverReserved(ids, repo, agent, holder, task, all, ttl, quietFor(ttl), now, check, within)
+	l, err := r.Leases.TakeOverReserved(ids, repo, agent, byFrom(ctx), task, all, ttl, quietFor(ttl), now, check, within)
 	if res, refused := h.usageRefused(err, w); refused {
 		res.Task = &t
 		return res, nil

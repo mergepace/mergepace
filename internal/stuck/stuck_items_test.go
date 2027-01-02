@@ -15,3 +15,13 @@ func TestPathsUnreadItemNamesTheAfterLine(t *testing.T) {
 		t.Fatalf("items %+v, want the After: line named", got)
 	}
 }
+
+// A task with both lines unreadable names both, so a person fixes both.
+func TestPathsUnreadItemNamesBothLines(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	got := unreadItems(Facts{Now: now, Unread: []UnreadPaths{{Ref: "#8", Entry: "and files; After: soon", Both: true, Since: now}}})
+	if len(got) != 1 || !strings.Contains(got[0].Why, "its Paths line and After: line can't be read") {
+		t.Fatalf("items %+v, want both lines named", got)
+	}
+}

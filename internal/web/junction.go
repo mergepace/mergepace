@@ -102,7 +102,7 @@ func (d liveData) linePull(p overviewPull) todayline.Pull {
 		}
 	}
 	_, stuck := workStuck(d.Stuck)
-	out.NeedsYou = stuck[p.Number]
+	out.NeedsYou = stuck[p.Number] || p.Turn.NeedsYou
 	for _, a := range d.Status.Running {
 		if a.PR != p.Number && (a.PR > 0 || a.Task == "" || !slices.Contains(out.Tasks, a.Task)) {
 			continue
@@ -159,6 +159,7 @@ func (d liveData) changes(now time.Time) todayline.Changes {
 		switch {
 		case a.PR > 0:
 			w.Task, w.Href = "PR #"+strconv.Itoa(a.PR), whyPRPath(d.Repo, a.PR)
+			w.Title = todayline.RunTitle("", d.taskTitle(a.Task), a.PR, a.Role == route.RoleReviewer)
 		case a.Task != "":
 			w.Href = whyTaskPath(d.Repo, a.Task)
 		default:
@@ -167,6 +168,24 @@ func (d liveData) changes(now time.Time) todayline.Changes {
 		f.Works = append(f.Works, w)
 	}
 	return todayline.Of(f)
+}
+
+// taskTitle is the title the cards know for task, "" when none.
+func (d liveData) taskTitle(task string) string {
+	if task == "" {
+		return ""
+	}
+	for _, w := range d.Working {
+		if w.Task == task {
+			return w.Title
+		}
+	}
+	for _, t := range d.Status.Taken {
+		if t.Task == task {
+			return t.Title
+		}
+	}
+	return ""
 }
 
 // nextText is the page's "Next:" line as one sentence of its own.

@@ -20,8 +20,10 @@ Mergepace start it when there is work, run it
    With its command line, run `agy mcp add mergepace https://app.mergepace.com/mcp`.
    Then start `agy`, type `/mcp`, pick `mergepace` and choose **Authenticate**.
 
-2. **Give it work.** Say: "Get your next task from Mergepace and do it." When
-   Antigravity asks, allow Mergepace's tools.
+2. **Give it work.** Say: "Get your next task from Mergepace in
+   `<owner>/<name>`." (Use your repository's name, like `acme/app`. The Agents
+   page shows the sentence with it filled in.) When Antigravity asks, allow
+   Mergepace's tools.
 
 ## Start it when there is work
 

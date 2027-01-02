@@ -33,7 +33,7 @@ merge once tests pass.
 
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
-should be, and a tour of the app. Then you're on **Today**. The steps left
+should be, and turning it on. Then you're on **Today**. The steps left
 are in **Setup** (the repository menu, or the Setup button on its row on Home): press the coloured button on the first one. A
 step leaves the list when it's done. This guide has eight parts. Every detail
 is in [Setup in detail](reference/setup-in-detail.md).
@@ -119,7 +119,7 @@ changes; the default), **Balanced** (small changes merge once tests pass, and
 a reviewer agent reads bigger ones) or **Fast** (changes merge once tests
 pass), then **Use this**. With all three, risky files need a person. These are the same
 three choices as on **Merging**, where you can change it any time. **Use this** on
-the choice already picked goes straight on to the tour. A choice that lets
+the choice already picked goes straight on to the last screen. A choice that lets
 more through first says what will happen, right under it: press the button
 that says it (such as **Let agents merge**) to save it, or **Keep Careful** (or whichever choice is in force) to go on
 with nothing changed. Only admins of the repository can pick; everyone else
@@ -135,18 +135,37 @@ If you're the only person on the repository, nobody else can approve there,
 so the question also says that a reviewer agent reads risky files. To have a
 person read them, press **Add a reviewer account**.
 
-## 4. The tour
+## 4. Turn it on
 
-One card for each tab: **Today** (is everything fine, or what needs you),
-**Work** (every task from idea to merged), **Agents** (who works here, and
-how much they may do), **Knowledge** (what agents should know), **Merging**
-(how careful to be before merging) and **Report** (whether it helps). Press
-**Go to Today**.
+The last screen is a true list of what is ready and what is missing. Each
+line says what is so now, and a missing one has its button:
+
+- **Installed**: Mergepace is installed on the repository.
+- **Agent**: an agent asked for work lately, or a connection that starts
+  agents is on. With none it says "One thing is missing: no agent is
+  connected, so nothing starts yet." and offers **Connect an agent**. If your
+  agents already open pull requests, this line is left out.
+- **Tests**: "No tests yet: nothing merges until they run." until test
+  results arrive on a pull request.
+- **Label**: **Create the label** when agents have no label to look for.
+
+One button, **Turn it on**, then does the rest: agents get tasks, and
+Mergepace merges what your rules allow. It makes the task label when it is
+missing, and asks first about anything that gets looser. You can pause it on
+**Today**. To merge yourself, press **I'll merge myself** under it: agents
+still get tasks, and people merge. Only admins of the repository can press
+either. Press **Go to Today** once it is on.
+
+The app has one tab for each part: **Today** (is everything fine, or what
+needs you), **Work** (every task from idea to merged), **Agents** (who works
+here, and how much they may do), **Knowledge** (what agents should know),
+**Merging** (how careful to be before merging) and **Report** (whether it
+helps).
 
 ## 5. Check setup
 
 - **Turn tasks on** (on Setup): agents take issues with the `agent-ready`
-  label. If the tour says so, press **Create the label** on Setup.
+  label. If the last screen says so, press **Create the label**.
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
   Setup has the step **Run your tests on pull requests**, press **Open a pull
   request with a test run** and merge it on GitHub.
@@ -173,20 +192,22 @@ often** (**After main is merged in**).
 ## 6. Turn Mergepace on
 
 A new repository only watches, each one when you add several: no agent gets a
-task and nothing merges. An admin turns it on in two presses:
-
-1. On **Today**, press **Turn on**. Agents now take tasks, and people merge.
-2. To let Mergepace merge too, open **Merging › Who merges**, pick
-   **Mergepace** and save.
-
-Each time, Mergepace says what will change and asks before it does it.
+task and nothing merges. An admin turns it on with **Turn it on** on the last
+screen of Get started, or later on **Today**, in **Needs you**, where **Turn Mergepace on** has a
+**Turn on** button. It turns on the mode you used before Watch only, or else
+Take tasks, and Mergepace asks first when that lets something go that was
+stricter (**Looser:** lists what). To let only people merge, press
+**I'll merge myself**, or pick **People** in **Merging › Who merges**.
 
 ## 7. Write a first task
 
-Press **Write a first task** (on the tour, or on Setup). It opens a new
+Press **Write a first task** (on the last screen, or on Setup) and pick one of
+three ready examples: a small fix, a test, or a doc. It opens a new
 GitHub issue with the label and two things to fill in: what should change,
-and how to tell it's done. Add a `Paths:` line when you know the files. A good
-task looks like this:
+and how to tell it's done. Add a `Paths:` line when you know the files. The example's first line says
+to replace its text: while it is still there, no agent is given the task and
+Up next says "This task still has the example text." Write your own text and
+it goes out at once. A good task looks like this:
 
 ```
 Add a link to the privacy page in the footer.

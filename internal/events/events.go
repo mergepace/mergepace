@@ -6,6 +6,8 @@ package events
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -792,6 +794,53 @@ const proposalTitleMax = 260
 // TitleMax bounds Event.Title.
 const TitleMax = 200
 
+// LinkMax bounds Event.Link: a longer link is not kept.
+const LinkMax = 500
+
+// TitleLine is outside text cut for an event's Title (a merged pull
+// request's title, a review's first line): one line, at most TitleMax
+// characters. It is shown only: no rule reads it.
+func TitleLine(t string) string {
+	t = strings.Join(strings.Fields(t), " ")
+	if r := []rune(t); len(r) > TitleMax {
+		t = string(r[:TitleMax-1]) + "…"
+	}
+	return t
+}
+
+// FirstLine is the first line of text that isn't blank, or "" when there
+// is none.
+func FirstLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// reviewAnchor is the fragment of a review's address on the code host.
+var reviewAnchor = regexp.MustCompile(`^pullrequestreview-[0-9]{1,20}$`)
+
+// ReviewLink is a review's address as a delivery gave it (#1948), kept only
+// when it is plainly that review of pull request pr in repo: https, no
+// account or query, the path /<repo>/pull/<pr> and a review's anchor.
+// Anything else, or one longer than LinkMax, is "": the event is recorded
+// without a link, as before.
+func ReviewLink(repo string, pr int, raw string) string {
+	if raw == "" || len(raw) > LinkMax {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Opaque != "" {
+		return ""
+	}
+	if !strings.EqualFold(u.EscapedPath(), "/"+repo+"/pull/"+strconv.Itoa(pr)) || !reviewAnchor.MatchString(u.Fragment) {
+		return ""
+	}
+	return u.String()
+}
+
 // ProposalDetail is a proposal event's Detail: the proposal's ID, a space,
 // then its title on one line, cut to fit with "…".
 func ProposalDetail(id int64, title string) string {
@@ -1165,9 +1214,15 @@ type Event struct {
 	PR     int       `json:"pr,omitempty"`
 	Detail string    `json:"detail,omitempty"`
 	// Title, on pr_merged, is the pull request's title as the delivery said
-	// it (cut to titleMax), so Work › Merged today names the card without a
-	// read of the code host. Outside text: shown, never acted on.
+	// it (cut to TitleMax), so Work › Merged today names the card without a
+	// read of the code host; on review, the first line of the review's text
+	// (cut the same way, #1948), so the history says what it said. Outside
+	// text: shown, never acted on.
 	Title string `json:"title,omitempty"`
+	// Link, on review, is the address of that exact review on the code host
+	// (#1948), or "" when the delivery gave none that is this pull
+	// request's review. Outside text: shown as a link, never acted on.
+	Link string `json:"link,omitempty"`
 	// RepoPublic, on pr_merged, is true when the delivery said the
 	// repository is public: the monthly merge cap leaves the merge out.
 	// False when it said private or internal, or nothing (fail closed).
@@ -1193,6 +1248,12 @@ type Event struct {
 	//     clears a reviewer hold with it (#2015).
 	// Never shown: it isn't in the API's JSON.
 	Holder string `json:"-"`
+	// Program, on claim_granted, is the program the claim's agent runs
+	// ("Codex", "Claude Code"; lease.Lease.Program, cut by
+	// agentname.Program), or "" when not known: claims saved before it was
+	// kept (#1800) read as before. Outside text, for showing only: no rule,
+	// limit or approval reads it. Not in the API's JSON.
+	Program string `json:"-"`
 	// Launcher, on a launcher's events (launcher_added, launcher_broken,
 	// launcher_fixed and the others recorded with the launcher), is its
 	// ID, so readers find the launcher without parsing Detail (#2041).

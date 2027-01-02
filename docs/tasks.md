@@ -795,7 +795,7 @@ One more sits under the choices whatever you pick:
 
   - agent rules: `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and the other
     agents' rules files and folders (such as `GEMINI.md`, `.claude/`,
-    `.cursor/`), in any folder;
+    `.cursor/`, `.grok/`), in any folder;
   - `.mcp.json`, the MCP servers (so the tools) an agent gets, in any folder;
   - `.mergepace.yml`;
   - CI files: `.github/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile` and

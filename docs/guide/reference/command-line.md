@@ -43,6 +43,19 @@ mergepace logout --role builder
 | Flag | What it does |
 |---|---|
 | `--role` | `builder`, `reviewer` or `planner`. Needed when more than one is signed in. |
+| `--setup` | Which setup to sign out, when this computer has several. Without it, `logout` lists them. Only the one named is signed out. |
+
+### uninstall
+
+Removes Mergepace from this computer: every setup on it (their access keys are cancelled first), the settings folder, the service, the folder the agents worked in and the program in `~/.local/bin`. It lists what it takes away, by setup name, and asks first. The agents' own files (their sign-in and settings) stay. If a key can't be cancelled, nothing is removed: run it again in a minute.
+
+```sh
+~/.local/bin/mergepace uninstall
+```
+
+| Flag | What it does |
+|---|---|
+| `--yes` | Don't ask first. Needed without a terminal. |
 
 ### setup
 
@@ -57,7 +70,7 @@ mergepace setup --server https://mergepace.example.com --code BCDF-GHJK
 | Flag | What it does |
 |---|---|
 | `--server` | The Mergepace server's address. The line from Mergepace's screen gives it. Default: `MERGEPACE_URL`. |
-| `--code` | The setup code from the Agents page. The line to copy there gives it. |
+| `--code` | The setup code from the Agents page. The line to copy there gives it. A new code is always used: on a computer that already runs an agent it adds a setup beside the one there, which stays as it is ([worker](../../worker.md)). Running the same line again starts the setup it made. |
 | `--service` | Install the worker as a service that starts with this computer: a systemd user unit on Linux, a launchd agent on macOS. |
 | `--agent-user` | Run the agents as separate users: `<user>-builder`, `<user>-reviewer` and `<user>-planner`. Run once as root, with `sudo`, from the worker's account. |
 | `--worker` | With `--agent-user`: the account that runs the worker, when it isn't the one that ran `sudo` (for example when building an image as root). |
@@ -91,7 +104,8 @@ mergepace work --agent claude --tiers light,standard,strong
 | `--every` | How often to ask for work, with `--poll`. Default: `1m`. |
 | `--poll` | Ask for work every `--every`, instead of waiting for Mergepace to start this worker. |
 | `--slots` | How many starts run at once, from 1 to 8. Default: 1. |
-| `--name` | The agent's name. Default: `worker-` and this computer's name. |
+| `--name` | The agent's name. Default: `worker-` and this computer's name, with the setup's name after it for every setup but the first. |
+| `--setup` | Which setup to start, when this computer has several (one window each). Without it, at a terminal `work` lists them; without a terminal it starts the first one. |
 | `--repo` | Only this repository of the access key. |
 | `--settings` | A settings file for these flags (default: `work.json` beside the access keys). Flags you give win over it. |
 | `--dir` | Where each start's fresh folder is made. Default: `mergepace/work` in your cache folder. |

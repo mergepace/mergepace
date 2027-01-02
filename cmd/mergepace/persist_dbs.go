@@ -1150,8 +1150,10 @@ func (l launcherDB) TryLockRepo(ctx context.Context, repo string) (dispatch.Repo
 // The start states of waiting-worker starts (web.WorkerStarts, #470).
 
 var (
-	_ web.WorkerStarts   = launcherDB{}
-	_ web.StartReofferer = launcherDB{}
+	_ web.WorkerStarts    = launcherDB{}
+	_ web.StartReofferer  = launcherDB{}
+	_ web.StartAckerAs    = launcherDB{} // saves the program a worker runs (#1800)
+	_ web.StartKindReader = launcherDB{} // a start's connection names its agent (#1800)
 )
 
 // launcherDB keeps which CI jobs and runs failed (#26), so a task's
@@ -1194,10 +1196,11 @@ var _ web.CILoginStore = launcherDB{}
 var _ web.FindingStore = launcherDB{}
 
 // DropRepos forgets repos, the app removed from them (store.DB.DropRepos),
-// and deletes their saved snapshot parts (#3698).
+// and deletes their saved snapshot parts (#3698) and the computers their
+// workers waited from (#1860).
 func (l launcherDB) DropRepos(ctx context.Context, repos []string) error {
 	return dbDo(l, func(db *store.DB) error {
-		return errors.Join(db.DropRepos(ctx, repos), db.DeleteSnapshotParts(ctx, repos))
+		return errors.Join(db.DropRepos(ctx, repos), db.DeleteSnapshotParts(ctx, repos), db.DropComputers(ctx, repos))
 	})
 }
 

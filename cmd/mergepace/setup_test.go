@@ -283,6 +283,7 @@ type fakeSetupServer struct {
 	status  int
 	answer  string
 	machine string
+	code    string // the code it takes (default BCDF-GHJK)
 }
 
 func (f *fakeSetupServer) start(t *testing.T) *url.URL {
@@ -294,7 +295,7 @@ func (f *fakeSetupServer) start(t *testing.T) *url.URL {
 			f.uses++
 			var req struct{ Code, Machine string }
 			json.NewDecoder(r.Body).Decode(&req)
-			if req.Code != "BCDF-GHJK" {
+			if req.Code != cmpOrStr(f.code, "BCDF-GHJK") {
 				w.WriteHeader(http.StatusBadRequest)
 				io.WriteString(w, `{"error":"This setup code is wrong."}`)
 				return
@@ -327,6 +328,7 @@ func withKeyDir(t *testing.T) (string, *int) {
 	dir := filepath.Join(t.TempDir(), "mergepace")
 	oldDir, oldStart, oldCheck, oldIO := keyDir, startWorker, checkAgent, setupIO
 	t.Cleanup(func() { keyDir, startWorker, checkAgent, setupIO = oldDir, oldStart, oldCheck, oldIO })
+	t.Cleanup(keepSetupPick()) // a test that picks a setup leaves no pick behind
 	checkAgent = func(context.Context, []string) (string, error) { return "", nil }
 	setupIO = func() setupTerm { return setupTerm{in: strings.NewReader(""), out: io.Discard} }
 	keyDir = func() (string, error) { return dir, nil }
@@ -380,7 +382,7 @@ func TestSetupWithCode(t *testing.T) {
 	if err := setupWithCode(context.Background(), u, "BCDF-GHJK", "box-1", &out, func(time.Duration) {}, startWorker, false); err != nil {
 		t.Fatal(err)
 	}
-	if f.uses != 1 || *starts != 2 || !strings.Contains(out.String(), "already set up") {
+	if f.uses != 1 || *starts != 2 || !strings.Contains(out.String(), "used this line before") {
 		t.Fatalf("restart: uses %d, starts %d\n%s", f.uses, *starts, out.String())
 	}
 }

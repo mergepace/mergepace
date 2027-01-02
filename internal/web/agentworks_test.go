@@ -153,7 +153,7 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 				resp.Body.Close()
 			}
 		}()
-		waitUntil(t, "the wait", func() bool { return len(app.waitingWorkers("acme/app")) == 1 })
+		waitUntil(t, "the wait", func() bool { return waitingNow(app) == 1 })
 		return func() (string, string) {
 				_, page := get(t, c, site+"/r/acme/app/agents?open=connections")
 				_, step := getHX(t, c, site+"/r/acme/app/agents/seen?agent=codex&how=computer&since=0")
@@ -161,7 +161,7 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 			}, func() {
 				cancel()
 				<-done
-				waitUntil(t, "the wait's end", func() bool { return len(app.waitingWorkers("acme/app")) == 0 })
+				waitUntil(t, "the wait's end", func() bool { return waitingNow(app) == 0 })
 			}
 	}
 
@@ -195,6 +195,23 @@ func TestAgentsPageSaysHowTheAgentIs(t *testing.T) {
 	has(t, step, "Codex on build-box-1 is connected.")
 	lacks(t, step, "hx-get")
 	stop()
+	// Once its wait ended the computer is listed only as one that left,
+	// with how to start it again, and the step no longer says connected.
+	page, step = shown()
+	has(t, page, "Codex on build-box-1, last here", "Start it again on that computer with")
+	lacks(t, step, "is connected.")
+}
+
+// waitingNow is how many computers wait for work on acme/app now, not
+// counting those listed because they left.
+func waitingNow(app *Server) int {
+	n := 0
+	for _, l := range app.waitingWorkers("acme/app") {
+		if !l.Left {
+			n++
+		}
+	}
+	return n
 }
 
 // A wait of an agent that is being tried ends soon, so the next one says
@@ -212,4 +229,27 @@ func TestTryingWaitIsShort(t *testing.T) {
 	if got := s.waitLengthOf(&waiter{agentState: workerstate.Trying}); got != time.Second {
 		t.Errorf("a server with shorter waits: %s", got)
 	}
+}
+
+// issueWorkerKey records a worker's access key for acme/app as issued an hour ago.
+func issueWorkerKey(app *Server, nonce string) {
+	now := app.Now()
+	app.Issued.Add(agenttoken.Claims{Nonce: nonce, By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"},
+		Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
+}
+
+// #1860: the Agents page's Connections list a computer that left as the
+// database keeps it (another server copy's, or from before a restart),
+// with the command that starts it again, and "Nothing is connected yet"
+// is gone.
+func TestAgentsPageListsSavedComputers(t *testing.T) {
+	t.Parallel()
+	app, site, c, _ := worksSite(t, "admin")
+	book := shareComputers(t, app, nil)
+	now := app.Now()
+	issueWorkerKey(app, "n1")
+	book.set([]workerstate.Computer{{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-9", Agent: "codex", Start: "/opt/mp/mergepace work", At: now.Add(-time.Hour)}}, nil)
+	_, page := get(t, c, site+"/r/acme/app/agents?open=connections")
+	has(t, page, "Codex on build-9, last here", "Start it again on that computer with <code>/opt/mp/mergepace work</code>.")
+	lacks(t, page, "Nothing is connected yet")
 }

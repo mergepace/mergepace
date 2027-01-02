@@ -807,6 +807,9 @@ type liveData struct {
 	// request now" on a stuck agent pull request (an admin, on a server
 	// that starts agents; the press asks GitHub again, #5721).
 	CanStartBuilder bool
+	// CanStartAgain: the viewer sees "Start an agent again" on a change
+	// whose agent gave up (write access, or an admin; #1809).
+	CanStartAgain bool
 	// CanResume: the viewer may press "Resume merging" on the stop's line,
 	// and Resume on the row of a pause
 	// (an admin, as on Rules; the change itself asks GitHub again).
@@ -1258,6 +1261,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	now := s.Now()
 	for _, l := range s.Router.Leases.Active(repo, now) {
 		wk := working{Lease: l, Left: left(l.Expires.Sub(now)), Title: q.Titles[l.Task], Quiet: quietText(l.LastNews(), now)}
+		_, wk.Maker = s.holderMaker(l)
 		if !l.Granted.IsZero() {
 			wk.Since = agoMark(l.Granted, now)
 		}
@@ -1397,7 +1401,7 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 		// Shown only: no button, and no pill, whose count could miss what
 		// an update added.
 		d.CanAllow, d.CanHandOut, d.CanRunAgain, d.CanAnswer = false, false, false, false
-		d.CanStartBuilder, d.CanUseFiles, d.CanResume = false, false, false
+		d.CanStartBuilder, d.CanStartAgain, d.CanUseFiles, d.CanResume = false, false, false, false
 		return
 	}
 	d.pill = s.todayPill(ctx, r, d)
@@ -1440,6 +1444,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if d.startBuilderShown() {
 		d.CanStartBuilder = s.mayStartBuilder(ctx, r, d.Repo)
+		d.CanStartAgain = d.CanStartBuilder || mayStartAgain(s, ctx, r, d.Repo)
 	}
 	if !count {
 		s.pressNotes(ctx, d)
@@ -2934,6 +2939,9 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	if d.SetupReq() > 0 {
 		d.Waiting++
 	}
+	if d.Over.CouldntTry != nil {
+		d.Waiting++ // Try the app's row for the repository (#1524)
+	}
 	if !st.At.IsZero() {
 		d.MainAgo = agoMark(st.At, s.Now())
 	}
@@ -2951,7 +2959,8 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 		// The database is away only where one is set up (DatabaseReady
 		// set); agents get no tasks without access keys or the shared key.
 		NoDatabase: s.DatabaseReady != nil && !s.DatabaseReady(),
-		AgentsOff:  s.Tokens == nil && s.APIToken == ""})
+		AgentsOff:  s.Tokens == nil && s.APIToken == "",
+		Paused:     s.pauseShown(ctx, repo)})
 	// Without the pull requests, "All good" (or "No tasks yet") would
 	// claim nothing waits for people, which may be untrue.
 	if d.PullsUnread && top.Tone == "ok" {

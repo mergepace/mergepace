@@ -466,7 +466,7 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 // hold it (the rules allowed it), its first line says what it waits for.
 func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 	for _, l := range ans.kindLines {
-		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: l.Mark(), Text: l.Text()})
+		c.Message.Facts = append(c.Message.Facts, couldntTryFact(l, ans.kindAsks))
 	}
 	kindAsksCheck(c, ans.kindAsks)
 	if !ans.kindsHeld {
@@ -487,6 +487,9 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 		return
 	}
 	waiting := approvals.Waiting(ans.kindLines)
+	if couldntTryHeld(c, waiting, ans.kindAsks) {
+		return
+	}
 	c.Message.What = "waiting for the " + wording.AndList(waiting) + " " + wording.Plural(len(waiting), "review", "reviews")
 	c.Message.Why = "This repository needs " + wording.Plural(len(waiting), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(waiting), "its", "their") + " files, on top of the rules."
 	c.Message.Next = "Nothing to do. Mergepace starts " + wording.Plural(len(waiting), "that reviewer", "those reviewers") + "; a person with write access may approve it instead."
@@ -498,6 +501,10 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 // outside text they are.
 func kindAsksCheck(c *checkmsg.Check, asks []approvals.ChangeRequest) {
 	for _, r := range asks {
+		if r.CouldntTry {
+			couldntTryCheck(c, r)
+			continue
+		}
 		if r.Advice {
 			c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: strings.TrimSpace(r.Kind) + ": asked for changes on " + short(r.SHA) + " (advice only: nothing waits for it)"})
 		}
@@ -572,4 +579,49 @@ func (s *Server) emptySuites(repo, head string) string {
 		return "" // an app with no name: say nothing rather than half
 	}
 	return wording.AndList(names)
+}
+
+// couldntTryLine is the check's line for a kind that couldn't try the
+// head: "Try the app: couldn't start it".
+func couldntTryLine(kind string) string { return strings.TrimSpace(kind) + ": couldn't start it" }
+
+// couldntTryFact is the check's line for a needed kind's line l: "Try the
+// app: couldn't start it" when its reviewer couldn't try the head (asks
+// holds one for it), else l's own.
+func couldntTryFact(l approvals.KindLine, asks []approvals.ChangeRequest) message.Fact {
+	if _, ok := approvals.CouldntTryOf(asks, l.Kind); ok && l.State == approvals.KindWaiting {
+		return message.Fact{Mark: '!', Text: couldntTryLine(l.Kind)}
+	}
+	return message.Fact{Mark: l.Mark(), Text: l.Text()}
+}
+
+// couldntTryCheck adds r, a "couldn't try it" the check shows, to c: an
+// advice only kind's as a line of its own, which holds nothing, and its
+// reason under "For engineers", quoted as the outside text it is.
+func couldntTryCheck(c *checkmsg.Check, r approvals.ChangeRequest) {
+	if r.Advice {
+		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: couldntTryLine(r.Kind) + " (advice only: nothing waits for it)"})
+	}
+	c.Message.Detail = append(c.Message.Detail, "Why the "+strings.TrimSpace(r.Kind)+" reviewer couldn't try "+short(r.SHA)+": "+message.Quote(r.Findings, 600))
+}
+
+// couldntTryHeld fills c's words when every needed kind that holds the
+// head is one whose reviewer couldn't try it (waiting, all names in
+// asks): it says so, and that a person may approve instead. It reports
+// whether it did.
+func couldntTryHeld(c *checkmsg.Check, waiting []string, asks []approvals.ChangeRequest) bool {
+	if len(waiting) == 0 {
+		return false
+	}
+	for _, k := range waiting {
+		if _, ok := approvals.CouldntTryOf(asks, k); !ok {
+			return false
+		}
+	}
+	n := len(waiting)
+	c.Message.What = "the " + wording.AndList(waiting) + " " + wording.Plural(n, "reviewer", "reviewers") + " couldn't start the app"
+	c.Message.Why = "This repository needs " + wording.Plural(n, "that kind of reviewer", "those kinds of reviewers") + " to approve it, on top of the rules, and " +
+		wording.Plural(n, "it", "they") + " couldn't try this commit."
+	c.Message.Next = "A person with write access may approve it instead, or connect an agent that can start the app. Today's Needs you has both."
+	return true
 }

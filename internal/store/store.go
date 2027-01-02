@@ -37,6 +37,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mergepace/mergepace/internal/slowpage"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"
@@ -732,23 +733,43 @@ const KeepEvents = 400 * 24 * time.Hour
 func (db *DB) AddEvents(ctx context.Context, list []events.Event, now time.Time) error {
 	rows := make([][]any, len(list))
 	for i, e := range list {
-		rows[i] = []any{e.At, e.Repo, e.Kind, e.Agent, e.Task, e.PR, e.Detail, e.MakerID, e.Maker, e.Holder, e.Launcher, eventPaths(e), eventByPerson(e.Kind), e.AccountID, eventTitle(e)}
+		rows[i] = []any{e.At, e.Repo, e.Kind, e.Agent, e.Task, e.PR, e.Detail, e.MakerID, e.Maker, e.Holder, e.Launcher, eventPaths(e), eventByPerson(e.Kind), e.AccountID, eventTitle(e), eventProgram(e), eventLink(e)}
 	}
-	_, err := db.pool.CopyFrom(ctx, pgx.Identifier{"events"}, []string{"at", "repo", "kind", "agent", "task", "pr", "detail", "maker_id", "maker", "holder", "launcher_id", "paths", "by_person", "account_id", "title"}, pgx.CopyFromRows(rows))
+	_, err := db.pool.CopyFrom(ctx, pgx.Identifier{"events"}, []string{"at", "repo", "kind", "agent", "task", "pr", "detail", "maker_id", "maker", "holder", "launcher_id", "paths", "by_person", "account_id", "title", "program", "link"}, pgx.CopyFromRows(rows))
 	return err
 }
 
-// eventTitle is the title saved with e (#723): a merged pull request's, as
-// the delivery gave it, cut to events.TitleMax characters; none for the
-// other kinds. Outside text: saved and shown as text, never acted on.
+// eventProgram is the program saved with e (#1800): a claim's, cut by
+// agentname.Program (outside text); none for the other kinds.
+func eventProgram(e events.Event) string {
+	if e.Kind != events.ClaimGranted {
+		return ""
+	}
+	return agentname.Program(e.Program)
+}
+
+// eventTitle is the title saved with e: a merged pull request's (#723), as
+// the delivery gave it, or the first line of a review's text (#1948), cut
+// to events.TitleMax characters; none for the other kinds. Outside text:
+// saved and shown as text, never acted on.
 func eventTitle(e events.Event) string {
-	if e.Kind != events.PRMerged {
+	if e.Kind != events.PRMerged && e.Kind != events.Review {
 		return ""
 	}
 	if r := []rune(e.Title); len(r) > events.TitleMax {
 		return string(r[:events.TitleMax-1]) + "…"
 	}
 	return e.Title
+}
+
+// eventLink is the link saved with e (#1948): a review's, when it fits
+// events.LinkMax; none for the other kinds. Outside text: shown as a link,
+// never acted on.
+func eventLink(e events.Event) string {
+	if e.Kind != events.Review || len(e.Link) > events.LinkMax {
+		return ""
+	}
+	return e.Link
 }
 
 // eventByPerson is events.ByPerson: a var only so a test can add a kind,
@@ -786,7 +807,7 @@ func (db *DB) DeleteOldEvents(ctx context.Context, now time.Time, keep time.Dura
 // from the last 30 days, total at most limit), newest first. The stats-only
 // kinds are left out, so many of them never crowd out the rest.
 func (db *DB) RecentEvents(ctx context.Context, perRepo, limit int, now time.Time) ([]events.Event, error) {
-	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM (
+	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title, program, link FROM (
 		SELECT *, row_number() OVER (PARTITION BY lower(repo) ORDER BY at DESC, id DESC) AS n
 		FROM events WHERE at > $3 AND NOT (kind = ANY($4))) e
 		WHERE n <= $1 ORDER BY at DESC, id DESC LIMIT $2`, perRepo, limit, now.Add(-30*24*time.Hour), events.StatsOnly())
@@ -812,7 +833,7 @@ func (db *DB) RecentEvents(ctx context.Context, perRepo, limit int, now time.Tim
 // already counted, #2972). The total, at most limit, keeps those
 // kinds' events first (they are few), then the newest of the rest.
 func (db *DB) KeptLongerEvents(ctx context.Context, perRepo, limit int, now time.Time) ([]events.Event, error) {
-	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM (
+	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title, program, link FROM (
 		SELECT * FROM (
 			SELECT *, row_number() OVER (
 				PARTITION BY lower(repo), CASE WHEN kind = ANY($5) THEN kind ELSE '' END
@@ -839,7 +860,8 @@ var _ events.Backend = (*EventRows)(nil)
 
 func scanEvent(row pgx.CollectableRow) (events.Event, error) {
 	var e events.Event
-	err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &e.Title)
+	into := []any{&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &e.Title, &e.Program, &e.Link}
+	err := row.Scan(into...)
 	e.At = e.At.UTC()
 	return e, err
 }
@@ -848,7 +870,7 @@ func scanEvent(row pgx.CollectableRow) (events.Event, error) {
 // newest first, stats-only kinds left out (as RecentEvents, for one
 // repository). It reads the events_repo_at index.
 func (r *EventRows) Recent(ctx context.Context, repo string, n int, now time.Time) ([]events.Event, error) {
-	rows, err := r.db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM events
+	rows, err := r.db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title, program, link FROM events
 		WHERE lower(repo) = lower($1) AND at > $3 AND NOT (kind = ANY($4))
 		ORDER BY at DESC, id DESC LIMIT $2`, repo, n, now.Add(-30*24*time.Hour), events.StatsOnly())
 	if err != nil {
@@ -871,13 +893,13 @@ func (r *EventRows) KeptLonger(ctx context.Context, repo string, now time.Time) 
 	for i, kind := range kinds {
 		since[i] = keptLongerSince(kind, now)
 	}
-	rows, err := r.db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM (
+	rows, err := r.db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title, program, link FROM (
 		SELECT e.*, row_number() OVER (
 			PARTITION BY CASE WHEN e.kind = ANY($4) THEN e.kind ELSE '' END
 			ORDER BY e.at DESC, e.id DESC) AS n
 		FROM unnest($2::text[], $3::timestamptz[]) AS k(kind, since)
 		CROSS JOIN LATERAL (
-			SELECT id, at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM events
+			SELECT id, at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title, program, link FROM events
 			WHERE lower(repo) = lower($1) AND kind = k.kind AND at > k.since
 			ORDER BY at DESC, id DESC LIMIT $5) e) r
 		WHERE n <= $5 ORDER BY at DESC, id DESC`, repo, kinds, since, ownCapKinds, events.KeepLongerMost+events.KeepCIHoldMost)

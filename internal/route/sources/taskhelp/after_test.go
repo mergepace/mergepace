@@ -113,3 +113,17 @@ func FuzzParseAfterChecked(f *testing.F) {
 		ParseAfterRefs(body)
 	})
 }
+
+func TestAlsoAfterUnreadNamesBothLines(t *testing.T) {
+	t.Parallel()
+	u := AlsoAfterUnread("and files", "soon")
+	if !u.Both() || u.IsAfter() || u.Dropped() || u.Line() != "Paths line and After: line" || u.Entry() != "and files; After: soon" {
+		t.Errorf("both: %q line %q entry %q", u, u.Line(), u.Entry())
+	}
+	if !strings.Contains(u.Fix(), "Paths line, ") || !strings.Contains(u.Fix(), "After: line, write each task as #12") {
+		t.Errorf("fix: %q", u.Fix())
+	}
+	if AlsoAfterUnread("and files", "") != "and files" || AlsoAfterUnread("", "soon") != "" || AlsoAfterUnread(AfterUnread("x"), "y").Both() {
+		t.Error("nothing to add must change nothing")
+	}
+}

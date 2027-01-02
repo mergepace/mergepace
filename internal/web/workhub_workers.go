@@ -1,14 +1,19 @@
 package web
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
@@ -32,6 +37,182 @@ type workerLine struct {
 	// this server can't make one).
 	Update     bool
 	UpdateLine string
+	// Start is the command that starts the worker again on its computer,
+	// without the PATH and with its setup's name where it needs one
+	// (#1798). Left: it doesn't wait on this server copy now (it may be
+	// busy, waiting on another copy or stopped, so the page says nothing
+	// of which), and waited here in the last day.
+	Start string
+	Left  bool
+	// At is when one that left was last here.
+	At time.Time
+	// Key is the worker key's ID (never the key), to match saved starts.
+	Key string
+	// Busy is "works on #55" for a computer whose agent works now, and
+	// Href the link to that task or change ("" when it names none). Such
+	// a computer stays listed: one line, however many runs it has.
+	Busy, Href string
+}
+
+// computersWait bounds one save of a computer, and one read for the
+// Agents page.
+const computersWait = 2 * time.Second
+
+// computerOf is w's computer as it is saved once its wait ended at now
+// (h.mu held): no key, no address, only the key's ID.
+func computerOf(w *waiter, now time.Time) workerstate.Computer {
+	repos := make([]string, 0, len(w.repos))
+	for r := range w.repos {
+		repos = append(repos, r)
+	}
+	sort.Strings(repos)
+	return workerstate.Computer{KeyID: w.key.Nonce, Repos: repos, Role: w.key.Role, Machine: w.machine, Agent: w.agentName, Start: w.start, At: now}
+}
+
+// book is where the computers of every server copy are kept: the shared
+// waits' database, when it keeps them; nil with one copy and no database.
+func (h *workHub) book() workerstate.Book {
+	if sh := h.shared(); sh != nil {
+		if b, ok := sh.db.(workerstate.Book); ok {
+			return b
+		}
+	}
+	return nil
+}
+
+// saveComputer saves c, a computer whose wait just ended, for every
+// server copy. Never with h.mu held. On a failure, the key's next wait
+// saves it again.
+func (h *workHub) saveComputer(ctx context.Context, c workerstate.Computer) error {
+	b := h.book()
+	if b == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), computersWait)
+	defer cancel()
+	err := b.SaveComputer(ctx, c)
+	if err != nil {
+		h.mu.Lock()
+		h.left.Unsaved(c.KeyID)
+		h.mu.Unlock()
+	}
+	if errors.Is(err, ErrNoDatabase) {
+		return nil
+	}
+	return err
+}
+
+// computersOf is repo's computers for the Agents page's Connections: those
+// that wait now and those that left, on any server copy. When the saved
+// ones can't be read, this copy's own, as waitingWorkers lists them.
+func computersOf(ctx context.Context, s *Server, repo string) []workerLine {
+	var saved []workerstate.Computer
+	read := false
+	if b := s.hub.book(); b != nil && repo != "" {
+		ctx, cancel := context.WithTimeout(ctx, pageWait(computersWait))
+		got, err := b.ComputersLeft(ctx, repo, s.Now())
+		cancel()
+		if err == nil {
+			saved, read = got, true
+		} else if !errors.Is(err, ErrNoDatabase) {
+			s.Log.Warn("reading the computers that left", "repo", repo, "err", err)
+		}
+	}
+	lines := workersWith(s, repo, saved, read)
+	return withBusy(ctx, s, repo, lines, saved)
+}
+
+// withBusy marks the computers of lines that work now, from the saved
+// starts that still run (so it is the same on every server copy and after
+// a restart), and lists one that works and isn't waiting or saved as left.
+// When the starts can't be read, lines stay as they are.
+func withBusy(ctx context.Context, s *Server, repo string, lines []workerLine, saved []workerstate.Computer) []workerLine {
+	if s.Launch.Store == nil || repo == "" {
+		return lines
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(computersWait))
+	defer cancel()
+	now := s.Now()
+	starts, err := s.Launch.Store.RecentStarts(ctx, repo, now.Add(-startRunLimit))
+	if err != nil {
+		s.Log.Warn("reading the starts that work on computers", "repo", repo, "err", err)
+		return lines
+	}
+	by := map[string][]dispatch.BusyRun{}
+	var order []string
+	for _, b := range dispatch.BusyRuns(starts, now) {
+		if _, ok := by[b.Holder]; !ok {
+			order = append(order, b.Holder)
+		}
+		by[b.Holder] = append(by[b.Holder], b)
+	}
+	for _, key := range order {
+		runs := by[key]
+		i := slices.IndexFunc(lines, func(l workerLine) bool { return l.Key == key })
+		if i < 0 {
+			l := workerLine{By: "this server", Key: key}
+			for _, c := range saved {
+				if c.KeyID == key {
+					l.Role = c.Role
+					l.Name = workerstate.Agent{Title: agentTitle(c.Agent), Machine: workerstate.Machine(c.Machine)}.Name()
+				}
+			}
+			lines = append(lines, l)
+			i = len(lines) - 1
+		}
+		lines[i].Left = false
+		lines[i].Start = ""
+		lines[i].Busy = "works on " + busyRefs(runs)
+		if len(runs) == 1 {
+			lines[i].Href = busyHref(repo, runs[0])
+		}
+	}
+	return lines
+}
+
+// busyRefs is the runs' references ("#55 and #56").
+func busyRefs(runs []dispatch.BusyRun) string {
+	refs := make([]string, 0, len(runs))
+	for _, r := range runs {
+		refs = append(refs, r.Ref())
+	}
+	return strings.Join(refs, " and ")
+}
+
+// busyHref is the link to the change a run works on, or its task when it
+// is a number; "" otherwise.
+func busyHref(repo string, r dispatch.BusyRun) string {
+	n := r.PR
+	if n == 0 && strings.HasPrefix(r.Task, "#") {
+		n, _ = strconv.Atoi(r.Task[1:])
+	}
+	if n <= 0 {
+		return ""
+	}
+	return "/r/" + repo + "/pr/" + strconv.Itoa(n)
+}
+
+// ComputerNames is dispatch.Runner.ComputerNames for s: its computers'
+// names by worker key ID, from the saved ones and those waiting here.
+func ComputerNames(s *Server) func(context.Context, string) map[string]string {
+	return func(ctx context.Context, repo string) map[string]string {
+		out := map[string]string{}
+		for _, l := range computersOf(ctx, s, repo) {
+			if l.Key != "" && l.Name != "" {
+				out[l.Key] = l.Name
+			}
+		}
+		return out
+	}
+}
+
+// goneOf is w as Stops remembers it once its wait ended at now.
+func goneOf(w *waiter, now time.Time) workerstate.Stopped {
+	repos := make([]string, 0, len(w.repos))
+	for r := range w.repos {
+		repos = append(repos, r)
+	}
+	return workerstate.Stopped{Key: w.key.Nonce, Repos: repos, Role: w.key.Role, Name: workerAgent(w).Name(), Start: w.start, At: now}
 }
 
 // workerAgent is w's agent as the pages name it.
@@ -72,6 +253,13 @@ func agentLine(l *workerLine, w *waiter) {
 // agents run as (what its last wait said, ?agents=). At most 20, in a
 // steady order.
 func (s *Server) waitingWorkers(repo string) []workerLine {
+	return workersWith(s, repo, nil, false)
+}
+
+// workersWith is waitingWorkers with saved, the computers that left as the
+// database keeps them (read: it could be read), listed too
+// (workerstate.AllLeft).
+func workersWith(s *Server, repo string, saved []workerstate.Computer, read bool) []workerLine {
 	if repo == "" {
 		return nil
 	}
@@ -79,11 +267,13 @@ func (s *Server) waitingWorkers(repo string) []workerLine {
 	h := &s.hub
 	h.mu.Lock()
 	var out []workerLine
+	listed := map[string]bool{}
 	for _, w := range h.perRepo[strings.ToLower(repo)] {
 		if w.ended && !w.lingering(now) {
 			continue
 		}
-		l := workerLine{By: "this server", Role: w.key.Role}
+		listed[w.key.Nonce] = true
+		l := workerLine{By: "this server", Role: w.key.Role, Start: w.start, Key: w.key.Nonce}
 		// Display only, under the hub's lock: memory (its wait checked
 		// the key), never the database.
 		if t, ok := s.Issued.Held(w.key.Nonce); ok && t.By != "" {
@@ -98,18 +288,37 @@ func (s *Server) waitingWorkers(repo string) []workerLine {
 		agentLine(&l, w)
 		out = append(out, l)
 	}
+	waitsNow := func(key string) bool { return h.waiting[key] != nil || listed[key] }
+	out = append(out, leftLines(s, workerstate.AllLeft(h.left.In(strings.ToLower(repo), now, waitsNow), saved, read, waitsNow, agentTitle))...)
 	for _, o := range h.outdatedIn(strings.ToLower(repo), now) {
 		out = append(out, workerLine{By: cmpOr(o.by, "this server"), Role: o.role, Update: true, UpdateLine: o.line})
 	}
 	h.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].By != out[j].By {
-			return out[i].By < out[j].By
-		}
-		return out[i].Role < out[j].Role
+	// Stable: the computers that left stay newest first.
+	slices.SortStableFunc(out, func(a, b workerLine) int {
+		return cmp.Or(strings.Compare(a.By, b.By), strings.Compare(a.Role, b.Role))
 	})
 	if len(out) > 20 {
 		out = out[:20]
+	}
+	return out
+}
+
+// leftLines is the lines of the computers that left, newest first; none
+// for a key this copy knows has ended (memory, never the database: h.mu
+// is held).
+func leftLines(s *Server, gone []workerstate.Stopped) []workerLine {
+	now := s.Now()
+	out := make([]workerLine, 0, len(gone))
+	for _, g := range gone {
+		l := workerLine{By: "this server", Role: g.Role, Name: g.Name, Start: g.Start, Left: true, At: g.At, Key: g.Key}
+		if t, ok := s.Issued.Held(g.Key); ok {
+			if !t.Live(now) {
+				continue
+			}
+			l.By = cmpOr(t.By, l.By)
+		}
+		out = append(out, l)
 	}
 	return out
 }

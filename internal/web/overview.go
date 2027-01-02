@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -26,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -134,6 +137,14 @@ type overviewPull struct {
 	// Summary is the helper's short lines for the person who must approve
 	// (approver_summary.go); nil for none.
 	Summary *ApproverSummary
+	// CouldntTry: needed kinds hold it because their reviewer couldn't
+	// try its head (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryNeed
+	// Unclaimed: it is ready, but names no task an agent took, so Mergepace
+	// doesn't merge it (unclaimedWhy). Turn is whose turn it is on it,
+	// decided once for every page (internal/whoseturn).
+	Unclaimed bool
+	Turn      whoseturn.Turn
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -171,6 +182,9 @@ type overview struct {
 	Label string
 	// MainRed is nil while main is green.
 	MainRed *overviewMainRed
+	// CouldntTry is the row after Try the app couldn't try several pull
+	// requests in a row (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryStreak
 }
 
 // conflicts are the pull requests that conflict with their base branch, in
@@ -313,6 +327,8 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		for _, it := range ans.checklist {
 			item.Checklist = append(item.Checklist, it.Text)
 		}
+		item.CouldntTry = couldntTryNeedOf(ans)
+		item.decideTurn(ph.Phase, held, ans, noBuilderNext(ph.Phase, holds, p.Number, now) == "", s.wordsOf(repo).Title)
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -329,10 +345,11 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	})
 	for _, p := range o.Pulls {
 		// One a Cause holds waits for that, not for an approval.
-		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge) {
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil || p.Turn.NeedsYou) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
+	o.CouldntTry = couldntTryStreakFor(ctx, s, repo)
 	st := s.setupStateFor(ctx, repo)
 	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional, o.SetupUnread = st.Todo, st.Req, st.Need, st.Optional, st.Unread
 	if n := o.needOfCause(); n != nil {
@@ -650,6 +667,15 @@ func overviewNext(phase string, ans mergeAnswer, held string, itself bool) strin
 	return ""
 }
 
+// reviewAsk is the first line of what the reviewer asked, as saved with the
+// verdict; "" when it isn't known.
+func reviewAsk(ans mergeAnswer) string {
+	if ans.changesAsked {
+		return ans.changesAskedLine
+	}
+	return ""
+}
+
 // noBuilderNext is the sentence under a pull request that waits for a fix
 // (tests that fail, changes asked, a conflict) when the dispatcher holds
 // the fix for good: no builder is started for it, so it says who acts next
@@ -826,6 +852,9 @@ type overviewIn struct {
 	// repository's own states.
 	NoDatabase bool
 	AgentsOff  bool
+	// Paused is the repository's pause in force (nil: not paused). It is
+	// the answer before any sentence about tasks or merging (#1814).
+	Paused *settings.Pause
 }
 
 // What the status card says for the whole server (design, Overview
@@ -868,6 +897,9 @@ func overviewStatus(in overviewIn) overviewCard {
 	if in.AgentsOff {
 		return overviewCard{Tone: "warn", Title: agentsOffTitle, Text: agentsOffText, Link: agentsOffLink, LinkText: "How ↗"}
 	}
+	if in.Paused != nil {
+		return pausedCard(in.Paused)
+	}
 	if m := in.Over.MainRed; m != nil {
 		w := mainFailingWords(m.Failing)
 		text := "Mergepace stopped merging here: only the fix for main may merge. Agents keep working; merges wait for the fix. When " + w.passes + " again, this turns green and merging starts again by itself."
@@ -900,6 +932,17 @@ func overviewStatus(in overviewIn) overviewCard {
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
 	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
+}
+
+// pausedCard is the status card of a paused repository: what is stopped
+// first, so a newcomer never waits for tasks that can't start. Resume is
+// the pause banner's button, shown under it.
+func pausedCard(p *settings.Pause) overviewCard {
+	end := "you resume"
+	if !p.Until.IsZero() {
+		end = whenText(p.Until)
+	}
+	return overviewCard{Tone: "warn", Title: "Paused until " + end + ". Nothing starts and nothing merges."}
 }
 
 // noTasksElsewhere is the empty Today for a repository on another host: its
@@ -1121,7 +1164,7 @@ const liveVersion = 1
 // answer (liveForViewer), or say how the cards are shown.
 var liveGrown = snap.NewGrown[savedLive](liveVersion,
 	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
-	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk", "D.FilesOffer",
+	"D.CanStartBuilder", "D.CanStartAgain", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk", "D.FilesOffer",
 	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
 	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Refused", "D.Unread", "D.Proposals", "D.Since")
 
@@ -1227,4 +1270,113 @@ func (s *Server) noTestsHeld(ctx context.Context, repo string, p mergerule.Polic
 		return ""
 	}
 	return setupcheck.NoTestsReason(noTestsOffered(ctx, s, panelSpot{repo: repo}))
+}
+
+// Try the app's rows in Needs you (docs/design/kinds/tryit.md, "When it
+// can't try"; #1524), from what is saved only:
+//   - a pull request a needed Try the app holds because it couldn't start
+//     the app: why, with the buttons every needed kind has (connect an
+//     agent, or approve as a person);
+//   - after CouldntRow pull requests in a row it couldn't try, one row for
+//     the repository. The kind never turns itself off.
+
+// couldntTryNeed is, on a pull request's row, the needed kinds that hold
+// its head because their reviewer couldn't try it, and the newest reason.
+// Why is the run's own words: outside text, shown quoted.
+type couldntTryNeed struct {
+	Kinds []string
+	Head  string
+	Why   string
+}
+
+// couldntTryNeedOf is ans's couldntTryNeed, or nil: only when needed kinds
+// hold its head (kindsHeld, readable) and each of them that waits couldn't
+// try that head. A kind that asked for changes, or waits for its first
+// review, is the other rows' to say.
+func couldntTryNeedOf(ans mergeAnswer) *couldntTryNeed {
+	if !ans.kindsHeld || ans.kindsUnread {
+		return nil
+	}
+	waiting := approvals.Waiting(ans.kindLines)
+	if len(waiting) == 0 {
+		return nil
+	}
+	n := &couldntTryNeed{Head: ans.Head}
+	var newest time.Time
+	for _, k := range waiting {
+		r, ok := approvals.CouldntTryOf(ans.kindAsks, k)
+		if !ok {
+			return nil
+		}
+		n.Kinds = append(n.Kinds, strings.TrimSpace(k))
+		if r.At.After(newest) {
+			newest, n.Why = r.At, r.Findings
+		}
+	}
+	return n
+}
+
+// couldntTryStreak is the repository's row after CouldntRow pull requests
+// in a row Try the app couldn't try: those pull requests, newest first,
+// and the newest one's reason (outside text).
+type couldntTryStreak struct {
+	PRs []int
+	Why string
+}
+
+// couldntTryWindow is how far back the Try the app starts are read for the
+// row.
+const couldntTryWindow = 14 * 24 * time.Hour
+
+// couldntTryStreakFor reads repo's Try the app starts of the last
+// couldntTryWindow, newest first, and for at most CouldntRow+1 pull
+// requests what was saved for them, only while Try the app is on: nil unless its newest CouldntRow pull
+// requests are each one it couldn't try. Anything that can't be read shows
+// no row.
+func couldntTryStreakFor(ctx context.Context, s *Server, repo string) *couldntTryStreak {
+	if s.Launch.Store == nil || s.Approvals == nil {
+		return nil
+	}
+	kinds, err := kindReadsOf(ctx, s, repo).kinds(repo)
+	if err != nil || !slices.ContainsFunc(kinds, func(k reviewkinds.Kind) bool { return reviewkinds.IsTryIt(k.Name) }) {
+		return nil // off: nothing read
+	}
+	starts, err := s.Launch.Store.RecentStarts(ctx, repo, s.Now().Add(-couldntTryWindow))
+	if err != nil {
+		return nil
+	}
+	slices.SortStableFunc(starts, func(a, b launcher.Start) int { return b.At.Compare(a.At) }) // newest first
+	var tries []reviewkinds.Tried
+	for _, st := range starts {
+		if st.Role == launcher.RoleReviewer && reviewkinds.IsTryIt(st.Kind) && st.PR > 0 {
+			tries = append(tries, reviewkinds.Tried{PR: st.PR, Head: st.Head})
+		}
+	}
+	var why string
+	prs := reviewkinds.CouldntInARow(tries, func(pr int, head string) bool {
+		asks, err := s.Approvals.Requests(ctx, repo, pr)
+		if err != nil {
+			return false
+		}
+		r, ok := approvals.NewestCouldntTry(asks, reviewkinds.TryItName)
+		if ok && why == "" {
+			why = r.Findings
+		}
+		return ok && strings.EqualFold(r.SHA, head)
+	})
+	if len(prs) < reviewkinds.CouldntRow {
+		return nil
+	}
+	return &couldntTryStreak{PRs: prs, Why: why}
+}
+
+// decideTurn fills in whose turn it is (internal/whoseturn decides, once for
+// every page). noBuilder says no builder is due to start on it.
+func (p *overviewPull) decideTurn(phase, held string, ans mergeAnswer, noBuilder bool, host string) {
+	p.Unclaimed = phase == stats.PhaseReady && isUnclaimedWhy(held)
+	p.Turn = whoseturn.Decide(whoseturn.Facts{Phase: phase, Unclaimed: p.Unclaimed, YouMerge: p.YouMerge, ByAgent: ans.byAgent,
+		AgentComing: ans.byAgent && noBuilder, Asked: reviewAsk(ans), Host: host, GaveUp: &whoseturn.GaveUp{Title: "#" + strconv.Itoa(p.Number)}})
+	if p.Turn.Who == whoseturn.Author {
+		p.Next = p.Turn.Words // not "the agent fixes it": none is coming
+	}
 }

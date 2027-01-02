@@ -25,7 +25,7 @@
   <dl>
     <dt>Code</dt><dd>{{.UserCode}}</dd>
     <dt>Machine</dt><dd>{{if .Machine}}{{.Machine}}{{else}}(not given){{end}}</dd>
-    <dt>From</dt><dd>{{.From}}</dd>
+    {{if .From}}<dt>From</dt><dd>{{.From}}</dd>{{end}}
     <dt>Asked at</dt><dd>{{when .Asked}}</dd>
   </dl>
   {{else}}
@@ -77,9 +77,9 @@
   {{if .Problem}}{{template "notice" (.Bad .Problem)}}{{end}}
   {{if .Off}}{{if .Admin}}{{template "notice" (.Bad "This server doesn't make access keys: set MERGEPACE_TOKEN_KEY and restart it.")}}{{else}}{{template "notice" (.Bad "This server doesn't make access keys yet. Ask whoever runs it to turn them on.")}}{{end}}
   {{else}}
-  {{template "setuprows" .}}
+  <div id="setup-lines" data-asks>{{template "setuprows" .}}</div>
   <h2>{{if .Rows}}Another machine{{else}}Pick, then copy one line{{end}}</h2>
-  <form method="post" action="/cli/setup">
+  <form method="post" action="/cli/setup" hx-post="/cli/setup" hx-target="#setup-lines" hx-swap="innerHTML">
     <fieldset>
       <legend>Repositories</legend>
       {{range .Repos}}<label><input type="checkbox" name="repo" value="{{.}}" {{if or (eq . $.Picked) (eq (len $.Repos) 1)}}checked{{end}}> {{.}}</label>{{end}}
@@ -104,6 +104,7 @@
     </details>
     <p class="hint">You need write access to each repository; Mergepace checks it again when you approve.</p>
     <button type="submit" class="make-line{{if not .Busy}} primary{{end}}">Make the line to copy</button>
+    <div id="setup-problem" data-asks></div>
   </form>
   {{end}}
 </main>
@@ -115,7 +116,7 @@
 {{range $i, $r := .Rows}}
 <section aria-live="polite">
   {{if eq .State "waiting"}}
-  <h2>Run this on the machine</h2>
+  <h2{{if and $.Focus .Fresh}} tabindex="-1" data-focus{{end}}>Run this on the machine</h2>
   {{if .ContainerLine}}
   <textarea readonly rows="3" id="box-{{$i}}" aria-label="Line to run on the machine, with Docker">{{.ContainerLine}}</textarea>
   <p><button type="button" data-copy="box-{{$i}}"{{if .Next}} class="primary"{{end}}>Copy</button></p>
@@ -129,7 +130,7 @@
   <p class="hint">Setup code <strong>{{.Code}}</strong>: it works once, until {{when .Expires}}, and only you can approve it. Never send it to anyone. This page asks you to approve when the machine uses it.</p>
   {{else if eq .State "used"}}
   <div class="ask" role="alert">
-    <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} ({{.From}}, {{when .Used}}) used your code {{.Code}}. Approve?</strong></p>
+    <p><strong>A machine named {{if .Machine}}{{.Machine}}{{else}}(no name){{end}} {{if .From}}({{.From}}, {{when .Used}}) used your code {{.Code}}{{else}}used your code {{.Code}} at {{when .Used}}{{end}}. Approve?</strong></p>
     <p class="hint">It gets {{len .Choice.Roles}} key{{if gt (len .Choice.Roles) 1}}s{{end}} ({{template "andlist" .Choice.Roles}}) for {{join .Choice.Repos ", "}}. Only approve if you just ran the line there yourself.</p>
     <p class="hint">{{or .Agent "Its agent"}} then answers one short question there, on your own account, to show that it can work.{{with .Pulls.On}} Mergepace will also open the pull requests for its finished work in {{join . ", "}}, because agents on a computer can't.{{end}}{{with .Pulls.Admin}} In {{join . ", "}} its finished work waits for a person to open the pull request, until an admin turns on <strong>Merging › An agent can't open its pull request</strong>.{{end}}</p>
     {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
@@ -149,12 +150,14 @@
   {{end}}
 </section>
 {{end}}
-</div>
+</div>{{if .Focus}}<div id="setup-problem" data-asks hx-swap-oob="true"></div>{{end}}
 {{end}}
+{{define "setupproblem"}}<div tabindex="-1" data-focus>{{template "notice" (.Bad .Problem)}}</div>{{end}}
 {{define "installline"}}{{if .LineProblem}}{{template "notice" (.Bad .LineProblem)}}
   {{else}}
   <textarea readonly rows="4" id="line-{{.Index}}" aria-label="Line to run on the machine">{{.Line}}</textarea>
   <p><button type="button" data-copy="line-{{.Index}}"{{if and .Next (not .ContainerLine)}} class="primary"{{end}}>Copy</button></p>
+  <p class="hint" id="line-about-{{.Index}}">It installs Mergepace's small program, mergepace, in ~/.local/bin on that computer. {{if .Choice.Service}}It then runs by itself, also after the computer restarts.{{else}}It then keeps running in that window, waiting for work: Ctrl-C stops it.{{end}} To remove it, run <code>~/.local/bin/mergepace uninstall</code> there.</p>
   <details><summary>Step by step, without running a chain of commands</summary>
     <ol class="steps">{{range .Steps}}<li><code>{{.}}</code></li>{{end}}</ol>
   </details>

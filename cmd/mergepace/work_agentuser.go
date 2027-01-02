@@ -140,19 +140,9 @@ func sudoArgv(agentUser, runner string, args ...string) []string {
 }
 
 // workerSecrets is what the agent users must not be able to open: the
-// worker keys and their folder (with the settings file in it).
-func workerSecrets() []string {
-	var out []string
-	if d, err := keyDir(); err == nil {
-		out = append(out, d)
-	}
-	for _, r := range workerRoles {
-		if p, err := keyPath(r); err == nil {
-			out = append(out, p)
-		}
-	}
-	return out
-}
+// worker keys and their folders (with the settings files in them), of
+// every setup on this computer (#1899), not only the one that runs.
+func workerSecrets() []string { return setupSecrets() }
 
 // checkAgentUser asks the runner, as the agent user, to open the worker's
 // secrets: the worker starts only if it can open none, and it isn't root
@@ -173,14 +163,15 @@ func checkAgentUser(ctx context.Context, au *agentUsers, role string) error {
 }
 
 // separationLine is what the worker says at start about who its agents
-// run as.
-func separationLine(au *agentUsers, roles []string) string {
+// run as. Agents that run as the worker's own user get one line, with the
+// link to how to keep them apart on server, the worker's Mergepace.
+func separationLine(au *agentUsers, roles []string, server string) string {
 	if au == nil {
 		me := "this account"
 		if u, err := user.Current(); err == nil {
 			me = u.Username
 		}
-		return fmt.Sprintf("Agents run as you (%s), so they could read this worker's keys: keep the worker in its own VM or container, or on Linux make separate agent users once with %s.", me, setupCmd(os.Executable, ""))
+		return fmt.Sprintf("Agents run as you (%s), so they could read this worker's keys. How to keep them apart: %s/docs/reference/command-line#setup", me, strings.TrimRight(server, "/"))
 	}
 	var as []string
 	for _, r := range roles {
@@ -340,6 +331,9 @@ func runAgentRun(args []string) error {
 	}
 	defer os.RemoveAll(dir)
 	writeRunName(dir, os.Getenv("MERGEPACE_AGENT"), *start)
+	// As the agent user: its own git settings decide (#1904).
+	authorVars := map[string]string{}
+	ctx = withAuthor(ctx, os.Environ(), authorVars, dir, authorNameForArgv(argv))
 	key, prompt, err := readAgentRunInput(os.Stdin, *keyEnv != "")
 	if err != nil {
 		return err
@@ -354,6 +348,7 @@ func runAgentRun(args []string) error {
 	defer os.Remove(pf)
 	// The adapter's own variables (#6587), then the git access, which wins.
 	set := runnerAdapterEnv(argv)
+	maps.Copy(set, authorVars)
 	for k, v := range gitVars {
 		set[k] = v
 	}

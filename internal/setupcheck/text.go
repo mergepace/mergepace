@@ -174,7 +174,7 @@ var text = map[string]string{
 	"admin_bypass.looser":       "Looser: repository admins can merge without Mergepace's check.",
 
 	"proxy.title":        "Requests come through a proxy, but Mergepace can't tell callers apart",
-	"proxy.detail.admin": "Set MERGEPACE_CLIENT_IP_HEADER to {header}, so one sender's bad tries don't hold everyone, the code host's own webhooks included.",
+	"proxy.detail.admin": "Set MERGEPACE_CLIENT_IP_HEADER to {header}, so one sender's bad tries don't hold everyone, the code host's own webhooks included. Until then, the address of a computer waiting for approval is missing.",
 
 	"outbound.allow.title": "Mergepace may call private addresses",
 	"outbound.proxy.title": "Mergepace's calls go through a proxy",

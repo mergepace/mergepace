@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -13,10 +14,14 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/looser"
+	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
@@ -24,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -147,7 +153,7 @@ func (d liveData) FirstNeed() *needLine {
 		// names the connection and links to its sign-in form.
 		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
 	case len(d.Unread) > 0:
-		r := unreadRow(d.Unread[0], d.Repo)
+		r := unreadRows(d.Unread, d.Repo)[0]
 		return &needLine{Text: r.Title, Action: r.Action.Label, Href: r.Action.Href}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
@@ -407,12 +413,19 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Also = []*uiAction{needLink("Open it", whyPRPath(repo, pr))}
 		return r
 	}
-	switch ref := strings.TrimSpace(l.Ref); {
+	ref := strings.TrimSpace(l.Ref)
+	switch {
 	case l.SetAside != "":
 		r.Href = whyTaskPath(repo, l.SetAside)
 		r.Also = append(r.Also, needWhy(r.Href))
 	case l.Kind == stuck.NeedsAnswer && strings.HasPrefix(ref, "#"):
 		r.Href = whyTaskPath(repo, ref)
+	}
+	if strings.HasPrefix(ref, "#") && (l.Kind == stuck.NeedsAnswer || l.Kind == stuck.WaitingNotTask) {
+		// "Fix what blocks #12" and the question on #12 are one problem.
+		r.Cause = "task " + ref
+	}
+	switch {
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
 			r.Href, r.Change = whyPRPath(repo, n), n
@@ -438,12 +451,32 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		switch {
 		case l.Note != "":
 			r.Note = &uiNotice{Tone: toneOK, Text: l.Note}
-		case d.CanAnswer && len(l.Options) > 0:
+		case d.CanAnswer:
 			r.Answers = d.answerButtons(l)
+			r.Reply = d.replyBox(l)
 		}
 		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
 	return r
+}
+
+// replyBox is the box a person types an answer in, for a question they may
+// answer: the whole question as its asker wrote it, and the files its task
+// is about. nil when the question couldn't be read: the row then links the
+// task, as before. The question and files are outside text, drawn as text.
+func (d liveData) replyBox(l stuckLine) *uiReply {
+	q := strings.TrimSpace(askedWords(l))
+	if q == "" || !strings.HasPrefix(strings.TrimSpace(l.Ref), "#") {
+		return nil
+	}
+	var files []string
+	for _, t := range d.Queue {
+		if t.Ref == strings.TrimSpace(l.Ref) {
+			files = t.Paths
+		}
+	}
+	return &uiReply{Task: d.named(strings.TrimSpace(l.Ref)), Files: files, Post: repoPath(d.Repo) + answerPath, Target: "#live", Swap: "innerHTML",
+		Fields: []uiField{{Name: "ref", Value: l.Ref}}, Name: "reply", Label: "Send and let it go on"}
 }
 
 // errorAgainNext is what a person does with a task whose error came back
@@ -572,6 +605,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.Fix == stuck.NoReviewerRulesFix:
 		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
 		r.Also = []*uiAction{needLink("Open Knowledge", repo+"/knowledge")}
+	case l.Kind == stuck.FailingNotFixed && l.URL != "":
+		// The same two buttons on every page (#1809): Start an agent
+		// again (startBuilderRow) and the failing test.
+		r.Action = needLink(whoseturn.SeeFailingAction, l.URL)
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.
@@ -645,6 +682,14 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	r := uiRow{Title: "Approve", Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
+	case p.CouldntTry != nil:
+		r = d.couldntTryRow(p, r)
+	case p.Unclaimed:
+		r.Title, r.Line, r.Details = "Merge", p.Turn.Short, []string{p.Turn.Words}
+		r.Action = &uiAction{Label: p.Turn.Action + " ↗", Href: p.Link}
+	case p.Turn.Who == whoseturn.Author:
+		r.Title, r.Line, r.Details = "Yours", p.Turn.Words, nil
+		r.Action = &uiAction{Label: p.Turn.Action, Href: whyPRPath(d.Repo, p.Number)}
 	case p.YouMerge:
 		r.Title = "Merge"
 		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
@@ -880,6 +925,9 @@ func (d liveData) NeedRows() []uiRow {
 	if n := d.RiskyNew; n != nil {
 		add(d.riskyNewRow(n))
 	}
+	if n := d.Over.CouldntTry; n != nil {
+		add(d.couldntTryStreakRow(*n))
+	}
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
 	}
@@ -889,8 +937,8 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Refused {
 		add(n.row())
 	}
-	for _, u := range d.Unread {
-		add(unreadRow(u, d.Repo))
+	for _, row := range unreadRows(d.Unread, d.Repo) {
+		add(row)
 	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
@@ -1157,7 +1205,7 @@ func ownUnread(ctx context.Context, s *Server, repo string) (out []unreadRef) {
 	}
 	for i, row := range refRows(refs, saved, 0) {
 		if row.Problem != "" {
-			out = append(out, unreadRef{Title: refs[i].Title, From: agentrules.Repository(repo, nil).From, Own: true, NoText: row.NotRead, Must: refs[i].MustRead,
+			out = append(out, unreadRef{Title: refs[i].Title, From: agentrules.Repository(repo, nil).From, Own: true, Source: refs[i].Source, NoText: row.NotRead, Must: refs[i].MustRead,
 				Why: refs[i].Why(row.Problem), Open: knowledgeAt(repo, knowledge.DocKey(refs[i]))})
 		}
 	}
@@ -1323,4 +1371,112 @@ func tidyLine(r *uiRow) {
 	if needslist.HasCode(r.Line) && !strings.Contains(r.Line, "\uE000") {
 		r.LineHTML, r.Line = needslist.CodeHTML(r.Line), ""
 	}
+}
+
+// unreadGroupMax is the most pages a grouped item lists under it.
+const unreadGroupMax = 10
+
+// unreadRows are the Needs you rows of unread documents (#1857): the
+// repository's own documents read through one connected app that can't be
+// read are one row for that app (two or more of them); every other one, a
+// page alone or a document read with no app, keeps its own row. A group sits
+// where its first page was. Never empty for a non-empty list.
+func unreadRows(unread []unreadRef, repo string) []uiRow {
+	byApp := map[string][]unreadRef{}
+	for _, u := range unread {
+		if u.Own && appTitle(u.Source) != "" {
+			byApp[u.Source] = append(byApp[u.Source], u)
+		}
+	}
+	var out []uiRow
+	done := map[string]bool{}
+	for _, u := range unread {
+		pages := byApp[u.Source]
+		if !u.Own || len(pages) < 2 || appTitle(u.Source) == "" {
+			out = append(out, unreadRow(u, repo))
+			continue
+		}
+		if !done[u.Source] {
+			done[u.Source] = true
+			out = append(out, unreadGroupRow(u.Source, pages, repo))
+		}
+	}
+	return out
+}
+
+// appTitle is the name of the connected app source is read through, "" for
+// a source that reads with no connection.
+func appTitle(source string) string {
+	src, ok := sources.Default.Lookup(source)
+	if !ok {
+		return ""
+	}
+	if _, through := sources.ThroughOf(src); !through {
+		return ""
+	}
+	return src.Spec().Title
+}
+
+// unreadGroupRow is the one row for pages of one app that can't be read.
+func unreadGroupRow(source string, pages []unreadRef, repo string) uiRow {
+	app := appTitle(source)
+	row := uiRow{Title: fmt.Sprintf("Fix %s: %d pages can't be read", app, len(pages)), Pill: &uiPill{Text: "Document", Tone: toneWarn},
+		Action: needLink("Open the documents", knowledgeAt(repo, "docs2"))}
+	same := true
+	for _, p := range pages {
+		if p.Must {
+			row.Pill = &uiPill{Text: "Must read", Tone: toneWarn}
+		}
+		same = same && p.Why == pages[0].Why
+	}
+	if same {
+		row.Line = pages[0].Why
+	} else {
+		row.Line = "They fail for different reasons."
+	}
+	for i, p := range pages {
+		if i == unreadGroupMax {
+			row.Details = append(row.Details, fmt.Sprintf("And %d more.", len(pages)-i))
+			break
+		}
+		line := "“" + p.Title + "”"
+		if !same {
+			line += ": " + p.Why
+		}
+		row.Details = append(row.Details, line)
+	}
+	if slices.ContainsFunc(pages, func(p unreadRef) bool { return p.NoText }) {
+		row.Details = append(row.Details, "Agents don't get a page Mergepace has no text of. Nothing waits for it meanwhile: pull requests merge without it.")
+	}
+	return row
+}
+
+// couldntTryRow is p's Needs you row, r being its usual one, while a
+// needed kind couldn't try it (p.CouldntTry): connect an agent that can
+// start the app, or approve it as a person.
+func (d liveData) couldntTryRow(p overviewPull, r uiRow) uiRow {
+	n := p.CouldntTry
+	kinds := wording.AndList(n.Kinds)
+	r.Title = "Get the " + kinds + " " + wording.Plural(len(n.Kinds), "review", "reviews") + " of"
+	r.Line = "It couldn't start the app on " + short(n.Head) + ", so this pull request waits."
+	r.Details = []string{"Why, as the agent said it: " + message.Quote(n.Why, 300),
+		"Connect an agent that can run a program (and open a browser, when the app has pages), or approve it yourself on GitHub: a person's approval counts for the " + kinds + " review."}
+	r.Action = needLink("Connect an agent", addFor(d.Repo, launcher.RoleReviewer))
+	r.Also = []*uiAction{{Label: "Approve on GitHub ↗", Href: p.Link}}
+	return r
+}
+
+// couldntTryStreakRow is the repository's row for n: it says so, and opens
+// Try the app's panel. It holds nothing of its own: each pull request it
+// holds has its own row.
+func (d liveData) couldntTryStreakRow(n couldntTryStreak) uiRow {
+	refs := make([]string, len(n.PRs))
+	for i, pr := range n.PRs {
+		refs[i] = "#" + strconv.Itoa(pr)
+	}
+	return uiRow{Title: "Help " + reviewkinds.TryItName + " start your app", Pill: &uiPill{Text: "Check", Tone: toneWarn},
+		Line: "It couldn't start it on the last " + strconv.Itoa(len(n.PRs)) + " pull requests: " + wording.AndList(refs) + ".",
+		Details: []string{"Why, the last time, as the agent said it: " + message.Quote(n.Why, 300),
+			"Check the “" + reviewkinds.StartHeading + "” steps in " + reviewkinds.GuideFile + " on the default branch, and that the reviewer's connection can run a program. It keeps trying each new pull request; it never turns itself off."},
+		Action: needLink("Open "+reviewkinds.TryItName, agentsAt(d.Repo, reviewkindsui.ID(reviewkinds.TryItName)))}
 }

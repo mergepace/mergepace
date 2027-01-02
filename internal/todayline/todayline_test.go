@@ -67,7 +67,7 @@ func TestOneRowPerTask(t *testing.T) {
 	if len(rows) != 3 || more != 0 {
 		t.Fatalf("rows = %+v, more %d; want 3 and 0", rows, more)
 	}
-	if rows[0].Title != "roles" || rows[0].Who != "Agent, #168" {
+	if rows[0].Title != "Roles" || rows[0].Who != "Agent, #168" {
 		t.Errorf("first row = %+v", rows[0])
 	}
 	// With no title, the number says which.

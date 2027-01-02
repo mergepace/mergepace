@@ -114,7 +114,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	// lost), the other tasks are handed out as on a green main. Merges
 	// still wait for the fix (the merge brake).
 	if snap.signals.MainRed || !snap.mainKnown {
-		res, err := r.nextFixMain(repo, agent, holder, snap, h)
+		res, err := r.nextFixMain(repo, agent, lease.By{Holder: holder, Program: ProgramFrom(ctx)}, snap, h)
 		if err != nil || !snap.mainKnown || res.Why != MainBroken {
 			return res, err
 		}
@@ -252,6 +252,12 @@ func (r *Router) nextChecked(ctx context.Context, repo, agent, holder string, sn
 // tools says which tasks of connected task tools were looked at there: one
 // that wasn't is answered as the error toolCheckDue (pickChecked).
 func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut, tools *toolChecks) (res Result, recheck int, err error) {
+	return r.pickAs(repo, agent, lease.By{Holder: holder}, snap, tasks, waits, reserved, checked, pulled, maxTier, h, tools)
+}
+
+// pickAs is pick for by: its claim keeps by's program too (#1800).
+func (r *Router) pickAs(repo, agent string, by lease.By, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut, tools *toolChecks) (res Result, recheck int, err error) {
+	holder := by.Holder
 	// The settings in force, read once for this decision: none may be used
 	// on an error, so nothing is granted (ConfigFor).
 	cfg, err := r.cfg(repo)
@@ -384,7 +390,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 		if h != nil {
 			w = h.forTask(t, false)
 		}
-		l, err := r.Leases.GrantReserved(repo, agent, holder, ref, t.Paths, ttl, now, claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) { return r.startCheck(repo, snap, a, lim, reserve) }), r.withinFor(h, repo, w))
+		l, err := r.Leases.GrantReserved(repo, agent, by, ref, t.Paths, ttl, now, claimCheck(t, agent, holder, func(a []lease.Lease) (Result, bool) { return r.startCheck(repo, snap, a, lim, reserve) }), r.withinFor(h, repo, w))
 		if res, ok := h.usageRefused(err, w); ok {
 			res.Skipped = skipped
 			return res, 0, nil
@@ -644,13 +650,18 @@ var smallNumbers = []string{"zero", "one", "two", "three", "four", "five", "six"
 // request does it (own) and a claim on task was given back within
 // releaseGrace of now: the work was just handed in, so nothing is granted
 // (ok true). The release marks are shared by every server copy.
-func (r *Router) handedIn(repo, task string, paths []string, own map[int]string, now time.Time) (Result, bool, error) {
+func (r *Router) handedIn(repo, task string, paths []string, own map[int]string, snap *snapshot, now time.Time) (Result, bool, error) {
 	marks, err := r.Leases.ReadReleased(repo, now)
 	if err != nil {
 		return Result{}, false, err
 	}
 	for _, m := range marks {
 		if m.Task != task || !now.Before(m.At.Add(releaseGrace)) {
+			continue
+		}
+		// Tests failed or changes were asked after the give-back: the pull
+		// request is known and there is work on it (fixnow.go).
+		if r.fixNowFor(repo, task, m, snap) {
 			continue
 		}
 		t := Task{Ref: task, Paths: paths}
@@ -672,9 +683,13 @@ func (r *Router) HandedIn(repo string, now time.Time) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(marks) == 0 {
+		return nil, nil
+	}
+	snap := r.cachedSnapshot(repo) // no read of the git host; nil waits
 	var out map[string]bool
 	for _, m := range marks {
-		if !now.Before(m.At.Add(releaseGrace)) {
+		if !now.Before(m.At.Add(releaseGrace)) || r.fixNowFor(repo, m.Task, m, snap) {
 			continue
 		}
 		if out == nil {

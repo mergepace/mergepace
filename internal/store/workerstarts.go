@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/orglimits"
 )
@@ -47,6 +48,13 @@ func (db *DB) AnswerStart(ctx context.Context, repo, startID, holder string, now
 // false (and nothing changes) unless the start is answered to holder now:
 // after it went back to offered, or was confirmed once, it is refused.
 func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail string, now time.Time) (launcher.Start, bool, error) {
+	return db.AckStartAs(ctx, startID, holder, runID, detail, "", now)
+}
+
+// AckStartAs is AckStart saving program with the start: the program the
+// worker said its agent runs (#1800; outside text, cut by
+// agentname.Program here; "" when it said none).
+func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
 	if !validRunID(runID) {
 		runID = ""
 	}
@@ -54,9 +62,9 @@ func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail strin
 	rows, err := db.pool.Query(ctx, `WITH one AS (
 			SELECT repo, id FROM launcher_starts
 			WHERE id = $1 AND holder = $2 AND state = 'answered' LIMIT 1 FOR UPDATE)
-		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5
+		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5, program = $6
 		FROM one WHERE s.repo = one.repo AND s.id = one.id AND s.holder = $2 AND s.state = 'answered'
-		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now)
+		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now, agentname.Program(program))
 	if err != nil {
 		return launcher.Start{}, false, err
 	}
@@ -64,6 +72,7 @@ func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail strin
 	if err != nil || len(got) == 0 {
 		return launcher.Start{}, false, err
 	}
+	got[0].Program = agentname.Program(program)
 	return got[0], true, nil
 }
 
@@ -624,4 +633,60 @@ func (db *DB) LastRepoStarts(ctx context.Context, repo string, n int) ([]launche
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanStart)
+}
+
+// WorkerSignEvery is how often at most a run's sign of life is saved
+// (NoteWorkerSign, #1861): its worker sends one a minute.
+const WorkerSignEvery = time.Minute
+
+// NoteWorkerSign saves now as the last sign of life of repo's start
+// startID, sent by its worker while the run goes on (POST
+// /api/v1/work/alive, #1861), at most once WorkerSignEvery: a sign sooner
+// after the saved one changes nothing. Only a start confirmed to a worker
+// (sent) keeps one. saved says whether it changed.
+func (db *DB) NoteWorkerSign(ctx context.Context, repo, startID string, now time.Time) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `UPDATE launcher_starts SET last_sign = $3
+		WHERE lower(repo) = lower($1) AND lower(id) = lower($2) AND state = 'sent'
+		AND (last_sign IS NULL OR last_sign <= $4)`,
+		repo, startID, now, now.Add(-WorkerSignEvery))
+	return tag.RowsAffected() > 0, err
+}
+
+// WorkerSign is a run's last sign of life and the name of the computer its
+// worker runs on, as the worker said it ("" when not known).
+type WorkerSign struct {
+	At       time.Time
+	Computer string
+}
+
+// WorkerSigns returns the last sign of life of each of repo's starts in
+// starts that has one, by lower-case start ID (at most maxSweep), with the
+// computer its worker last waited from in repo (worker_computers). A start
+// with no sign (an older worker, a run not on a worker) isn't in it.
+func (db *DB) WorkerSigns(ctx context.Context, repo string, starts []string) (map[string]WorkerSign, error) {
+	if len(starts) == 0 {
+		return map[string]WorkerSign{}, nil
+	}
+	ids := make([]string, len(starts))
+	for i, s := range starts {
+		ids[i] = strings.ToLower(s)
+	}
+	rows, err := db.pool.Query(ctx, `SELECT lower(s.id), s.last_sign, coalesce((SELECT c.machine FROM worker_computers c
+			WHERE c.key_id = s.holder AND c.repo = lower(s.repo) LIMIT 1), '')
+		FROM launcher_starts s
+		WHERE lower(s.repo) = lower($1) AND lower(s.id) = ANY($2) AND s.last_sign IS NOT NULL LIMIT $3`, repo, ids, maxSweep)
+	if err != nil {
+		return nil, err
+	}
+	got := map[string]WorkerSign{}
+	var id string
+	var w WorkerSign
+	_, err = pgx.ForEachRow(rows, []any{&id, &w.At, &w.Computer}, func() error {
+		got[id] = w
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return got, nil
 }

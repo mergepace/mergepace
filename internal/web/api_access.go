@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -286,8 +289,9 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 				}
 			}
 			// A start key may only end itself there (apiWorkEnd), ask for
-			// its run's git access (apiWorkGit, #6510), or report the
-			// skills its worker put in place (workSkills, #1365).
+			// its run's git access (apiWorkGit, #6510), report the
+			// skills its worker put in place (workSkills, #1365), or send
+			// its run's sign of life (workAlive, #1861).
 			if strings.HasPrefix(r.URL.Path, "/api/v1/work/") && (c.Kind != agenttoken.KindStart || !startKeyWorkPath(r.URL.Path)) {
 				writeErr(w, http.StatusForbidden, msgOnlyComputerKey)
 				return
@@ -304,6 +308,13 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 			// start can't renew or release another's.
 			if c.Nonce != "" {
 				ctx = route.WithHolder(ctx, "token:"+c.Nonce)
+			}
+			// A start's claims keep the program its worker said it runs,
+			// else the agent its connection always starts (#1800), read
+			// only when a claim is made.
+			if c.Kind == agenttoken.KindStart {
+				starts, kindProgram := s.Launch.Store, func(kind string) string { return agentTitle(kindAgent(s, kind)) }
+				ctx = route.WithProgramOf(ctx, sync.OnceValue(func() string { return startProgram(ctx, starts, kindProgram, c.Repo, c.Start) }))
 			}
 			// A worker's run gets only tasks of its tier or below.
 			if c.Kind == agenttoken.KindStart && c.Tier != "" {
@@ -389,7 +400,7 @@ type keyClaimsKey struct{}
 // /api/v1/work/ routes: only those about its own run.
 func startKeyWorkPath(path string) bool {
 	switch path {
-	case "/api/v1/work/end", "/api/v1/work/git", "/api/v1/work/skills":
+	case "/api/v1/work/end", "/api/v1/work/git", "/api/v1/work/skills", "/api/v1/work/alive":
 		return true
 	}
 	return false
@@ -457,4 +468,52 @@ func roleReports(w http.ResponseWriter, r *http.Request) bool {
 		writeErr(w, http.StatusForbidden, "This start key isn't a builder's or a reviewer's, so it can't report checks. Only builder and reviewer runs do.")
 	}
 	return false
+}
+
+// startProgram is the program repo's start startID runs
+// (launcher.Start.Program, #1800), read from starts: what its waiting
+// worker said when it confirmed the start. When no worker named one, it is
+// kindProgram of the kind of the connection that made the start (the agent
+// that kind always starts: a Claude Code routine runs Claude Code), read
+// only then. "" when neither is known, or when the start can't be read (a
+// store that reads no single start included): the name is only shown, so a
+// read that fails never stops the claim.
+func startProgram(ctx context.Context, starts LauncherStore, kindProgram func(kind string) string, repo, startID string) string {
+	r, ok := starts.(interface {
+		Start(ctx context.Context, repo, startID string) (launcher.Start, bool, error)
+	})
+	if !ok || startID == "" {
+		return ""
+	}
+	st, ok, err := r.Start(ctx, repo, startID)
+	if err != nil || !ok {
+		return ""
+	}
+	if st.Program != "" {
+		return st.Program
+	}
+	kr, ok := starts.(StartKindReader)
+	if !ok {
+		return ""
+	}
+	kind, ok, err := kr.StartLauncherKind(ctx, repo, startID)
+	if err != nil || !ok {
+		return ""
+	}
+	return kindProgram(kind)
+}
+
+// StartKindReader is a start store that reads the kind of the connection
+// that made a start (store.DB.StartLauncherKind, #1800).
+type StartKindReader interface {
+	StartLauncherKind(ctx context.Context, repo, startID string) (kind string, ok bool, err error)
+}
+
+// agentTitle is the agent adapter name's name for people ("Claude Code"
+// for "claude"), "" when no adapter has it.
+func agentTitle(name string) string {
+	if a, ok := agentpkg.For(name); ok && name != "" {
+		return a.Spec().Title
+	}
+	return ""
 }

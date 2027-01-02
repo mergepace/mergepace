@@ -90,6 +90,10 @@ func (u PathsUnread) Dropped() bool { return strings.HasPrefix(string(u), Droppe
 
 // Entry is the entry's text, as the issue has it.
 func (u PathsUnread) Entry() string {
+	if u.Both() {
+		p, a := u.split()
+		return p.Entry() + "; After: " + a.Entry()
+	}
 	return strings.TrimPrefix(strings.TrimPrefix(string(u), DroppedMark), AfterMark)
 }
 
@@ -107,12 +111,41 @@ func AfterUnread(line string) PathsUnread {
 	return PathsUnread(AfterMark + line)
 }
 
-// IsAfter reports whether the unread line is an After: line, not a Paths one.
+// IsAfter reports whether the only unread line is the After: line, not a
+// Paths one (and not both: see Both).
 func (u PathsUnread) IsAfter() bool { return strings.HasPrefix(string(u), AfterMark) }
 
+// BothMark separates a Paths entry from the After: line's text when neither
+// line can be read (AlsoAfterUnread); it is never shown.
+const BothMark = "\x02"
+
+// AlsoAfterUnread adds the After: line's text to a Paths entry that can't
+// be read, so a message names both lines. With no text, or no Paths entry
+// to add it to, it returns paths as it was (an After: line alone is
+// AfterUnread).
+func AlsoAfterUnread(paths PathsUnread, line string) PathsUnread {
+	if line == "" || paths == "" || paths.IsAfter() {
+		return paths
+	}
+	return PathsUnread(string(paths) + BothMark + AfterMark + line)
+}
+
+// Both reports whether neither the Paths line nor the After: line can be
+// read.
+func (u PathsUnread) Both() bool { return strings.Contains(string(u), BothMark) }
+
+// split returns the Paths part and the After: part of a Both value.
+func (u PathsUnread) split() (paths, after PathsUnread) {
+	p, a, _ := strings.Cut(string(u), BothMark)
+	return PathsUnread(p), PathsUnread(a)
+}
+
 // Line names the line that can't be read, for a message: "Paths line" or
-// "After: line".
+// "After: line" or both.
 func (u PathsUnread) Line() string {
+	if u.Both() {
+		return "Paths line and After: line"
+	}
 	if u.IsAfter() {
 		return "After: line"
 	}
@@ -125,6 +158,10 @@ func (u PathsUnread) Line() string {
 // is the usual cause, as "[" is a glob class and a note must never hide a
 // path.
 func (u PathsUnread) Fix() string {
+	if u.Both() {
+		p, a := u.split()
+		return "for the Paths line, " + p.Fix() + "; for the After: line, " + a.Fix()
+	}
 	if u.IsAfter() {
 		return "write each task as #12 (or its link), separated by commas or one per line"
 	}

@@ -3,7 +3,8 @@
 {{if .Error}}{{template "notice-error" .}}{{end}}
 {{if and .First .Org}}{{template "firstrun" .}}{{end}}
 {{with .How}}{{template "howitworks" .}}{{end}}
-{{if .Org}}{{template "org" .}}
+{{if .PauseAll}}{{template "pauseall" .PauseAll}}
+{{else if .Org}}{{template "org" .}}
 {{else if .First}}
 {{template "firstrun" .}}
 {{if .Repos}}<p class="hint"><a href="/">All repositories</a></p>{{end}}
@@ -98,14 +99,26 @@
       <p class="actions">{{if .CanPick}}<button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this</button>{{if .Now}} <a href="{{.Next}}">Keep it</a>{{end}}{{else}}<a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.Next}}">Next</a>{{end}}</p>
     </form>
     {{template "level-ask" .Answer}}
-  {{end}}{{else if eq .Open "tour"}}
-    {{with .TourLink}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
-  {{end}}
+  {{end}}{{else if eq .Open "tour"}}{{with .On}}
+    {{template "rows" .Rows}}
+    {{with .Turn}}
+    {{with .Problem}}<div class="ui-notice bad" role="alert" tabindex="-1" data-focus><p>{{localTimes .}}</p></div>{{end}}
+    {{with .Note}}<p class="hint">{{localTimes .}}</p>{{end}}
+    {{template "looser" .Looser}}
+    {{if and .Can (not .Looser)}}<form method="post" action="{{.Post}}" id="first-on" hx-boost="true">
+      {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <p class="actions"><button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Turn it on</button></p>
+    </form>
+    {{with $.First.On.Own}}<p class="actions">{{template "ui-action" .}}</p>{{end}}{{end}}
+    {{end}}
+    <h2>Write a first task</h2>
+    <p class="hint">Pick an example. It opens a new issue; replace its text before agents can take it.</p>
+    <p class="actions">{{range .Tasks}}{{template "ui-action" .}} {{end}}</p>
+  {{end}}{{end}}
   </div>
   {{if and (eq .Open "repo") (not .Join)}}{{template "mp-junction"}}{{end}}
   </div>
-  {{if and (eq .Open "tour") (not .Join)}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
-  <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
+  {{if and (eq .Open "tour") (not .Join) .On.On}}<p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
 </section>
 {{end}}{{end}}
 
@@ -155,6 +168,7 @@
   <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
   {{if $.Head.NewProject}}<a class="button" href="{{$.Head.NewProject}}">New group</a>{{end}}
   {{if $.Head.NewOrg}}<a class="button{{if $many}} primary{{end}}" href="{{$.Head.NewOrg}}">New workspace</a>{{end}}
+  {{if and (not .Reading) (not .Checking)}}<a class="button" href="/pause-all">Pause all</a>{{end}}
 </div>
 {{if .Reading}}
 <p class="lede" role="status">Reading your repositories…</p>
@@ -308,3 +322,29 @@
   <div class="tiles">{{range .Week}}<div class="tile"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span></div>{{end}}</div>
 </section>{{end}}
 </div>{{end}}
+
+{{/* The page Pause all (pauseall.go): the repository's own ends, and the repositories it pauses, named; Resume all while this person's last press is on. */}}
+{{define "pauseall"}}
+<h1>Pause all</h1>
+{{with .Problem}}<div class="ui-notice bad" role="alert"><p>{{.}}</p></div>{{end}}
+{{with .Result}}<div class="ui-notice" role="status">{{range .}}<p>{{.}}</p>{{end}}</div>{{end}}
+{{if .Pauses}}
+<form class="mp-panel-form" method="post" action="/pause-all" hx-boost="true">
+  <p class="lede">Stops merging, starting agents and handing out work in {{len .Pauses}} {{if eq (len .Pauses) 1}}repository{{else}}repositories{{end}}: {{range $i, $r := .Pauses}}{{if $i}}, {{end}}{{$r}}{{end}}. Running agents stop at their next step. Only an admin can resume.</p>
+  <div class="mp-panel-ask"><p class="mp-panel-q">{{.Until.Label}}</p>{{template "choices" .Until}}</div>
+  <label class="mp-panel-field" data-pause-date><span>Day and time</span><input type="datetime-local" name="date"></label>
+  <input type="hidden" name="tz" value="" data-tz>
+  {{with .LeftOut}}<p class="hint">Left out, as you can't pause them: {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}.</p>{{end}}
+  <div class="mp-panel-actions"><button type="submit" class="primary" data-pause-button>Pause all</button></div>
+</form>
+{{else}}
+<p class="lede">You can't pause any repository here. Ask someone with write access.{{with .LeftOut}} Left out: {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}.{{end}}</p>
+{{end}}
+{{if .Resumable}}
+<form method="post" action="/resume-all" class="ui-act" hx-boost="true">
+  <p>{{len .Resumable}} {{if eq (len .Resumable) 1}}repository is{{else}}repositories are{{end}} still paused by your last Pause all: {{range $i, $r := .Resumable}}{{if $i}}, {{end}}{{$r}}{{end}}.</p>
+  <button type="submit" class="secondary">Resume all</button>
+</form>
+{{end}}
+<p class="hint"><a href="/">Back to all repositories</a></p>
+{{end}}

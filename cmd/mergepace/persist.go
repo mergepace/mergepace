@@ -135,6 +135,10 @@ func (c *conn) ensure() { c.once.Do(func() { c.DB.Follow(c.ptr.Load, nil) }) }
 
 func init() { store.ErrNotOpen = web.ErrNoDatabase }
 
+// launcherDB saves and reads the runs' signs of life (#1861): without it,
+// web's type assertion fails, no sign is kept and no run is called quiet.
+var _ route.WorkerSigner = launcherDB{}
+
 // persister keeps the database in step with what the server holds in
 // memory. The server never waits for it: if the database is down, it logs
 // and tries again next time.
@@ -210,6 +214,7 @@ type persister struct {
 	prunedConnLog   time.Time // old connection log rows last deleted; under mu
 	prunedAccess    time.Time // old saved access answers last deleted; under mu
 	prunedInvites   time.Time // ended invites' addresses last cleared; under mu
+	prunedComputers time.Time // worker computers a day old or of ended keys last deleted; under mu
 	prunedAudit     time.Time // audit entries past store.AuditKeep last deleted; under mu
 	prunedAppErrors time.Time // errors from apps past their keep times last deleted; under mu
 	// tokensRead: the saved access keys were read. Until then access keys
@@ -1267,6 +1272,9 @@ func (p *persister) flushLocked(ctx context.Context) {
 	p.pruneDue(ctx, &p.prunedAppErrors, "errors from apps", p.db.DeleteOldAppErrors)
 	// The addresses of emailed invites that have ended (#655).
 	p.pruneDue(ctx, &p.prunedInvites, "invite addresses", p.db.CleanInviteAddresses)
+	// Computers workers waited from, a day after they were last here or
+	// once their key ended, also when no worker waits again (#1860).
+	p.pruneDue(ctx, &p.prunedComputers, "worker computers", p.db.DeleteOldComputers)
 	// Marks of repositories the app was removed from, past their keep
 	// time, even while nothing more is removed (#2074).
 	if now := p.now(); now.Sub(p.prunedDropped) >= pruneEvery {
@@ -2358,7 +2366,7 @@ func (d handoffsDB) Handoffs(ctx context.Context, repo string, most int) ([]rout
 	}
 	out := make([]route.Handoff, len(rows))
 	for i, h := range rows {
-		out[i] = route.Handoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Agent: h.Agent, Paths: h.Paths, SavedAt: h.SavedAt}
+		out[i] = route.Handoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Agent: h.Agent, Paths: h.Paths, SavedAt: h.SavedAt, LastError: h.LastError}
 	}
 	return out, nil
 }

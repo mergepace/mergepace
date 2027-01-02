@@ -1176,7 +1176,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	} else {
 		s.docsSite = site
 	}
-	s.siteFileRoutes(mux) // favicon.ico, robots.txt, security.txt (sitefiles.go)
+	registerPauseAll(s, mux) // Pause all, Resume all (pauseall.go)
+	s.siteFileRoutes(mux)    // favicon.ico, robots.txt, security.txt (sitefiles.go)
 	mux.HandleFunc("GET /privacy", s.legalPage("privacy"))
 	mux.HandleFunc("GET /terms", s.legalPage("terms"))
 	registerHelp(s, mux) // /support (helppage.go)
@@ -1267,6 +1268,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /start/part", s.ui(s.startPart))
 	mux.Handle("GET /start/task", s.ui(s.startTask))
 	mux.Handle("POST /r/{owner}/{name}/start/land", s.settingsUI(s.startLanding))
+	mux.Handle("POST /r/{owner}/{name}/start/on", s.settingsUI(startOn(s)))
 	mux.Handle("GET /installed", s.ui(s.installed))
 	// Opening a repository's page restarts its stopped dispatcher backstop,
 	// as agent calls and webhooks do (#3497, #3503).
@@ -1964,6 +1966,8 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 type pageData struct {
 	Title string
+	// PauseAll is the page Pause all (pauseall.go).
+	PauseAll *pauseAllView
 	// Checking is, on a repository page's frame while its access check
 	// runs, where the frame asks again (access.go); "" otherwise.
 	Checking string

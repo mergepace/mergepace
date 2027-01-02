@@ -13,6 +13,26 @@
 Pull requests a person merges by hand on the code host aren't stopped:
 Mergepace's check keeps reporting as before, so nobody is locked out.
 
+## Pause all repositories at once
+
+On **All repositories** (Home), press **Pause all**. The page names the
+repositories it pauses: the ones you may pause. Any others are named as left
+out. Pick the end, as for one repository, and press **Pause all**.
+
+- Each repository is paused as if you had done it there, with its own line
+  in **What happened**.
+- A repository that is paused already keeps its own end.
+- Afterwards the page says how many were paused, which needed nothing, and
+  which couldn't be paused and why.
+
+**Resume all** shows on the same page while your last **Pause all** is on. It
+ends only the pauses that press made, in the repositories you may resume
+(admins). A repository someone else paused, or you paused on its own, stays
+paused.
+
+While a repository is paused, its **Today** headline says "Paused until …
+Nothing starts and nothing merges." with **Resume**.
+
 ## Pause
 
 On the repository's **Today** page, press **Pause** under the answer at the

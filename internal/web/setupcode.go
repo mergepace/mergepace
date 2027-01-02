@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -228,6 +229,9 @@ type setupCodeRow struct {
 	// Next marks the row whose button is the page's one filled button:
 	// the first that asks "Approve?", else the first line to copy.
 	Next bool
+	// Fresh marks the newest line to copy, which Make the line answers
+	// with the focus on its heading.
+	Fresh bool
 }
 
 type setupCodePage struct {
@@ -253,6 +257,9 @@ type setupCodePage struct {
 	// Back is the Agents screen's address when the rows are shown there:
 	// Approve and the refresh come back to it ("" on /cli/setup).
 	Back string
+	// Focus: the part is the answer to Make the line, so the keyboard
+	// and a screen reader start at the new line's heading.
+	Focus bool
 }
 
 // cliSetup is GET /cli/setup: the person's codes and the form for a new
@@ -321,7 +328,7 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 	c.pruneLocked(now, func(tok string) { s.cancelUnclaimed(tok, now) })
 	row := func(v *setupReq) setupCodeRow {
 		return setupCodeRow{Code: showUserCode(v.code), Choice: v.choice, State: v.state, Machine: v.machine,
-			From: v.from, Used: v.used, Expires: v.expires, Problem: v.problem}
+			From: shownAddress(v.from, s.clientAddr(r)), Used: v.used, Expires: v.expires, Problem: v.problem}
 	}
 	for _, v := range c.byCode {
 		if v.owner == owner {
@@ -346,6 +353,7 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Expires.After(rows[j].Expires) })
+	rows = onlyNewestLines(rows)
 	image := s.workerImage()
 	for i := range rows {
 		rows[i].Index = i
@@ -375,6 +383,50 @@ func (s *Server) setupRows(r *http.Request, owner string) (rows []setupCodeRow, 
 	}
 	markNext(rows)
 	return rows, failed
+}
+
+// choiceKey is what makes two codes the same choice: the repositories, the
+// roles and the agent (not the sizes, the slots or the service).
+func choiceKey(c setupChoice) string {
+	norm := func(v []string) string {
+		v = slices.Clone(v)
+		for i := range v {
+			v[i] = strings.ToLower(v[i])
+		}
+		slices.Sort(v)
+		return strings.Join(v, ",")
+	}
+	return norm(c.Repos) + "|" + norm(c.Roles) + "|" + c.Agent
+}
+
+// onlyNewestLines leaves out the lines to copy nobody needs, from rows
+// newest first: of the unused codes for one choice only the newest stays
+// (the older ones end by themselves), and none stays once a computer used
+// a newer code for that choice. A code a computer used always stays, so its
+// question is never hidden. A code made after the computer connected is a
+// new line (another computer), so it stays.
+func onlyNewestLines(rows []setupCodeRow) []setupCodeRow {
+	connected := map[string]time.Time{} // choice: when its newest connected code ends
+	for _, r := range rows {
+		if r.State != setupWaiting {
+			if k := choiceKey(r.Choice); r.Expires.After(connected[k]) {
+				connected[k] = r.Expires
+			}
+		}
+	}
+	shown := map[string]bool{}
+	out := rows[:0:0]
+	for _, r := range rows {
+		if r.State == setupWaiting {
+			k := choiceKey(r.Choice)
+			if shown[k] || connected[k].After(r.Expires) {
+				continue
+			}
+			shown[k] = true
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // workerImageEnv names the operator's worker container image (design:
@@ -506,30 +558,30 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 		problem = "Pick another agent: " + why + "."
 	}
 	if problem != "" {
-		s.renderSetup(w, r, http.StatusUnprocessableEntity, problem)
+		setupRefused(s, w, r, http.StatusUnprocessableEntity, problem)
 		return
 	}
 	// Checked now, so a code that can't be approved isn't made; checked
 	// again, fresh, on Approve.
 	for _, repo := range ch.Repos {
 		if !s.canSee(r, repo) {
-			s.renderSetup(w, r, http.StatusForbidden, "You can't open "+repo+" on GitHub, or the Mergepace app isn't installed on it.")
+			setupRefused(s, w, r, http.StatusForbidden, "You can't open "+repo+" on GitHub, or the Mergepace app isn't installed on it.")
 			return
 		}
 		if _, _, msg := s.tokenMaker(r, repo); msg != "" {
-			s.renderSetup(w, r, http.StatusForbidden, msg)
+			setupRefused(s, w, r, http.StatusForbidden, msg)
 			return
 		}
 	}
 	if slices.Contains(ch.Roles, agenttoken.RolePlanner) {
 		if msg := s.plannerOff(ch.Repos); msg != "" {
-			s.renderSetup(w, r, http.StatusUnprocessableEntity, msg)
+			setupRefused(s, w, r, http.StatusUnprocessableEntity, msg)
 			return
 		}
 	}
 	owner := s.setupOwner(w, r, true)
 	if owner == "" {
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	now := s.Now()
@@ -548,7 +600,7 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 	}
 	if mine >= setupPerPerson || len(c.byCode) >= setupCodesMax {
 		c.mu.Unlock()
-		s.renderSetup(w, r, http.StatusTooManyRequests, msgSetupEnough)
+		setupRefused(s, w, r, http.StatusTooManyRequests, msgSetupEnough)
 		return
 	}
 	var code string
@@ -564,13 +616,49 @@ func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 	}
 	if code == "" {
 		c.mu.Unlock()
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	c.byCode[code] = &setupReq{code: code, owner: owner, choice: ch, made: now, expires: now.Add(setupCodeFor), state: setupWaiting}
 	c.mu.Unlock()
+	setupMade(s, w, r, owner)
+}
+
+// setupMade answers a press of Make the line that made a code: for htmx
+// only the part with the lines, the new one at its heading; else the page
+// again (303), at the lines.
+func setupMade(s *Server, w http.ResponseWriter, r *http.Request, owner string) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, setupBackOr(r.PostForm.Get("back")), http.StatusSeeOther)
+	if !setupPressed(r) {
+		http.Redirect(w, r, setupBackOr(r.PostForm.Get("back"))+"#"+setupLinesID, http.StatusSeeOther)
+		return
+	}
+	rows, failed := s.setupRows(r, owner)
+	if i := slices.IndexFunc(rows, func(x setupCodeRow) bool { return x.State == setupWaiting }); i >= 0 {
+		rows[i].Fresh = true
+	}
+	s.render(w, "clilogin", "setuprows", setupCodePage{Rows: rows, ReadFailed: failed, Back: setupBack(r.PostForm.Get("back")), Focus: true})
+}
+
+// setupPressed is true for Make the line sent by htmx from the lines' part.
+func setupPressed(r *http.Request) bool {
+	return isHX(r) && r.Header.Get("HX-Target") == setupLinesID
+}
+
+// setupLinesID is the part of the page that holds the lines to copy.
+const setupLinesID = "setup-lines"
+
+// setupRefused says why Make the line was refused. For htmx it is said next
+// to the button and the lines stay; else it is the whole page, as before.
+func setupRefused(s *Server, w http.ResponseWriter, r *http.Request, status int, problem string) {
+	if !setupPressed(r) || problem == "" {
+		s.renderSetup(w, r, status, problem)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("HX-Retarget", "#setup-problem")
+	w.Header().Set("HX-Reswap", "innerHTML")
+	s.render(w, "clilogin", "setupproblem", setupCodePage{Problem: problem})
 }
 
 // msgSetupEnough is why no more codes are made for now.
@@ -583,7 +671,7 @@ func (s *Server) setupMakeSaved(w http.ResponseWriter, r *http.Request, db SignI
 	defer cancel()
 	choice, err := json.Marshal(ch)
 	if err != nil {
-		s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+		setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 		return
 	}
 	for range 5 {
@@ -596,19 +684,19 @@ func (s *Server) setupMakeSaved(w http.ResponseWriter, r *http.Request, db SignI
 			Choice: choice, Made: now, Expires: now.Add(setupCodeFor), State: setupWaiting}, setupPerPerson, setupCodesMax, now)
 		switch {
 		case errors.Is(err, store.ErrFull):
-			s.renderSetup(w, r, http.StatusTooManyRequests, msgSetupEnough)
+			setupRefused(s, w, r, http.StatusTooManyRequests, msgSetupEnough)
 			return
 		case err != nil:
 			s.Log.Warn("keeping a setup code in the database", "err", err)
-			s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again in a moment.")
+			setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again in a moment.")
 			return
 		case !taken:
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, setupBackOr(r.PostForm.Get("back")), http.StatusSeeOther)
+			setupMade(s, w, r, owner)
 			return
 		}
 	}
-	s.renderSetup(w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
+	setupRefused(s, w, r, http.StatusServiceUnavailable, "Couldn't make a code. Try again.")
 }
 
 // openSetup is a saved setup code as kept in memory, its code and keys
@@ -828,7 +916,7 @@ func (s *Server) setupApproved(w http.ResponseWriter, r *http.Request, ch setupC
 	for _, cl := range cs {
 		for _, repo := range cl.Repos {
 			s.Events.Add(events.Event{Repo: repo, Kind: events.WorkerKeyMade, Agent: cl.By,
-				Detail: fmt.Sprintf("%s access key for %s, by setup code (machine %q, from %s)", cl.Role, strings.Join(cl.Repos, ", "), machine, from)})
+				Detail: fmt.Sprintf("%s access key for %s, by setup code (machine %q%s)", cl.Role, strings.Join(cl.Repos, ", "), machine, fromDetail(shownAddress(from, s.clientAddr(r))))})
 		}
 	}
 	if failed := s.setupOpensPulls(r, ch); len(failed) > 0 {
@@ -1192,4 +1280,68 @@ func (s *Server) writeSetupPoll(w http.ResponseWriter, state string, toks []stri
 		out["agent"] = ch.Agent
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// cgnat is the shared address space hosting networks use inside: never a
+// visitor's address from the internet.
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// parseShown reads a counting key from addrKey (an address, or an IPv6 /64
+// written as a prefix) and returns its address.
+func parseShown(addr string) (netip.Addr, bool) {
+	addr = strings.Trim(strings.TrimSpace(addr), "[]")
+	if p, err := netip.ParsePrefix(addr); err == nil {
+		return p.Addr().Unmap(), true
+	}
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ip.WithZone("").Unmap(), true
+}
+
+// publicAddr is true for an address a visitor can have from the internet.
+func publicAddr(addr string) bool {
+	ip, ok := parseShown(addr)
+	if !ok {
+		return false
+	}
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !cgnat.Contains(ip)
+}
+
+// shownAddress is the address to show as where a computer is, or "" when
+// Mergepace doesn't really know: none, one it can't read, or one that
+// can't be a visitor's from the internet (private, link-local, loopback),
+// as behind a proxy that MERGEPACE_CLIENT_IP_HEADER isn't set for. Where the
+// person who looks comes from a non-public address too, the server is
+// reached inside a private network, and the address is shown. Only what is
+// shown changes: the counting of wrong tries keeps the stored address.
+func shownAddress(addr, viewer string) string {
+	if _, ok := parseShown(addr); !ok {
+		return ""
+	}
+	if publicAddr(addr) {
+		return addr
+	}
+	if _, vok := parseShown(viewer); vok && !publicAddr(viewer) {
+		return addr
+	}
+	return ""
+}
+
+// fromSuffix is " (from <address>)" for a shown address, else nothing.
+func fromSuffix(shown string) string {
+	if shown == "" {
+		return ""
+	}
+	return " (from " + shown + ")"
+}
+
+// fromDetail is ", from <address>" inside an event's parentheses for a shown
+// address, else nothing.
+func fromDetail(shown string) string {
+	if shown == "" {
+		return ""
+	}
+	return ", from " + shown
 }

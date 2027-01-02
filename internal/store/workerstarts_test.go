@@ -961,3 +961,54 @@ func addFixStart(t *testing.T, db *DB, id, rule string, at time.Time) {
 		t.Fatalf("bind %s: %v %v", id, ok, err)
 	}
 }
+
+// #1861: a run's sign of life is saved at most once a minute, only for a
+// start confirmed to a worker, and read back with the computer's name.
+func TestWorkerSignsSavedOnceAMinute(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	for _, id := range []string{"s-b1", "s-b2"} {
+		if err := db.AddStart(ctx, launcher.Start{ID: id, Repo: "acme/app", LauncherID: "w-1", Role: "builder", At: t0, Result: launcher.ResultPending}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := db.OfferStart(ctx, "acme/app", id, "standard", t0); !ok || err != nil {
+			t.Fatalf("offer %s: %v %v", id, ok, err)
+		}
+		if ok, err := db.AnswerStart(ctx, "acme/app", id, "key1", t0); !ok || err != nil {
+			t.Fatalf("answer %s: %v %v", id, ok, err)
+		}
+	}
+	// Not confirmed yet: no sign is kept.
+	if ok, err := db.NoteWorkerSign(ctx, "acme/app", "s-b1", t0); ok || err != nil {
+		t.Fatalf("sign before the ack: %v %v", ok, err)
+	}
+	if _, ok, err := db.AckStart(ctx, "s-b1", "key1", "", "", t0); !ok || err != nil {
+		t.Fatalf("ack: %v %v", ok, err)
+	}
+	workerKey(t, db, "key1", false) // a computer's row lasts while its key does
+	if err := db.SaveComputer(ctx, WorkerComputer{KeyID: "key1", Repos: []string{"acme/app"}, Role: "builder", Machine: "laptop", Agent: "claude", Start: "mergepace work", At: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.NoteWorkerSign(ctx, "Acme/App", "S-B1", t0.Add(time.Second)); !ok || err != nil {
+		t.Fatalf("first sign: %v %v", ok, err)
+	}
+	// Sooner than a minute after the saved one: not saved again.
+	if ok, _ := db.NoteWorkerSign(ctx, "acme/app", "s-b1", t0.Add(59*time.Second)); ok {
+		t.Fatal("saved twice within a minute")
+	}
+	if ok, _ := db.NoteWorkerSign(ctx, "acme/app", "s-b1", t0.Add(61*time.Second)); !ok {
+		t.Fatal("a sign a minute later wasn't saved")
+	}
+	got, err := db.WorkerSigns(ctx, "acme/app", []string{"S-B1", "s-b2", "s-none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got["s-b1"].At.Equal(t0.Add(61*time.Second)) || got["s-b1"].Computer != "laptop" {
+		t.Fatalf("signs: %+v, want s-b1 at 09:01:01 on laptop only", got)
+	}
+	if other, err := db.WorkerSigns(ctx, "acme/other", []string{"s-b1"}); err != nil || len(other) != 0 {
+		t.Fatalf("another repository's signs: %+v %v", other, err)
+	}
+}

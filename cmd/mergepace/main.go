@@ -69,10 +69,11 @@ Usage:
   mergepace start-info [s-…] [--repo owner/name] [--json]       Print the instructions of a run Mergepace started
   mergepace ci [--settle 120] [--strict]                          First CI step: skip runs a newer push replaces
   mergepace login [--server URL] [--role builder|reviewer|both|planner] [--code]  Connect this computer in the browser (chosen repositories); --code for servers without one
-  mergepace work --agent claude|codex|opencode|antigravity|"<command>" [--tiers light,standard,strong] [--light|--standard|--strong args] [--agent-args args] [--args args] [--once] [--print]  Run the agent only when there is work (--print shows what runs)
+  mergepace work --agent claude|codex|opencode|antigravity|copilot|"<command>" [--tiers light,standard,strong] [--light|--standard|--strong args] [--agent-args args] [--args args] [--once] [--print]  Run the agent only when there is work (--print shows what runs)
   sudo "$(command -v mergepace)" setup --agent-user <name>        Once, as root (Linux): run the agents as <name>-builder, <name>-reviewer and <name>-planner, who can't read the worker's keys
   mergepace usage codex --repo owner/name [--start s-…] < events.jsonl  Send what a codex exec --json run used
   mergepace logout [--role builder|reviewer|planner]              Cancel this computer's access key and delete it
+  mergepace uninstall [--yes]                                     Remove Mergepace from this computer: every setup's keys, its service and the program (asks first)
   mergepace sim [--agents 10] [--repos 1] [--hours 8] [--json]    Simulate agents against a fake code host and CI (docs/simulator.md)
   mergepace smoke --repo owner/name --pr N [--launcher ID]         After a deploy: check the reviewer approval-key flow on a test repository (docs/hosting.md)
   mergepace version
@@ -183,6 +184,8 @@ func main() {
 		err = runLogin(os.Args[2:])
 	case "logout":
 		err = runLogout(os.Args[2:])
+	case "uninstall":
+		err = runUninstall(os.Args[2:])
 	case "sim":
 		err = runSim(os.Args[2:])
 	case "smoke":

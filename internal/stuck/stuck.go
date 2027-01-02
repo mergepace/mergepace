@@ -566,6 +566,7 @@ type UnreadPaths struct {
 	Entry string // the entry that can't be read, as the issue has it
 	Fix   string // how to write it so it can be read (route's PathsUnread.Fix), or ""
 	After bool   // the line that can't be read is the After: line, not Paths
+	Both  bool   // neither the Paths line nor the After: line can be read
 	Since time.Time
 }
 
@@ -957,7 +958,7 @@ func Find(f Facts) []Item {
 			if !p.FixerTried.IsZero() {
 				tried = ago(p.FixerTried)
 			}
-			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried, p.FailedJob, p.FailedURL), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
+			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried, p.FailedJob, p.FailedURL, f.Starting && f.Paused == PauseNone), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && notCounted[fmt.Sprintf("#%d", p.Number)] && p.Approvals < max(p.Needed, 1):
 			// The review_not_counted item below says it.
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && (p.StartApproved || startApproved[fmt.Sprintf("#%d", p.Number)]) && p.Approvals < max(p.Needed, 1):
