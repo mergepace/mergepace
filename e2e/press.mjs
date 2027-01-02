@@ -154,6 +154,58 @@ for (const path of pages) {
     }
   }
 }
+
+// A part that only uses keys: Add an agent, on each page that has an agents
+// list. The arrow keys walk through the agents with the focus on the one
+// picked; Tab goes on to where it runs and the steps, Shift+Tab back the same
+// way, and Shift+Tab from a heading goes to the stop before it.
+for (const path of pages.filter((p) => /\/agents$/.test(p))) {
+  where = `${path} (keys)`;
+  try {
+    await open(path + "?open=addagent");
+    const radios = page.locator("#panel input[name=agent]");
+    if ((await radios.count()) < 2) continue;
+    const on = () => page.evaluate(() => { const f = document.activeElement; return f && f.matches("input[type=radio]") ? f.name + "=" + f.value : (f && (f.id || f.tagName)) || ""; });
+    await radios.first().focus();
+    await page.keyboard.press("Space");
+    await page.waitForSelector("#panel #add-how input[name=agent]:checked", { state: "attached" });
+    await page.waitForTimeout(400);
+    const first = await on();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(600);
+    const second = await on();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(600);
+    const third = await on();
+    if (!first.startsWith("agent=") || !second.startsWith("agent=") || !third.startsWith("agent=") || new Set([first, second, third]).size !== 3) failures.add(`${where}: the arrow keys didn't go one agent at a time: ${first}, ${second}, ${third}`);
+    const said = await page.locator("#panel p.sr-only[role=status]").allInnerTexts();
+    if (said.length !== 1 || !/^Steps for .+ are below$/.test(said[0])) failures.add(`${where}: expected one "Steps for … are below", got ${JSON.stringify(said)}`);
+    // Tab and Shift+Tab walk the same stops both ways, from the pick.
+    const there = [];
+    for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); there.push(await on()); }
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
+    const back = await on();
+    if (back !== third) failures.add(`${where}: Tab ${JSON.stringify(there)} then Shift+Tab didn't come back to ${third}: ${back}`);
+    // From a heading that has the focus, Shift+Tab goes to the stop before it.
+    const heading = await page.evaluate(() => {
+      const h = document.querySelector("#panel h3#add-ways, #panel #agent-steps");
+      if (!h) return "";
+      h.focus();
+      return h.id;
+    });
+    if (heading) {
+      await page.keyboard.press("Shift+Tab");
+      const before = await page.evaluate(() => {
+        const f = document.activeElement, h = document.querySelector("#panel #add-ways, #panel #agent-steps");
+        return !!f && f !== h && !!(h.compareDocumentPosition(f) & 2);
+      });
+      if (!before) failures.add(`${where}: Shift+Tab from ${heading} didn't go to the stop before it`);
+    }
+    pressed++;
+  } catch (e) {
+    failures.add(`${where}: ${String(e.message).split("\n")[0].slice(0, 160)}`);
+  }
+}
 await browser.close();
 for (const f of failures) console.log(f);
 console.log(`${pressed} pressed, ${failures.size} problems.`);

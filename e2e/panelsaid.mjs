@@ -33,8 +33,9 @@ for (const colorScheme of ["light", "dark"]) for (const width of [360, 390, 1280
 
   if (process.env.E2E_ADD_AGENT) {
     // With E2E_ADD_AGENT (a site that has agents to add) only this runs.
-    // Add an agent: after a pick, what comes next is in view and has the focus
-    // ("Where does it run?" when it is asked, else the steps), by keyboard too.
+    // Add an agent: after a pick, what comes next is in view
+    // ("Where does it run?" when it is asked, else the steps) and the focus stays
+    // on the picked agent, so the arrow keys go on, by keyboard too.
     for (const agent of ["codex", "claude", "copilot", "opencode"]) {
       await go(repo + "/agents?open=addagent");
       await page.waitForSelector("#panel input[name=agent]", { state: "attached" });
@@ -44,10 +45,11 @@ for (const colorScheme of ["light", "dark"]) for (const width of [360, 390, 1280
       await page.waitForTimeout(300);
       const next = (await page.locator("#panel #add-ways").count()) ? "Where does it run?" : "The steps for";
       const after = await page.evaluate(() => {
-        const f = document.activeElement, r = f && f.getBoundingClientRect(), box = document.querySelector("#panel .mp-panel-box").getBoundingClientRect();
-        return { label: f ? (f.getAttribute("aria-label") || f.innerText || "").slice(0, 40) : "", inPanel: !!f && !!f.closest("#panel"), seen: !!r && r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 };
+        const f = document.activeElement, box = document.querySelector("#panel .mp-panel-box").getBoundingClientRect();
+        const n = [...document.querySelectorAll("#panel #add-ways, #panel #agent-steps")][0], r = n && n.getBoundingClientRect();
+        return { on: f && f.matches("input[name=agent]") ? f.value : "", label: n ? (n.getAttribute("aria-label") || n.innerText || "").slice(0, 40) : "", seen: !!r && r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 };
       });
-      check(after.inPanel && after.seen && after.label.startsWith(next), `Add an agent, after picking ${agent}: expected ${next} in view with the focus: ${JSON.stringify(after)}`);
+      check(after.on === agent && after.seen && after.label.startsWith(next), `Add an agent, after picking ${agent}: expected ${next} in view and the focus on the pick: ${JSON.stringify(after)}`);
     }
     await context.close();
     continue;
