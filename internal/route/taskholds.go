@@ -157,6 +157,8 @@ func taskHoldSkip(t Task) (Skip, bool) {
 	switch {
 	case t.doneCheck != "":
 		return doneCheckSkip(t), true
+	case HasExampleText(t.CheckText):
+		return Skip{Task: t.Ref, Kind: SkipExampleText, With: exampleTextSays}, true
 	case t.rounds > 0:
 		return Skip{Task: t.Ref, Kind: SkipReviewRounds, heldKey: strconv.Itoa(t.rounds),
 			With: fmt.Sprintf("set aside after %d review rounds: a person splits it or hands it out again", t.rounds)}, true
@@ -176,6 +178,8 @@ func taskHoldWaits(t Task) string {
 	switch {
 	case t.doneCheck != "":
 		return AlreadyDoneWaits
+	case HasExampleText(t.CheckText):
+		return ExampleTextWaits
 	case t.rounds > 0:
 		return ReviewRoundsWaits
 	case t.givenBack != 0:
