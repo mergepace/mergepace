@@ -163,23 +163,62 @@ func (db *DB) NoteRepoOwners(ctx context.Context, repos []string, ownerID int64)
 //     another repository ID, or for one that is gone: the owner renamed
 //     and another account took the name;
 //   - another repository of the account has another owner recorded.
+//
+// FillRepoOwnerWhy also says which of these held.
 func (db *DB) FillRepoOwner(ctx context.Context, repo, host, repoID string, ownerID int64) (int64, error) {
+	f, err := db.FillRepoOwnerWhy(ctx, repo, host, repoID, ownerID)
+	return f.Owner, err
+}
+
+// OwnerFill is what FillRepoOwnerWhy found: the owner recorded now, and
+// why none was recorded when it isn't the one asked for (#2006).
+type OwnerFill struct {
+	// Owner is the account ID repo's row has now: 0 when there is no row
+	// or it has none.
+	Owner int64
+	// Taken: repo has a row in org_repos.
+	Taken bool
+	// OtherOwner: repo's row, or another repository of its account,
+	// records an owner other than the one asked for.
+	OtherOwner bool
+	// Earlier names what is saved under repo's name for another
+	// repository ID (an earlier repository with the same name, one that is
+	// gone): "settings", "launcher", "access key", in that order.
+	Earlier []string
+}
+
+// FillRepoOwnerWhy is FillRepoOwner, and says what it found: the same
+// one statement, so what it reports is what decided.
+func (db *DB) FillRepoOwnerWhy(ctx context.Context, repo, host, repoID string, ownerID int64) (OwnerFill, error) {
+	var f OwnerFill
 	key, org, err := repoKey(repo)
 	if err != nil || ownerID <= 0 || host == "" || repoID == "" {
-		return 0, err
+		return f, err
 	}
 	const others = ` AND repo_id <> '' AND (repo_id <> $5 OR host <> $4)`
-	var got int64
-	err = db.pool.QueryRow(ctx, `WITH put AS (UPDATE org_repos SET owner_id = $3
-			WHERE repo = $1 AND owner_id IS NULL
-				AND NOT EXISTS (SELECT 1 FROM org_repos o WHERE o.org = $2 AND o.owner_id <> $3)
-				AND NOT EXISTS (SELECT 1 FROM repo_settings WHERE lower(repo) = $1`+others+`)
-				AND NOT EXISTS (SELECT 1 FROM launchers WHERE lower(repo) = $1 AND level_kind = 'repo'`+others+`)
-				AND NOT EXISTS (SELECT 1 FROM agent_tokens WHERE lower(repo) = $1`+others+`)
-			RETURNING owner_id)
-		SELECT COALESCE((SELECT owner_id FROM put), (SELECT owner_id FROM org_repos WHERE repo = $1), 0)`,
-		key, strings.ToLower(org), ownerID, host, repoID).Scan(&got)
-	return got, err
+	var settings, launchers, keys bool
+	err = db.pool.QueryRow(ctx, `WITH why AS (SELECT
+				EXISTS (SELECT 1 FROM org_repos WHERE repo = $1) AS taken,
+				EXISTS (SELECT 1 FROM org_repos o WHERE o.org = $2 AND o.owner_id <> $3) AS other_owner,
+				EXISTS (SELECT 1 FROM repo_settings WHERE lower(repo) = $1`+others+`) AS settings,
+				EXISTS (SELECT 1 FROM launchers WHERE lower(repo) = $1 AND level_kind = 'repo'`+others+`) AS launchers,
+				EXISTS (SELECT 1 FROM agent_tokens WHERE lower(repo) = $1`+others+`) AS keys),
+			put AS (UPDATE org_repos SET owner_id = $3 FROM why
+				WHERE org_repos.repo = $1 AND org_repos.owner_id IS NULL
+					AND NOT (why.other_owner OR why.settings OR why.launchers OR why.keys)
+				RETURNING org_repos.owner_id)
+		SELECT COALESCE((SELECT owner_id FROM put), (SELECT owner_id FROM org_repos WHERE repo = $1), 0),
+			taken, other_owner, settings, launchers, keys FROM why`,
+		key, strings.ToLower(org), ownerID, host, repoID).Scan(&f.Owner, &f.Taken, &f.OtherOwner, &settings, &launchers, &keys)
+	for _, e := range []struct {
+		on   bool
+		name string
+	}{{settings, "settings"}, {launchers, "launcher"}, {keys, "access key"}} {
+		if e.on {
+			f.Earlier = append(f.Earlier, e.name)
+		}
+	}
+	return f, err
 }
 
 // RepoOwners is what org_repos records of one organization's owner

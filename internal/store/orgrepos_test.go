@@ -373,3 +373,54 @@ func TestMoveRepoQueuesRecheckOnTransfer(t *testing.T) {
 		t.Errorf("rechecks = %q, want 2", q)
 	}
 }
+
+// #2006: a repository replaced by a new one under the same name keeps the
+// old one's saved settings, so no owner is recorded for the new one, and
+// the answer says so: a row of an earlier repository holds the name, not
+// another owner. Another owner recorded, and a name not taken on, are told
+// apart from it; nothing is recorded in either.
+func TestFillRepoOwnerWhy(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Microsecond)
+	for _, r := range []string{"acme/app", "octo/a", "octo/b"} {
+		if _, err := db.TakeOnRepo(ctx, r, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// acme/app's settings are the old repository's (ID 11); the one under
+	// the name now is ID 12.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO repo_settings (repo, settings, updated_at, host, repo_id)
+		VALUES ('Acme/app', '{"repo":"Acme/app"}', now(), 'github.com', '11')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_tokens (nonce, repo, made_by, issued, expires, host, repo_id)
+		VALUES ('n1', 'acme/app', 'ana', now(), now() + interval '1 day', 'github.com', '11')`); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := db.FillRepoOwner(ctx, "octo/a", "github.com", "20", 7); err != nil || o != 7 {
+		t.Fatalf("octo/a: %d %v", o, err)
+	}
+	for _, c := range []struct {
+		repo, id string
+		owner    int64
+		want     OwnerFill
+	}{
+		{"acme/app", "12", 5, OwnerFill{Taken: true, Earlier: []string{"settings", "access key"}}},
+		{"octo/a", "20", 9, OwnerFill{Owner: 7, Taken: true, OtherOwner: true}},
+		{"octo/b", "21", 9, OwnerFill{Taken: true, OtherOwner: true}},
+		{"acme/new", "30", 5, OwnerFill{}},
+	} {
+		got, err := db.FillRepoOwnerWhy(ctx, c.repo, "github.com", c.id, c.owner)
+		if err != nil || got.Owner != c.want.Owner || got.Taken != c.want.Taken || got.OtherOwner != c.want.OtherOwner || !slices.Equal(got.Earlier, c.want.Earlier) {
+			t.Errorf("%s by %d: %+v %v; want %+v", c.repo, c.owner, got, err, c.want)
+		}
+	}
+	if o := mustOwners(t, db, "acme"); len(o.IDs) != 0 || !o.Unrecorded {
+		t.Errorf("acme: %+v, want nothing recorded while the old repository's rows hold the name", o)
+	}
+	// The same repository as the rows: recorded.
+	if got, err := db.FillRepoOwnerWhy(ctx, "acme/app", "github.com", "11", 5); err != nil || got.Owner != 5 || len(got.Earlier) != 0 {
+		t.Errorf("the rows' own repository: %+v %v", got, err)
+	}
+}

@@ -124,6 +124,7 @@ type takenRepos struct {
 	at     map[string]time.Time
 	owned  map[string]int64     // by the same names: the owner recorded for it (fillOwner)
 	named  map[string]time.Time // by the same names: when nameOwner asks again
+	missed map[string]ownerMiss // by the same names: an owner fillOwner couldn't record
 	loaded bool
 	tried  time.Time
 	// fullOn is the UTC day whose operators this copy told that no more new
@@ -289,44 +290,162 @@ func (s *Server) takeOnRepo(ctx context.Context, repo string) (int, string) {
 	return s.orgRepoTake(ctx, repo, false, 0)
 }
 
+// ownerMissFor is how long a copy waits before it asks the database again
+// about a repository whose owner it couldn't record (#2006): a busy
+// repository's deliveries make one read each ownerMissFor, not one each.
+// ownerMissKept caps how many it remembers.
+const (
+	ownerMissFor  = 10 * time.Minute
+	ownerMissKept = takenKept
+)
+
+// ownerMiss is what a copy last found for a repository whose owner it
+// couldn't record: the owner the delivery named, the answer, and when to
+// ask again. The answer is logged once, until it changes.
+type ownerMiss struct {
+	named int64
+	fill  store.OwnerFill
+	said  string // the answer's words; "" before the first answer
+	again time.Time
+}
+
+// ownerFiller is store.DB.FillRepoOwnerWhy: FillRepoOwner that says why
+// no owner was recorded. A store without it answers no why.
+type ownerFiller interface {
+	FillRepoOwnerWhy(ctx context.Context, repo, host, repoID string, ownerID int64) (store.OwnerFill, error)
+}
+
+// fillRepoOwner asks st to record ownerID on repo, with the why when st
+// can say it.
+func fillRepoOwner(ctx context.Context, st RepoOwnerStore, repo, host, repoID string, ownerID int64) (store.OwnerFill, error) {
+	if f, ok := st.(ownerFiller); ok {
+		return f.FillRepoOwnerWhy(ctx, repo, host, repoID, ownerID)
+	}
+	got, err := st.FillRepoOwner(ctx, repo, host, repoID, ownerID)
+	return store.OwnerFill{Owner: got, Taken: got > 0}, err
+}
+
+// ownerMissText is the line a copy logs when it couldn't record a
+// repository's owner: which of the causes it is, and what a person can
+// do. info is true when nothing is wrong (not taken on yet).
+func ownerMissText(f store.OwnerFill) (text string, info bool) {
+	switch {
+	case f.Owner > 0:
+		return "webhook: the delivery names another owner than the one recorded for this repository, so nothing was recorded. Mergepace never replaces a recorded owner; if the repository changed hands, whoever runs the server checks which account owns it now", false
+	case f.OtherOwner:
+		return "webhook: the delivery names another owner than the one recorded for another repository of this account, so nothing was recorded. The account's name may have changed hands; whoever runs the server checks which account owns it now", false
+	case len(f.Earlier) > 0:
+		return "webhook: an earlier repository with this name still has saved rows (held_by), so this repository's owner wasn't recorded and the Stop page refuses its owner. Whoever runs the server removes the earlier repository's rows; the next delivery after that records the owner", false
+	case !f.Taken:
+		return "webhook: the repository isn't taken on here yet, so its owner wasn't recorded; it is recorded from a delivery once the repository is taken on", true
+	}
+	return "webhook: couldn't record the repository's owner, and nothing saved says why; Mergepace asks again in 10 minutes", false
+}
+
 // fillOwner records the account ID of r's owner, from the signed delivery
 // that names r, on a repository taken on without one (#325), so its real
 // owner can use the Stop page. This copy asks the database until the
-// repository has one, then no more. A failure is logged and the delivery
-// goes on: the next one tries again, and until then the page refuses.
+// repository has one, then no more. When it can't be recorded, the copy
+// logs why once, until the answer changes, and asks again at most every
+// ownerMissFor (#2006). A failure to read is logged and the delivery goes
+// on: the next one tries again, and until then the page refuses.
 func fillOwner(ctx context.Context, s *Server, r *webhookRepo) {
 	st, ownerID := s.repoOwners(), repoOwnerID(r)
 	if st == nil || ownerID <= 0 || r.ID <= 0 || s.GitHub == nil || !validRepo(r.FullName) {
 		return
 	}
-	key, t := strings.ToLower(r.FullName), &s.removedRepos().taken
+	key, t, now := strings.ToLower(r.FullName), &s.removedRepos().taken, s.Now()
 	t.mu.Lock()
 	got := t.owned[key]
+	last, missed := t.missed[key]
+	due := got != ownerID && (!missed || last.named != ownerID || !now.Before(last.again))
+	if due { // before asking, so deliveries at once ask once
+		t.noteMiss(key, ownerMiss{named: ownerID, fill: last.fill, said: last.said, again: now.Add(ownerMissFor)})
+	}
 	t.mu.Unlock()
-	if got == ownerID {
+	if !due {
 		return
 	}
+	f := store.OwnerFill{Owner: got, Taken: true, OtherOwner: true}
 	if got == 0 {
 		ctx, cancel := context.WithTimeout(ctx, takeOnWait)
 		defer cancel()
 		var err error
-		if got, err = st.FillRepoOwner(ctx, r.FullName, s.GitHub.Host(), strconv.FormatInt(r.ID, 10), ownerID); err != nil {
+		if f, err = fillRepoOwner(ctx, st, r.FullName, s.GitHub.Host(), strconv.FormatInt(r.ID, 10), ownerID); err != nil {
+			t.mu.Lock()
+			if missed {
+				t.missed[key] = last
+			} else {
+				delete(t.missed, key)
+			}
+			t.mu.Unlock()
 			s.Log.Warn("webhook: couldn't record the repository's owner", "repo", r.FullName, "err", err)
 			return
 		}
 	}
-	if got != ownerID {
-		s.Log.Warn("webhook: the delivery names another owner than the one recorded, or the name may be another repository's now; nothing recorded", "repo", r.FullName, "named", ownerID, "recorded", got)
+	if f.Owner != ownerID {
+		said, info := ownerMissText(f)
+		t.mu.Lock()
+		changed := last.said != said || last.named != ownerID || last.fill.Owner != f.Owner || !slices.Equal(last.fill.Earlier, f.Earlier)
+		t.noteMiss(key, ownerMiss{named: ownerID, fill: f, said: said, again: now.Add(ownerMissFor)})
+		t.mu.Unlock()
+		if !changed {
+			return
+		}
+		log := s.Log.Warn
+		if info {
+			log = s.Log.Info
+		}
+		args := []any{"repo", r.FullName, "named", ownerID, "recorded", f.Owner}
+		if len(f.Earlier) > 0 {
+			args = append(args, "held_by", strings.Join(f.Earlier, ", "))
+		}
+		log(said, args...)
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	delete(t.missed, key)
 	if _, held := t.at[key]; held { // bounded with it: forgotten and evicted together
 		if t.owned == nil {
 			t.owned = map[string]int64{}
 		}
 		t.owned[key] = ownerID
 	}
+}
+
+// noteMiss remembers m for key, at most ownerMissKept: when full, the
+// tenth asked about longest ago is dropped first. t.mu is held.
+func (t *takenRepos) noteMiss(key string, m ownerMiss) {
+	if t.missed == nil {
+		t.missed = map[string]ownerMiss{}
+	}
+	if _, ok := t.missed[key]; !ok && len(t.missed) >= ownerMissKept {
+		for _, k := range oldestTenth(t.missed, func(m ownerMiss) time.Time { return m.again }) {
+			delete(t.missed, k)
+		}
+	}
+	t.missed[key] = m
+}
+
+// oldestTenth is the keys of the oldest tenth of m (at least one), by at:
+// what a full memory drops in one pass, so it scans once per tenth of its
+// size, not once for each new entry.
+func oldestTenth[V any](m map[string]V, at func(V) time.Time) []string {
+	type entry struct {
+		key string
+		at  time.Time
+	}
+	all := make([]entry, 0, len(m))
+	for k, v := range m {
+		all = append(all, entry{k, at(v)})
+	}
+	slices.SortFunc(all, func(a, b entry) int { return a.at.Compare(b.at) })
+	keys := make([]string, 0, max(1, len(all)/10))
+	for _, e := range all[:max(1, len(all)/10)] {
+		keys = append(keys, e.key)
+	}
+	return keys
 }
 
 // nameOwnerAgain is how long a copy waits to ask again about the owner of a
@@ -441,21 +560,10 @@ func (s *Server) noteTaken(key string, now time.Time) {
 		t.at = map[string]time.Time{}
 	}
 	if _, ok := t.at[key]; !ok && len(t.at) >= takenKept {
-		// Evict the oldest tenth in one pass, so a full memory scans
-		// once per takenKept/10 new repositories, not once for each.
-		type entry struct {
-			key string
-			at  time.Time
-		}
-		all := make([]entry, 0, len(t.at))
-		for k, at := range t.at {
-			all = append(all, entry{k, at})
-		}
-		slices.SortFunc(all, func(a, b entry) int { return a.at.Compare(b.at) })
-		for _, e := range all[:max(1, len(all)/10)] {
-			delete(t.at, e.key)
-			delete(t.owned, e.key)
-			delete(t.named, e.key)
+		for _, k := range oldestTenth(t.at, func(at time.Time) time.Time { return at }) {
+			delete(t.at, k)
+			delete(t.owned, k)
+			delete(t.named, k)
 		}
 	}
 	t.at[key] = now
@@ -470,6 +578,7 @@ func (s *Server) forgetTaken(repos ...string) {
 		delete(t.at, strings.ToLower(r))
 		delete(t.owned, strings.ToLower(r))
 		delete(t.named, strings.ToLower(r))
+		delete(t.missed, strings.ToLower(r))
 	}
 }
 
