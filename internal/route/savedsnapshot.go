@@ -198,6 +198,7 @@ type savedFollowUp struct {
 type savedMerged struct {
 	PR     int       `json:"pr"`
 	Closes []int     `json:"closes,omitempty"`
+	PartOf []int     `json:"part_of,omitempty"`
 	At     time.Time `json:"at,omitzero"`
 }
 
@@ -404,7 +405,7 @@ func encodePart(snap *snapshot, part int) ([]byte, error) {
 	case partRecent:
 		s.Branch, s.MergeHours = snap.branch, snap.signals.MergeHours
 		for _, m := range snap.merged {
-			s.Merged = append(s.Merged, savedMerged{PR: m.pr, Closes: m.closes, At: m.at})
+			s.Merged = append(s.Merged, savedMerged{PR: m.pr, Closes: m.closes, PartOf: m.partOf, At: m.at})
 		}
 	case partQueue:
 		s.Queue = snap.signals.CIQueue
@@ -523,7 +524,7 @@ func (r *Router) loadSaved(ctx context.Context, repo string, ttl time.Duration) 
 	if s := got[partRecent]; young[partRecent] && s.Branch != "" && s.Branch == seed.branch {
 		seed.partAt[partRecent], seed.signals.MergeHours, found = at[partRecent], s.MergeHours, true
 		for _, m := range s.Merged {
-			seed.merged = append(seed.merged, mergedCloses{pr: m.PR, closes: m.Closes, at: m.At})
+			seed.merged = append(seed.merged, mergedCloses{pr: m.PR, closes: m.Closes, partOf: m.PartOf, at: m.At})
 		}
 	}
 	if s := got[partQueue]; young[partQueue] {
