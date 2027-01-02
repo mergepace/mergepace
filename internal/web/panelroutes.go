@@ -366,8 +366,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		firstPanel(ctx, s, r, v, p)
 	case sp.repo != "" && f.ID == "errors":
 		addCost(p, errorsEstimate(s, ctx, sp.repo))
-		// The tool that sends them, read behind the panel (errorToolPart).
-		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
+		// The tool that sends them, read behind the panel (webhookcard.go).
+		p.Body = webhookCardLoading(s, &errorTool, sp.repo)
 	case f.Page == featurelist.Settings || f.Page == featurelist.Repository:
 		settingsPanel(ctx, s, r, sp, f, at, p)
 	case sp.repo != "" && f.Page == featurelist.Work:
