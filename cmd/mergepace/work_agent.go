@@ -383,13 +383,35 @@ func agentStateLine(a agentpkg.Adapter, state string) string {
 func agentReady(ctx context.Context, a agentpkg.Adapter, signIn bool) error {
 	st := agentState(ctx, a, signIn)
 	if st == "" {
-		return nil
+		if a == nil {
+			return nil
+		}
+		return agentOldError(ctx, a)
 	}
 	su := a.Setup()
 	if st == agentNotSignedIn {
 		return fmt.Errorf("%s. Sign in with: %s\nthen run mergepace work again", agentStateLine(a, st), su.SignIn)
 	}
+	if su.Legacy != nil && su.Update != "" {
+		if _, err := checkAgent(ctx, su.Legacy); err == nil {
+			return fmt.Errorf("%s, but its older command %s is. Update it with: %s\nthen run mergepace work again", agentStateLine(a, st), su.Legacy[0], su.Update)
+		}
+	}
 	return fmt.Errorf("%s. Install it with: %s\nthen sign in with: %s\nthen run mergepace work again (mergepace work --print shows what it runs)", agentStateLine(a, st), su.Install, su.SignIn)
+}
+
+// agentOldError is nil when the installed agent is new enough (or its
+// version can't be read); otherwise it names the command that updates it.
+func agentOldError(ctx context.Context, a agentpkg.Adapter) error {
+	su := a.Setup()
+	if su.CurrentSays == nil || su.Update == "" {
+		return nil
+	}
+	out, err := checkAgent(ctx, su.Check)
+	if err != nil || su.CurrentSays(out) {
+		return nil
+	}
+	return fmt.Errorf("%s is installed, but it is too old to run work here. Update it with: %s\nthen run mergepace work again", a.Spec().Title, su.Update)
 }
 
 // agentRecheck is how often a worker whose agent isn't ready checks again;
