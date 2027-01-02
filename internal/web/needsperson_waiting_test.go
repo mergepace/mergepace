@@ -72,3 +72,13 @@ func TestNeedsPageWaitingForOthersIsOnePlainList(t *testing.T) {
 		t.Errorf("line %q", row.Line)
 	}
 }
+
+// A change only others can approve isn't counted on Today's answer card.
+func TestTodayAnswerIgnoresWaitingForOthers(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "o/r", Top: &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes}}
+	d.Over.ForYou = []overviewPull{{Number: 7, Short: true, Can: 1, Link: "https://example.test/7"}}
+	if a := d.Answer(); a.Title != "Nothing needs you" {
+		t.Errorf("answer = %q", a.Title)
+	}
+}
