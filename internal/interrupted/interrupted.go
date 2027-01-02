@@ -28,6 +28,9 @@ const (
 	// WhyStalled: the claim was ended as stalled (its run stopped working
 	// on it while it still called in).
 	WhyStalled = "stalled"
+	// WhyComputerQuiet: the claim was ended because the run's computer went
+	// quiet (asleep, off or offline).
+	WhyComputerQuiet = "computer_quiet"
 	// WhyRunEnded: the run sent its final report, or its worker ended the
 	// start, while it still held the claim.
 	WhyRunEnded = "run_ended"
@@ -49,7 +52,7 @@ type Stop struct {
 	// its agent name), and Agent its agent name.
 	Account string
 	Agent   string
-	// Why is why it stopped (WhyQuiet, WhyStalled, WhyRunEnded), "" when
+	// Why is why it stopped (WhyQuiet, WhyStalled, WhyComputerQuiet, WhyRunEnded), "" when
 	// not known.
 	Why string
 	// Head is the commit of the task's pushed branch when it stopped, ""

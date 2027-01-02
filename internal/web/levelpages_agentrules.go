@@ -328,20 +328,20 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	version, err := strconv.ParseInt(f.sentVersion, 10, 64)
-	if f.perRule() {
+	if len(f.was) > 0 {
 		// A change to one rule is refused only when that rule changed (or
-		// went): found by what its panel read, never by its place.
+		// went): found by what the page read, never by its place. A new rule
+		// needs no version, and documents have their own (rv, below).
 		saved, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
 		g, gone, moved := f.resolved(saved)
 		switch {
-		case gone:
+		case len(gone) > 0:
 			show(http.StatusConflict, func(a *agentRulesView) {
-				a.Problem = ruleGoneWords + " Add it again below."
-				for n := range f.was {
-					if text := f.text[n]; text != "" {
-						a.NewTitle, a.NewText = f.title[n], text
-						break
-					}
+				a.Problem = ruleGoneWords
+				a.keepPosted(g)
+				if n := gone[0]; f.text[n] != "" && f.newText == "" {
+					a.Problem += " Add it again below."
+					a.NewTitle, a.NewText = f.title[n], f.text[n]
 				}
 			})
 			return
@@ -349,6 +349,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			show(http.StatusConflict, func(a *agentRulesView) {
 				a.Problem = ruleChangedWords
 				a.keepPosted(g)
+				a.sayNow(saved)
 			})
 			return
 		}

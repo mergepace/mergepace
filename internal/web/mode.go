@@ -207,7 +207,7 @@ func watchResultFor(repo, m string, known bool) (res route.Result, ok bool) {
 		return route.Result{}, false
 	}
 	return route.Result{Status: route.Wait, Why: WhyWatchOnly,
-		Reason: watchWords(repo) + " Stop now and don't ask again in a loop: " + lowerFirst(modeTurnOn)}, true
+		Reason: "Watching only: no task yet in " + repo + ". The connection works, and Mergepace gives out work once an admin turns it on on the repository's Merging page. Stop now and don't ask again in a loop."}, true
 }
 
 // modeMerge turns ans into "don't merge" in Watch only and Hand out work

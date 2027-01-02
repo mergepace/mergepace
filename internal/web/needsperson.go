@@ -204,8 +204,10 @@ func heldTaskLines(rows []heldRow) []string {
 			out = append(out, line+" Read its last comments; if it is already done, close the issue, otherwise correct it if needed and press Hand it out again on Today.")
 		case h.ErrorAgain:
 			out = append(out, h.Ref+" waits for a person: its error was seen again after a second fix, so no agent starts on it. Decide what to do next: press Hand it out again on Today for an agent, or close it.")
+		case h.Fix && strings.HasPrefix(h.Why, heldWhyGone):
+			out = append(out, h.Ref+" isn't handed out: "+lowerFirst(h.Why))
 		case h.Fix:
-			out = append(out, h.Ref+" isn't handed out: its Paths line can't be read. Correct it on the issue.")
+			out = append(out, h.Ref+" isn't handed out: its "+h.fixLine()+" can't be read. Correct it on the issue.")
 		case h.File != "":
 			out = append(out, h.Ref+" waits for a person to allow it: it reaches "+h.File+".")
 		default:
@@ -867,7 +869,7 @@ func (d liveData) NeedRows() []uiRow {
 		default:
 			r.Action = needLink("Open it", d.Held[0].Link)
 		}
-		// A task whose Paths line can't be read is corrected on its issue.
+		// A task whose Paths or After: line can't be read is corrected on its issue.
 		for _, h := range d.Held {
 			if h.Fix && h.Link != "" {
 				fix := needLink("Correct it on GitHub ↗", h.Link)

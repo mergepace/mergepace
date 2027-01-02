@@ -370,6 +370,31 @@ func (d liveData) pullOf(task string) int {
 // agent's name.
 type taskStop struct{ Start, Name string }
 
+// StopRun is v's Stop this run, nil for none.
+func (v *whyView) StopRun() *ui.StopRun {
+	if v.Stop == nil {
+		return nil
+	}
+	b := &ui.StopRun{Repo: v.Repo, Name: v.Stop.Name, Start: v.Stop.Start, Back: v.Self}
+	if v.InPanel {
+		b.Target = "#panel"
+	}
+	return b
+}
+
+// QuietNotice is what the page says while the run's computer is quiet, with
+// Give it back now for who may stop the run; nil when it isn't.
+func (v *whyView) QuietNotice() *ui.Notice {
+	if v.Quiet == "" {
+		return nil
+	}
+	n := &ui.Notice{Text: v.Quiet, StopRun: v.StopRun()}
+	if n.StopRun != nil {
+		n.StopRun.GiveBack = true
+	}
+	return n
+}
+
 // taskStopFor is the run Mergepace started that works on task or pull request
 // pr now, for a viewer who may stop it (stopRunPage asks again); nil for none.
 func taskStopFor(ctx context.Context, s *Server, r *http.Request, d liveData, p taskPlace, v *whyView) *taskStop {

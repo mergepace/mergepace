@@ -142,17 +142,18 @@ func TestWorkAliveSavesTheSignAndSaysWhenTheTaskIsGone(t *testing.T) {
 	if _, err := s.Router.Leases.GrantBy("acme/app", "octo/b-s-00000000b2", "token:n2", "#42", []string{"b.go"}, 2*time.Hour, clock); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Router.Leases.ReleaseStalledIf("acme/app", func(x lease.Lease) bool { return x.Task == "#42" }); err != nil {
+	if _, err := s.Router.Leases.ReleaseComputerQuiet("acme/app", func(x lease.Lease) bool { return x.Task == "#42" }); err != nil {
 		t.Fatal(err)
 	}
 	if _, out := alive(t, s, run); out["status"] != aliveWorking {
 		t.Fatalf("after another run's give-back: %v", out)
 	}
-	if _, err := s.Router.Leases.ReleaseStalledIf("acme/app", func(x lease.Lease) bool { return x.ID == l.ID }); err != nil {
+	if _, err := s.Router.Leases.ReleaseComputerQuiet("acme/app", func(x lease.Lease) bool { return x.ID == l.ID }); err != nil {
 		t.Fatal(err)
 	}
 	code, out := alive(t, s, run)
-	if code != http.StatusOK || out["status"] != aliveGivenBack || !strings.Contains(out["message"], "End the agent now") {
+	if code != http.StatusOK || out["status"] != aliveGivenBack || out["why"] != lease.EndComputerQuiet ||
+		!strings.Contains(out["message"], "computer went quiet") || !strings.Contains(out["message"], "End the agent now") {
 		t.Fatalf("after the give-back: %d %v, want given_back with what to do", code, out)
 	}
 	// A sign that can't be saved is answered all the same.
@@ -253,5 +254,24 @@ func TestTaskPageSaysItsComputerWentQuiet(t *testing.T) {
 		}
 		inOrder(t, page, "laptop went quiet at ", "Give it back now", "Give the task of", "This can't be undone.", `name="start" value="s-00000000d1"`)
 		wantNotIn(t, "a writer's quiet page", page, ">Stop this run<")
+	}
+}
+
+// A run whose claim was given back because its agent stopped calling
+// Mergepace is told that, not that its computer went quiet.
+func TestWorkAliveSaysTheRunStalled(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	s := aliveServer(t, newSignLaunchers(), &clock)
+	if _, err := s.Router.Leases.GrantBy("acme/app", "octo/b-s-00000000a1", "token:n1", "#41", []string{"a.go"}, 2*time.Hour, clock); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if got, err := s.Router.Leases.ReleaseStalled("acme/app", clock); err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	_, out := alive(t, s, agenttoken.Claims{Kind: agenttoken.KindStart, Repo: "acme/app", Start: "s-00000000a1", Nonce: "n1"})
+	if out["status"] != aliveGivenBack || out["why"] != lease.EndStalled || strings.Contains(out["message"], "quiet") || !strings.Contains(out["message"], "stopped calling Mergepace") {
+		t.Fatalf("answer %v", out)
 	}
 }
