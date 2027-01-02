@@ -1899,6 +1899,17 @@ Mergepace looks at what changed on its base branch (main) since then:
   flaky test, no re-run, no builder). It needs Actions: read and write on
   GitHub (`docs/github-app.md`); without it, or when the cancel fails, the
   run goes on and the next train starts as before.
+- When Mergepace can't read a train's tests after they finished (the code
+  host's hourly limit is used up, say), it reads them again by itself: at the
+  limit's reset when the code host says when, otherwise after a minute, then
+  waiting longer after each failed try. That time is saved, so a restart or
+  another copy of the server keeps it; nothing reads the code host on a
+  timer. A train whose pull requests all close ends, also while the code host
+  can't be read, and the next train starts. A train still testing 30 minutes
+  after it started, and more than twice as long as trains here usually take,
+  shows under **Stuck** with what happens next: pull requests ready to merge
+  stop waiting for it an hour after it started, and it ends by itself once
+  nothing was heard of it for 6 hours.
 - While a train is tested, a second one can be tested on top of it
   (`merge.trains_at_once`, `auto` by default: at most 2 trains). It holds
   only pull requests the merge rules allow on their exact commits, merges
