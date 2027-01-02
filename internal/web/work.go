@@ -538,6 +538,9 @@ func (d liveData) pullPlace(p overviewPull) (col int, state, note string) {
 	case state == ui.StateStop:
 		note = strings.TrimSuffix(note, agentFixes)
 	}
+	if p.Turn.NeedsYou && p.Turn.Short != "" && !lp.InTrain {
+		note = p.Turn.Short
+	}
 	return col, state, note
 }
 

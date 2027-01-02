@@ -83,6 +83,24 @@ server has an alert address, it gets one email for each stuck thing, once;
 several that come within 10 minutes arrive in one email
 ([Email](../../email.md#alert-emails)).
 
+### Whose turn it is on a change
+
+Every open change says whose turn it is, on Today, on Work and on its own
+page, in the same words. Three cases are a person's turn, and none of them
+is called "Next to merge" or "Ready to merge":
+
+- **Green, but it names no task that an agent took.** Mergepace doesn't
+  merge it by itself. Press **Merge it on GitHub**, or write "Part of #N" or
+  "Fixes #N" for its task in the description and Mergepace takes it from
+  there. On Work its card says "Names no task, so Mergepace won't merge it."
+- **A reviewer asked for changes** on a pull request a person opened, and no
+  agent is coming. It says "Yours: the reviewer asks you to …" with
+  **See it**.
+- **Tests fail** and no agent is coming to fix them. It says "Yours: …" with
+  **See it**.
+
+What may merge doesn't change.
+
 ## Who works it out
 
 **AI helper**, on the repository's **Agents** page, chooses what writes the

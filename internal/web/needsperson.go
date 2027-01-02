@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -652,6 +653,12 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	switch {
 	case p.CouldntTry != nil:
 		r = d.couldntTryRow(p, r)
+	case p.Unclaimed:
+		r.Title, r.Line, r.Details = "Merge", p.Turn.Short, []string{p.Turn.Words}
+		r.Action = &uiAction{Label: p.Turn.Action + " ↗", Href: p.Link}
+	case p.Turn.Who == whoseturn.Author:
+		r.Title, r.Line, r.Details = "Yours", p.Turn.Words, nil
+		r.Action = &uiAction{Label: p.Turn.Action, Href: whyPRPath(d.Repo, p.Number)}
 	case p.YouMerge:
 		r.Title = "Merge"
 		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}

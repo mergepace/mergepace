@@ -91,8 +91,9 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 	}{
 		{12, stats.PhaseReady, "Ready to merge", "The agent merges it on its next run, or you can merge it on GitHub now."},
 		{13, stats.PhaseReviewAgent, "Waiting for the reviewer", "Tests passed. A reviewer agent reads it next."},
-		{14, stats.PhaseChangesAsked, "Changes asked", "The agent fixes what was asked on its next run."},
-		{11, stats.PhaseTestsFailed, "Tests failing", "The agent fixes the tests on its next run."},
+		// Opened by no agent: nobody is coming, so it is its author's turn.
+		{14, stats.PhaseChangesAsked, "Changes asked", "Yours: the reviewer asks for changes, and no agent is coming to make them."},
+		{11, stats.PhaseTestsFailed, "Tests failing", "Yours: its tests fail, and no agent is coming to fix them."},
 		{10, stats.PhaseTests, "Tests running", ""},
 		{15, stats.PhaseHeld, "Held by the rules", "A person to look."},
 		{16, stats.PhaseDraft, "Draft", "It is still a draft."},
@@ -113,8 +114,8 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 			t.Errorf("row %d link = %q", i, g.Link)
 		}
 	}
-	if len(o.ForYou) != 0 {
-		t.Errorf("ForYou = %+v, want none", o.ForYou)
+	if len(o.ForYou) != 2 || o.ForYou[0].Number != 14 || o.ForYou[1].Number != 11 {
+		t.Errorf("ForYou = %+v, want the two the author has to fix", o.ForYou)
 	}
 	if o.MainRed != nil {
 		t.Errorf("MainRed = %+v while main is green", o.MainRed)
@@ -153,8 +154,8 @@ func TestOverviewSaysAConflict(t *testing.T) {
 		{mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, stateConflict, next, "Conflicts with main"},
 		{pass, mergerule.Decision{Allowed: true}, stateConflict, next, "Conflicts with main"},
 		{pass, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}, stateConflict, next, "Conflicts with main"},
-		{mergerule.Facts{CIState: "failing"}, mergerule.Decision{}, stats.PhaseTestsFailed, "The agent fixes the tests on its next run.", "Tests failing"},
-		{changes, mergerule.Decision{}, stats.PhaseChangesAsked, "The agent fixes what was asked on its next run.", "Changes asked"},
+		{mergerule.Facts{CIState: "failing"}, mergerule.Decision{}, stats.PhaseTestsFailed, "Yours: its tests fail, and no agent is coming to fix them.", "Tests failing"},
+		{changes, mergerule.Decision{}, stats.PhaseChangesAsked, "Yours: the reviewer asks for changes, and no agent is coming to make them.", "Changes asked"},
 		{pass, person, stats.PhaseReviewPeople, "It needs 1 person to approve it on GitHub.", "Waiting for people"},
 		{mergerule.Facts{CIState: "none", Draft: true}, mergerule.Decision{}, stats.PhaseDraft, "It is still a draft.", "Draft"},
 	}
