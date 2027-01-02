@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/newdefaults"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -165,6 +166,13 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	onOff("Run tests that fail at random again on pull requests", was.CI.RerunReportedFlakyOnPulls, now.CI.RerunReportedFlakyOnPulls, true)
 	onOff("A task for each test that fails at random", was.Flaky.Saved, now.Flaky.Saved, true)
 	onOff("Open an agent's pull request for it", was.Handoff.OpenPullRequest, now.Handoff.OpenPullRequest, true)
+	// Named, so an "off" is told from "never chosen" by the newest line
+	// (newdefaults.TurnedOffIn, #1916); a choice that keeps the value in
+	// force says what it is now.
+	if w, n := strings.TrimSpace(was.BranchUpdates), strings.TrimSpace(now.BranchUpdates); w != n {
+		d, _ := newdefaults.Lookup(newdefaults.BranchUpdates)
+		out = append(out, settingMove{name: d.Line, was: onOffWords(was.BranchUpdatesOn()), now: onOffWords(now.BranchUpdatesOn())})
+	}
 	if !sameSaved(settingsRest(before.Clean()), settingsRest(after.Clean())) {
 		out = append(out, settingMove{name: "other settings"})
 	}
@@ -203,6 +211,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents, st.LandLabel = nil, false, nil
 	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls, st.OpenPullsOff = false, false, false, false, false
+	st.BranchUpdates = ""
 	st.AgentRules, st.PrincipleOverrides, st.AgentReferences = nil, nil, nil
 	sources := st.SourcesOn()
 	sources.Builtin = false
@@ -437,4 +446,20 @@ var bypassStuckMove = settingMove{name: adminBypassName,
 // every admin gets the "Looser:" notice and Recent changes shows it.
 func (s *Server) recordBypassStuck(repo, who string) {
 	s.addSettingChanged(repo, pagePauseBy(who), []settingMove{bypassStuckMove}, true)
+}
+
+// settingChangeLines are repo's saved changes of settings in ev, newest
+// first, as their lines say them ("Name: was → now; …").
+func settingChangeLines(ev *events.Log, repo string) []string {
+	if ev == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ev.KeptLonger(repo) { // newest first
+		if e.Kind == events.SettingChanged {
+			_, text := events.ParseSettingChanged(e.Detail)
+			out = append(out, text)
+		}
+	}
+	return out
 }

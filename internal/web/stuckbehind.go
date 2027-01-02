@@ -3,6 +3,9 @@ package web
 import (
 	"context"
 
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/newdefaults"
+
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -34,7 +37,7 @@ func (s *Server) behindMainFacts(ctx context.Context, repo string, p *stuck.PR, 
 	if cfg.ConflictsOn() || s.trainOn(ctx, repo) {
 		return // a builder is started, or a train takes it
 	}
-	updates := cfg.BranchUpdatesOn() && s.branchUpdatesAllowed(repo)
+	updates := cfg.BranchUpdatesOn() && s.branchUpdatesAllowed(repo) && branchUpdatesComing(ctx, s, repo, cfg)
 	if updates {
 		if _, gaveUp := s.branchGivenUp(repo, p.Number, ans.Head); !gaveUp {
 			return // Mergepace updates the branch itself
@@ -53,3 +56,15 @@ func (s *Server) behindMainFacts(ctx context.Context, repo string, p *stuck.PR, 
 
 // cmpBase is the base branch's short name for the item's words.
 func cmpBase(base string) string { return branchName(base) }
+
+// branchUpdatesComing reports whether a branch update in repo (cfg, the
+// settings in force) will come as far as being told goes, reading only
+// what is saved: always when a person set it, else newdefaults.Coming.
+func branchUpdatesComing(ctx context.Context, s *Server, repo string, cfg config.Config) bool {
+	if !cfg.BranchUpdatesDefault() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(newDefaultsWait))
+	defer cancel()
+	return newdefaults.Coming(ctx, newDefaultsOf(s), repo, newdefaults.BranchUpdates)
+}
