@@ -590,6 +590,9 @@ func useDatabase(app *web.Server, keeper *persister) {
 	app.DatabaseReady = keeper.ready
 	app.SetStartWaiting(func() string { return keeper.steps.waiting(keeper.now()) })
 	app.DatabasePing = keeper.ping
+	// A wait for an owner's yes is saved with its person, so every device
+	// and server copy says so (#1795).
+	app.InstallWaits = installWaitsDB{keeper.conn.Load}
 	// Waiting workers (mergepace work) are started through their own
 	// launcher kind, which needs this server's waits.
 	if _, ok := launcher.KindFor(launcher.KindWorker); !ok {
@@ -2707,4 +2710,39 @@ func (d branchPushesDB) AnswerNewDefaults(ctx context.Context, repo string, sett
 		return 0, errNoDB
 	}
 	return db.AnswerNewDefaults(ctx, repo, settings, answer, at)
+}
+
+// installWaitsDB is web.InstallWaitStore on the database, once connected.
+type installWaitsDB struct{ conn func() *store.DB }
+
+func (d installWaitsDB) SaveInstallWait(ctx context.Context, w store.InstallWait) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.SaveInstallWait(ctx, w)
+}
+
+func (d installWaitsDB) InstallWaitOf(ctx context.Context, userID int64, since time.Time) (store.InstallWait, bool, error) {
+	db := d.conn()
+	if db == nil {
+		return store.InstallWait{}, false, errNoDB
+	}
+	return db.InstallWaitOf(ctx, userID, since)
+}
+
+func (d installWaitsDB) SetInstallWaitAccount(ctx context.Context, userID int64, asked time.Time, account string) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.SetInstallWaitAccount(ctx, userID, asked, account)
+}
+
+func (d installWaitsDB) DropInstallWait(ctx context.Context, userID int64) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.DropInstallWait(ctx, userID)
 }

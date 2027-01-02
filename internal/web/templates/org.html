@@ -47,7 +47,8 @@
       {{template "choices" .}}
       <p class="actions"><button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this repository</button>{{with $.First.Install}} <a href="{{.}}" rel="noopener noreferrer">Add another repository ↗</a>{{end}}</p>
     </form>
-    {{else}}{{if .Waiting}}<p class="hint">Nothing to do here meanwhile.</p>{{else}}<p>Install Mergepace on the repositories agents work on. {{hostName}} brings you back here.</p>
+    {{else}}{{if .Waiting}}<p class="hint">Nothing to do here meanwhile.</p>
+    {{with .StopHref}}<form method="post" action="{{.}}"><p class="actions"><button type="submit">Stop waiting</button></p></form>{{end}}{{else}}<p>Install Mergepace on the repositories agents work on. {{hostName}} brings you back here.</p>
     {{template "install-prep"}}
     {{with .Install}}<p class="actions"><a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.}}" rel="noopener noreferrer">Install on {{hostName}} ↗</a></p>{{end}}{{end}}{{end}}
   {{else if eq .Open "agent"}}

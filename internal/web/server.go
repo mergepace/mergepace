@@ -244,6 +244,9 @@ type Server struct {
 	companyIdPFor func(store.CompanySignIn) (companyIdP, error)
 	// App is the GitHub App identity, when Mergepace runs as one.
 	App *ghapp.App
+	// InstallWaits keeps each person's wait for an owner's yes (#1795);
+	// nil without a database, when a wait lasts in its tab only.
+	InstallWaits InstallWaitStore
 	// agentTokenMint, when set (tests), makes agents' git tokens instead of
 	// App.AgentToken (api_gitaccess.go).
 	agentTokenMint func(ctx context.Context, owner, name string) (string, time.Time, error)
@@ -1267,6 +1270,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /start", s.ui(s.startPage))
 	mux.Handle("GET /start/part", s.ui(s.startPart))
 	mux.Handle("GET /start/task", s.ui(s.startTask))
+	mux.Handle("POST "+stopWaitingPath, s.ui(s.stopWaiting))
 	mux.Handle("POST /r/{owner}/{name}/start/land", s.settingsUI(s.startLanding))
 	mux.Handle("POST /r/{owner}/{name}/start/on", s.settingsUI(startOn(s)))
 	mux.Handle("GET /installed", s.ui(s.installed))
