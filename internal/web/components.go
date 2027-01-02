@@ -24,6 +24,7 @@ type (
 	uiField   = ui.Field
 	uiPill    = ui.Pill
 	uiRow     = ui.Row
+	uiReply   = ui.Reply
 	uiFold    = ui.Fold
 	uiLink    = ui.Link
 	uiChoice  = ui.Choice
