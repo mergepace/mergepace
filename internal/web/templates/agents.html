@@ -49,6 +49,7 @@
     <li><strong>{{.Title}}</strong><br>{{.Text}}
       {{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}</li>{{end}}
   </ol>
+  {{with .IfNot}}<details class="ui-fold"><summary>{{.Title}}</summary><p>{{.Text}}</p>{{with .Copy}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}</details>{{end}}
   {{with .Docs}}<p><a href="{{.}}" rel="noopener noreferrer">The guide for {{$.Add.Named.Title}}</a></p>{{end}}
   {{end}}
   {{if and .ConnectorURL (or (not .Add.Names) (eq .Add.How "connector"))}}
@@ -74,7 +75,7 @@
   {{template "launcherform" launcherFormOf $ .}}{{end}}{{end}}
   {{range .Add.Forms}}{{if eq $.Add.How .ID}}
   <h3 id="{{.ID}}">{{.Tile}}</h3>
-  <p>{{if eq .Kind "issue_label"}}For an agent that starts by itself when an issue gets a label. When there is work, Mergepace adds the label to a task, and your agent starts.{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
+  <p>{{if eq .Kind "issue_label"}}For an agent that starts by itself when an issue gets a label. When there is work, Mergepace adds the label to a task, and your agent starts.{{with .Docs}} <a href="{{.}}" rel="noopener noreferrer">The steps</a>{{end}}{{else}}Mergepace calls its address when there is work, and your side starts the agent.{{end}}</p>
   {{template "launcherform" launcherFormOf $ .}}
   {{end}}{{end}}
   {{end}}
@@ -101,7 +102,7 @@
   {{if or .Add.Planner .Add.Improver}}<p id="planner-agent">{{if .Add.Planner}}The planner is on{{if .Add.Improver}} and so is the improver{{end}}{{else}}The improver is on{{end}}, so routines and webhooks you add from now on serve every role: build, review{{if and .Add.Planner .Add.Improver}}, plan (answer builders' questions) and improve{{else if .Add.Planner}} and plan (answer builders' questions){{else}} and improve{{end}}. One added before keeps the roles it has.</p>{{end}}
   {{if or .Add.Other .Add.Events}}<details{{if or .Add.Planner .Add.Improver}} open{{end}}>
     <summary id="other">Other ways</summary>
-    <ul>{{range .Add.Other}}<li>{{if .Docs}}<a href="{{.Docs}}" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}</li>{{end}}</ul>
+    <ul>{{range .Add.Other}}<li>{{if .Docs}}<a href="{{.Docs}}" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{with .Line}}: {{.}}{{end}}</li>{{end}}</ul>
     {{with .Add.Events}}
     <details id="github-events">
       <summary>For engineers: start it on GitHub events</summary>
@@ -169,7 +170,9 @@
 {{/* add-seen is the last step of Add an agent: whether it has connected. It asks for itself again until it has (agentsSeenPart). */}}
 {{define "add-seen"}}<div id="add-seen"{{with .Ask}} hx-get="{{.}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
   <h3>Has it connected?</h3>
-  <p role="status"{{if .Who}} class="ok"{{end}}>{{if .Who}}{{.Who}} is connected.{{else if .Text}}{{.Text}}{{else}}Waiting for {{.Wait}} to connect…{{end}}</p>
+  <p role="status"{{if or .Who .Signed}} class="ok"{{end}}>{{if .Who}}✓ {{.Who}} is connected.{{with .At}} It asked for a task at {{localTimes .}}.{{end}}{{else if .Signed}}✓ {{.Signed}} is signed in. Last step: say this to {{.Signed}}.{{else if .Text}}{{.Text}}{{else if .Slow}}Nothing yet. Did you say the line to your agent? Most often it's the sign-in.{{else}}Waiting for {{.Wait}} to connect…{{end}}</p>
+  {{if and .Slow (not .Who) (not .Text)}}<p class="hint">Check that {{.Wait}} shows Mergepace as signed in, then say the line below to it again, in your copy of the repository.</p>{{end}}
+  {{with .Say}}{{template "copyline" (dict "Rows" .Rows "ID" .ID "Label" .Label "Text" .Value)}}{{end}}
 </div>{{end}}
 
 {{/* "Access keys" on the Agents tab, and what its Make the key, Cancel this key and Cancel every key here answer with over htmx (server.go): the block, with what happened at its top. */}}
