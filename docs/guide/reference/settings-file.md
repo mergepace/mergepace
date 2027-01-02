@@ -805,10 +805,7 @@ it does know.
 
 ### revert
 
-| Key | Type | Default | What it does |
-|---|---|---|---|
-| `revert.enabled` | yes or no | `false` | Not used yet: Mergepace reads it, but it doesn't revert anything yet. Revert by hand, as [How to undo a merge](../how-to/undo-a-merge.md) describes. |
-| `revert.max_age_minutes` | whole number | `60` | Not used yet: Mergepace reads it, but nothing acts on it yet. |
+An old `revert:` section is ignored, whatever is in it, and the rest of the file counts. To have Mergepace undo a merge that breaks main, use [`merge.auto_revert`](#merge).
 
 ### handoff
 
