@@ -161,12 +161,33 @@ This page is about the gate. To have your CI start Mergepace's agents, see
 **Open the pull request** adds the workflow file for you (with the optional
 Workflows permission, see [the GitHub App](github-app.md)).
 
+## Running failed or stopped tests once more
+
+Three settings run a repository's CI once more: on main
+(`ci.rerun_failed_on_main`), when a pull request's run stopped by itself
+(`ci.rerun_stopped_on_pulls`), and when a builder reports a flaky test
+(`ci.rerun_reported_flaky_on_pulls`). Each writes to your repository's CI,
+so each needs the GitHub App's **Actions: read and write** permission.
+
+Where nobody set them, they are on by default in **Hand out work** and
+**Full**, once the App already has that permission. Without it they stay
+off, and nothing asks you for it because of this. In **Watch only** nothing
+is run again. Before the first re-run, **Needs you** says so ("Run failed or
+stopped tests once more", with **Turn off**), and nothing is run again for
+24 hours, or until you press **Keep them on**. If the permission is
+accepted later, that notice comes then.
+
+`false` for one of them in your repository's `.mergepace.yml`, an off under
+**Merging › Tests fail at random**, or a lock above keeps it off. The
+limits stay: each run or commit is run again at most once.
+
 ## Flaky tests on main
 
 A flaky test fails and then passes on the same commit. On your default
 branch, one such failure would hold every agent's new work until a fixer
-repairs main. To let Mergepace try once more first, add this to your
-repository's `.mergepace.yml`:
+repairs main. Mergepace tries once more first where this is on (by default,
+see [above](#running-failed-or-stopped-tests-once-more)). To turn it on
+yourself, add this to your repository's `.mergepace.yml`:
 
 ```yaml
 ci:
@@ -328,9 +349,11 @@ counts as part of the same failure. A step that ran after the setup step,
 or another job that failed on its own, still counts as failing tests.
 
 It acts on the run's result as GitHub sends it, not on a timer. It writes
-to your repository's CI, so it is off by default and needs the GitHub App's
-**Actions: read and write** permission, the same as
-`rerun_failed_on_main`. Any value but `true` counts as off.
+to your repository's CI, so it needs the GitHub App's **Actions: read and
+write** permission, the same as `rerun_failed_on_main`, and is on by default
+only where that permission is already there (see
+[above](#running-failed-or-stopped-tests-once-more)). Any value but `true`
+counts as off.
 
 ## Flaky tests a builder reports
 
@@ -358,9 +381,11 @@ pull request's newest commit again, once:
 - If no result arrives within an hour, a builder starts as usual.
 
 It acts on the builder's report, not on a timer. It writes to your
-repository's CI, so it is off by default and needs the GitHub App's
-**Actions: read and write** permission, the same as
-`rerun_failed_on_main`. Any value but `true` counts as off. With it off,
+repository's CI, so it needs the GitHub App's **Actions: read and write**
+permission, the same as `rerun_failed_on_main`, and is on by default only
+where that permission is already there (see
+[above](#running-failed-or-stopped-tests-once-more)). Any value but `true`
+counts as off. With it off,
 the builder is told to say on the pull request which test is flaky.
 
 ## A failure shared with other pull requests

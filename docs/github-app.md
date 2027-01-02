@@ -239,8 +239,12 @@ permission **Actions: read and write**. Without it, everything else works,
 and that launcher can't start anything (GitHub answers 403, and the start
 says to check this permission). `ci.rerun_failed_on_main`,
 `ci.rerun_stopped_on_pulls` and `ci.rerun_reported_flaky_on_pulls` (see
-[ci.md](ci.md)) need it too;
-without it GitHub refuses the re-run and a failing main counts as red, as
+[ci.md](ci.md)) need it too. Where nobody set them, they are on by default
+only where the App already has it: Mergepace learns that from what GitHub
+says with each access token and from its "permissions accepted" event, never
+from a read of its own, and without it nothing asks you for it because of
+those defaults. Where a person turned one on and it is missing,
+GitHub refuses the re-run and a failing main counts as red, as
 before, and Set up shows "Re-running main's failed jobs isn't allowed" with a
 **Review on GitHub** link to the installation's page, where you accept the
 permission (for a GitHub organization's repository, on the GitHub organization's
@@ -269,14 +273,14 @@ repository whose `.mergepace.yml` has `launch.start_event: true`, and only
 on the one workflow file a launcher names. The only other Actions write
 call: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`,
 once per run, only for a run of the default branch's newest commit, and only
-when `.mergepace.yml` has `ci.rerun_failed_on_main: true` or **Merging › Tests fail at random** has **Run them again on main?** on (and no lock above holds
+when `ci.rerun_failed_on_main` is on: in `.mergepace.yml`, under **Merging › Tests fail at random** (**Run them again on main?**), or by default where nobody set it (and no lock above holds
 it off). The same call,
 once per run, is also made for a cancelled or never-started run of an open
-pull request's newest commit, only when `.mergepace.yml` has
-`ci.rerun_stopped_on_pulls: true`, and once per commit for the failed runs
-of an open pull request's newest commit after its builder reports a flaky
-test, only when `.mergepace.yml` has `ci.rerun_reported_flaky_on_pulls:
-true`. The third: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel`,
+pull request's newest commit, only when `ci.rerun_stopped_on_pulls` is on,
+and once per commit for the failed runs of an open pull request's newest
+commit after its builder reports a flaky test, only when
+`ci.rerun_reported_flaky_on_pulls` is on (each set, or on by default as
+above). The third: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel`,
 only for a merge train that ended without landing (main moved, a pull
 request left it, or its tests failed), and only for that train's runs that
 are still queued or running on its own `mergepace/train/<n>` branch at its
