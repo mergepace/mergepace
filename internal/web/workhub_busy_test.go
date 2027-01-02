@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
@@ -17,7 +16,7 @@ func TestComputersOfKeepsBusyComputer(t *testing.T) {
 	app, _, db := workHubServer(t)
 	book := shareComputers(t, app, db)
 	now := app.Now()
-	app.Issued.Add(agenttoken.Claims{Nonce: "n1", By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"}, Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
+	issueWorkerKey(app, "n1")
 	book.set([]workerstate.Computer{{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-1", Agent: "codex", At: now.Add(-10 * time.Minute)}}, nil)
 	add := func(id, task string) {
 		if err := db.AddStart(context.Background(), launcher.Start{ID: id, Repo: "acme/app", LauncherID: "w-1", Role: launcher.RoleBuilder, Rule: "new_work",

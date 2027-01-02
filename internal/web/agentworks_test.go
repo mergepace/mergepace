@@ -231,6 +231,13 @@ func TestTryingWaitIsShort(t *testing.T) {
 	}
 }
 
+// issueWorkerKey records a worker's access key for acme/app as issued an hour ago.
+func issueWorkerKey(app *Server, nonce string) {
+	now := app.Now()
+	app.Issued.Add(agenttoken.Claims{Nonce: nonce, By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"},
+		Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
+}
+
 // #1860: the Agents page's Connections list a computer that left as the
 // database keeps it (another server copy's, or from before a restart),
 // with the command that starts it again, and "Nothing is connected yet"
@@ -240,8 +247,7 @@ func TestAgentsPageListsSavedComputers(t *testing.T) {
 	app, site, c, _ := worksSite(t, "admin")
 	book := shareComputers(t, app, nil)
 	now := app.Now()
-	app.Issued.Add(agenttoken.Claims{Nonce: "n1", By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"},
-		Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
+	issueWorkerKey(app, "n1")
 	book.set([]workerstate.Computer{{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-9", Agent: "codex", Start: "/opt/mp/mergepace work", At: now.Add(-time.Hour)}}, nil)
 	_, page := get(t, c, site+"/r/acme/app/agents?open=connections")
 	has(t, page, "Codex on build-9, last here", "Start it again on that computer with <code>/opt/mp/mergepace work</code>.")
