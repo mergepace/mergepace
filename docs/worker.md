@@ -321,7 +321,7 @@ It cancels the key on the server, then deletes the file. If the server can't be 
 
 ## Start it again
 
-The worker runs in the window you started it in. After that window closes, start it again with the command the repository's **Agents** page shows under the computer (under **Computers**, also for a day after it stopped): the program's own path, so it works even when `~/.local/bin` isn't on your `PATH`, and the setup's name where the computer has more than one, for example:
+The worker runs in the window you started it in. After that window closes, or the computer is switched off, start it again with the command the repository's **Agents** page shows under **Computers**. A computer that left stays listed there for a day, as "Codex on build-1, last here Mon Jan 2, 15:04 UTC.", also after the server restarts and on every copy of it; its line goes as soon as it waits again. The command is the program's own path, so it works even when `~/.local/bin` isn't on your `PATH`, and the setup's name where the computer has more than one, for example:
 
 ```sh
 ~/.local/bin/mergepace work --setup acme-app-builder-codex

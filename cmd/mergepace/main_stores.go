@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // dueHolder names this server copy in the due-work leases it takes: its
@@ -189,7 +190,29 @@ func (c copyWaits) NotifyOffer(ctx context.Context, repo, launcherID string) err
 	return db.NotifyOffer(ctx, repo, launcherID)
 }
 
-var _ web.CopyWaits = copyWaits{}
+// SaveComputer and ComputersLeft keep the computers workers waited from
+// (#1860), so the Agents page of every copy lists one that left for a day,
+// also after a restart.
+func (c copyWaits) SaveComputer(ctx context.Context, w workerstate.Computer) error {
+	db, err := c.db()
+	if err != nil {
+		return err
+	}
+	return db.SaveComputer(ctx, w)
+}
+
+func (c copyWaits) ComputersLeft(ctx context.Context, repo string, now time.Time) ([]workerstate.Computer, error) {
+	db, err := c.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.ComputersLeft(ctx, repo, now)
+}
+
+var (
+	_ web.CopyWaits    = copyWaits{}
+	_ workerstate.Book = copyWaits{}
+)
 
 // setupSaved is the Setup checker's saved results (setupcheck.Saved) in the
 // database once it is open; until then each call fails, and the checker
