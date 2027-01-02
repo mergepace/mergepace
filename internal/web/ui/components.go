@@ -101,6 +101,23 @@ func (a *Action) In(include string) *Action {
 // Field is a hidden field an action posts, or a data-* attribute of a row.
 type Field struct{ Name, Value string }
 
+// Reply is a box to type an answer in, with the question above it: what a
+// person sends with the button. Post and Fields are the form's; Target and
+// Swap as for an Action.
+type Reply struct {
+	// Task is the task the question is on, with its title, and Files the
+	// files it is about (outside text: drawn as text only). The question's
+	// own words are the row's line above the box.
+	Task   string
+	Files  []string
+	Post   string
+	Fields []Field
+	Target string
+	Swap   string
+	// Name is the field's name, Label the button's words.
+	Name, Label string
+}
+
 // Pill is a short status label ("! Needs you", "2 reviewer agents").
 type Pill struct {
 	Text string
@@ -131,6 +148,8 @@ type Row struct {
 	// Answers are the answers to a question the row asks, in their order and
 	// before any other button; the recommended one is filled (Primary).
 	Answers []*Action
+	// Reply is a box for an answer typed in, beside the Answers' buttons.
+	Reply *Reply
 	// Extra is more of the row's own content under its line (a card of
 	// tabs, text to copy), HTML built by the page's own template.
 	Extra template.HTML
@@ -182,6 +201,10 @@ type Row struct {
 	Holds  int
 	Since  time.Time
 	Change int
+	// Cause names what the row waits for when it isn't a pull request ("task
+	// #12"): rows with one cause are one line in Needs you, which says what
+	// else it holds up. "" for none.
+	Cause string
 	// ID and Data become the row's id and its data-* attributes, for links
 	// and scripts that find a row.
 	ID   string

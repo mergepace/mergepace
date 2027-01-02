@@ -122,7 +122,7 @@ func looserItemID(n notify.Item) string { return needslist.ID(notify.KindSetting
 // answers, but "Why", as the item's title leads to its page. A row answered
 // in a form of Today's own is answered where its other button leads.
 func rowItem(repo string, row uiRow) needslist.Item {
-	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href, Pill: row.Pill, Details: row.Details, Looser: row.Loosens, Holds: row.Holds, First: row.First}
+	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href, Pill: row.Pill, Details: row.Details, Looser: row.Loosens, Holds: row.Holds, First: row.First, Reply: row.Reply}
 	if it.Why == "" && len(row.Details) > 0 {
 		it.Why, it.Details = row.Details[0], row.Details[1:]
 	}

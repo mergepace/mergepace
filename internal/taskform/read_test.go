@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 )
 
 func TestRoundTrip(t *testing.T) {
@@ -172,8 +174,8 @@ func TestReadAfterAndPathsAsPeopleWriteThem(t *testing.T) {
 		"Path: and link": {"Why.\n\nPath: [docs/a.md](http://a.md)\n", nil, []string{"docs/a.md"}, "", ""},
 		"unreadable":     {"Why.\n\nAfter: the migration lands\n", nil, nil, "\x01the migration lands", "After: the migration lands"},
 		"word only":      {"Why.\n\nAfter:\n", nil, nil, "", "After:"},
-		"paths come first": {"Why.\n\nPaths: and their _test.go files\nAfter: soon\n", nil, nil,
-			"and their _test.go files", "After: soon"},
+		"both unreadable": {"Why.\n\nPaths: and their _test.go files\nAfter: soon\n", nil, nil,
+			"and their _test.go files\x02\x01soon", "After: soon"},
 	} {
 		got := Read(c.text)
 		var paths []string
@@ -183,5 +185,17 @@ func TestReadAfterAndPathsAsPeopleWriteThem(t *testing.T) {
 		if !reflect.DeepEqual(got.After, c.after) || !reflect.DeepEqual(paths, c.paths) || got.PathsUnread != c.unread || got.Unplaced != c.left {
 			t.Errorf("%s: after %v paths %v unread %q left %q; want %v %v %q %q", name, got.After, paths, got.PathsUnread, got.Unplaced, c.after, c.paths, c.unread, c.left)
 		}
+	}
+}
+
+// A task whose Paths and After: lines both can't be read keeps both.
+func TestReadReportsBothUnreadableLines(t *testing.T) {
+	t.Parallel()
+	got := taskhelp.PathsUnread(Read("Why.\n\nPaths: and their _test.go files\nAfter: the migration lands\n").PathsUnread)
+	if !got.Both() || got.Line() != "Paths line and After: line" || !strings.Contains(got.Entry(), "the migration lands") || !strings.Contains(got.Entry(), "and their _test.go files") {
+		t.Errorf("got %q", got)
+	}
+	if got := taskhelp.PathsUnread(Read("Why.\n\nPaths: a.go\nAfter: the migration lands\n").PathsUnread); got.Both() || !got.IsAfter() {
+		t.Errorf("After alone: %q", got)
 	}
 }
