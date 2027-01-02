@@ -1407,8 +1407,8 @@ never treats an unknown as "nothing waits" or "all clear".
   checker (for example UptimeRobot or Cloudflare health checks) this
   address: `https://<your domain>/healthz/deep`. Check every 5 minutes,
   alert after 2 failures in a row, and also alert when it's back up. Keep
-  this one private: it also fails when nothing is down, such as when GitHub
-  is quiet for half an hour. For a page that shows people your uptime, see
+  this one private: it can also fail when nothing is down, such as when a
+  webhook is lost. For a page that shows people your uptime, see
   "A public status page" below. It
   answers `200` when all is well, and `503` with one line saying what's wrong
   and what to check:
@@ -1435,10 +1435,17 @@ never treats an unknown as "nothing waits" or "all clear".
     on the others. This never fails `/healthz` or `/readyz`, so the host
     doesn't restart the server for it;
   - `no webhook for 42 minutes: …`: while the GitHub App is installed
-    somewhere, no webhook arrived for 30 minutes or more. In the App's
-    **Advanced** page, look at **Recent deliveries**. It can also appear
-    when GitHub couldn't be asked whether the App is installed: Mergepace
-    then counts it as installed, so a webhook outage is never hidden.
+    somewhere, no webhook arrived for 30 minutes or more, and GitHub's
+    newest delivery for the App either failed or never got here. A quiet
+    team sends no webhooks, so after 30 minutes Mergepace asks GitHub for
+    the App's newest delivery (at most once every 10 minutes, and only
+    while no webhook comes): when that one was accepted, or GitHub sent
+    none, all is well. In the App's **Advanced** page, look at **Recent
+    deliveries**. It also appears when GitHub couldn't be asked (for
+    the installations or the deliveries): a webhook outage is never hidden.
+
+  When `/healthz/deep` starts to fail, the server log has one warning that
+  says why, and one line when it is well again (not one per request).
 
   With webhooks off (no `MERGEPACE_WEBHOOK_SECRET`) it doesn't look at
   webhooks. The answer never shows repository names, addresses or secrets
