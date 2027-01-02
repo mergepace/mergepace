@@ -128,9 +128,11 @@ func TestUninstall(t *testing.T) {
 func TestUninstallRemovesNothingWithoutYes(t *testing.T) {
 	t.Parallel()
 	for name, set := range map[string]func(h *uninstallHome){
-		"no":               func(h *uninstallHome) { h.sys.interactive, h.sys.in = true, strings.NewReader("\n") },
-		"no terminal":      func(h *uninstallHome) {},
-		"key not canceled": func(h *uninstallHome) { h.sys.yes, h.sys.cancel = true, func(workerKey) error { return errors.New("offline") } },
+		"no":          func(h *uninstallHome) { h.sys.interactive, h.sys.in = true, strings.NewReader("\n") },
+		"no terminal": func(h *uninstallHome) {},
+		"key not canceled": func(h *uninstallHome) {
+			h.sys.yes, h.sys.cancel = true, func(workerKey) error { return errors.New("offline") }
+		},
 	} {
 		h := newUninstallHome(t, "linux")
 		set(h)
