@@ -618,7 +618,7 @@ With `weak_spots.everyone: true`, Mergepace counts where it gets in the way in e
 By default the server writes plain text. To let a log service tell an error from a normal line, set `MERGEPACE_LOG=json` and restart. Each line is then one JSON object with `severity` (`DEBUG`, `INFO`, `WARNING` or `ERROR`), `message`, `time` and `version`, plus the line's own fields. A crash that Mergepace caught in background work is an `ERROR` line with `stack_trace`, which many log services group by.
 
 - To find errors, filter on `severity=ERROR`. To be told about them, set an alert on that filter in your log service.
-- Each line written while a request is answered also has `request_id`. It is the trace ID of the request's `traceparent` header when that is valid (32 hex digits, not all zero), otherwise a new random one; anything else sent is dropped and never logged. Work a request starts in the background keeps its ID; work from a timer has none.
+- The "server error" and "panic in a handler" lines also have `request_id`. It is the trace ID of the request's `traceparent` header when that is valid (32 hex digits, not all zero), otherwise a new random one; anything else sent is dropped and never logged. Other lines written while a request is answered, and work a request starts in the background, don't have it yet.
 - Every answer carries the same ID in the `X-Request-Id` header. When someone reports a server error (500), ask for that ID and filter on `request_id` to see everything else the request did.
 - The field is called `request_id` whatever log service you use; Mergepace doesn't add names only one service knows.
 - Leave `MERGEPACE_LOG` unset for plain text. Any other value stops the server at start and says to write `json`.
