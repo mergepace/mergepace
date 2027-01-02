@@ -328,6 +328,7 @@ func withKeyDir(t *testing.T) (string, *int) {
 	dir := filepath.Join(t.TempDir(), "mergepace")
 	oldDir, oldStart, oldCheck, oldIO := keyDir, startWorker, checkAgent, setupIO
 	t.Cleanup(func() { keyDir, startWorker, checkAgent, setupIO = oldDir, oldStart, oldCheck, oldIO })
+	t.Cleanup(keepSetupPick()) // a test that picks a setup leaves no pick behind
 	checkAgent = func(context.Context, []string) (string, error) { return "", nil }
 	setupIO = func() setupTerm { return setupTerm{in: strings.NewReader(""), out: io.Discard} }
 	keyDir = func() (string, error) { return dir, nil }

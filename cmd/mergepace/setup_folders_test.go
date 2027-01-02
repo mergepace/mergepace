@@ -214,7 +214,7 @@ func TestSetupSecondCodeService(t *testing.T) {
 // are and how to pick one; without a terminal work starts the first.
 func TestChooseSetup(t *testing.T) {
 	root, _ := withKeyDir(t)
-	defer keepSetupPick()()
+	unpick := keepSetupPick()
 	if err := chooseSetup("", "work", true); err != nil || pickedSetup.sub != "" {
 		t.Fatalf("no setup: %+v %v", pickedSetup, err)
 	}
@@ -222,7 +222,7 @@ func TestChooseSetup(t *testing.T) {
 	if _, err := saveKey(k); err != nil {
 		t.Fatal(err)
 	}
-	pickedSetup.sub = "acme-app-reviewer-codex"
+	usePickedSetup(setupEntry{sub: "acme-app-reviewer-codex"})
 	k.Role, k.Repos = "reviewer", []string{"acme/app"}
 	if _, err := saveKey(k); err != nil {
 		t.Fatal(err)
@@ -230,12 +230,11 @@ func TestChooseSetup(t *testing.T) {
 	if _, err := setWorkSettings(func(c *workSettings) { c.Agent = "codex" }); err != nil {
 		t.Fatal(err)
 	}
-	pickedSetup.sub = ""
+	unpick()
 	if _, err := os.Stat(filepath.Join(root, "work.json")); err == nil {
 		t.Fatal("the second setup's settings went to the first")
 	}
 
-	pickedSetup.chosen = false
 	err := chooseSetup("", "work", true)
 	if err == nil || !strings.Contains(err.Error(), "2 setups: acme-shop-builder (The worker for acme/shop) and acme-app-reviewer-codex (Codex for acme/app)") ||
 		!strings.Contains(err.Error(), "mergepace work --setup <name>") {
@@ -244,14 +243,14 @@ func TestChooseSetup(t *testing.T) {
 	if err := chooseSetup("", "work", false); err != nil || pickedSetup.sub != "" || !pickedSetup.chosen {
 		t.Fatalf("no terminal: %+v %v", pickedSetup, err)
 	}
-	pickedSetup.chosen = false
+	unpick()
 	if err := chooseSetup("ACME-APP-REVIEWER-CODEX", "work", true); err != nil || pickedSetup.sub != "acme-app-reviewer-codex" {
 		t.Fatalf("named: %+v %v", pickedSetup, err)
 	}
 	if k, _, err := readKey("reviewer"); err != nil || k.Repos[0] != "acme/app" {
 		t.Fatalf("picked setup's key: %+v %v", k, err)
 	}
-	pickedSetup.chosen = false
+	unpick()
 	if err := chooseSetup("nope", "logout", true); err == nil || !strings.Contains(err.Error(), "mergepace logout --setup <name>") {
 		t.Fatalf("unknown name: %v", err)
 	}
@@ -266,16 +265,13 @@ func TestLogoutSeveralSetups(t *testing.T) {
 	}))
 	defer srv.Close()
 	root, _ := withKeyDir(t)
-	defer keepSetupPick()()
+	unpick := keepSetupPick()
 	k := workerKey{Server: srv.URL, Token: "mpt_first", Role: "builder", Repos: []string{"acme/shop"}, Expires: time.Now().Add(time.Hour)}
 	saveKey(k)
-	pickedSetup.sub = "acme-app-builder"
+	usePickedSetup(setupEntry{sub: "acme-app-builder"})
 	k.Token, k.Repos = "mpt_second", []string{"acme/app"}
 	saveKey(k)
-	pickedSetup = struct {
-		sub    string
-		chosen bool
-	}{}
+	unpick()
 	if err := runLogout(nil); err == nil || !strings.Contains(err.Error(), "mergepace logout --setup <name>") || len(cancelled) != 0 {
 		t.Fatalf("no setup named: %v, %v", err, cancelled)
 	}
@@ -294,8 +290,7 @@ func TestLogoutSeveralSetups(t *testing.T) {
 // one that runs.
 func TestWorkerSecretsEverySetup(t *testing.T) {
 	root, _ := withKeyDir(t)
-	defer keepSetupPick()()
-	pickedSetup.sub = "acme-app-builder-codex"
+	usePickedSetup(setupEntry{sub: "acme-app-builder-codex"})
 	os.MkdirAll(filepath.Join(root, setupsFolder, "acme-app-builder-codex"), 0o700)
 	os.MkdirAll(filepath.Join(root, setupsFolder, "acme-web-reviewer"), 0o700)
 	got := workerSecrets()
