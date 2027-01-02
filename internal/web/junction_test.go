@@ -343,3 +343,24 @@ func TestMergesSeen(t *testing.T) {
 		}
 	}
 }
+
+// A fixer on a pull request not in the list is called by its task's title,
+// else by what it does, never "no title yet".
+func TestLineFixerTitle(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app"}
+	d.Working = []working{{Lease: lease.Lease{Agent: "octo/b", Task: "#12"}, Title: "Roles"}}
+	d.Status.Running = []route.RunningAgent{
+		{Name: "s-1", StartID: "s-1", Role: route.RoleFixer, PR: 55, Task: "#12"},
+		{Name: "s-2", StartID: "s-2", Role: route.RoleFixer, PR: 56},
+	}
+	var titles []string
+	for _, r := range d.line(lineNow, time.UTC).Rows {
+		titles = append(titles, r.Title)
+	}
+	for _, want := range []string{"Roles", "Fixing pull request #56"} {
+		if !slices.Contains(titles, want) || strings.Contains(strings.Join(titles, "|"), "no title yet") {
+			t.Errorf("titles %q, want %q", titles, want)
+		}
+	}
+}

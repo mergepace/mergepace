@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -57,5 +58,28 @@ func TestPendingHandoffsFromSavedRows(t *testing.T) {
 	s.Router.Handoffs = &failingHandoffs{}
 	if got := s.pendingHandoffs(context.Background(), "acme/app", now); got != nil {
 		t.Fatalf("a failed read shows nothing: %+v", got)
+	}
+}
+
+// A pull request Mergepace opened ends the line at once, before the list of
+// open pull requests shows it; the setting decides whether the 2 minutes
+// apply.
+func TestPendingHandoffsOpenedAndSetting(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	saved := now.Add(-time.Minute)
+	mem := &memHandoffs{rows: []route.Handoff{
+		{Task: "#7", Branch: "feat/7-x", SavedAt: saved, LastError: "no"},
+		{Task: "#8", Branch: "feat/8-y", SavedAt: saved},
+	}}
+	log := &events.Log{}
+	s := &Server{Router: &route.Router{Handoffs: mem}, Events: log, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got := s.pendingHandoffs(context.Background(), "acme/app", now)
+	if len(got) != 2 || got[0].Opens || got[0].Error != "no" {
+		t.Fatalf("setting unreadable counts as off: %+v", got)
+	}
+	log.Add(events.Event{Repo: "acme/app", Kind: events.HandoffPROpened, PR: 9, Task: "#7", Detail: "feat/7-x", At: saved.Add(5 * time.Second)})
+	if got := s.pendingHandoffs(context.Background(), "acme/app", now); len(got) != 1 || got[0].Task != "#8" {
+		t.Fatalf("an opened pull request should end its line: %+v", got)
 	}
 }
