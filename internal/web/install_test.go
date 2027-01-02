@@ -190,9 +190,9 @@ func TestInstallRefusesPlainHTTP(t *testing.T) {
 func TestInstallCommand(t *testing.T) {
 	t.Parallel()
 
-	s, sums := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	if got, want := installCommand("https://mp.example.com", s, sums, "BCDF-GHJK", false),
-		`curl -fsSL https://mp.example.com/install -o mergepace-install.sh && echo "`+s+`  mergepace-install.sh" | `+installCheck+` && sh mergepace-install.sh --sums `+sums+` --code BCDF-GHJK`; got != want {
+	s := strings.Repeat("a", 64)
+	if got, want := installCommand("https://mp.example.com", s, "BCDF-GHJK", false),
+		`curl -fsSL https://mp.example.com/install -o m.sh && (sha256sum m.sh||shasum -a 256 m.sh)2>&-|grep -q ^`+s[:32]+`||! echo Download check failed, nothing ran>&2 && sh m.sh BCDF-GHJK`; got != want {
 		t.Errorf("line:\n%s\nwant\n%s", got, want)
 	}
 	// The screen splits the line into steps at " && ", and people put it
@@ -202,14 +202,29 @@ func TestInstallCommand(t *testing.T) {
 	}
 }
 
+// TestInstallLineShort: the line is short enough to read (#1798): at most
+// 190 characters past the server's address (the one part that depends on
+// where Mergepace runs), where it had about 650.
+func TestInstallLineShort(t *testing.T) {
+	t.Parallel()
+
+	server := "https://mp.example.com"
+	for _, service := range []bool{false, true} {
+		line := installCommand(server, strings.Repeat("a", 64), "BCDF-GHJK", service)
+		if n := len(line) - len(server); n > 190 {
+			t.Errorf("service %v: %d characters past the address, want at most 190:\n%s", service, n, line)
+		}
+	}
+}
+
 func TestInstallCommandService(t *testing.T) {
 	t.Parallel()
 
-	s, sums := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	if got := installCommand("https://mp.example.com", s, sums, "BCDF-GHJK", true); !strings.HasSuffix(got, " --code BCDF-GHJK --service") {
+	s := strings.Repeat("a", 64)
+	if got := installCommand("https://mp.example.com", s, "BCDF-GHJK", true); !strings.HasSuffix(got, " sh m.sh BCDF-GHJK --service") {
 		t.Errorf("on: %s", got)
 	}
-	if got := installCommand("https://mp.example.com", s, sums, "BCDF-GHJK", false); strings.Contains(got, "--service") {
+	if got := installCommand("https://mp.example.com", s, "BCDF-GHJK", false); strings.Contains(got, "--service") {
 		t.Errorf("off: %s", got)
 	}
 }
@@ -226,9 +241,13 @@ func TestInstallLineHashes(t *testing.T) {
 	}
 	script := serve(app, httptest.NewRequest("GET", "https://mp.example.com/install", nil)).Body.String()
 	_, sums := serveGet(app, "/download/SHA256SUMS")
-	want := installCommand("https://mp.example.com", sum256([]byte(script)), sum256([]byte(sums)), "BCDF-GHJK", false)
+	want := installCommand("https://mp.example.com", sum256([]byte(script)), "BCDF-GHJK", false)
 	if line != want {
 		t.Errorf("line:\n%s\nwant\n%s", line, want)
+	}
+	// The script carries the list's hash, so the line's hash covers it.
+	if !strings.Contains(script, "sums='"+sum256([]byte(sums))+"'") {
+		t.Errorf("the script doesn't carry the list's hash:\n%s", script)
 	}
 	for _, code := range []string{"bcdf-ghjk", "BCDF-GHJK; rm -rf ~", "BCD", "BCDF-GHJK-LMNP"} {
 		if _, err := app.installLine(r, code, false); err == nil {
@@ -294,11 +313,11 @@ func TestInstallScriptRuns(t *testing.T) {
 		t.Errorf("didn't run setup:\n%s", out)
 	}
 
-	// The same line on a machine whose `sha256sum -c` isn't there (a Mac):
-	// it checks the script with `shasum -a 256` instead (#1886).
+	// The same line on a machine whose sha256sum isn't there for it (a
+	// Mac): it checks the script with `shasum -a 256` instead (#1886).
 	mac := t.TempDir()
 	for name, script := range map[string]string{
-		"sha256sum": "#!/bin/sh\nif [ \"$1\" = -c ]; then exit 127; fi\nexec " + realSum + " \"$@\"\n",
+		"sha256sum": "#!/bin/sh\nif [ \"$1\" = " + installScriptName + " ]; then echo not here >&2; exit 127; fi\nexec " + realSum + " \"$@\"\n",
 		"shasum":    "#!/bin/sh\n[ \"$1 $2\" = \"-a 256\" ] || exit 2\nshift 2\n: >" + filepath.Join(mac, "used") + "\nexec " + realSum + " \"$@\"\n",
 	} {
 		if err := os.WriteFile(filepath.Join(mac, name), []byte(script), 0o755); err != nil {
@@ -313,7 +332,7 @@ func TestInstallScriptRuns(t *testing.T) {
 		t.Errorf("mac: shasum wasn't used: %v", err)
 	}
 	// A wrong script hash still stops it there.
-	wrong := regexp.MustCompile(`echo "[0-9a-f]{64}`).ReplaceAllString(line, `echo "`+strings.Repeat("0", 64))
+	wrong := regexp.MustCompile(`\^[0-9a-f]{32}`).ReplaceAllString(line, `^`+strings.Repeat("0", 32))
 	if wrong == line {
 		t.Fatalf("no script hash in %s", line)
 	}
@@ -323,23 +342,29 @@ func TestInstallScriptRuns(t *testing.T) {
 		if err == nil || strings.Contains(out, "fake mergepace") {
 			t.Errorf("%s, wrong hash: %v\n%s", name, err, out)
 		}
-		if strings.TrimSpace(out) != "The download did not match, so nothing was run. Run the line again." {
+		if strings.TrimSpace(out) != installNotRun {
 			t.Errorf("%s, wrong hash: want only the plain message, got\n%s", name, out)
 		}
 	}
 
-	// With neither tool installed it says what to install, not to run the
-	// same line again, and runs nothing (#1980).
+	// With neither tool installed it checks nothing, so it runs nothing
+	// and says so (#1980).
 	bare := t.TempDir()
 	curl, err := exec.LookPath("curl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(curl, filepath.Join(bare, "curl")); err != nil {
+	grep, err := exec.LookPath("grep")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runIn(line, bare); err == nil || strings.TrimSpace(out) != installNoSumTool {
-		t.Errorf("no sum tool: %v, want only %q, got\n%s", err, installNoSumTool, out)
+	for name, tool := range map[string]string{"curl": curl, "grep": grep} {
+		if err := os.Symlink(tool, filepath.Join(bare, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := runIn(line, bare); err == nil || strings.TrimSpace(out) != installNotRun {
+		t.Errorf("no sum tool: %v, want only %q, got\n%s", err, installNotRun, out)
 	}
 
 	// With the box ticked the script passes --service on to setup.
@@ -358,10 +383,13 @@ func TestInstallScriptRuns(t *testing.T) {
 		t.Errorf("no code: %v\n%s", err, out)
 	}
 
-	// A list of builds other than the one the screen showed: nothing installed.
-	bad := strings.Replace(line, "--sums ", "--sums 0", 1)
-	bad = bad[:len(bad)-1]
-	if out, err := run(bad); err == nil || !strings.Contains(out, "isn't the one Mergepace's screen showed you") {
+	// A list of builds other than the one the script was made for:
+	// nothing installed.
+	other := filepath.Join(t.TempDir(), installScriptName)
+	if err := os.WriteFile(other, []byte(installScript(srv.URL, strings.Repeat("0", 64))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("sh " + other + " BCDF-GHJK"); err == nil || !strings.Contains(out, "the list of builds changed") {
 		t.Errorf("wrong sums: %v\n%s", err, out)
 	}
 

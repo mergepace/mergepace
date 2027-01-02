@@ -421,7 +421,7 @@ func TestSetupCodeContainerLine(t *testing.T) {
 	if !strings.Contains(page, `data-copy="box-0" class="primary"`) || strings.Contains(page, `data-copy="line-0" class="primary"`) {
 		t.Errorf("the container line's Copy should be the one filled button:\n%s", page)
 	}
-	if !strings.Contains(page, "Without a container") || !strings.Contains(page, "/install -o mergepace-install.sh") {
+	if !strings.Contains(page, "Without a container") || !strings.Contains(page, "/install -o m.sh") {
 		t.Errorf("the install line should stay, folded under Without a container:\n%s", page)
 	}
 	// No docs address set: the screen says the network is open, with no
