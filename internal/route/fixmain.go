@@ -817,7 +817,8 @@ func deployOnlyWait(snap *snapshot) Result {
 // lock); otherwise the fix-main task goes to the first agent that asks,
 // whatever the pace target says. When it isn't free the answer is
 // mainBrokenWait, and nextOn hands out other work instead.
-func (r *Router) nextFixMain(repo, agent, holder string, snap *snapshot, h *handOut) (Result, error) {
+func (r *Router) nextFixMain(repo, agent string, by lease.By, snap *snapshot, h *handOut) (Result, error) {
+	holder := by.Holder
 	unlock := r.lockRepo(repo)
 	defer unlock()
 	now := r.now()
@@ -840,7 +841,7 @@ func (r *Router) nextFixMain(repo, agent, holder string, snap *snapshot, h *hand
 		return Result{Status: Assigned, Reason: "You already hold this task; your claim was renewed.",
 			Task: t, Lease: &nl, Own: firstOwn(ownPulls(snap, l.Task, l.Agent))}, nil
 	}
-	return r.grantFixMain(repo, agent, holder, snap, now, active, nil, h)
+	return r.grantFixMain(repo, agent, by, snap, now, active, nil, h)
 }
 
 // claimFixMain is Claim on the fix-main task: granted only while main is
@@ -853,7 +854,8 @@ func (r *Router) nextFixMain(repo, agent, holder string, snap *snapshot, h *hand
 // review findings on it can be fixed while main is red. Anyone else's
 // marked pull request still holds the task (next_task then hands out other
 // work).
-func (r *Router) claimFixMain(repo, agent, holder string, snap *snapshot, h *handOut) (Result, error) {
+func (r *Router) claimFixMain(repo, agent string, by lease.By, snap *snapshot, h *handOut) (Result, error) {
+	holder := by.Holder
 	if !snap.signals.MainRed {
 		return Result{Status: Empty, Why: NoFreeTask, Reason: "Tests pass on main, so there is nothing to fix. Call next_task for your next task."}, nil
 	}
@@ -872,7 +874,7 @@ func (r *Router) claimFixMain(repo, agent, holder string, snap *snapshot, h *han
 		}
 		return Result{Status: Assigned, Reason: "Claim renewed.", Task: r.fixMainTaskFor(repo, snap, r.fixBranch(repo, nl.ID)), Lease: &nl, Own: firstOwn(own)}, nil
 	}
-	return r.grantFixMain(repo, agent, holder, snap, now, active, own, h)
+	return r.grantFixMain(repo, agent, by, snap, now, active, own, h)
 }
 
 // grantFixMain gives agent the fix-main task unless main is red only
@@ -885,7 +887,8 @@ func (r *Router) claimFixMain(repo, agent, holder string, snap *snapshot, h *han
 // Under usage limits (h) the hand-out is a fix round: held in quiet hours
 // and at a plan limit, and it reserves its estimate, which may use a
 // budget's reserve (work in flight).
-func (r *Router) grantFixMain(repo, agent, holder string, snap *snapshot, now time.Time, active []lease.Lease, own map[int]string, h *handOut) (Result, error) {
+func (r *Router) grantFixMain(repo, agent string, by lease.By, snap *snapshot, now time.Time, active []lease.Lease, own map[int]string, h *handOut) (Result, error) {
+	holder := by.Holder
 	if snap != nil && snap.lost != nil {
 		return mainBrokenWait(true, nil), nil
 	}
@@ -914,7 +917,7 @@ func (r *Router) grantFixMain(repo, agent, holder string, snap *snapshot, now ti
 	if h != nil {
 		w = h.forTask(Task{Ref: FixMainRef}, true)
 	}
-	l, err := r.Leases.GrantReserved(repo, agent, holder, FixMainRef, nil, ttl, now, claimCheck(Task{Ref: FixMainRef}, agent, holder, nil), r.withinFor(h, repo, w))
+	l, err := r.Leases.GrantReserved(repo, agent, by, FixMainRef, nil, ttl, now, claimCheck(Task{Ref: FixMainRef}, agent, holder, nil), r.withinFor(h, repo, w))
 	if c, ok := asClash(err); ok && c.sameTask {
 		// Another server copy gave it out since the claims were read.
 		return mainBrokenWait(false, []string{c.held.Agent}), nil
