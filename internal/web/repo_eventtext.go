@@ -467,11 +467,7 @@ func claimShown(e events.Event) string {
 	if e.Kind != events.ClaimGranted {
 		return ""
 	}
-	owner := lease.Owner(e.Agent)
-	if owner == "" {
-		owner = e.Maker
-	}
-	return agentname.Shown(e.Program, "", owner)
+	return agentShown(e.Program, e.Agent, e.Maker)
 }
 
 // whoText names an agent for a sentence on a page: its role ("Builder")
@@ -659,6 +655,9 @@ type working struct {
 	// ago"); the session name and files go behind "Details".
 	Since string
 	Left  string
+	// Maker is who made the key the claim was made with (holderMaker):
+	// shown behind the program when the agent's name has no login.
+	Maker string
 	// Quiet is "quiet for 1 h" when the agent hasn't been heard from for
 	// stuck.ClaimQuietAfter, and "" otherwise; it replaces Left.
 	Quiet string
