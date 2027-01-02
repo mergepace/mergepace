@@ -161,6 +161,12 @@
   </details>
 </section>{{end}}
 
+{{define "org-checking"}}<section class="org-group card"{{with .Card.Name}} aria-label="{{.}}"{{end}}>
+  {{with .Card.Name}}<div class="org-ws-head"><h2><a href="{{$.Card.Link}}">{{.}}</a></h2></div>{{end}}
+  {{if .Card.Rows}}{{template "rows" .Card.Rows}}{{end}}
+  {{if not .Failed}}{{template "skeleton"}}{{end}}
+</section>{{end}}
+
 {{define "org"}}{{with .Org}}{{$o := .}}
 <div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="{{.Ask}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
 {{$many := or .Several (gt (len $.Head.Owners) 1)}}
@@ -174,10 +180,13 @@
 <p class="lede" role="status">Reading your repositories…</p>
 </div>
 {{else if .Checking}}
-<p class="lede" role="status">Your repositories as of {{when .Updated}}. Checking you can still open each one…</p>
+{{if .CheckFailed}}<p class="lede">Your repositories as of {{when .Updated}}.</p>
+{{template "notice" (uiNotice "warn" "We couldn't check which repositories you can still open, so only their names show. Try again in a moment." nil)}}
+<p><a class="button" href="/">Try again</a></p>
+{{else}}<p class="lede" role="status">Your repositories as of {{when .Updated}}. Checking you can still open each one…</p>{{end}}
 <section id="repositories" aria-labelledby="repos-title">
-<h2 id="repos-title">Repositories</h2>
-{{template "rows" .Checking}}
+<h2 id="repos-title" class="sr-only">{{if $many}}Workspaces{{else}}Repositories{{end}}</h2>
+{{range .Checking}}{{template "org-checking" dict "Card" . "Failed" $.Org.CheckFailed}}{{end}}
 </section>
 </div>
 {{else}}

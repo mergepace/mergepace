@@ -170,11 +170,21 @@ func (s *Server) WaitHomeReads() { s.orgLast.snap.WG.Wait() }
 // already, and the workspaces follow as soon as the list is read.
 func (s *Server) homeRepos(r *http.Request) repoList {
 	list := s.repoListOf(r, true)
-	if r.URL.Path == homePartPath && s.Auth != nil && list.saved && list.rereading {
-		return repoListRead(s, r, list)
+	if s.Auth == nil || !list.saved || !list.rereading {
+		return list
 	}
-	return list
+	if r.URL.Path == homePartPath {
+		return repoListRead(s, r, list, accessHold)
+	}
+	// The first answer waits for the read a little longer than the frame
+	// does, so a read that ends within homeFirstWait comes as the full page
+	// and nothing jumps (#1982). repoListOf has spent frameWait already.
+	return repoListRead(s, r, list, homeFirstWait-frameWait)
 }
+
+// homeFirstWait is the longest Home's first answer waits in all for the
+// read of a saved list (#1982), the frameWait already spent included.
+const homeFirstWait = time.Second
 
 // homePartPath is where the page asks for its numbers again (homePart).
 const homePartPath = "/home/part"
@@ -195,7 +205,9 @@ const homeListAfter = 3
 // repository the App is installed on, so the rows show as ever.
 func (s *Server) homeOrg(ctx context.Context, r *http.Request, list repoList) orgData {
 	if list.saved && s.Auth != nil {
-		return homeChecking(orgViewOf(r.URL.Query()), list)
+		return homeChecking(orgViewOf(r.URL.Query()), list, func(repo string) (crumb, bool) {
+			return workspaceKeptIn(ctx, s, repo)
+		})
 	}
 	o := s.orgFor(ctx, r, list.repos)
 	if list.rereading && (o.Refresh == 0 || o.Refresh > homeListAfter) {
@@ -225,19 +237,39 @@ func homeReading(v orgView) orgData {
 // the frame, the saved names (at most orgPageSize, then how many more) and
 // how old the list is, asking again by itself. Nothing of a repository but
 // its name and link is shown until the read confirms the list.
-func homeChecking(v orgView, list repoList) orgData {
-	o := orgData{Updated: list.at, View: v}
+func homeChecking(v orgView, list repoList, place func(repo string) (crumb, bool)) orgData {
+	o := orgData{Updated: list.at, View: v, CheckFailed: !list.rereading}
 	if list.rereading {
-		o.Refresh = homeListAfter // a read that failed asks no more: the next visit reads again
+		o.Refresh = homeListAfter // a read that failed asks no more: the person may try again
 	}
+	at := map[string]int{} // a workspace's link: its card
 	for i, repo := range list.repos {
 		if i == orgPageSize {
-			o.Checking = append(o.Checking, uiRow{Title: strconv.Itoa(len(list.repos)-i) + " more"})
+			o.Checking = append(o.Checking, checkCard{Rows: []uiRow{{Title: strconv.Itoa(len(list.repos)-i) + " more"}}})
 			break
 		}
-		o.Checking = append(o.Checking, uiRow{Title: repo, Href: repoPath(repo)})
+		ws, known := place(repo)
+		if !known {
+			// Its workspace isn't known without asking the code host: its name, in a card of its own.
+			o.Checking = append(o.Checking, checkCard{Name: repo, Link: repoPath(repo)})
+			continue
+		}
+		n, ok := at[ws.Link]
+		if !ok {
+			n = len(o.Checking)
+			at[ws.Link] = n
+			o.Checking = append(o.Checking, checkCard{Name: ws.Text, Link: ws.Link})
+		}
+		o.Checking[n].Rows = append(o.Checking[n].Rows, uiRow{Title: repo, Href: repoPath(repo)})
 	}
 	return o
+}
+
+// checkCard is one card of the page while the list is being checked: the
+// workspace's name and page, and the names of its repositories as links.
+type checkCard struct {
+	Name, Link string
+	Rows       []uiRow
 }
 
 // homeStale marks repo's saved row out of date when an event changed it (a

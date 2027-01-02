@@ -86,7 +86,7 @@ func TestHomePartHeldReadFails(t *testing.T) {
 	answer()
 	close(held.release)
 	body := <-got
-	if !strings.Contains(body, homeChecks) || strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "hx-trigger=\"load") {
+	if !strings.Contains(body, "check which repositories") || strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "hx-trigger=\"load") {
 		t.Errorf("after a failed read, the part:\n%.1500s", body)
 	}
 	settleBackground(t, app)
@@ -117,6 +117,88 @@ func TestHomeShowsNamesAfterALongAbsence(t *testing.T) {
 	}
 	if strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "Reading your repositories") {
 		t.Error("Home shows a row before the read confirmed the list, or no names at all")
+	}
+	settleBackground(t, app)
+}
+
+// While the read is held past every wait, Home shows the workspaces' cards with
+// the names as links and the skeleton, none of a repository but its name, and the
+// line for screen readers (#1982).
+func TestHomeWaitingShowsCardsNotAFlatList(t *testing.T) {
+	t.Parallel()
+	lists, snaps := &memRepoLists{}, &MemoryPageSnaps{}
+	srv, app, c, key, held, answer := homeFastSite(t, lists, snaps) // every wait has run out
+	at := time.Now().Add(-3 * time.Minute)
+	if err := lists.SaveRepoList(context.Background(), key, []string{"acme/app", "acme/web"}, at); err != nil {
+		t.Fatal(err)
+	}
+	saveHomeRow(t, snaps, "acme/app", "Saved line of acme/app", at)
+	_, body := fetch(t, c, srv.URL+"/")
+	for _, want := range []string{`class="org-group card"`, `href="/r/acme/app"`, `href="/r/acme/web"`, `ui-skeleton`, homeChecks} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Home while waiting doesn't show %q:\n%.2000s", want, body)
+		}
+	}
+	if strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "check which repositories") {
+		t.Errorf("Home while waiting shows more than names:\n%.2000s", body)
+	}
+	answer()
+	close(held.release)
+	settleBackground(t, app)
+}
+
+// A read that ends within Home's first wait makes the first answer the full
+// page, with no names-only step (#1982).
+func TestHomeFirstAnswerWaitsForTheRead(t *testing.T) {
+	t.Parallel()
+	lists, snaps := &memRepoLists{}, &MemoryPageSnaps{}
+	srv, app, c, key, held, answer := homeFastSite(t, lists, snaps)
+	answer()
+	at := time.Now().Add(-3 * time.Minute)
+	if err := lists.SaveRepoList(context.Background(), key, []string{"acme/app"}, at); err != nil {
+		t.Fatal(err)
+	}
+	// The first wait asked for is the frame's: it has run out. The second is
+	// the first answer's own: the read ends while it waits, and nothing else
+	// ends that wait.
+	var asked atomic.Int32
+	app.frameAfterFn = func(time.Duration) <-chan time.Time {
+		if asked.Add(1) == 1 {
+			return firedAfter(0)
+		}
+		close(held.release)
+		return nil
+	}
+	held.repos = []string{"acme/app"}
+	_, body := fetch(t, c, srv.URL+"/")
+	if strings.Contains(body, homeChecks) || strings.Contains(body, "ui-skeleton") || !strings.Contains(body, "acme/app") {
+		t.Errorf("the first answer after a read that ended in time:\n%.2000s", body)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Errorf("waits asked for = %d, want the frame's and the first answer's", n)
+	}
+	settleBackground(t, app)
+}
+
+// A read that failed shows no endless skeleton: names, and a line saying the
+// list couldn't be checked, with a way to try again (#1982).
+func TestHomeFailedReadOffersTryAgain(t *testing.T) {
+	t.Parallel()
+	u, app, c, held, answer, waiting := homeHolds(t, errors.New("host down"))
+	got := make(chan string, 1)
+	go func() {
+		_, body := fetch(t, c, u+"/home/part")
+		got <- body
+	}()
+	<-waiting
+	answer()
+	close(held.release)
+	body := <-got
+	if !strings.Contains(body, "check which repositories") {
+		t.Errorf("a failed read says nothing about it:\n%.2000s", body)
+	}
+	if strings.Contains(body, "ui-skeleton") || strings.Contains(body, homeChecks) || !strings.Contains(body, `href="/r/acme/app"`) || !strings.Contains(body, ">Try again<") {
+		t.Errorf("a failed read shows:\n%.2000s", body)
 	}
 	settleBackground(t, app)
 }
