@@ -330,6 +330,14 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
+		case RecoveryMode:
+			return fmt.Sprintf("%q", config.CleanRecoveryMode(x))
+		case RecoveryHelper:
+			helper, connection := SplitHelper(x)
+			if connection != "" {
+				helper += " " + connection
+			}
+			return fmt.Sprintf("%q", helper)
 		case PlannerTasks:
 			return fmt.Sprintf("%q", PlannerTasksTitle(x))
 		case MustReadNotReceived:
