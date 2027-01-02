@@ -297,6 +297,20 @@ Quiet hours, the plan limit and the other budgets still hold as before; a budget
 
 "Only tell me" counts as **looser**: saving it where the budget held before lists it under **Looser:** ("it only tells people when it is reached, and no longer holds new starts") and asks first. A level above (the workspace or server) can lock budgets or allow only stricter ones, as for any budget. A budget added at a level below never loosens one above it.
 
+### Quiet hours and time zones
+
+Quiet hours are saved at each level (server, workspace, project, repository) with the time zone their hours are on. In the settings API, `quiet_hours` takes the hours of each weekday (`mon` to `sun`, hours 0 to 23) and an optional `zone`, a place's name such as `Europe/Paris`:
+
+```json
+{"zone": "Europe/Paris", "mon": [22, 23], "tue": [0, 1, 2, 3, 4, 5]}
+```
+
+Without a `zone` the hours are universal time (UTC), exactly as saved before, and give the same answers. A zone Mergepace doesn't know is refused when you save it ("Pick one from the list, such as Europe/Paris."). If a saved zone can't be read later, that level's time counts as quiet all day, so nothing starts.
+
+Each level's hours are checked on that level's own clock at the moment of the decision, so 22:00 stays 22:00 all year, and the night the clocks change is right. It is quiet when any level is quiet: a level below can add quiet time in its own zone but never takes any away. The time quiet hours end, shown on pages and told to agents, follows the same clocks, also with two levels in different zones.
+
+**Looser:** compares what the hours mean, not how they are written. A change that frees any time in the coming year that was quiet before is looser, also when the new hours are on another zone. Locks work as before.
+
 ## Tasks set aside after too many review rounds
 
 A task can bounce between a builder and its reviewers for ever. After **Review rounds** (**Agents › Limits for one task**; 3 unless changed) review rounds on a task's pull requests (a round is defined below), Mergepace sets the task aside:

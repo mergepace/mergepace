@@ -546,6 +546,11 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 			return err
 		}
 		n += moved4
+		moved5, err := moveRepoVisibility(ctx, tx, oldNames, newName)
+		if err != nil {
+			return err
+		}
+		n += moved5
 		return nil
 	})
 	if err == nil && refused {
