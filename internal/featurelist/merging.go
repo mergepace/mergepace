@@ -12,7 +12,7 @@ var mergingFeatures = []Feature{
 		Asks:     []Ask{pick("merge", "Pick one", "people_approve=Only people approve=A person approves every change. | only_docs=Careful=A reviewer agent reads every change, except small document changes. Risky files need a person. | small_changes=Balanced=Small changes merge once tests pass. A reviewer agent reads bigger ones. Risky files need a person. | tests_pass=Fast=Changes merge once tests pass. Risky files need a person.")}},
 	{ID: "who", Name: "Who merges", Line: "Who puts a finished change into main.", Page: Merging, Section: "Your choices",
 		Words:    w("myself approve allowed everything watch only mode people merge automatic turn merging off by hand what mergepace does human person manual automatically button permission press"),
-		Settings: one(levels.Mode), Routes: r("mode", "settings"),
+		Settings: one(levels.Mode), Routes: r("mode", "settings", "start/on"),
 		Asks: []Ask{pick("mode", "Who merges?", "watch_only=Nobody, only watch=Mergepace shows what it would do and changes nothing. | hand_out_work=People=Agents get tasks. A person merges each change. | full=Mergepace=Agents get tasks, and Mergepace merges what your rules allow.")}},
 	rare("who", "z_merges", "Who presses merge", "The rules are the same for both.", "mergepace merges by itself agents merge presses button",
 		pick("mergepace_merges", "Who presses merge?", "on=Mergepace | off=The agent that built it")),
