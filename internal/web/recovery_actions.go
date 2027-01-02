@@ -88,14 +88,14 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 			return "didn't " + c.String() + ": its head isn't known", false
 		}
 		// The same gates as the watchdog's own update (updateNoFixer).
+		if s.changesAskedKept(repo, pr, refs.Heads[c.Target]) {
+			return "didn't " + c.String() + ": " + changesAskedSkip, false
+		}
 		if cfg, err := s.repoConfigChecked(ctx, repo); settingsStop(err) || !cfg.BranchUpdatesOn() || !s.branchUpdatesAllowed(repo) {
 			return "didn't " + c.String() + ": branch updates are off here", false
 		}
 		if _, given := s.branchGivenUp(repo, pr, refs.Heads[c.Target]); given {
 			return "didn't " + c.String() + ": updating it was given up", false
-		}
-		if s.changesAskedKept(repo, pr, refs.Heads[c.Target]) {
-			return "didn't " + c.String() + ": " + changesAskedSkip, false
 		}
 		if !s.updateMovedBranch(ctx, repo, owner, name, pr, refs.Heads[c.Target]) {
 			return "tried to bring " + c.Target + " up to date; it was refused or done already", false
