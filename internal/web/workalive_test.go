@@ -230,7 +230,10 @@ func TestTaskPageSaysItsComputerWentQuiet(t *testing.T) {
 			At: now.Add(-time.Hour), Result: launcher.ResultSent})
 		app.Launch.Store = db
 		app.started = now.Add(-time.Hour)
-		if _, err := app.Router.Leases.GrantBy("acme/app", "octo/b-s-00000000d1", "token:n1", "#41", []string{"a.go"}, 2*time.Hour, now); err != nil {
+		// Granted with its start, an hour ago: the claim's own news counts
+		// as a sign too (route.QuietOf), so a claim granted just now is
+		// never quiet.
+		if _, err := app.Router.Leases.GrantBy("acme/app", "octo/b-s-00000000d1", "token:n1", "#41", []string{"a.go"}, 2*time.Hour, now.Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		app.Why = fakeWhy{evs: []events.Event{{At: now.Add(-time.Minute), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b-s-00000000d1", Task: "#41"}}}
