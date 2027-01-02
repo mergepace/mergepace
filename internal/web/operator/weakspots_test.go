@@ -183,3 +183,20 @@ func TestWeakIsTheOperatorsOnly(t *testing.T) {
 		t.Errorf("signed out: %d", code)
 	}
 }
+
+func TestWeakWouldSaysWhichDays(t *testing.T) {
+	t.Parallel()
+	old := weakDay("a", hold, 4)
+	old.Own = true
+	old.Date = weakspot.Today(t0).AddDate(0, 0, -15)
+	now := weakDay("a", idle, 2)
+	now.Own = true
+	f := &fake{weak: weakFake{days: []weakspot.Day{old, now}}}
+	_, _, body := do(t, "GET", siteWith(t, f, true, "op", weakDeps(Weak{Who: store.WeakWho{Everyone: true}})).URL+weakPath, nil)
+	if !strings.Contains(body, "2 times in 1 workspace in the last 7 days") {
+		t.Errorf("today's problem should say the last 7 days: %s", body)
+	}
+	if !strings.Contains(body, "4 times in 1 workspace in the 7 days to 15 December") || strings.Contains(body, "4 times in 1 workspace in the last 7 days") {
+		t.Errorf("the old one should name its days: %s", body)
+	}
+}
