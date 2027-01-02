@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -136,7 +135,7 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 		}
 		e := events.Event{Repo: repo, Kind: kind, PR: pr.Number, Agent: pr.User.Login, Detail: detail}
 		if kind == events.PRMerged {
-			e.Title = titleLine(pr.Title)
+			e.Title = events.TitleLine(pr.Title)
 		}
 		e.RepoPublic = kind == events.PRMerged && pr.Base.Repo != nil && pr.Base.Repo.Visibility == "public"
 		if who == "agent" {
@@ -244,8 +243,8 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 			head = pr.Head.SHA
 		}
 		s.Events.Add(events.Event{Repo: repo, Kind: events.Review, PR: pr.Number, Agent: review.User.Login,
-			Detail: verdict + " " + head12(head), Title: titleLine(firstLine(review.Body)),
-			Link: reviewLink(repo, pr.Number, review.HTMLURL)})
+			Detail: verdict + " " + head12(head), Title: events.TitleLine(events.FirstLine(review.Body)),
+			Link: events.ReviewLink(repo, pr.Number, review.HTMLURL)})
 	}
 }
 
@@ -824,17 +823,6 @@ func (p *webhookPayload) recent(event string, now time.Time) bool {
 	return err == nil && !t.Before(now.Add(-hookRecentFor)) && !t.After(now.Add(hookAheadMax))
 }
 
-// titleLine is outside text cut for an event's Title (a merged pull
-// request's title, a review's first line): one line, at most
-// events.TitleMax characters.
-func titleLine(t string) string {
-	t = strings.Join(strings.Fields(t), " ")
-	if r := []rune(t); len(r) > events.TitleMax {
-		t = string(r[:events.TitleMax-1]) + "…"
-	}
-	return t
-}
-
 // accountHolder keeps an account out of credits, and reads the holds of
 // accounts (the launcher store, *store.DB, is one).
 type accountHolder interface {
@@ -956,37 +944,4 @@ func (s *Server) savedBranchRun(ctx context.Context, repo, branch string) (inter
 		return interrupted.SavedRun{}, err
 	}
 	return interrupted.SavedRun{Start: st.ID, Account: st.MCPLogin, Launcher: st.LauncherID}, nil
-}
-
-// firstLine is the first line of text that isn't blank, or "" when there
-// is none.
-func firstLine(text string) string {
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) != "" {
-			return line
-		}
-	}
-	return ""
-}
-
-// reviewAnchor is the fragment of a review's address on the code host.
-var reviewAnchor = regexp.MustCompile(`^pullrequestreview-[0-9]{1,20}$`)
-
-// reviewLink is a review's address as a delivery gave it (#1948), kept only
-// when it is plainly that review of pull request pr in repo: https, no
-// account or query, the path /<repo>/pull/<pr> and a review's anchor.
-// Anything else, or one longer than events.LinkMax, is "": the event is
-// recorded without a link, as before.
-func reviewLink(repo string, pr int, raw string) string {
-	if raw == "" || len(raw) > events.LinkMax {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Opaque != "" {
-		return ""
-	}
-	if !strings.EqualFold(u.EscapedPath(), "/"+repo+"/pull/"+strconv.Itoa(pr)) || !reviewAnchor.MatchString(u.Fragment) {
-		return ""
-	}
-	return u.String()
 }

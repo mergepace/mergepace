@@ -6,6 +6,8 @@ package events
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -794,6 +796,50 @@ const TitleMax = 200
 
 // LinkMax bounds Event.Link: a longer link is not kept.
 const LinkMax = 500
+
+// TitleLine is outside text cut for an event's Title (a merged pull
+// request's title, a review's first line): one line, at most TitleMax
+// characters. It is shown only: no rule reads it.
+func TitleLine(t string) string {
+	t = strings.Join(strings.Fields(t), " ")
+	if r := []rune(t); len(r) > TitleMax {
+		t = string(r[:TitleMax-1]) + "…"
+	}
+	return t
+}
+
+// FirstLine is the first line of text that isn't blank, or "" when there
+// is none.
+func FirstLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// reviewAnchor is the fragment of a review's address on the code host.
+var reviewAnchor = regexp.MustCompile(`^pullrequestreview-[0-9]{1,20}$`)
+
+// ReviewLink is a review's address as a delivery gave it (#1948), kept only
+// when it is plainly that review of pull request pr in repo: https, no
+// account or query, the path /<repo>/pull/<pr> and a review's anchor.
+// Anything else, or one longer than LinkMax, is "": the event is recorded
+// without a link, as before.
+func ReviewLink(repo string, pr int, raw string) string {
+	if raw == "" || len(raw) > LinkMax {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Opaque != "" {
+		return ""
+	}
+	if !strings.EqualFold(u.EscapedPath(), "/"+repo+"/pull/"+strconv.Itoa(pr)) || !reviewAnchor.MatchString(u.Fragment) {
+		return ""
+	}
+	return u.String()
+}
 
 // ProposalDetail is a proposal event's Detail: the proposal's ID, a space,
 // then its title on one line, cut to fit with "…".
