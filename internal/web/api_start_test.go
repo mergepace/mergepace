@@ -249,7 +249,7 @@ func TestStartInfoPlannerLabels(t *testing.T) {
 		return c, nil
 	}
 	got, err := ask(octo, `{"start_id":"s-00000000a8"}`)
-	want := prompts.PlannerFor("acme/app", prompts.PlannerLabels{Task: "ready", Plan: "to-plan", Strong: "big-agent", Light: "small-agent"}, time.Time{}, nil)
+	want := prompts.PlannerScoped("acme/app", prompts.PlannerLabels{Task: "ready", Plan: "to-plan", Strong: "big-agent", Light: "small-agent"}, time.Time{}, nil, prompts.Scope{Rule: "plan", Blocks: &prompts.Blocks{}})
 	if err != nil || !strings.HasPrefix(got.RoleText, strings.TrimRight(want, "\n")) || !strings.Contains(got.RoleText, `the task label "ready" only`) || !strings.Contains(got.RoleText, `the plan label "to-plan"`) ||
 		!strings.Contains(got.RoleText, `"big-agent" and "small-agent"`) {
 		t.Fatalf("custom labels: %v\n%s", err, got.RoleText)

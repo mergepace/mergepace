@@ -17,7 +17,7 @@ func TestLoadMissingFileGivesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Pace.MaxAgents != 8 || !c.CI.BatchMain || c.Revert.Enabled {
+	if c.Pace.MaxAgents != 8 || !c.CI.BatchMain {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -62,7 +62,7 @@ func TestLoadFile(t *testing.T) {
 }
 func TestLoadOverridesDefaults(t *testing.T) {
 	p := filepath.Join(t.TempDir(), FileName)
-	body := "hot_files: [api/openapi.yaml]\npace:\n  max_agents: 4\nrevert:\n  enabled: true\n"
+	body := "hot_files: [api/openapi.yaml]\npace:\n  max_agents: 4\n"
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestLoadOverridesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Pace.MaxAgents != 4 || c.Pace.MinAgents != 1 || !c.Revert.Enabled || len(c.HotFiles) != 1 {
+	if c.Pace.MaxAgents != 4 || c.Pace.MinAgents != 1 || len(c.HotFiles) != 1 {
 		t.Fatalf("overrides not applied: %+v", c)
 	}
 }
@@ -88,7 +88,7 @@ func TestExampleFileLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.CI.SettleSeconds != 120 || c.Revert.Enabled {
+	if c.CI.SettleSeconds != 120 {
 		t.Fatalf("example file doesn't match defaults: %+v", c)
 	}
 }
@@ -424,5 +424,32 @@ func TestLoadSaysWhetherMergeRulesAreWritten(t *testing.T) {
 		if c.MergeWritten != want {
 			t.Errorf("%q: MergeWritten %v, want %v", body, c.MergeWritten, want)
 		}
+	}
+}
+
+// An old file with a revert: section keeps loading, whatever is in the
+// section, and its other settings count. revert.enabled never turns on
+// merge.auto_revert. Another unknown key is still refused.
+func TestLoadIgnoresOldRevertSection(t *testing.T) {
+	t.Parallel()
+	for _, rev := range []string{"revert:\n  enabled: true\n  max_age_minutes: 5\n", "revert:\n  anything: [1, 2]\n", "revert: yes\n", "revert:\n"} {
+		p := filepath.Join(t.TempDir(), FileName)
+		if err := os.WriteFile(p, []byte("pace:\n  max_agents: 4\n"+rev), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(p)
+		if err != nil {
+			t.Fatalf("%q: %v", rev, err)
+		}
+		if c.Pace.MaxAgents != 4 || c.Merge.AutoRevert != nil {
+			t.Fatalf("%q: pace %d, auto_revert %v", rev, c.Pace.MaxAgents, c.Merge.AutoRevert)
+		}
+	}
+	p := filepath.Join(t.TempDir(), FileName)
+	if err := os.WriteFile(p, []byte("revert:\n  enabled: true\nreverts: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil {
+		t.Fatal("an unknown key was accepted")
 	}
 }
