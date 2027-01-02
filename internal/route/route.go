@@ -1257,10 +1257,24 @@ func WithProgram(ctx context.Context, program string) context.Context {
 	return context.WithValue(ctx, programKey{}, agentname.Program(program))
 }
 
-// ProgramFrom is the program WithProgram put in ctx ("" when none).
+// WithProgramOf is WithProgram for a program that takes a read to know
+// (a start key's start): of is called only when a claim is made, at most
+// once per ctx if the caller makes it so (sync.OnceValue), and "" on any
+// error.
+func WithProgramOf(ctx context.Context, of func() string) context.Context {
+	return context.WithValue(ctx, programKey{}, of)
+}
+
+// ProgramFrom is the program WithProgram or WithProgramOf put in ctx, cut
+// by agentname.Program ("" when none).
 func ProgramFrom(ctx context.Context) string {
-	p, _ := ctx.Value(programKey{}).(string)
-	return p
+	switch p := ctx.Value(programKey{}).(type) {
+	case string:
+		return p
+	case func() string:
+		return agentname.Program(p())
+	}
+	return ""
 }
 
 // byFrom is who claims with ctx: the holder and program in it.

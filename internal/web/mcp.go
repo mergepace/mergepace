@@ -55,13 +55,15 @@ func mcpUser(ctx context.Context) *oauth.User {
 // under the same agent name. The holder is per account, not per connector
 // session: two sessions of one person are one holder (their agent names tell
 // them apart). A person without an account ID names no holder; renewing and
-// releasing then see only claims that have none.
+// releasing then see only claims that have none. The claims also keep the
+// name the session's app registered with (oauth.User.App, #1800): shown
+// with the agent's name only.
 func mcpHolder(ctx context.Context) context.Context {
 	u := mcpUser(ctx)
 	if u == nil || u.ID == 0 {
 		return ctx
 	}
-	return route.WithHolder(ctx, lease.AccountHolder(u.ID))
+	return route.WithProgram(route.WithHolder(ctx, lease.AccountHolder(u.ID)), u.App)
 }
 
 // signInAgain is the answer to next_task and claim_task from a sign-in with

@@ -81,6 +81,12 @@ type User struct {
 	// (in a code only, never in a token): a code whose session was signed
 	// out before the app collected it is refused (#2102).
 	Session string `json:"s,omitempty"`
+	// App is the name the signed-in app registered with (Verify fills it
+	// from the access token, #1800), "" for a token made before it was
+	// kept. Outside text, at most maxNameChars: for showing which agent did
+	// the work only, never read by a rule, a limit or an approval. Never
+	// sealed inside the user: each token keeps it beside them.
+	App string `json:"-"`
 }
 
 // Errors of Backend.SpendCode.
@@ -1029,7 +1035,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			oauthErr(w, http.StatusBadRequest, "invalid_grant", err.Error())
 			return
 		}
-		out, err := s.issue(c.User, clientID, gid, 1, auth, now)
+		out, err := s.issueFor(c.User, clientID, client.Name, gid, 1, auth, now)
 		if err != nil {
 			oauthErr(w, http.StatusInternalServerError, "server_error", "")
 			return
@@ -1096,7 +1102,7 @@ func (s *Server) rotate(ctx context.Context, c sealed, clientID string, now time
 	case g.ended || g.user != c.User.ID:
 		return nil, false
 	case c.Gen == g.gen:
-		out, err := s.issue(c.User, clientID, c.Grant, g.gen+1, time.Unix(c.Auth, 0), now)
+		out, err := s.issueFor(c.User, clientID, c.Name, c.Grant, g.gen+1, time.Unix(c.Auth, 0), now)
 		if err != nil {
 			return nil, false
 		}
@@ -1124,7 +1130,7 @@ func (s *Server) rotateSaved(ctx context.Context, db Backend, c sealed, clientID
 		case g.Ended || g.User != c.User.ID:
 			return false
 		case c.Gen == g.Gen:
-			o, err := s.issue(c.User, clientID, c.Grant, g.Gen+1, time.Unix(c.Auth, 0), now)
+			o, err := s.issueFor(c.User, clientID, c.Name, c.Grant, g.Gen+1, time.Unix(c.Auth, 0), now)
 			if err != nil {
 				return false
 			}
@@ -1159,6 +1165,13 @@ func (s *Server) rotateSaved(ctx context.Context, db Backend, c sealed, clientID
 // issue makes an access and refresh token pair. The refresh token never
 // outlives the grant (GrantTTL after the person approved).
 func (s *Server) issue(u *User, clientID, gid string, gen int, auth, now time.Time) (map[string]any, error) {
+	return s.issueFor(u, clientID, "", gid, gen, auth, now)
+}
+
+// issueFor is issue for the app that registered as app: both tokens keep
+// its name (#1800), so a refresh keeps it too and Verify gives it back
+// (User.App).
+func (s *Server) issueFor(u *User, clientID, app, gid string, gen int, auth, now time.Time) (map[string]any, error) {
 	// The browser session is the code's only: tokens never carry it.
 	tu := *u
 	tu.Session = ""
@@ -1175,12 +1188,12 @@ func (s *Server) issue(u *User, clientID, gid string, gen int, auth, now time.Ti
 	if aexp.After(rexp) {
 		aexp = rexp
 	}
-	access, err := s.seal(sealed{Kind: "access", ID: randomID(), Exp: aexp.Unix(), User: u, Client: clientID,
+	access, err := s.seal(sealed{Kind: "access", ID: randomID(), Exp: aexp.Unix(), User: u, Client: clientID, Name: app,
 		Grant: gid, Created: now.Unix()})
 	if err != nil {
 		return nil, err
 	}
-	refresh, err := s.seal(sealed{Kind: "refresh", ID: randomID(), Exp: rexp.Unix(), User: u, Client: clientID,
+	refresh, err := s.seal(sealed{Kind: "refresh", ID: randomID(), Exp: rexp.Unix(), User: u, Client: clientID, Name: app,
 		Grant: gid, Gen: gen, Auth: auth.Unix(), Created: now.Unix()})
 	if err != nil {
 		return nil, err
@@ -1204,7 +1217,8 @@ func pkceOK(challenge, verifier string) bool {
 // used code came back, or signed out), dropped (over the limits) or
 // unknown (also one from before a restart, without a database) is
 // refused, and so is a token without a grant. When the database doesn't
-// answer, the token is refused with ErrCantCheck (fail closed).
+// answer, the token is refused with ErrCantCheck (fail closed). The user
+// comes back with the name its app registered with (User.App, #1800).
 func (s *Server) Verify(tok string) (*User, error) {
 	v, err := s.open("access", tok)
 	if err != nil || v.User == nil || v.Grant == "" {
@@ -1217,7 +1231,9 @@ func (s *Server) Verify(tok string) (*User, error) {
 	if !on {
 		return nil, errBad
 	}
-	return v.User, nil
+	u := *v.User
+	u.App = v.Name
+	return &u, nil
 }
 
 // grantOn reports whether access token v's grant is still on, or
