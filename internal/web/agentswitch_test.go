@@ -45,7 +45,7 @@ func TestAgentOffIsNotOffered(t *testing.T) {
 	if got := strings.Join(titles, ", "); got != "Claude Code, GitHub Copilot, OpenCode, Google Antigravity, Another agent" {
 		t.Errorf("offered: %s", got)
 	}
-	if got := strings.Join(switched, ", "); got != "Claude Code, Codex, Cursor, GitHub Copilot, OpenCode, Google Antigravity" {
+	if got := strings.Join(switched, ", "); got != "Claude Code, Codex, Grok Build, GitHub Copilot, OpenCode, Google Antigravity" {
 		t.Errorf("with a switch: %s", got)
 	}
 	all, inCI := agentChoices(off)

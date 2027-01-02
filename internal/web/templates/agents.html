@@ -212,7 +212,7 @@
     <button type="submit" class="primary">Make the key</button>
   </form>
   {{end}}
-  {{if not .TokenList}}{{if not .NewToken}}<p class="hint">No keys yet. Agents that sign in (Claude Code, Cursor, Codex) don't need one.</p>{{end}}{{end}}
+  {{if not .TokenList}}{{if not .NewToken}}<p class="hint">No keys yet. Agents that sign in (Claude Code, Grok Build, Codex) don't need one.</p>{{end}}{{end}}
   {{range .TokenList}}
   <div class="agent-row">
     <div class="agent-main">

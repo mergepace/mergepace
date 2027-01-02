@@ -145,6 +145,9 @@ func (s *Server) putFrom(j checkJob, keepSooner, event bool) bool {
 		}
 		return false
 	}
+	if at, limited := q.limitedLocked(key, s.Now()); limited && j.at.Before(at) {
+		j.at = at // waits for the rate limit to reset: an event can't make it ask sooner
+	}
 	q.due[key] = j
 	q.mu.Unlock()
 	select {

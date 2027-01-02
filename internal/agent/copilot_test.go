@@ -46,11 +46,7 @@ func TestCopilotLooser(t *testing.T) {
 // The task is the value of -p, after the person's own arguments.
 func TestCopilotCommand(t *testing.T) {
 	t.Parallel()
-	got := agent.Copilot{}.Command([]string{"--model", "m"}, "do it")
-	want := []string{"copilot", "--no-color", "--model", "m", "-p", "do it"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
+	wantCommand(t, agent.Copilot{}, []string{"copilot", "--no-color", "--model", "m", "-p", "do it"})
 }
 
 // Its output has no usage, so a run says that usage isn't known.

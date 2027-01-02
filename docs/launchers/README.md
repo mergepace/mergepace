@@ -120,7 +120,7 @@ scripts.
 Some agents need no URL and no key from Mergepace. Each has its own guide:
 
 - [Codex](codex.md): sign in once, then ask Mergepace for tasks;
-- [Cursor](cursor.md): add Mergepace to its settings, then ask for tasks;
+- [Grok Build (formerly Cursor)](cursor.md): add Mergepace to its settings, then ask for tasks;
 - [GitHub Copilot](copilot.md): a person assigns it a ready issue;
 - [Google Antigravity](antigravity.md): add Mergepace to it, then ask for tasks.
 
