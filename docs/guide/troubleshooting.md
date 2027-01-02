@@ -112,11 +112,13 @@ three pull requests are updated each time main turns green.
 
 <a id="no-fixer-update"></a>
 **"#N can't merge yet: its tests fail. Nobody is on it now."**
-The same lines show on the workspace's page, Today, Needs you and the
-change's own page, with two buttons: **Start an agent again** (anyone with
-write access; one run, inside "Most agents at once" and the day's starts, and
-a double press starts one; if a limit, a pause or a missing connection
-stops it, the answer says which) and **See the failing test**.
+The same lines show on Today, under Needs you, and on the change's own
+page. On Today › Needs you there are two buttons: **Start an agent again**
+(anyone with write access; one run, inside "Most agents at once" and the
+day's starts, and a double press starts one; if a limit, a pause or a
+missing connection stops it, the answer says which) and **See the failing
+test**. The change's own page has the lines but not **Start an agent
+again**.
 Every builder started for the pull request's commit stopped without a fix,
 often because the failure isn't its own (a flaky test, a slow runner's time
 limit) or the files it needed were held by another pull request. Mergepace
