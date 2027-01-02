@@ -180,3 +180,33 @@ func (c Clock) Says(q settings.QuietHours) string {
 	}
 	return strings.Join(parts, " and ") + ": both count"
 }
+
+// UTCKept is zone-less hours kept on purpose in universal time: the same
+// hours on the zone "Etc/UTC", which no clock change moves and which is never
+// asked about again.
+func UTCKept(q settings.QuietHours) settings.QuietHours { return settings.InZone("Etc/UTC", q) }
+
+// Ask is the question put once for hours saved without a time zone, on a
+// clock that isn't universal time: "Keep 22:00 to 06:00 all year in Toronto
+// time?". ok is false when there is nothing to ask: the hours already have a
+// zone, are none, differ from day to day, or this clock is universal time.
+// Yes is Kept on this clock; no is UTCKept.
+func (c Clock) Ask(q settings.QuietHours) (question string, ok bool) {
+	if none(q) || zoned(q) || !q.ValidShape() || c.Zone.String() == time.UTC.String() {
+		return "", false
+	}
+	if _, picked := c.Picked(q); !picked {
+		return "", false
+	}
+	return "Keep " + strings.TrimSuffix(c.Words(q), " every day") + " all year in " + ZoneName(c.Zone.String()) + " time?", true
+}
+
+// Keep is the hours of q kept on this clock's zone: what "yes" to Ask saves.
+func (c Clock) Keep(q settings.QuietHours) (settings.QuietHours, bool) {
+	p, ok := c.Picked(q)
+	if !ok {
+		return nil, false
+	}
+	kept, problem := c.Kept(p, false)
+	return kept, problem == ""
+}

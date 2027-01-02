@@ -110,6 +110,13 @@
   <summary>Change hours</summary>
   {{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}
   {{with .Quiet}}{{with .Unshown}}<p class="hint">{{.}}</p>{{end}}
+  {{with .Ask}}<form id="quiet-hours-ask" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
+    <input type="hidden" name="v" value="{{$v.Version}}">
+    <input type="hidden" name="quiet_zone" value="{{$r.Quiet.Clock.Zone}}">
+    <p>{{.}}</p>
+    <button type="submit" name="quiet_hours" value="keep_zone" class="primary">Yes</button>
+    <button type="submit" name="quiet_hours" value="keep_utc" class="secondary">No</button>
+  </form>{{end}}
   <form id="quiet-hours-form" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
     <input type="hidden" name="v" value="{{$v.Version}}">
     <input type="hidden" name="quiet_zone" value="{{.Clock.Zone}}">

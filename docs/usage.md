@@ -234,7 +234,10 @@ clock beside them, and where a level above has hours in another zone, both are
 shown and both count. If a saved zone can't be read, the row says "No new
 starts: the time zone of these hours can't be read" until you pick a zone and
 save the hours again. Hours saved before zones were kept stay in universal
-time and work as before. **Undo** puts back the zone too.
+time and work as before, and **Change hours** asks once: "Keep 22:00 to 06:00 all
+year in Toronto time?". **Yes** keeps them on your zone. **No** keeps them in
+universal time, and it isn't asked again. Opening the page changes nothing.
+**Undo** puts back the zone too.
 A night such as 22:00 to 06:00 runs into the next morning, and the
 same hour twice is the whole day. Hours you set before that no one answer says,
 such as no new work by day on work days, show in words and stay as they are.

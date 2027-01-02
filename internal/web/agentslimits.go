@@ -253,6 +253,8 @@ const (
 	quietRemove     = "remove"
 	quietSet        = "set"
 	quietRestore    = "restore"
+	quietKeepZone   = "keep_zone" // yes: keep the hours on the zone of the clock they are shown on
+	quietKeepUTC    = "keep_utc"  // no: keep them in universal time, and don't ask again
 	// limitBackField: Undo of Biggest task, Plan limits or Use what's left:
 	// the value that was set here, as JSON.
 	limitBackField = "limit_back"
@@ -297,6 +299,9 @@ type quietPicker struct {
 	Clock quiethours.Clock
 	// Unshown says that hours are set which the form can't show.
 	Unshown string
+	// Ask is the question put once for hours saved without a time zone
+	// ("Keep 22:00 to 06:00 all year in Toronto time?"); empty when none.
+	Ask string
 }
 
 // newQuietPicker is the form for the hours in force (q, as UTC hours) on the
@@ -314,6 +319,9 @@ func newQuietPicker(own bool, q settings.QuietHours, c quiethours.Clock) *quietP
 		p.Hours = append(p.Hours, h)
 	}
 	p.show(pick)
+	if own {
+		p.Ask, _ = c.Ask(q)
+	}
 	return p
 }
 
@@ -557,6 +565,22 @@ func (s *Server) prepareLevelLimit(ctx context.Context, w http.ResponseWriter, r
 				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: the hours to put back can't be read. Pick them again.")
 			}
 			change.Value, to = q, f.clock.Says(q)
+		case quietKeepZone, quietKeepUTC:
+			if !hadOwn {
+				return def.same()
+			}
+			kept, ok := quiethours.UTCKept(old), true
+			if r.PostFormValue(limitQuiet) == quietKeepZone {
+				zone, zok := quiethours.ZoneNamed(r.PostFormValue(quietZoneField))
+				if !zok {
+					return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: your time zone wasn't recognised. Reload the page and try again.")
+				}
+				kept, ok = quiethours.Clock{Zone: zone, At: s.now()}.Keep(old)
+			}
+			if z := old.Zones(); !ok || len(z) != 1 || z[0] != "" { // only hours without a zone are asked about
+				return def.same()
+			}
+			change.Value, to = kept, f.clock.Says(kept)
 		default:
 			// The form names the zone its hours are on: the one it was drawn in.
 			zone, ok := quiethours.ZoneNamed(r.PostFormValue(quietZoneField))

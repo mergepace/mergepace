@@ -99,3 +99,28 @@ func TestSameHours(t *testing.T) {
 		t.Error("different zones or none were taken as the same")
 	}
 }
+
+func TestAskOnlyForHoursWithoutAZone(t *testing.T) {
+	t.Parallel()
+	tokyo, _ := ZoneNamed("Asia/Tokyo")
+	c := Clock{Zone: tokyo, At: time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)}
+	plain := settings.QuietHours{}
+	for _, d := range settings.Weekdays {
+		plain[d] = []int{13, 14, 15, 16, 17, 18, 19, 20}
+	}
+	if q, ok := c.Ask(plain); !ok || q != "Keep 22:00 to 06:00 all year in Tokyo time?" {
+		t.Errorf("Ask = %q, %v", q, ok)
+	}
+	if _, ok := c.Ask(UTCKept(plain)); ok {
+		t.Error("asked again after no")
+	}
+	if kept, _ := c.Keep(plain); len(kept.Zones()) != 1 || kept.Zones()[0] != "Asia/Tokyo" {
+		t.Errorf("Keep = %v", kept)
+	}
+	if _, ok := (Clock{Zone: time.UTC, At: c.At}).Ask(plain); ok {
+		t.Error("asked on a universal-time clock")
+	}
+	if _, ok := c.Ask(nil); ok {
+		t.Error("asked with no hours")
+	}
+}

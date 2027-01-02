@@ -82,3 +82,48 @@ func TestHoursFromAboveInAnotherZoneShowBothAndSayBothCount(t *testing.T) {
 	card := hoursCard(t, u.page())
 	inOrder(t, card, "Toronto time", "Paris time", "both count")
 }
+
+// Hours saved without a zone are asked about once: yes keeps them on the zone
+// of the clock they are shown on, no keeps them in universal time and the
+// question never comes back; opening the page saves nothing.
+func TestHoursWithoutAZoneAskOnce(t *testing.T) {
+	t.Parallel()
+	const question = "Keep 22:00 to 06:00 all year in Tokyo time?"
+	for _, tc := range []struct{ answer, zone string }{{"keep_zone", "Asia/Tokyo"}, {"keep_utc", "Etc/UTC"}} {
+		t.Run(tc.answer, func(t *testing.T) {
+			t.Parallel()
+			u, fl := limitsLevelsSite(t)
+			u.onClock("Asia/Tokyo") // no clock changes: 22:00 to 06:00 there is 13:00 to 21:00 UTC
+			plain := settings.QuietHours{}
+			for _, d := range settings.Weekdays {
+				plain[d] = []int{13, 14, 15, 16, 17, 18, 19, 20}
+			}
+			fl.put(apiRepo, levels.QuietHours, levels.Entry{Value: plain})
+			card := hoursCard(t, u.page())
+			if !strings.Contains(card, question) {
+				t.Fatalf("no question %q in:\n%s", question, card)
+			}
+			if got := savedHours(fl); !reflect.DeepEqual(got, plain) {
+				t.Fatalf("opening the page changed the hours: %v", got)
+			}
+			i := strings.Index(card, `id="quiet-hours-ask"`)
+			form := card[i : i+strings.Index(card[i:], "</form>")]
+			post := url.Values{"quiet_hours": {tc.answer}, "quiet_zone": {"Asia/Tokyo"}, "v": {fieldAfter(form, `name="v" value="`, `"`)}}
+			code, body := u.postLimits(post, true)
+			if confirm := fieldAfter(body, `name="confirm" value="`, `"`); confirm != "" { // the "Looser:" question, where a clock change frees an hour
+				post.Set("confirm", confirm)
+				code, body = u.postLimits(post, true)
+			}
+			got := savedHours(fl)
+			if !reflect.DeepEqual(got.Zones(), []string{tc.zone}) {
+				t.Fatalf("after %s saved on %v, want %s (%d):\n%s", tc.answer, got.Zones(), tc.zone, code, body)
+			}
+			if !reflect.DeepEqual(got.Part(tc.zone)["mon"], []int{0, 1, 2, 3, 4, 5, 22, 23}) && tc.zone == "Asia/Tokyo" {
+				t.Errorf("yes kept %v, want 22:00 to 06:00 on Tokyo's clock", got.Part(tc.zone)["mon"])
+			}
+			if strings.Contains(hoursCard(t, u.page()), "Keep 22:00") {
+				t.Error("the question came back")
+			}
+		})
+	}
+}
