@@ -459,6 +459,19 @@ func (db *DB) Start(ctx context.Context, repo, startID string) (launcher.Start, 
 	return starts[0], true, nil
 }
 
+// StartLauncherKind is the kind of the connection (launcher) that made
+// repo's start startID, at any level: how a claim made with the start's key
+// knows which agent it runs when no worker said (#1800). ok is false when
+// the start or its connection is gone. One row, read by its keys.
+func (db *DB) StartLauncherKind(ctx context.Context, repo, startID string) (kind string, ok bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT l.kind FROM launcher_starts s JOIN launchers l ON l.id = s.launcher_id
+		WHERE lower(s.repo) = lower($1) AND s.id = $2 LIMIT 1`, repo, startID).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return kind, err == nil, err
+}
+
 // NoteStartRefused records why start_info refused a run asking for repo's
 // start startID (#2447): why is one of launcher.Refusal's values. Only a
 // start that hasn't called in changes (a refused start never counts as
@@ -563,7 +576,7 @@ func (db *DB) StatsStarts(ctx context.Context, repo string, since time.Time) ([]
 }
 
 // startColumns are what scanStart reads, in its order.
-const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, mcp_login, mcp_id, ended, holder, bound_to, held_by, held_file, held_main, claim_granted, refused, work_tier, held_claim, held_person, retry_until, silent_end, last_words, held_pace, kind, program"
+const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, mcp_login, mcp_id, ended, holder, bound_to, held_by, held_file, held_main, claim_granted, refused, work_tier, held_claim, held_person, retry_until, silent_end, last_words, held_pace, kind, program, machine"
 
 // scanStart reads a start row (startColumns): with its end, the worker
 // key it was answered to (holder), who took it through start_info
@@ -575,13 +588,13 @@ const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head,
 // answer (silent_end, last_words, #6617), and whether its claim was
 // refused for the pace target (held_pace, #816), and the kind of reviewer
 // it was made for (kind, #1233), and the program its worker said it runs
-// (program, #1800), so every read of a start
+// and the machine it runs on (program and machine, #1800), so every read of a start
 // carries them (#2055).
 func scanStart(row pgx.CollectableRow) (launcher.Start, error) {
 	var s launcher.Start
 	var role, result, refused string
 	var calledIn, ended, retryUntil, silentEnd *time.Time
-	err := row.Scan(&s.Repo, &s.ID, &s.LauncherID, &role, &s.Rule, &s.Reason, &s.Task, &s.PR, &s.Head, &s.ReviewID, &s.At, &calledIn, &result, &s.MCPLogin, &s.MCPID, &ended, &s.Holder, &s.BoundTo, &s.HeldBy, &s.HeldFile, &s.HeldMain, &s.ClaimGranted, &refused, &s.WorkTier, &s.HeldClaim, &s.HeldPerson, &retryUntil, &silentEnd, &s.LastWords, &s.HeldPace, &s.Kind, &s.Program)
+	err := row.Scan(&s.Repo, &s.ID, &s.LauncherID, &role, &s.Rule, &s.Reason, &s.Task, &s.PR, &s.Head, &s.ReviewID, &s.At, &calledIn, &result, &s.MCPLogin, &s.MCPID, &ended, &s.Holder, &s.BoundTo, &s.HeldBy, &s.HeldFile, &s.HeldMain, &s.ClaimGranted, &refused, &s.WorkTier, &s.HeldClaim, &s.HeldPerson, &retryUntil, &silentEnd, &s.LastWords, &s.HeldPace, &s.Kind, &s.Program, &s.Machine)
 	s.Role, s.Result, s.Refused = launcher.Role(role), launcher.Result(result), launcher.Refusal(refused)
 	if calledIn != nil {
 		s.CalledIn = *calledIn

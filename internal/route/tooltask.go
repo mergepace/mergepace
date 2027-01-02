@@ -253,7 +253,7 @@ func (c *toolChecks) check(ctx context.Context, r *Router, repo string, t Task) 
 // looked at in its tool, outside the lock, right before it goes out.
 func (r *Router) pickChecked(ctx context.Context, c *toolChecks, repo, agent, holder string, snap *snapshot, tasks []Task, waits map[int]string, reserved []InFlight, checked func(int) bool, pulled bool, maxTier string, h *handOut) (Result, int, error) {
 	for {
-		res, recheck, err := r.pickAs(repo, agent, lease.By{Holder: holder, Program: ProgramFrom(ctx)}, snap, tasks, waits, reserved, checked, pulled, maxTier, h, c)
+		res, recheck, err := r.pickAs(repo, agent, byAs(ctx, holder), snap, tasks, waits, reserved, checked, pulled, maxTier, h, c)
 		var due toolCheckDue
 		if errors.As(err, &due) {
 			c.check(ctx, r, repo, due.task)

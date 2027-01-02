@@ -48,13 +48,14 @@ func (db *DB) AnswerStart(ctx context.Context, repo, startID, holder string, now
 // false (and nothing changes) unless the start is answered to holder now:
 // after it went back to offered, or was confirmed once, it is refused.
 func (db *DB) AckStart(ctx context.Context, startID, holder, runID, detail string, now time.Time) (launcher.Start, bool, error) {
-	return db.AckStartAs(ctx, startID, holder, runID, detail, "", now)
+	return db.AckStartAs(ctx, startID, holder, runID, detail, "", "", now)
 }
 
-// AckStartAs is AckStart saving program with the start: the program the
-// worker said its agent runs (#1800; outside text, cut by
-// agentname.Program here; "" when it said none).
-func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
+// AckStartAs is AckStart saving program and machine with the start: the
+// program the worker said its agent runs and the machine it runs on
+// (#1800; outside text, each cut by agentname.Program here; "" when it
+// said none).
+func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, program, machine string, now time.Time) (launcher.Start, bool, error) {
 	if !validRunID(runID) {
 		runID = ""
 	}
@@ -62,9 +63,9 @@ func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, pr
 	rows, err := db.pool.Query(ctx, `WITH one AS (
 			SELECT repo, id FROM launcher_starts
 			WHERE id = $1 AND holder = $2 AND state = 'answered' LIMIT 1 FOR UPDATE)
-		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5, program = $6
+		UPDATE launcher_starts s SET state = 'sent', result = 'sent', run_id = $3, detail = $4, state_at = $5, program = $6, machine = $7
 		FROM one WHERE s.repo = one.repo AND s.id = one.id AND s.holder = $2 AND s.state = 'answered'
-		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now, agentname.Program(program))
+		RETURNING `+offerColumnsOf("s."), startID, holder, runID, launcher.CleanReason(detail), now, agentname.Program(program), agentname.Program(machine))
 	if err != nil {
 		return launcher.Start{}, false, err
 	}
@@ -72,7 +73,7 @@ func (db *DB) AckStartAs(ctx context.Context, startID, holder, runID, detail, pr
 	if err != nil || len(got) == 0 {
 		return launcher.Start{}, false, err
 	}
-	got[0].Program = agentname.Program(program)
+	got[0].Program, got[0].Machine = agentname.Program(program), agentname.Program(machine)
 	return got[0], true, nil
 }
 

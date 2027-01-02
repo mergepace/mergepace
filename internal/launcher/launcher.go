@@ -499,6 +499,11 @@ type Start struct {
 	// a start saved before it was kept. Outside text, for showing only: no
 	// rule, limit or approval reads it.
 	Program string
+	// Machine is the machine the started run's agent runs on ("build-1"),
+	// as the waiting worker said when it confirmed the start (#1800), cut
+	// by agentname.Program; "" when it said none. Outside text, for showing
+	// only, as Program.
+	Machine string
 	// RetryAt is when the launcher that answered 429 to this start said it
 	// may start again (its Retry-After, #5014), saved so a restart waits
 	// only that long; zero when it didn't say. The dispatcher counts a

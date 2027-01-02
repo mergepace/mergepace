@@ -1199,6 +1199,10 @@ type Event struct {
 	// kept (#1800) read as before. Outside text, for showing only: no rule,
 	// limit or approval reads it. Not in the API's JSON.
 	Program string `json:"-"`
+	// Machine, on claim_granted, is the machine the claim's agent runs on
+	// ("build-1"; lease.Lease.Machine), or "" when not known. Outside
+	// text, for showing only, as Program. Not in the API's JSON.
+	Machine string `json:"-"`
 	// Launcher, on a launcher's events (launcher_added, launcher_broken,
 	// launcher_fixed and the others recorded with the launcher), is its
 	// ID, so readers find the launcher without parsing Detail (#2041).
