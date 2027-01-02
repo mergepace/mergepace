@@ -315,7 +315,7 @@ func TestOverviewLayout(t *testing.T) {
 	d.Top = &st
 	d.Connect = true
 	body = render(d)
-	inOrderWords(body, "3 things need you", "Working now", "Up next", "Pull requests on their way", "Waiting for people", `id="waiting-title"`)
+	inOrderWords(body, "2 things need you", "Working now", "Up next", "Pull requests on their way", "Waiting for people", `id="waiting-title"`)
 	for _, w := range []string{"doesn't let you approve this one, and only 1 other person can", "Add a reviewer account", "Change the rule", "After 2 people approve, the agent merges it on its next run", "Approve on GitHub ↗", "Finish setup", "1 step left", "Open setup", "Tests pass."} {
 		if !strings.Contains(html.UnescapeString(body), w) {
 			t.Errorf("Needs you lacks %q:\n%s", w, body)

@@ -1298,6 +1298,25 @@ type newOrgView struct {
 	// Ask is what connecting the account picked changes, asked before
 	// anything is made; the form is then left out.
 	Ask *uiLooser
+	// InstallFirst: no code account is free, so the step that helps is
+	// installing Mergepace on the one that holds the code (Install, which
+	// comes back here); the form is then behind EmptyHref (#1795).
+	InstallFirst bool
+	EmptyHref    string
+}
+
+// newOrgState marks an install started from New workspace: the code host
+// hands it back, and the person comes back to New workspace.
+const newOrgState = "new-workspace"
+
+// installFirst puts installing first when no code account is free, every
+// account could be checked, and the install can be offered (#1795).
+func (v *newOrgView) installFirst() {
+	if v.Code != nil || v.Partly || v.Install == "" {
+		return
+	}
+	v.InstallFirst, v.EmptyHref = true, newOrgPath+"?empty=1"
+	v.Answer = "Where's your code?"
 }
 
 // newOrgSkip is the choice of no code account yet.
@@ -1404,6 +1423,9 @@ func newOrgForm(s *Server, r *http.Request, name, picked string) *newOrgView {
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(newOrgCodeWait))
 	defer cancel()
 	v := &newOrgView{CanMake: true, Name: name, Install: s.installURLCached()}
+	if v.Install != "" {
+		v.Install += "?state=" + newOrgState
+	}
 	accounts, all := newOrgAccounts(ctx, s, r, false)
 	v.Partly = !all
 	if len(accounts) == 0 {
@@ -1453,7 +1475,11 @@ func (s *Server) newWorkspacePage(w http.ResponseWriter, r *http.Request) {
 		s.renderNewOrg(w, r, http.StatusNotFound, &newOrgView{Failed: newOrgOffText})
 		return
 	}
-	s.renderNewOrg(w, r, http.StatusOK, newOrgForm(s, r, "", ""))
+	v := newOrgForm(s, r, "", "")
+	if r.URL.Query().Get("empty") != "1" {
+		v.installFirst()
+	}
+	s.renderNewOrg(w, r, http.StatusOK, v)
 }
 
 // newWorkspacePost is POST /organizations/new: it makes the organization with

@@ -49,6 +49,8 @@ type firstHost struct {
 	lookups   atomic.Int32 // reads of acme/app's installation
 	rules     atomic.Bool  // acme/app's branch rules can be read (none require Mergepace's check)
 	solo      atomic.Bool  // the person is the only one with write access to acme/app
+	// requests answers /app/installation-requests (nil: 404).
+	requests atomic.Pointer[http.HandlerFunc]
 }
 
 func (h *firstHost) serve(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +96,12 @@ func (h *firstHost) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		io.WriteString(w, `{"repositories":[{"full_name":"acme/app"}]}`)
+	case p == "/app/installation-requests":
+		if f := h.requests.Load(); f != nil {
+			(*f)(w, r)
+			return
+		}
+		http.NotFound(w, r)
 	case p == "/app":
 		h.apps.Add(1)
 		io.WriteString(w, `{"slug":"mergepace","permissions":{"issues":"write","contents":"read"}}`)
@@ -358,11 +366,11 @@ func TestInstalledRequestTurnsIntoInstalled(t *testing.T) {
 	site, _, h, _, _ := firstApp(t)
 	browser, _ := signIn(t, site, "good")
 	body := pageOK(t, browser, site.URL+"/installed?setup_action=request&installation_id=7")
-	if !strings.Contains(body, "Waiting for the organization&#39;s owner.") ||
+	if !strings.Contains(body, "Waiting for an organization&#39;s owner to accept Mergepace.") ||
 		!strings.Contains(body, `hx-get="/start/part?waiting=1&amp;had="`) || !strings.Contains(body, `hx-trigger="every 30s"`) {
 		t.Fatalf("waiting\n%s", body)
 	}
-	if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&had="); !strings.Contains(body, "Waiting for the organization") {
+	if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&had="); !strings.Contains(body, "Waiting for an organization") {
 		t.Fatalf("still waiting\n%s", body)
 	}
 	h.installed.Store(true)
@@ -498,7 +506,7 @@ func TestInstalledWaitingCheckLinks(t *testing.T) {
 		}
 	}
 	for _, q := range []string{"have=0", "had=", "had=0badf00d"} {
-		if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&"+q); !strings.Contains(body, "Waiting for the organization") {
+		if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&"+q); !strings.Contains(body, "Waiting for an organization") {
 			t.Fatalf("%q\n%s", q, body)
 		}
 	}
@@ -527,7 +535,7 @@ func TestInstalledNamesTheNewRepository(t *testing.T) {
 
 	// Waiting with acme/app known: still waiting while nothing is new.
 	had := "had=" + repoMark("acme/app")
-	if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&"+had); !strings.Contains(body, "Waiting for the organization") {
+	if body := pageOK(t, browser, site.URL+"/start/part?waiting=1&"+had); !strings.Contains(body, "Waiting for an organization") {
 		t.Fatalf("nothing new yet\n%s", body)
 	}
 
