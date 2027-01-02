@@ -47,7 +47,7 @@ func TestStrike(t *testing.T) {
 	if s.Text != "x" || s.Struck == nil || s.Struck.Who != "b" {
 		t.Fatalf("strike = %+v", s)
 	}
-	if got := s.Label(); got != "replaced on 2026-11-28" {
+	if got := s.Label(); got != "no longer true since 2026-11-28" {
 		t.Errorf("label = %q", got)
 	}
 	if d.Struck != nil {

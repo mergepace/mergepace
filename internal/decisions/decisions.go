@@ -120,7 +120,7 @@ func (d Decision) Place() (key string, ok bool) {
 	return "", false
 }
 
-// Strike returns d marked as replaced by who at when. It is kept, not
+// Strike returns d marked as no longer true by who at when. It is kept, not
 // deleted. Striking a struck decision changes nothing.
 func (d Decision) Strike(who string, when time.Time) Decision {
 	if d.Struck == nil {
@@ -135,7 +135,7 @@ func (d Decision) Label() string {
 	if d.Struck == nil {
 		return ""
 	}
-	return "replaced on " + d.Struck.When.UTC().Format("2006-01-02")
+	return "no longer true since " + d.Struck.When.UTC().Format("2006-01-02")
 }
 
 // Keep returns the IDs to delete: per repository (and per workspace, each

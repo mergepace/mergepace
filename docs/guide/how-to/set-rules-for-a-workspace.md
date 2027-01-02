@@ -16,8 +16,8 @@ are on **Workspace**.
 **Defaults** has two sections: **Agents** (**Who does what**, **How much**) and
 **Merging** (**How careful**, **When something goes wrong**, **For engineers**).
 **Knowledge** has the rest, under **For everyone** (**House rules for everyone**,
-**Documents**), and **Further down**: the 5 repositories that added the most
-rules and documents of their own, with **See all** and a search over the ones
+**Documents**), and **In one repository only**: the 5 repositories that added the most
+rules and documents of their own, with **See all repositories** and a search over the ones
 you can open. A box at the top, **What should agents know?**, starts a new rule. You can also add
 a rule, document, skill or decision for everyone from any repository's own
 **Knowledge** page: its add panels ask **Who gets it?**, and one of the
@@ -39,7 +39,7 @@ workspace, see
 ## Read the rules
 
 Each row says what repositories start with, and how many of those you can see
-have set their own value ("2 of 5 differ", or "Same everywhere"). Open the row:
+have set their own value ("2 of 5 changed something here", or "Same everywhere"). Open the row:
 its panel lists them, and each one leads to that setting on the repository.
 
 Nothing merges while tests fail, whatever the rules.

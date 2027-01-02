@@ -62,7 +62,7 @@ func TestOrgDecisionsPage(t *testing.T) {
 
 	page := mustGet(t, o, "/w/acme/decisions")
 	wantIn(t, "decisions", page, "Recorded decisions", "Use Postgres, not SQLite", "Docs changes need no second review",
-		"acme/app · alex · ", "answers #12", "replaced on 2026-12-03",
+		"acme/app · alex · ", "answers #12", "no longer true since 2026-12-03",
 		`href="/r/acme/app/knowledge?open=dec#decision-1"`, `href="/r/acme/app/knowledge?open=dec#decision-3"`,
 		"1 repository you can see here", "open its repository's Knowledge page")
 	wantNotIn(t, "decisions", page, "Private plan", "acme/secret", ">Strike<", "Record a decision")

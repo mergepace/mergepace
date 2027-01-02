@@ -800,6 +800,42 @@ func (v *panelValues) Codec() panels.Codec {
 		}}
 }
 
+// aboveText is the words of the value that counts once this level's own value
+// of set is gone, for "Back to the default (...)"; "" when it can't be worked
+// out (the button then names no value).
+func (v *panelValues) aboveText(key string, set levels.Setting) string {
+	if v.c.ref.Kind == levels.Repo {
+		return ""
+	}
+	ch := chainTo(v.c)
+	drop := func(l *levels.Level) *levels.Level {
+		if l == nil {
+			return nil
+		}
+		cp := levels.Level{Ref: l.Ref, Settings: make(map[levels.Setting]levels.Entry, len(l.Settings))}
+		for k, e := range l.Settings {
+			cp.Settings[k] = e
+		}
+		if e, ok := cp.Settings[set]; ok {
+			e.Value, e.Lock = nil, levels.Open
+			cp.Settings[set] = e
+		}
+		return &cp
+	}
+	switch v.c.ref.Kind {
+	case levels.Repo:
+		ch.Repo = drop(ch.Repo)
+	default:
+		ch.Org = drop(ch.Org)
+	}
+	server, _ := v.s.serverLevel()
+	eff, err := levels.Resolve(ch, server)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v.Codec().Text(key, eff.Get(set).Value))
+}
+
 // rulesBase is the base the repository's own rules are over (Server.rulesBase),
 // or the server's when that can't be read.
 func (v *panelValues) rulesBase() config.Config {
@@ -839,6 +875,9 @@ func (v *panelValues) Value(key string) panels.Value {
 			out.Above = "this server's value"
 			if v.c.ref.Kind == levels.Repo && (mine.Workspace != nil || v.c.chain.Org != nil && v.c.chain.Org.Level.Settings[set].IsSet()) {
 				out.Above = "the workspace's value"
+			}
+			if out.Above == "this server's value" {
+				out.AboveText = v.aboveText(key, set)
 			}
 		}
 		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)

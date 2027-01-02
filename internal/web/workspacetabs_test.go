@@ -105,7 +105,7 @@ func TestDefaultListsWhoDiffers(t *testing.T) {
 	o, _ := twoRepoWorkspace(t)
 	o.fl.put(apiRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 3}})
 	page := mustGet(t, o, "/w/fabrikam/defaults")
-	wantIn(t, "how much", featureRow(t, page, "d4"), "1 of 2 differs")
+	wantIn(t, "how much", featureRow(t, page, "d4"), "1 of 2 changed something here")
 	wantIn(t, "how careful", featureRow(t, page, "defaults"), "Same everywhere")
 
 	_, body := o.post("/w/fabrikam/panel/atonce", form("lock", "stricter", "lock_of", "agents", "v", "0"), asPanel)
@@ -157,9 +157,11 @@ func TestDefaultsSayWhatIsInForce(t *testing.T) {
 func TestDefaultGoesBack(t *testing.T) {
 	t.Parallel()
 	o, _ := twoRepoWorkspace(t)
-	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
+	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Back to the default")
 	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60})
-	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
+	// The button names the value the repositories go back to.
+	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Back to the default (")
+	wantNotIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value", "Use this server's value")
 	_, body := o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Value != nil {
 		t.Fatalf("saves %+v\n%s", saves, body)
@@ -167,7 +169,7 @@ func TestDefaultGoesBack(t *testing.T) {
 	// One the workspace holds for its repositories needs a value to hold.
 	o, _ = twoRepoWorkspace(t)
 	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60, Lock: levels.Locked})
-	wantNotIn(t, "locked", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
+	wantNotIn(t, "locked", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Back to the default")
 	o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 0 {
 		t.Errorf("locked: saves %+v", saves)

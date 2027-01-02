@@ -223,7 +223,7 @@ func recordDecisionForAll(s *Server, ctx context.Context, w http.ResponseWriter,
 
 // strikeDecisionPage is POST /r/{owner}/{name}/decisions/strike: "Strike".
 func (s *Server) strikeDecisionPage(w http.ResponseWriter, r *http.Request) {
-	repo, who, ok := s.decisionPerson(w, r, "Striking a decision", "strike a decision")
+	repo, who, ok := s.decisionPerson(w, r, "Marking a decision as no longer true", "mark a decision as no longer true")
 	if !ok {
 		return
 	}
@@ -239,7 +239,7 @@ func (s *Server) strikeDecisionPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.decisionEvent(repo, who.Login, decisionStruckName+": decision "+strconv.FormatInt(id, 10))
-	answerDecision(s, w, r, repo, http.StatusOK, "struck", "the decision is replaced. It stays in the list, marked as replaced", "")
+	answerDecision(s, w, r, repo, http.StatusOK, "struck", "the decision is no longer true. Agents stop getting it. It stays in the list for the record", "")
 }
 
 // decisionPerson is the person who may record or strike on r: signed in
@@ -359,7 +359,7 @@ func (s *Server) decisionsWho(r *http.Request, repo string, signedIn bool) strin
 	if !signedIn {
 		return "Sign in with GitHub to record a decision. Only people with write access to " + repo + " can."
 	}
-	return "Only people with write access to " + repo + " can record or strike a decision."
+	return "Only people with write access to " + repo + " can record a decision or mark one as no longer true."
 }
 
 // decisionsPanel fills the decisions' panel: the form for someone with write
@@ -378,7 +378,7 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 	case "recorded":
 		p.Note = "Decision recorded. Agents read it the next time they start."
 	case "struck":
-		p.Note = "Decision replaced. It stays in the list, marked as replaced."
+		p.Note = "Marked as no longer true. Agents stop getting it. It stays in the list for the record."
 	case "dismissed":
 		p.Note = "Suggestion dismissed. Nothing was recorded."
 	case "moved":
@@ -451,8 +451,8 @@ func decisionRow(strike string, d decisions.Decision, canWrite bool, also *uiAct
 		return row
 	}
 	if canWrite {
-		row.Action = &uiAction{Label: "Strike", Post: strike, Danger: true, Target: "#panel",
-			Fields: []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}, Aria: "Strike this decision"}
+		row.Action = &uiAction{Label: "No longer true", Post: strike, Danger: true, Target: "#panel",
+			Fields: []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}, Aria: "Mark this decision as no longer true"}
 		if also != nil {
 			row.Also = []*uiAction{also}
 		}
@@ -592,7 +592,7 @@ func workspaceDecisionDo(ctx context.Context, s *Server, r *http.Request, ws str
 	ds, err := workspaceDecisionStoreOf(s)
 	saved := "Decision recorded for everyone in this workspace. Agents of each repository read it the next time they start."
 	if strike {
-		saved = "Decision replaced. It stays in the list, marked as replaced."
+		saved = "Marked as no longer true. Agents stop getting it. It stays in the list for the record."
 	}
 	switch {
 	case err != nil:
@@ -873,9 +873,9 @@ func moveDecisionFailed(s *Server, repo string, sc knowledge.Scope, back bool, e
 	case errors.Is(err, decisions.ErrUnknownID), errors.Is(err, decisions.ErrNoPlace):
 		return http.StatusBadRequest, "Nothing was moved: Mergepace didn't know which decision. Reload the page and try again."
 	case errors.Is(err, decisions.ErrGone):
-		return http.StatusConflict, "Nothing was moved: that decision was struck or moved since you opened this. Close this to see the list as it is now."
+		return http.StatusConflict, "Nothing was moved: that decision was marked no longer true or moved since you opened this. Close this to see the list as it is now."
 	case errors.Is(err, decisions.ErrFull):
-		return http.StatusConflict, "Nothing was moved: " + to + " already has " + wording.Thousands(decisions.MaxPerRepo) + " decisions, the most that is kept. Strike one there that no longer holds, then try again."
+		return http.StatusConflict, "Nothing was moved: " + to + " already has " + wording.Thousands(decisions.MaxPerRepo) + " decisions, the most that is kept. Mark one there as no longer true, then try again."
 	case errors.Is(noDatabase(err), ErrDecisionsNeedDatabase):
 		return http.StatusServiceUnavailable, ErrDecisionsNeedDatabase.Error()
 	}

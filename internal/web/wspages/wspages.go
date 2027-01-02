@@ -124,7 +124,7 @@ func PanelOf(set levels.Setting) string {
 	return ""
 }
 
-// Differs says how many of the repositories seen changed a default: names are
+// Differs says "3 of 3 changed something here": how many of the repositories seen changed a default: names are
 // the ones that did, by setting; nil when that isn't known, and nothing is said.
 func Differs(sets []levels.Setting, names map[levels.Setting][]string, seen int) (text, tone string) {
 	if names == nil {
@@ -139,11 +139,7 @@ func Differs(sets []levels.Setting, names map[levels.Setting][]string, seen int)
 	if len(who) == 0 {
 		return "Same everywhere", ""
 	}
-	verb := " differ"
-	if len(who) == 1 {
-		verb = " differs"
-	}
-	return strconv.Itoa(len(who)) + " of " + strconv.Itoa(max(seen, len(who))) + verb, ui.ToneWarn
+	return strconv.Itoa(len(who)) + " of " + strconv.Itoa(max(seen, len(who))) + " changed something here", ui.ToneWarn
 }
 
 // Repo is what Home knows about one repository.

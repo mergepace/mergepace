@@ -121,7 +121,7 @@ func (s *Server) orgDecisions(ctx context.Context, repos []string) *orgDecisions
 
 // orgDecisionRow is one decision as a row: its text, leading to it on its
 // repository's Decisions page, its repository, who and when, the issue it
-// answers, and "replaced on <date>" once struck.
+// answers, and "no longer true since <date>" once struck.
 func orgDecisionRow(repo string, d decisions.Decision) uiRow {
 	id := strconv.FormatInt(d.ID, 10)
 	line := cells(cellText(repo+" · "+d.Who+" · "), when(d.When))
