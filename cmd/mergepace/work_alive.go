@@ -1,0 +1,130 @@
+package main
+
+// A run's sign of life (#1861). While a run goes on, the worker sends
+// POST /api/v1/work/alive with the run's own start key once a minute, also
+// while its agent doesn't call Mergepace for a long time: a computer that
+// went to sleep sends none, and Mergepace gives its task to the next agent
+// 15 minutes later. It doesn't make the claim longer. The worker looks at
+// the wall clock every few seconds, so a computer that wakes up asks at
+// once; when the answer says the task isn't the run's own any more (or a
+// person stopped the run), the worker ends the agent before it pushes
+// again. An older server that doesn't know the route gets no more signs:
+// the run goes on as before.
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	// aliveEvery is how often a run sends its sign of life, by the wall
+	// clock (which goes on while the computer sleeps).
+	aliveEvery = time.Minute
+	// aliveLook is how often the worker looks whether one is due: a
+	// computer that woke up sends within it.
+	aliveLook = 10 * time.Second
+)
+
+// aliveAnswer is what a sign of life was answered.
+type aliveAnswer int
+
+const (
+	// aliveOK: the run's task is still its own, or the answer wasn't read
+	// (the network is down): the next one is sent as usual.
+	aliveOK aliveAnswer = iota
+	// aliveGone: the task was given to the next agent, or a person stopped
+	// the run: the agent ends.
+	aliveGone
+	// aliveUnknown: the server doesn't know signs of life (an older
+	// version): no more are sent.
+	aliveUnknown
+)
+
+// sendAlive sends one sign of life with the start key token, and says what
+// it was answered; stopped is true for aliveGone when a person stopped the
+// run (else its task went to the next agent).
+func (w *workCmd) sendAlive(ctx context.Context, token string) (ans aliveAnswer, stopped bool) {
+	var got struct {
+		Status string `json:"status"`
+	}
+	code, err := w.call(ctx, "/api/v1/work/alive", token, map[string]string{}, &got)
+	switch {
+	case err == nil && got.Status == "given_back":
+		return aliveGone, false
+	case err == nil:
+		return aliveOK, false
+	case code == http.StatusForbidden && strings.HasPrefix(err.Error(), "Stopped by a person"):
+		return aliveGone, true
+	case code == http.StatusNotFound || code == http.StatusMethodNotAllowed || code == http.StatusForbidden:
+		return aliveUnknown, false
+	}
+	return aliveOK, false
+}
+
+// aliveLoop calls send every `every` by the wall clock, looking every
+// look, until ctx ends, send answers aliveUnknown, or it answers aliveGone:
+// then gone is called, once, and it stops.
+func aliveLoop(ctx context.Context, every, look time.Duration, send func(context.Context) (aliveAnswer, bool), gone func(stopped bool)) {
+	t := time.NewTicker(look)
+	defer t.Stop()
+	last := time.Now().Round(0) // wall clock: it counts the time asleep
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now().Round(0)
+		if now.Sub(last) < every {
+			continue
+		}
+		last = now
+		switch ans, stopped := send(ctx); ans {
+		case aliveGone:
+			gone(stopped)
+			return
+		case aliveUnknown:
+			return
+		}
+	}
+}
+
+// keepAlive sends the run's signs of life with its start key token while
+// the start runs: it returns ctx, which ends when Mergepace answers that the
+// run's task isn't its own any more (so its agent ends), and done, which
+// stops the signs and says whether that happened.
+func (w *workCmd) keepAlive(ctx context.Context, token, agent, repo string) (context.Context, func() (gone bool)) {
+	actx, end := context.WithCancel(ctx)
+	var wasGone atomic.Bool
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		aliveLoop(actx, aliveEvery, aliveLook, func(ctx context.Context) (aliveAnswer, bool) { return w.sendAlive(ctx, token) }, func(stopped bool) {
+			if wasGone.CompareAndSwap(false, true) {
+				fmt.Fprint(w.out, aliveGoneLine(agent, repo, stopped))
+				end()
+			}
+		})
+	}()
+	return actx, func() bool {
+		end()
+		wg.Wait()
+		return wasGone.Load()
+	}
+}
+
+// aliveGoneLine is what the worker says when it ended an agent whose task
+// isn't its own any more. The names come from the server, so they are
+// cleaned (serverText).
+func aliveGoneLine(agent, repo string, stopped bool) string {
+	if stopped {
+		return fmt.Sprintf("A person stopped %s on %s, so Mergepace ended the agent. Its claims were given back; the worker goes on with the next task.\n", serverText(agent), serverText(repo))
+	}
+	return fmt.Sprintf("This computer went quiet while %s worked on %s, so Mergepace gave its task to the next agent and ended the agent. What it pushed is kept for the next agent; the worker goes on with the next task.\n", serverText(agent), serverText(repo))
+}

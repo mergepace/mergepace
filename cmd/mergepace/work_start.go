@@ -260,6 +260,15 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 	// Mergepace can say why it ended without a fix or an answer (#6617).
 	words := &endWords{}
 	ctx = context.WithValue(ctx, endWordsKey{}, words)
+	// The run's sign of life while it goes on (work_alive.go, #1861): its
+	// agent ends when Mergepace answers that the task went to the next
+	// agent. Stopped last, after the start's end below.
+	ctx, aliveDone := w.keepAlive(ctx, sk.Token, w.name+"-"+sk.StartID, repo)
+	defer func() {
+		if aliveDone() {
+			err = nil // ended on purpose: not an error of the agent
+		}
+	}()
 	switch {
 	case w.key.Token != "":
 		defer func() { w.call(context.Background(), "/api/v1/work/end", w.key.Token, words.body(sk.Token), nil) }()
