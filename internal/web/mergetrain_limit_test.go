@@ -51,7 +51,7 @@ func trainReadScheduler(t *testing.T, app *Server, clock *trainClock, rows *memD
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Register(app.trainReadJobOf(func(context.Context) ([]string, error) { return []string{"acme/app"}, nil })); err != nil {
+	if err := d.Register(trainReadJobOf(app, func(context.Context) ([]string, error) { return []string{"acme/app"}, nil })); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Sync(context.Background()); err != nil {

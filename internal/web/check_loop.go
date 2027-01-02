@@ -497,7 +497,7 @@ func (s *Server) CheckJobs(repos func(context.Context) ([]string, error)) []duew
 		{Name: checkSweepJob, Repos: list, Run: s.runSweepJob, Loop: true},
 		{Name: checkStaleJob, Run: s.runStaleJob},
 		// A running train's tests read again after a read failed (#1999).
-		s.trainReadJobOf(list),
+		trainReadJobOf(s, list),
 	}
 }
 

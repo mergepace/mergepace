@@ -53,6 +53,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
@@ -60,6 +61,7 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // MergeTrainStore keeps each repository's running merge train (store.DB's,
@@ -489,7 +491,7 @@ func (s *Server) trainKnownOf(repo string) (mergequeue.Running, bool) {
 	if !s.trainOn(context.Background(), repo) {
 		return mergequeue.Running{}, false // no train runs: nothing read
 	}
-	run, ok, _ := s.trainSavedOf(repo)
+	run, ok, _ := trainSavedOf(s, repo)
 	return run, ok
 }
 
@@ -497,7 +499,7 @@ func (s *Server) trainKnownOf(repo string) (mergequeue.Running, bool) {
 // settings alone (trainPossible), with no fact read from the code host, so
 // it answers while the code host can't be read (#1999: a close then ended
 // nothing). err is the store's, when the train couldn't be read.
-func (s *Server) trainSavedOf(repo string) (mergequeue.Running, bool, error) {
+func trainSavedOf(s *Server, repo string) (mergequeue.Running, bool, error) {
 	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
 		return mergequeue.Running{}, false, nil // no train runs: nothing read
 	}
@@ -870,7 +872,7 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 	}
 	s.noteTrainFormed(repo, n, len(run.Pulls))
 	// Ends by itself if nothing is heard of it, with no event to ask.
-	s.trainReadAt(ctx, repo, s.Now().Add(trainStaleFor))
+	trainReadAt(ctx, s, repo, s.Now().Add(trainStaleFor))
 	for _, p := range run.Pulls {
 		s.holdMerge(mergeAnswer{Repo: repo, PR: p.Number, Head: p.Head}, inTrainWhy(run), time.Time{})
 	}
@@ -1107,11 +1109,11 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 			s.trainNotWaiting(ctx, repo, pr.Number, p.Action == "closed")
 			// Read as saved, even while the code host can't be read: a train
 			// whose pull requests closed then would test on for nothing.
-			run, ok, err := s.trainSavedOf(repo)
+			run, ok, err := trainSavedOf(s, repo)
 			if err != nil {
 				// The train couldn't be read: read again by itself, and its
 				// landing decides each pull request again.
-				s.trainReadLater(ctx, repo, err)
+				trainReadLater(ctx, s, repo, err)
 			}
 			if ok {
 				why := "it was " + strings.ReplaceAll(p.Action, "_", " ")
@@ -1177,9 +1179,9 @@ func (s *Server) trainCISoon(repo string) {
 // (trainReadLater): once the tests are done no CI event comes again, so
 // waiting for the next one could keep the train testing for good (#1999).
 func (s *Server) trainCIDone(ctx context.Context, repo string) {
-	if err := s.trainCIRead(ctx, repo); err != nil {
+	if err := trainCIRead(ctx, s, repo); err != nil {
 		s.Log.Warn("merge train: couldn't read the running train or its CI; Mergepace reads it again by itself", "repo", repo, "err", err)
-		s.trainReadLater(ctx, repo, err)
+		trainReadLater(ctx, s, repo, err)
 	}
 }
 
@@ -1188,7 +1190,7 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 // anything else (still running) waits for the next event, or for the next
 // check of one of its pull requests (trainJoin). It returns the error of a
 // read that failed, so nothing was decided.
-func (s *Server) trainCIRead(ctx context.Context, repo string) error {
+func trainCIRead(ctx context.Context, s *Server, repo string) error {
 	ctx, cancel := context.WithTimeout(ctx, trainWorkFor)
 	defer cancel()
 	run, state, running, err := s.trainRunning(ctx, repo)
@@ -1877,4 +1879,117 @@ func trainOutAbove(ctx context.Context, s *Server, repo string, pr int, why stri
 		}
 	}
 	return true
+}
+
+// A running train's tests read again after a read failed (#1999).
+//
+// CI finishing on a train's branch is an event (trainCISoon), and the read
+// it makes lands or ends the train. When that read fails (the code host's
+// limit ran out, the store couldn't be read) no later event comes for tests
+// that are done, so the train would stay testing and hold every pull request
+// ready to merge behind it. Instead the read is tried again by itself, once:
+// at the limit's reset when the code host says when, otherwise after
+// trainReadRetry, with the due-work scheduler's growing wait after each
+// failure after that (duework: a rate limit waits for its reset and counts
+// as no failure). The time is saved on the scheduler (Scheduler.WakeAt), so
+// a restart or another server copy keeps it.
+//
+// It is no timer that reads the code host again and again: the job runs only
+// when a read failed, once more when a train has gone unsaved for
+// trainStaleFor (trainRunning then ends it, with no read of the code host),
+// and once for each repository the scheduler first saves; a run that finds
+// nothing testing reads nothing from the code host.
+
+// trainReadJob names the due-work job and its saved rows: keep it.
+const trainReadJob = "merge-train-read"
+
+// trainReadRetry is the wait before the first try again when the failed
+// read says no reset time (the scheduler's own first back-off).
+const trainReadRetry = duework.DefaultBackoff
+
+// trainReadJobOf is the due-work job over repos (CheckJobs' list). Loop:
+// one copy at a time runs a pair, also in always mode.
+func trainReadJobOf(s *Server, repos func(context.Context) ([]string, error)) duework.Job {
+	return duework.Job{Name: trainReadJob, Repos: repos, Loop: true, Run: func(ctx context.Context, repo string, _ time.Time) (time.Time, error) {
+		return runTrainRead(ctx, s, repo)
+	}}
+}
+
+// runTrainRead is one run of the job for repo: it reads the running train
+// and its CI again (trainCIRead), and is next due when the train, if it is
+// still running, has gone unsaved for too long (trainReadStaleAt). A read
+// that fails returns its error: the scheduler tries again after the
+// limit's reset or its growing wait, for this repository only.
+func runTrainRead(ctx context.Context, s *Server, repo string) (time.Time, error) {
+	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
+		return time.Time{}, nil // no train runs here: nothing to read
+	}
+	if err := trainCIRead(background(ctx, "merge train"), s, repo); err != nil {
+		return time.Time{}, err
+	}
+	return trainReadStaleAt(ctx, s, repo), nil
+}
+
+// trainReadStaleAt is when repo's running train, as saved, has gone unsaved
+// long enough that trainRunning ends it; zero when none runs or it can't be
+// read (the next failed read or build saves a time again).
+func trainReadStaleAt(ctx context.Context, s *Server, repo string) time.Time {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	t, ok, err := s.trainStore().MergeTrainRunning(rctx, repo)
+	if err != nil || !ok {
+		return time.Time{}
+	}
+	if t.State != store.MergeTrainTesting {
+		return t.Updated.Add(trainAbandonedFor)
+	}
+	return t.Updated.Add(trainStaleFor)
+}
+
+// trainReadLater saves that repo's running train is read again, after a
+// read that failed with err: at the limit's reset when err says when,
+// otherwise after trainReadRetry.
+func trainReadLater(ctx context.Context, s *Server, repo string, err error) {
+	now := s.Now()
+	at := now.Add(trainReadRetry)
+	if l, ok := integration.AsLimit(err); ok && l.LimitedUntil().After(now) {
+		at = l.LimitedUntil()
+	}
+	trainReadAt(ctx, s, repo, at)
+}
+
+// trainReadAt saves that repo's running train is read again at at (sooner
+// if it is due sooner already). Nothing without a scheduler: then the next
+// CI event or check of one of its pull requests reads it, as before.
+func trainReadAt(ctx context.Context, s *Server, repo string, at time.Time) {
+	if s.Due == nil || !validRepo(repo) {
+		return
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	if err := s.Due.WakeAt(wctx, trainReadJob, strings.ToLower(repo), at); err != nil {
+		s.Log.Warn("merge train: couldn't save when to read the train again; the next CI event or check reads it", "repo", repo, "err", err)
+	}
+}
+
+// trainStuckItem is the Stuck row for repo's train that has been testing
+// for much longer than its tests take (mergequeue.Running.StuckTesting, with
+// the time trains that landed lately took), read only from what is saved.
+// ok is false when there is none, or it can't be read.
+func trainStuckItem(ctx context.Context, s *Server, repo string, now time.Time) (stuck.Item, bool) {
+	ts := s.trainStore()
+	if possible, known := s.trainPossible(repo); (known && !possible) || ts == nil {
+		return stuck.Item{}, false
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	t, ok, err := ts.MergeTrainRunning(rctx, repo)
+	cancel()
+	if err != nil || !ok || t.State != store.MergeTrainTesting || now.Sub(t.Started) < mergequeue.StuckAfter {
+		return stuck.Item{}, false
+	}
+	why, fix, held := runningOf(t).StuckTesting(trainTypical(ctx, s, repo, now), t.Updated.Add(trainStaleFor), now)
+	if !held {
+		return stuck.Item{}, false
+	}
+	return stuck.Item{Kind: stuck.Held, Ref: repo, Since: t.Started, Why: why, Fix: fix}, true
 }
