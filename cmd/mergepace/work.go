@@ -274,13 +274,7 @@ func runWork(args []string) error {
 	n := strings.TrimSpace(*name)
 	if n == "" {
 		host, _ := os.Hostname()
-		n = "worker-" + cleanName(host)
-		if pickedSetup.sub != "" {
-			// Two setups side by side are two agents.
-			if n += "-" + pickedSetup.sub; len(n) > 60 {
-				n = strings.TrimRight(n[:60], "-")
-			}
-		}
+		n = defaultWorkerName(host, pickedSetup.sub)
 	}
 	w := &workCmd{agent: strings.TrimSpace(*agent), tiers: tiers, name: n, only: *repo, out: os.Stdout,
 		client: serverClient(), run: runAgent, slots: newSlots(*nslots), dir: *dir, clone: *clone, openPR: *openPRCmd, own: &ownPRs{}, version: version, ff: newFailFast()}
@@ -659,6 +653,20 @@ func containsFold(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// defaultWorkerName is the agent's name when none is set: worker-<host>,
+// and for a setup beside the first (sub, #1899) its name after it, so two
+// setups side by side are two agents.
+func defaultWorkerName(host, sub string) string {
+	n := "worker-" + cleanName(host)
+	if sub == "" {
+		return n
+	}
+	if n += "-" + sub; len(n) > 60 {
+		n = strings.TrimRight(n[:60], "-")
+	}
+	return n
 }
 
 func cleanName(s string) string {

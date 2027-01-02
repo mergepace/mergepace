@@ -347,11 +347,10 @@ func addedLine(f setupFacts, replaces bool, others []setupEntry) string {
 	if a, ok := agentpkg.For(f.agent); ok && f.agent != "" {
 		who = agentTitle(a)
 	}
-	verb := "Added"
+	line := fmt.Sprintf("Added %s as a %s for %s.", who, andList(f.roles), cleanRepos(f.repos))
 	if replaces {
-		verb = "Set up again"
+		line = fmt.Sprintf("Set %s up again as a %s for %s, in place of the setup for the same repositories.", who, andList(f.roles), cleanRepos(f.repos))
 	}
-	line := fmt.Sprintf("%s %s as a %s for %s.", verb, who, andList(f.roles), cleanRepos(f.repos))
 	if len(others) > 0 {
 		var kept []string
 		for _, e := range others {

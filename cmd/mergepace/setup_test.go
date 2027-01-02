@@ -283,6 +283,7 @@ type fakeSetupServer struct {
 	status  int
 	answer  string
 	machine string
+	code    string // the code it takes (default BCDF-GHJK)
 }
 
 func (f *fakeSetupServer) start(t *testing.T) *url.URL {
@@ -294,7 +295,7 @@ func (f *fakeSetupServer) start(t *testing.T) *url.URL {
 			f.uses++
 			var req struct{ Code, Machine string }
 			json.NewDecoder(r.Body).Decode(&req)
-			if req.Code != "BCDF-GHJK" {
+			if req.Code != cmpOrStr(f.code, "BCDF-GHJK") {
 				w.WriteHeader(http.StatusBadRequest)
 				io.WriteString(w, `{"error":"This setup code is wrong."}`)
 				return
