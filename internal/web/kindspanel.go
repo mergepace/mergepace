@@ -134,6 +134,10 @@ func kindPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f 
 				p.About += " " + about
 			}
 		}
+		if f.ID == reviewkindsui.ID(reviewkinds.TryItName) {
+			// Where a deploy tool reports previews, read behind the panel (integrations.go, webhookTool).
+			p.Body += webhookCardLoading(s, &previewWebhook, sp.repo)
+		}
 	} else {
 		p.Title, p.About, p.Locked = "This kind is off", "", ""
 		if res.Saved == "" {

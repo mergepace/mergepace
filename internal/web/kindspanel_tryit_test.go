@@ -44,3 +44,19 @@ func TestTryItPanelMakesTheGuideTask(t *testing.T) {
 		t.Errorf("the press changed the kinds: %+v → %+v", before, after)
 	}
 }
+
+// Try the app's panel has the preview webhook's part, as a frame that shows
+// at once and loads the card behind it (#1734): opening the panel reads no
+// connection and asks no other service for it. Another kind's panel has none.
+func TestTryItPanelHasThePreviewWebhook(t *testing.T) {
+	t.Parallel()
+	p, _ := kindSite(t)
+	p.hl.set(&p.hl.repo, levelsRepo, levels.Kinds, levels.Entry{Value: []reviewkinds.Kind{
+		{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "Use it.", Size: reviewkinds.SizeStandard, Advice: true},
+		{Name: "Database", Files: []string{"**/migrations/**"}, Text: "Mind it.", Size: reviewkinds.SizeStandard},
+	}})
+	body := p.open(reviewkindsui.ID(reviewkinds.TryItName))
+	wantIn(t, "Try the app", body, `id="preview-webhook"`, `hx-get="/r/acme/app/preview-webhook"`, "Preview webhook", "Reading…")
+	wantNotIn(t, "Try the app", body, `value="connect"`, "-secret")
+	wantNotIn(t, "Database", p.open(reviewkindsui.ID("Database")), "preview-webhook")
+}

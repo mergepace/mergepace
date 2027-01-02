@@ -102,7 +102,7 @@ func (d liveData) linePull(p overviewPull) todayline.Pull {
 		}
 	}
 	_, stuck := workStuck(d.Stuck)
-	out.NeedsYou = stuck[p.Number]
+	out.NeedsYou = stuck[p.Number] || p.Turn.NeedsYou
 	for _, a := range d.Status.Running {
 		if a.PR != p.Number && (a.PR > 0 || a.Task == "" || !slices.Contains(out.Tasks, a.Task)) {
 			continue

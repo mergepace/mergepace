@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -139,6 +140,11 @@ type overviewPull struct {
 	// CouldntTry: needed kinds hold it because their reviewer couldn't
 	// try its head (#1524, needsperson_tryit.go); nil otherwise.
 	CouldntTry *couldntTryNeed
+	// Unclaimed: it is ready, but names no task an agent took, so Mergepace
+	// doesn't merge it (unclaimedWhy). Turn is whose turn it is on it,
+	// decided once for every page (internal/whoseturn).
+	Unclaimed bool
+	Turn      whoseturn.Turn
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -322,6 +328,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Checklist = append(item.Checklist, it.Text)
 		}
 		item.CouldntTry = couldntTryNeedOf(ans)
+		item.decideTurn(ph.Phase, held, ans, noBuilderNext(ph.Phase, holds, p.Number, now) == "", s.wordsOf(repo).Title)
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -338,7 +345,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	})
 	for _, p := range o.Pulls {
 		// One a Cause holds waits for that, not for an approval.
-		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil) {
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil || p.Turn.NeedsYou) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
@@ -656,6 +663,15 @@ func overviewNext(phase string, ans mergeAnswer, held string, itself bool) strin
 			return ans.Needs
 		}
 		return "The merge rules hold it."
+	}
+	return ""
+}
+
+// reviewAsk is the first line of what the reviewer asked, as saved with the
+// verdict; "" when it isn't known.
+func reviewAsk(ans mergeAnswer) string {
+	if ans.changesAsked {
+		return ans.changesAskedLine
 	}
 	return ""
 }
@@ -1352,4 +1368,15 @@ func couldntTryStreakFor(ctx context.Context, s *Server, repo string) *couldntTr
 		return nil
 	}
 	return &couldntTryStreak{PRs: prs, Why: why}
+}
+
+// decideTurn fills in whose turn it is (internal/whoseturn decides, once for
+// every page). noBuilder says no builder is due to start on it.
+func (p *overviewPull) decideTurn(phase, held string, ans mergeAnswer, noBuilder bool, host string) {
+	p.Unclaimed = phase == stats.PhaseReady && isUnclaimedWhy(held)
+	p.Turn = whoseturn.Decide(whoseturn.Facts{Phase: phase, Unclaimed: p.Unclaimed, YouMerge: p.YouMerge, ByAgent: ans.byAgent,
+		AgentComing: ans.byAgent && noBuilder, Asked: reviewAsk(ans), Host: host})
+	if p.Turn.Who == whoseturn.Author {
+		p.Next = p.Turn.Words // not "the agent fixes it": none is coming
+	}
 }

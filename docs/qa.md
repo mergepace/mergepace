@@ -114,9 +114,13 @@ Previews reach Mergepace in one of two ways:
   App's **Deployment status** event (see [the GitHub App](github-app.md)):
   any tool that reports its deploys to GitHub works. A deploy to a
   production environment never counts as a preview.
-- **From a signed webhook** any deploy tool can call: connect **Signed
-  preview webhook** (`preview-webhook`) on the repository, which makes a
-  signing secret and shows it once, then have the tool post to
+- **From a signed webhook** any deploy tool can call, only for a tool that
+  doesn't report its deploys to GitHub. An admin of the repository opens
+  **Agents › Who does what › Reviewers**, then **Try the app**, and presses **Connect** under
+  **Preview webhook**: Mergepace makes a signing secret and shows it once,
+  with the address to post to; **Remove** there disconnects it and deletes
+  the secret. (The same connection is `preview-webhook` in the
+  integrations API.) Have the tool post to
   `/api/v1/previews/{owner}/{name}`, signed as the
   [task webhook](tasks.md#from-a-webhook) is:
 
