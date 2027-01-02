@@ -44,3 +44,18 @@ func TestUnclaimedIsNeverNextToMerge(t *testing.T) {
 		t.Fatalf("unclaimed: %+v", got)
 	}
 }
+
+func TestDecideGaveUp(t *testing.T) {
+	t.Parallel()
+	g := &GaveUp{Title: "#7"}
+	got := Decide(Facts{Phase: stats.PhaseTestsFailed, ByAgent: true, GaveUp: g})
+	if !strings.Contains(got.Words, "#7 can't merge yet.") || !strings.Contains(got.Words, NobodyOnIt) || got.Action != SeeFailingAction {
+		t.Errorf("agent's change: %+v", got)
+	}
+	if got := Decide(Facts{Phase: stats.PhaseTestsFailed, ByAgent: true, AgentComing: true, GaveUp: g}); got.Who != Agent {
+		t.Errorf("an agent is coming, yet %+v", got)
+	}
+	if got := Decide(Facts{Phase: stats.PhaseTestsFailed, GaveUp: g}); !strings.HasPrefix(got.Words, "Yours:") {
+		t.Errorf("a person's change lost its words: %+v", got)
+	}
+}

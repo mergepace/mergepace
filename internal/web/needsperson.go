@@ -578,6 +578,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.Fix == stuck.NoReviewerRulesFix:
 		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
 		r.Also = []*uiAction{needLink("Open Knowledge", repo+"/knowledge")}
+	case l.Kind == stuck.FailingNotFixed && l.URL != "":
+		// The same two buttons on every page (#1809): Start an agent
+		// again (startBuilderRow) and the failing test.
+		r.Action = needLink(whoseturn.SeeFailingAction, l.URL)
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.

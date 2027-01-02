@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -582,18 +583,8 @@ func reviewNotStartedFix(starting bool) string {
 // it after that. With job (the failed job's name) and url (its page) it
 // names the job; without one it says "a CI check", never "tests", since
 // a failed check is often not a test (#328).
-func failingWhy(ref, failing, tried, job, url string) string {
-	what, them := "A CI check has been failing", "it"
-	if job != "" {
-		what = "The CI check " + job + " has been failing"
-	}
-	if url != "" {
-		failing += " (" + url + ")"
-	}
-	if tried == "" {
-		return fmt.Sprintf("%s on %s for %s, and no agent is fixing %s.", what, ref, failing, them)
-	}
-	return fmt.Sprintf("%s on %s for %s. A builder tried to fix %s %s ago and stopped without a fix; no agent is on it now.", what, ref, failing, them, tried)
+func failingWhy(ref, failing, tried, job, url string, planned bool) string {
+	return whoseturn.GaveUp{Title: ref, Job: job, URL: url, Failing: failing, Tried: tried, NeverTried: tried == "", Planned: planned}.Words()
 }
 
 // failingFix is what to do about tests failing on a pull request nobody

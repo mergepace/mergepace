@@ -1164,7 +1164,7 @@ const liveVersion = 1
 // answer (liveForViewer), or say how the cards are shown.
 var liveGrown = snap.NewGrown[savedLive](liveVersion,
 	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
-	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk", "D.FilesOffer",
+	"D.CanStartBuilder", "D.CanStartAgain", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk", "D.FilesOffer",
 	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
 	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Refused", "D.Unread", "D.Proposals", "D.Since")
 
@@ -1375,7 +1375,7 @@ func couldntTryStreakFor(ctx context.Context, s *Server, repo string) *couldntTr
 func (p *overviewPull) decideTurn(phase, held string, ans mergeAnswer, noBuilder bool, host string) {
 	p.Unclaimed = phase == stats.PhaseReady && isUnclaimedWhy(held)
 	p.Turn = whoseturn.Decide(whoseturn.Facts{Phase: phase, Unclaimed: p.Unclaimed, YouMerge: p.YouMerge, ByAgent: ans.byAgent,
-		AgentComing: ans.byAgent && noBuilder, Asked: reviewAsk(ans), Host: host})
+		AgentComing: ans.byAgent && noBuilder, Asked: reviewAsk(ans), Host: host, GaveUp: &whoseturn.GaveUp{Title: "#" + strconv.Itoa(p.Number)}})
 	if p.Turn.Who == whoseturn.Author {
 		p.Next = p.Turn.Words // not "the agent fixes it": none is coming
 	}

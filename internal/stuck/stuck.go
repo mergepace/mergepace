@@ -957,7 +957,7 @@ func Find(f Facts) []Item {
 			if !p.FixerTried.IsZero() {
 				tried = ago(p.FixerTried)
 			}
-			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried, p.FailedJob, p.FailedURL), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
+			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried, p.FailedJob, p.FailedURL, f.Starting && f.Paused == PauseNone), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && notCounted[fmt.Sprintf("#%d", p.Number)] && p.Approvals < max(p.Needed, 1):
 			// The review_not_counted item below says it.
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && (p.StartApproved || startApproved[fmt.Sprintf("#%d", p.Number)]) && p.Approvals < max(p.Needed, 1):
