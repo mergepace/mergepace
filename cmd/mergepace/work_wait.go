@@ -586,14 +586,18 @@ func (w *workCmd) takeOffer(ctx context.Context, st *startOffer) (*offer, error)
 	return &offer{got.Start.Repo, ack.Token, got.Start.StartID, cmpOrStr(ack.Tier, "standard"), why}, nil
 }
 
-// ackBody is what confirming start startID sends: the start, and the
-// agent this worker runs as people read it (its adapter's title, #1800), so
-// pages can say which agent did the work. A command that isn't a known
-// agent sends no name.
+// ackBody is what confirming start startID sends: the start, the agent
+// this worker runs as people read it (its adapter's title, #1800) and the
+// machine it runs on (as its waits say it), so pages can say which agent
+// did the work, and where. A command that isn't a known agent sends no
+// name, and a machine whose name isn't known sends none.
 func (w *workCmd) ackBody(startID string) map[string]string {
 	body := map[string]string{"start_id": startID}
 	if a := w.adapter(); a != nil {
 		body["agent"] = a.Spec().Title
+	}
+	if w.machine != "" {
+		body["machine"] = w.machine
 	}
 	return body
 }

@@ -292,7 +292,7 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 			continue
 		}
 		p.Found, p.Step, p.State, p.Since = true, colWorking, ui.StateNow, w.Granted
-		who := cmpOr(agentname.Shown(w.Program, "", lease.Owner(w.Agent)), shownName(w.Agent)) // "Codex (alice)" when known (#1800)
+		who := cmpOr(agentname.Shown(w.Program, w.Machine, lease.Owner(w.Agent)), shownName(w.Agent)) // "Codex on build-1 (alice)" when known (#1800)
 		p.Agent, p.Held, p.Note = w.Agent, w.Paths, who+" is writing the change"
 		p.Title, p.Link = cmpOr(w.Title, p.Title), cmpOr(w.URL, p.Link)
 		if q := quietText(w.LastNews(), now); q != "" {

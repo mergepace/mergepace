@@ -735,17 +735,20 @@ func spreadWait(now time.Time, d time.Duration) time.Duration {
 const heldProblem = "Your agent isn't calling Mergepace: its last 3 runs never called it. Check that it runs (try mergepace work --once), has network access to Mergepace and uses MERGEPACE_TOKEN. This computer's key gets no work until one of those runs calls Mergepace; once it's fixed, you can also make a new key (mergepace login)."
 
 // StartAckerAs is a start store that also saves the program a worker said
-// it runs when it confirms a start (store.DB.AckStartAs, #1800).
+// it runs, and the machine it runs on, when it confirms a start
+// (store.DB.AckStartAs, #1800).
 type StartAckerAs interface {
-	AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error)
+	AckStartAs(ctx context.Context, startID, holder, runID, detail, program, machine string, now time.Time) (launcher.Start, bool, error)
 }
 
-// ackStart is ws.AckStart keeping program (cut by agentname.Program) with
-// the start, where ws can save it; a store that can't confirms it without.
-func ackStart(ctx context.Context, ws WorkerStarts, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
-	if p := agentname.Program(program); p != "" {
+// ackStart is ws.AckStart keeping program and machine (each cut by
+// agentname.Program) with the start, where ws can save them; a store that
+// can't confirms it without.
+func ackStart(ctx context.Context, ws WorkerStarts, startID, holder, runID, detail, program, machine string, now time.Time) (launcher.Start, bool, error) {
+	p, m := agentname.Program(program), agentname.Program(machine)
+	if p != "" || m != "" {
 		if as, ok := ws.(StartAckerAs); ok {
-			return as.AckStartAs(ctx, startID, holder, runID, detail, p, now)
+			return as.AckStartAs(ctx, startID, holder, runID, detail, p, m, now)
 		}
 	}
 	return ws.AckStart(ctx, startID, holder, runID, detail, now)
@@ -767,6 +770,10 @@ func (s *Server) apiWorkAck(w http.ResponseWriter, r *http.Request) {
 		// Code"; #1800): outside text, optional, saved with the start
 		// for showing only (ackStart).
 		Agent string `json:"agent"`
+		// Machine is the name of the machine it runs on ("build-1";
+		// #1800): outside text, optional, saved with the start for
+		// showing only, as Agent.
+		Machine string `json:"machine"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.StartID == "" {
@@ -779,7 +786,7 @@ func (s *Server) apiWorkAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	st, ok, err := ackStart(r.Context(), ws, req.StartID, c.Nonce, "worker-key:"+keyRef(c.Nonce), ackDetail(c.Nonce, s), req.Agent, now)
+	st, ok, err := ackStart(r.Context(), ws, req.StartID, c.Nonce, "worker-key:"+keyRef(c.Nonce), ackDetail(c.Nonce, s), req.Agent, req.Machine, now)
 	if err != nil {
 		s.Log.Warn("confirming a start", "start", req.StartID, "err", err)
 		w.Header().Set("Retry-After", "2")

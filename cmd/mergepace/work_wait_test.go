@@ -152,13 +152,17 @@ func TestSendUsageCarriesAStopForCredits(t *testing.T) {
 }
 
 // Confirming a start says which agent the worker runs, as people read its
-// name (#1800); a command that isn't a known agent says none.
+// name, and the machine it runs on (#1800); a command that isn't a known
+// agent says no agent, and a machine with no known name says none.
 func TestAckSaysTheAgent(t *testing.T) {
 	t.Parallel()
 	for agent, want := range map[string]string{"claude": "Claude Code", "codex": "Codex", "./my-agent.sh": ""} {
 		got := (&workCmd{agent: agent}).ackBody("s-0000abcd")
-		if got["start_id"] != "s-0000abcd" || got["agent"] != want {
-			t.Errorf("%s: %v, want agent %q", agent, got, want)
+		if _, sent := got["machine"]; got["start_id"] != "s-0000abcd" || got["agent"] != want || sent {
+			t.Errorf("%s: %v, want agent %q and no machine", agent, got, want)
 		}
+	}
+	if got := (&workCmd{agent: "codex", machine: "build-1"}).ackBody("s-0000abcd"); got["machine"] != "build-1" || got["agent"] != "Codex" {
+		t.Errorf("on build-1: %v, want Codex on build-1", got)
 	}
 }
