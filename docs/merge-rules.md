@@ -1519,9 +1519,14 @@ rules because their instructions say so.
 If GitHub refuses the check (the app lacks the permission), the Merge rules
 page says so, and Mergepace tries again 10 minutes later.
 
-Each check reads the pull request from GitHub again (about 10 to 75 requests,
-from the app installation's 5,000 an hour). A very busy repository uses a
-real part of that; the server log shows each check posted.
+Each check reads the pull request from GitHub again, from the app
+installation's 5,000 requests an hour. Measured in Mergepace's simulator
+with 50 pull requests opened at once, each costs about 22 requests in its
+first hour (about 11 for each check). Posting the check is one write:
+Mergepace keeps the check it made on each commit, so it updates it without
+looking for it first, and looks for it once only when GitHub says it is
+gone. A very busy repository uses a real part of the hourly limit; the
+server log shows each check posted.
 
 When that hourly limit is used up, a check GitHub refused waits for the
 reset and then goes on by itself, the waiting ones spread over the minute

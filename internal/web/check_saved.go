@@ -95,20 +95,25 @@ type CheckRunIDStore interface {
 // reportByRef posts c on sha of repo (host ID id) with the check run saved
 // for that commit, and saves the one it posted. Nothing saved, or a read
 // that fails, is a post that looks the run up first, as before.
-func (s *Server) reportByRef(ctx context.Context, rep codehost.CheckByRef, repo, id, sha string, c codehost.Check) (codehost.CheckState, error) {
-	known := s.savedRunRef(ctx, repo, sha)
+func reportByRef(ctx context.Context, s *Server, rep codehost.CheckByRef, repo, id, sha string, c codehost.Check) (codehost.CheckState, error) {
+	q := s.queue()
+	known, err := q.savedRunRef(ctx, repo, sha)
+	if err != nil {
+		s.Log.Debug("merge check: couldn't read the check run saved for the commit; looking it up", "repo", repo, "err", err)
+	}
 	prev, posted, err := rep.ReportCheckRef(ctx, id, sha, c, known)
 	if err != nil {
 		return prev, err
 	}
-	s.saveRunRef(ctx, repo, sha, codehost.CheckRef{ID: posted, State: c.Valid().State})
+	if err := q.saveRunRef(ctx, repo, sha, codehost.CheckRef{ID: posted, State: c.Valid().State}, s.Now()); err != nil {
+		s.Log.Debug("merge check: couldn't save the check run made on the commit; the next post looks it up", "repo", repo, "err", err)
+	}
 	return prev, nil
 }
 
 // runRefStore is the database that keeps check run IDs: nil without one
 // (then memory keeps them) or while it isn't connected; on tells which.
-func (s *Server) runRefStore() (db CheckRunIDStore, on bool) {
-	q := s.queue()
+func (q *checkQueue) runRefStore() (db CheckRunIDStore, on bool) {
 	q.mu.Lock()
 	f := q.posted
 	q.mu.Unlock()
@@ -126,41 +131,36 @@ func (s *Server) runRefStore() (db CheckRunIDStore, on bool) {
 func runRefKey(repo, sha string) string { return strings.ToLower(repo) + "@" + sha }
 
 // savedRunRef is the check run saved for repo's commit sha: empty when
-// none is, or it can't be read now.
-func (s *Server) savedRunRef(ctx context.Context, repo, sha string) codehost.CheckRef {
-	db, on := s.runRefStore()
+// none is, or it can't be read now (err says why).
+func (q *checkQueue) savedRunRef(ctx context.Context, repo, sha string) (codehost.CheckRef, error) {
+	db, on := q.runRefStore()
 	if !on {
-		q := s.queue()
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		if q.runRefs == nil {
-			return codehost.CheckRef{}
+			return codehost.CheckRef{}, nil
 		}
 		r, _ := q.runRefs.Get(runRefKey(repo, sha))
-		return r
+		return r, nil
 	}
 	if db == nil {
-		return codehost.CheckRef{}
+		return codehost.CheckRef{}, errYesUnavailable
 	}
 	rctx, cancel := context.WithTimeout(ctx, postedReadFor)
 	defer cancel()
 	c, ok, err := db.CheckRunIDOf(rctx, repo, sha)
 	if err != nil || !ok {
-		if err != nil {
-			s.Log.Debug("merge check: couldn't read the check run saved for the commit; looking it up", "repo", repo, "err", err)
-		}
-		return codehost.CheckRef{}
+		return codehost.CheckRef{}, err
 	}
-	return codehost.CheckRef{ID: c.Ref, State: codehost.CheckState(c.State)}
+	return codehost.CheckRef{ID: c.Ref, State: codehost.CheckState(c.State)}, nil
 }
 
-// saveRunRef saves r as the check run posted on repo's commit sha; an r
-// with no ID forgets the one saved, so the next post looks it up. A save
-// that fails only means one more lookup later.
-func (s *Server) saveRunRef(ctx context.Context, repo, sha string, r codehost.CheckRef) {
-	db, on := s.runRefStore()
+// saveRunRef saves r as the check run posted on repo's commit sha at now;
+// an r with no ID forgets the one saved, so the next post looks it up. A
+// save that fails only means one more lookup later.
+func (q *checkQueue) saveRunRef(ctx context.Context, repo, sha string, r codehost.CheckRef, now time.Time) error {
+	db, on := q.runRefStore()
 	if !on {
-		q := s.queue()
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		if q.runRefs == nil {
@@ -171,22 +171,17 @@ func (s *Server) saveRunRef(ctx context.Context, repo, sha string, r codehost.Ch
 		} else {
 			q.runRefs.Put(runRefKey(repo, sha), r)
 		}
-		return
+		return nil
 	}
 	if db == nil {
-		return
+		return errYesUnavailable
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postedReadFor)
 	defer cancel()
-	var err error
 	if r.ID == "" {
-		err = db.ForgetCheckRunID(sctx, repo, sha)
-	} else {
-		err = db.SaveCheckRunID(sctx, store.CheckRunID{Repo: repo, Head: sha, Ref: r.ID, State: string(r.State), Saved: s.Now()})
+		return db.ForgetCheckRunID(sctx, repo, sha)
 	}
-	if err != nil {
-		s.Log.Debug("merge check: couldn't save the check run made on the commit; the next post looks it up", "repo", repo, "err", err)
-	}
+	return db.SaveCheckRunID(sctx, store.CheckRunID{Repo: repo, Head: sha, Ref: r.ID, State: string(r.State), Saved: now})
 }
 
 // postedReadFor bounds reading or saving a posted check in the database:

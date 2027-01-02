@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 
@@ -60,20 +59,17 @@ func (d *runIDs) PostedCheckOf(context.Context, string, int) (store.PostedCheck,
 func (d *runIDs) SaveCheckRunID(_ context.Context, c store.CheckRunID) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.rows[strings.ToLower(c.Repo)+"@"+c.Head] = c
+	d.rows[runRefKey(c.Repo, c.Head)] = c
 	return nil
 }
 func (d *runIDs) CheckRunIDOf(_ context.Context, repo, head string) (store.CheckRunID, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	c, ok := d.rows[strings.ToLower(repo)+"@"+head]
-	return c, ok, nil
+	c, ok := d.rows[runRefKey(repo, head)]
+	return c, ok && c.Ref != "", nil
 }
-func (d *runIDs) ForgetCheckRunID(_ context.Context, repo, head string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	delete(d.rows, strings.ToLower(repo)+"@"+head)
-	return nil
+func (d *runIDs) ForgetCheckRunID(ctx context.Context, repo, head string) error {
+	return d.SaveCheckRunID(ctx, store.CheckRunID{Repo: repo, Head: head}) // a row with no run is none
 }
 
 // refSite is checkSite whose code host takes the check by its run, with

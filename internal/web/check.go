@@ -527,7 +527,7 @@ func (s *Server) postMergeCheckPrevious(ctx context.Context, repo string, run gi
 		}
 		var prev codehost.CheckState
 		if br, ok := rep.(codehost.CheckByRef); ok {
-			prev, err = s.reportByRef(ctx, br, repo, id, run.HeadSHA, c)
+			prev, err = reportByRef(ctx, s, br, repo, id, run.HeadSHA, c)
 		} else if cp, ok := rep.(codehost.CheckPrevious); ok {
 			prev, err = cp.ReportCheckPrevious(ctx, id, run.HeadSHA, c)
 		} else {
