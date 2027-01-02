@@ -135,6 +135,10 @@ type checkQueue struct {
 	// copies (KeepPostedChecks, #4008); nil without a database.
 	posted   func() PostedCheckStore
 	yesAfter yesCursor
+	// runRefs: the check run made on each commit ("repo@sha"; #2011),
+	// used only without a database that keeps them (CheckRunIDStore).
+	// Bounded by checkQueued.
+	runRefs *listcache.LRU[string, codehost.CheckRef]
 	// principles, when set (KeepPrincipleResults), keeps the rule-checked
 	// principles' results per head in the database (principlecheck.go).
 	principles PrincipleResultStore
@@ -522,7 +526,9 @@ func (s *Server) postMergeCheckPrevious(ctx context.Context, repo string, run gi
 			return "", err
 		}
 		var prev codehost.CheckState
-		if cp, ok := rep.(codehost.CheckPrevious); ok {
+		if br, ok := rep.(codehost.CheckByRef); ok {
+			prev, err = s.reportByRef(ctx, br, repo, id, run.HeadSHA, c)
+		} else if cp, ok := rep.(codehost.CheckPrevious); ok {
 			prev, err = cp.ReportCheckPrevious(ctx, id, run.HeadSHA, c)
 		} else {
 			err = rep.ReportCheck(ctx, id, run.HeadSHA, c)

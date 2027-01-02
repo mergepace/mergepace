@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -78,6 +80,113 @@ func (s *Server) KeepPostedChecks(db func() PostedCheckStore) {
 	q.mu.Lock()
 	q.posted = db
 	q.mu.Unlock()
+}
+
+// CheckRunIDStore keeps the check run Mergepace made on each commit
+// (store.DB, #2011), so the next post on that commit updates it without
+// reading the commit's check runs first, whichever copy posts and after a
+// restart. The PostedCheckStore KeepPostedChecks gives has it when it can.
+type CheckRunIDStore interface {
+	SaveCheckRunID(ctx context.Context, c store.CheckRunID) error
+	CheckRunIDOf(ctx context.Context, repo, head string) (store.CheckRunID, bool, error)
+	ForgetCheckRunID(ctx context.Context, repo, head string) error
+}
+
+// reportByRef posts c on sha of repo (host ID id) with the check run saved
+// for that commit, and saves the one it posted. Nothing saved, or a read
+// that fails, is a post that looks the run up first, as before.
+func (s *Server) reportByRef(ctx context.Context, rep codehost.CheckByRef, repo, id, sha string, c codehost.Check) (codehost.CheckState, error) {
+	known := s.savedRunRef(ctx, repo, sha)
+	prev, posted, err := rep.ReportCheckRef(ctx, id, sha, c, known)
+	if err != nil {
+		return prev, err
+	}
+	s.saveRunRef(ctx, repo, sha, codehost.CheckRef{ID: posted, State: c.Valid().State})
+	return prev, nil
+}
+
+// runRefStore is the database that keeps check run IDs: nil without one
+// (then memory keeps them) or while it isn't connected; on tells which.
+func (s *Server) runRefStore() (db CheckRunIDStore, on bool) {
+	q := s.queue()
+	q.mu.Lock()
+	f := q.posted
+	q.mu.Unlock()
+	if f == nil {
+		return nil, false
+	}
+	p := f()
+	if p == nil {
+		return nil, true
+	}
+	db, on = p.(CheckRunIDStore)
+	return db, on
+}
+
+func runRefKey(repo, sha string) string { return strings.ToLower(repo) + "@" + sha }
+
+// savedRunRef is the check run saved for repo's commit sha: empty when
+// none is, or it can't be read now.
+func (s *Server) savedRunRef(ctx context.Context, repo, sha string) codehost.CheckRef {
+	db, on := s.runRefStore()
+	if !on {
+		q := s.queue()
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if q.runRefs == nil {
+			return codehost.CheckRef{}
+		}
+		r, _ := q.runRefs.Get(runRefKey(repo, sha))
+		return r
+	}
+	if db == nil {
+		return codehost.CheckRef{}
+	}
+	rctx, cancel := context.WithTimeout(ctx, postedReadFor)
+	defer cancel()
+	c, ok, err := db.CheckRunIDOf(rctx, repo, sha)
+	if err != nil || !ok {
+		if err != nil {
+			s.Log.Debug("merge check: couldn't read the check run saved for the commit; looking it up", "repo", repo, "err", err)
+		}
+		return codehost.CheckRef{}
+	}
+	return codehost.CheckRef{ID: c.Ref, State: codehost.CheckState(c.State)}
+}
+
+// saveRunRef saves r as the check run posted on repo's commit sha; an r
+// with no ID forgets the one saved, so the next post looks it up. A save
+// that fails only means one more lookup later.
+func (s *Server) saveRunRef(ctx context.Context, repo, sha string, r codehost.CheckRef) {
+	db, on := s.runRefStore()
+	if !on {
+		q := s.queue()
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if q.runRefs == nil {
+			q.runRefs = listcache.NewLRU[string, codehost.CheckRef](checkQueued, checkQueued, ownerOf)
+		}
+		if r.ID == "" {
+			q.runRefs.Delete(runRefKey(repo, sha))
+		} else {
+			q.runRefs.Put(runRefKey(repo, sha), r)
+		}
+		return
+	}
+	if db == nil {
+		return
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postedReadFor)
+	defer cancel()
+	var err error
+	if r.ID == "" {
+		err = db.ForgetCheckRunID(sctx, repo, sha)
+	} else {
+		err = db.SaveCheckRunID(sctx, store.CheckRunID{Repo: repo, Head: sha, Ref: r.ID, State: string(r.State), Saved: s.Now()})
+	}
+	if err != nil {
+		s.Log.Debug("merge check: couldn't save the check run made on the commit; the next post looks it up", "repo", repo, "err", err)
+	}
 }
 
 // postedReadFor bounds reading or saving a posted check in the database:
