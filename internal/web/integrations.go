@@ -1704,13 +1704,23 @@ type webhookCard struct {
 	Made, Notice, Problem string
 }
 
-// webhookCardRoutes adds each card's two addresses.
+// webhookCardRoutes adds each card's two addresses. They are spelled out, not
+// built from the tool's ID, so internal/featurelist can read them.
 func webhookCardRoutes(s *Server, mux *http.ServeMux) {
-	for _, t := range []*webhookTool{&errorTool, &previewWebhook} {
-		at := "/r/{owner}/{name}/" + t.ID
-		mux.Handle("GET "+at, s.ui(func(w http.ResponseWriter, r *http.Request) { webhookCardPart(s, t, w, r) }))
-		mux.Handle("POST "+at, s.ui(func(w http.ResponseWriter, r *http.Request) { webhookCardPress(s, t, w, r) }))
-	}
+	mux.Handle("GET /r/{owner}/{name}/error-tool", webhookCardGet(s, &errorTool))
+	mux.Handle("POST /r/{owner}/{name}/error-tool", webhookCardPost(s, &errorTool))
+	mux.Handle("GET /r/{owner}/{name}/preview-webhook", webhookCardGet(s, &previewWebhook))
+	mux.Handle("POST /r/{owner}/{name}/preview-webhook", webhookCardPost(s, &previewWebhook))
+}
+
+// webhookCardGet draws t's card.
+func webhookCardGet(s *Server, t *webhookTool) http.Handler {
+	return s.ui(func(w http.ResponseWriter, r *http.Request) { webhookCardPart(s, t, w, r) })
+}
+
+// webhookCardPost answers a press on t's card.
+func webhookCardPost(s *Server, t *webhookTool) http.Handler {
+	return s.ui(func(w http.ResponseWriter, r *http.Request) { webhookCardPress(s, t, w, r) })
 }
 
 // webhookCardLoading is t's frame for repo: it shows at once, and the card
