@@ -73,9 +73,9 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 	if kind == "granted" {
 		e.MakerID, e.Maker = s.holderMaker(l)
 		e.Holder = s.heldHolderKey(l.Holder)
-		// The program its agent runs (#1800), shown with the agent's
-		// name; outside text, cut again here.
-		e.Program = agentname.Program(l.Program)
+		// The program its agent runs and its machine (#1800), shown with
+		// the agent's name; outside text, cut again here.
+		e.Program, e.Machine = agentname.Program(l.Program), agentname.Program(l.Machine)
 		// The files it covers (#1634): a pull request's builders are found
 		// by them too (prBuildersOf).
 		e.Paths = events.ClaimPaths(l.Paths)

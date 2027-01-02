@@ -460,7 +460,8 @@ func eventTextAt(e events.Event, now time.Time) string {
 var agentRoles = []string{"builder", "reviewer", "planner", "deputy"}
 
 // claimShown is who took a claim when its program is known (#1800):
-// "Codex (alice)", the person the agent works for being the login in front
+// "Codex (alice)", or "Codex on build-1 (alice)" when the machine it runs
+// on is known too, the person the agent works for being the login in front
 // of its name, else the maker of the key it claimed with. "" for every other
 // event and for a claim whose program isn't known: those read as before.
 func claimShown(e events.Event) string {
@@ -471,7 +472,7 @@ func claimShown(e events.Event) string {
 	if owner == "" {
 		owner = e.Maker
 	}
-	return agentname.Shown(e.Program, "", owner)
+	return agentname.Shown(e.Program, e.Machine, owner)
 }
 
 // whoText names an agent for a sentence on a page: its role ("Builder")
