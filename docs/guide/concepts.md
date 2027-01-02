@@ -41,7 +41,7 @@ work for a day, Today, **Work** and **Setup** say since which day, with
 
 Pull requests with merge conflicts are among the things that need you, and
 so are open security alerts, for people with write access. The **need you**
-button in the top bar and **All repositories** count the same things. **Last
+button in the top bar and **Home** count the same things. **Last
 7 days** has six numbers, such as how many of the agents' pull requests
 merged a day and how often main was working, and the merges of each day, with
 a link to the **Full report**.
@@ -84,18 +84,16 @@ limit is reached; **Waiting for work** means nothing is free to take.
 
 ### How many agents at once, when, and how much
 
-The **Agents** page asks three questions, each on its own card:
+On **Agents**, under **How much**, each row opens its setting: **Agents at
+once**, **Hours** and **Budget**.
 
-- **How many agents at once?** Pick a size, or set the number yourself with −
-  and +. The picture of the lanes shows why more isn't always faster: more
-  agents finish more work until they wait on each other's folders.
-- **When do they work?** A bar per group of days, on your own clock: agents
-  start new tasks only in the green hours. **Change hours** opens the quiet
-  hours under the bars: pick from, to and the days, and save.
-- **How much may agents use?** A bar of the budget used so far. Change it, or
-  remove it, under the bar.
+- **Agents at once**: pick a size, or set the number yourself. More agents
+  finish more work until they wait on each other's folders.
+- **Hours**: agents start new tasks only in the hours you allow, on your own
+  clock.
+- **Budget**: how much agents may use. Change it, or remove it.
 
-Under **How many agents at once?**, pick a size:
+For **Agents at once**, pick a size:
 
 | Size | Agents at once | Reviewers at once | Agent starts a day |
 |---|---|---|---|

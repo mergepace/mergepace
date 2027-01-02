@@ -1012,12 +1012,17 @@ func (b *brakeState) freshWaitingLocked(repo string) []int {
 }
 
 // mergedLocked is the pull requests merged in repo in the last
-// freshPassFor: Mergepace's own merges and pr_merged events. The check
-// queue's lock is held (b is its brakeLocked).
+// freshPassFor: Mergepace's own merges the code host confirmed
+// (ownMerge.merged) and pr_merged events. A merge Mergepace is still making,
+// or put in the code host's merge queue, isn't one yet: its pull request
+// keeps its folders (#1887). The check queue's lock is held (b is its
+// brakeLocked).
 func (s *Server) mergedLocked(b *brakeState, repo string, now time.Time) map[int]bool {
 	out := map[int]bool{}
 	for _, m := range b.own[strings.ToLower(repo)] {
-		out[m.pr] = true
+		if m.merged {
+			out[m.pr] = true
+		}
 	}
 	for _, list := range [][]events.Event{s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)} {
 		for _, e := range list {

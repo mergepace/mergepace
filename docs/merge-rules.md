@@ -181,7 +181,8 @@ rule groups them:
   `GEMINI.md`, `CONVENTIONS.md`, `.claude/**`, `.cursor/**`, `.codex/**`,
   `.cursorrules`, `.windsurfrules`, `.windsurf/**`, `.github/copilot-instructions.md`,
   `.clinerules`, `.clinerules/**`, `.roo/**`, `.aider*`, `.continue/**`,
-  `.amazonq/**`, `.junie/**`, `.kiro/**`, `.gemini/**`, `CLAUDE.local.md`,
+  `.amazonq/**`, `.junie/**`, `.kiro/**`, `.gemini/**`, `.grok/**`,
+  `CLAUDE.local.md`,
   and `.mcp.json` (the MCP servers, so the tools, an agent gets);
 - Mergepace and owners: `.mergepace.yml`, `CODEOWNERS`.
 
@@ -1187,7 +1188,7 @@ first time, it uses everything it finds. After that:
   request through that failed before. Until then the check's line says so:
   "web/b.js changed and no test file did (web/b.spec.js is a new kind of test
   file, `**/*.spec.js`, that counts once an admin accepts it)". It shows in
-  **Needs you** on Today (and on All repositories) as "Looser: New test
+  **Needs you** on Today (and on Home) as "Looser: New test
   files found: `**/*.spec.js`. Accept to count them as tests." An admin
   presses **Accept** to count them from then on (Mergepace records who and
   when, shows it under What happened and checks the open pull

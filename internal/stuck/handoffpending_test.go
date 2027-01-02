@@ -91,3 +91,28 @@ func TestHandoffPendingUnfinished(t *testing.T) {
 		t.Errorf("why = %q, fix = %q", it.Why, it.Fix)
 	}
 }
+
+// Where Mergepace opens the pull request itself, a fresh hand-off isn't an
+// alarm for 2 minutes; off, or unreadable, it shows at once.
+func TestHandoffPendingGrace(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	at := func(ago time.Duration, opens bool) []Item {
+		return handoffPendingItems(Facts{Now: now, Handoffs: []PendingHandoff{{Task: "#7", Branch: "b", Since: now.Add(-ago), Opens: opens, Error: "the host said no"}}})
+	}
+	if got := at(HandoffOpenGrace-time.Second, true); len(got) != 0 {
+		t.Errorf("just before 2 minutes: %v", got)
+	}
+	got := at(HandoffOpenGrace, true)
+	if len(got) != 1 || !strings.Contains(got[0].Why, `couldn't: "the host said no"`) || !strings.Contains(got[0].Fix, "tries again") {
+		t.Errorf("at 2 minutes: %+v", got)
+	}
+	if got := at(time.Second, false); len(got) != 1 || strings.Contains(got[0].Why, "couldn't") {
+		t.Errorf("off shows at once, with no reason: %+v", got)
+	}
+	// Work whose agent stopped reads as before.
+	stopped := handoffPendingItems(Facts{Now: now, Handoffs: []PendingHandoff{{Task: "#7", Branch: "b", Since: now, Opens: true, Unfinished: true}}})
+	if len(stopped) != 1 || !strings.Contains(stopped[0].Why, "stopped before it finished") {
+		t.Errorf("stopped: %+v", stopped)
+	}
+}

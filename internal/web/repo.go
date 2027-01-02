@@ -2951,7 +2951,8 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 		// The database is away only where one is set up (DatabaseReady
 		// set); agents get no tasks without access keys or the shared key.
 		NoDatabase: s.DatabaseReady != nil && !s.DatabaseReady(),
-		AgentsOff:  s.Tokens == nil && s.APIToken == ""})
+		AgentsOff:  s.Tokens == nil && s.APIToken == "",
+		Paused:     s.pauseShown(ctx, repo)})
 	// Without the pull requests, "All good" (or "No tasks yet") would
 	// claim nothing waits for people, which may be untrue.
 	if d.PullsUnread && top.Tone == "ok" {

@@ -62,7 +62,7 @@ var NeedsPersonFiles = []string{
 	"**/AGENTS.md", "**/CLAUDE.md", "**/AGENT.md", "**/GEMINI.md", "**/CONVENTIONS.md",
 	"**/.claude/**", "**/.cursor/**", "**/.codex/**", "**/.cursorrules", "**/.windsurfrules",
 	"**/.clinerules", "**/.clinerules/**", "**/.roo/**", "**/.aider.conf.yml", "**/.aiderignore", "**/.continue/**",
-	"**/.amazonq/**", "**/.junie/**", "**/.windsurf/**", "**/.kiro/**", "**/.gemini/**",
+	"**/.amazonq/**", "**/.junie/**", "**/.windsurf/**", "**/.kiro/**", "**/.gemini/**", "**/.grok/**",
 	"**/CLAUDE.local.md",
 	// The MCP servers an agent gets (its tools), in any folder.
 	"**/.mcp.json",

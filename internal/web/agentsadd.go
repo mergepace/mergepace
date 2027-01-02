@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agentswitch"
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -67,7 +68,13 @@ func setupRowsOf(rows []setupCodeRow, failed bool, back string) setupCodePage {
 type agentChoice struct{ Value, Title string }
 
 // otherWay is one launcher kind in "Other ways".
-type otherWay struct{ Title, Docs string }
+type otherWay struct{ Title, Docs, Line string }
+
+// otherWayLines say in one line what a launcher kind in "Other ways" does,
+// for the kinds whose title alone doesn't.
+var otherWayLines = map[string]string{
+	launcher.KindIssueLabel: "Mergepace adds a label to a free task, and your agent starts when it sees the label.",
+}
 
 // addAgentsData is the Agents screen's "Add agents" and its top.
 type addAgentsData struct {
@@ -344,7 +351,7 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		}
 		spec := sp.Spec()
 		// Its page in the in-app Help, on every server (#2990).
-		a.Other = append(a.Other, otherWay{Title: spec.Title, Docs: s.guideDocs(spec.Docs)})
+		a.Other = append(a.Other, otherWay{Title: spec.Title, Docs: s.guideDocs(spec.Docs), Line: otherWayLines[name]})
 	}
 	if s.apiOn() && d.Repo != "" {
 		label, err := s.taskLabel(r.Context(), d.Repo)
@@ -547,7 +554,14 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 type shortSteps struct {
 	Steps []sheetStep
 	Docs  string
+	// IfNot is what to do when a step didn't work, shown folded under "If it
+	// doesn't work"; nil when there is nothing to add.
+	IfNot *sheetStep
 }
+
+// sayLine is the sentence a person says to their agent to give it work: the
+// same one on the page and in the guides, with the repository's name.
+func sayLine(repo string) string { return "Get your next task from Mergepace in " + repo + "." }
 
 // shortStepsOf are n's steps when it runs the way how; nil when the app has
 // its own. The commands are those of docs/launchers and docs/agents.
@@ -561,13 +575,16 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 		out.Steps = append(out.Steps, st)
 	}
 	give := func(more string) {
-		add("Give it work", "Say this to it."+more, "What to tell your agent", "Get your next task from Mergepace in "+d.Repo+".")
+		add("Give it work", "Say this to it."+more, "What to tell your agent", sayLine(d.Repo))
 	}
 	switch {
 	case how == howSignIn && n.Value == "codex":
-		add("Add Mergepace to Codex", "Run these in a terminal. The second one opens "+hostName+" sign-in.", "Commands to run",
-			"codex mcp add mergepace --url "+d.ConnectorURL+"\ncodex mcp login mergepace")
-		give("")
+		add("Add Mergepace to Codex", "Run this in a terminal. It opens "+hostName+" sign-in: allow Mergepace once.", "Command to run",
+			"codex mcp add mergepace --url "+d.ConnectorURL)
+		add("Give it work", "In your copy of the repository, say this to Codex. The ChatGPT desktop app has a form for the same thing: add the address there instead. Codex asks before it makes a branch and before it pushes. Say yes, for this repository.",
+			"What to tell your agent", sayLine(d.Repo))
+		out.IfNot = &sheetStep{Title: "If it doesn't work", Text: "If the sign-in didn't open or didn't finish, run this, then try again.",
+			Copy: &sheetCopy{ID: "short-copy-login", Label: "Command to sign in", Value: "codex mcp login mergepace"}}
 	case how == howSignIn && n.Value == "cursor":
 		address, _ := json.Marshal(d.ConnectorURL) // a string always marshals
 		add("Add Mergepace to Cursor", "In Cursor's settings, add a new MCP server and paste this into the file it opens. Sign in with "+hostName+" when Cursor asks.", "Text for Cursor's settings",
@@ -602,8 +619,24 @@ type addSeen struct {
 	// Who is connected, "" while nobody is; Wait then names what is waited
 	// for. Text, when set, is what to say instead.
 	Who, Wait, Text string
+	// At is when Who last asked for a task ("15:04 UTC"; "" when unknown).
+	At string
+	// Signed is the agent's name once it signed in and hasn't asked for work
+	// yet; Say is then what to say to it (with Copy). Slow is set after
+	// slowAfter of waiting with neither: the step then says what to check.
+	Signed string
+	Say    *sheetCopy
+	Slow   bool
 	// Ask is the address the step asks again; "" when nothing will change.
 	Ask string
+}
+
+// slowAfter is how long the last step waits before it says what to check.
+const slowAfter = 3 * time.Minute
+
+// sayCopy is the sentence to say to an agent, with its Copy button.
+func sayCopy(repo string) *sheetCopy {
+	return &sheetCopy{ID: "add-seen-say", Label: "What to tell your agent", Value: sayLine(repo)}
 }
 
 // addSeenOf says from what Mergepace saved whether n, running the way how,
@@ -618,6 +651,7 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 	if n.Value == agentOther {
 		out.Wait = "your agent"
 	}
+	out.Slow = s.Now().Sub(since) >= slowAfter
 	out.Ask = repoPath(d.Repo) + "/agents/seen?" + url.Values{"agent": {n.Value}, "how": {how}, "since": {strconv.FormatInt(since.Unix(), 10)}}.Encode()
 	login, _ := s.userID(r)
 	kind := ""
@@ -682,10 +716,33 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 			continue
 		}
 		if strings.Contains(strings.ToLower(a.Name), n.Value) || how == howConnector || !a.FirstSeen.Before(since) {
-			return addSeen{Who: a.Name}
+			return addSeen{Who: a.Name, At: a.LastSeen.UTC().Format("15:04") + " UTC"}
 		}
 	}
+	if connector && signedInSince(s.Auth, r, n, since) {
+		out.Signed, out.Say = cmp.Or(out.Wait, n.Title), sayCopy(d.Repo)
+		out.Slow = false
+	}
+	if out.Slow && out.Signed == "" {
+		out.Say = sayCopy(d.Repo)
+	}
 	return out
+}
+
+// signedInSince reports whether this person signed an agent app in to
+// Mergepace (their connector sign-ins, saved by internal/oauth): one named
+// like n, or any since the steps were opened. Nobody else's count.
+func signedInSince(sessions *auth.Sessions, r *http.Request, n namedAgent, since time.Time) bool {
+	if sessions == nil {
+		return false
+	}
+	list, err := sessions.SignIns(r.Context(), r)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(list, func(si auth.SignIn) bool {
+		return si.Connector && (n.Value != agentOther && strings.Contains(strings.ToLower(si.Where), n.Value) || !si.Created.Before(since))
+	})
 }
 
 // agentsSeenPart is GET /r/{owner}/{name}/agents/seen: the last step of Add

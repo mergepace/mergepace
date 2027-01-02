@@ -80,7 +80,7 @@ starts no more and tells you under **Needs you**.
 
 1. Open the repository's **Today** and press **See the failing run ↗** in
    the first lines (or open the repository's "failed on main"
-   line under **Needs you** on **All repositories**, which names the failing
+   line under **Needs you** on **Home**, which names the failing
    run too). It shows what failed.
 2. If the fix is small, make it yourself on a branch and open a pull
    request. It's the same as any change.

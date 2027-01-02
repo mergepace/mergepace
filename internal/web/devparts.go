@@ -240,7 +240,8 @@ func exampleDay() ui.DayLanes {
 // exampleLines are the line's days in the gallery: busy, quiet, and one with
 // main's tests failing and a long title.
 func exampleLines() []ui.Line {
-	last := []ui.MergedPull{{Ref: "#172", Title: "feat: search", Href: "#", When: "2 minutes ago"}, {Ref: "#170", Href: "#", When: "1 hour ago"}}
+	last := []ui.MergedPull{{Ref: "#172", Title: "feat: search", Href: "#", When: "2 minutes ago"}, {Ref: "#170", Href: "#", When: "1 hour ago"},
+		{Ref: "#161", Title: "feat: The website says what Mergepace really…", Href: "#", When: "Wed Dec 23, 18:28 UTC"}} // over a day old: a full date
 	return []ui.Line{
 		{Title: "5 changes on the way to main", All: "#", More: 2,
 			Rows: []ui.LineRow{

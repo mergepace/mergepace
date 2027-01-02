@@ -26,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/pauseall"
 	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -320,6 +321,10 @@ func (a *pauseAsk) fill(c quiethours.Clock, send url.Values) {
 type pauseFrom struct {
 	Given bool
 	Since time.Time
+	// Stamp, when set, is the "since" of a pause this change makes: Pause
+	// all gives every repository of one press the same one (pauseall.Stamp),
+	// so Resume all finds them again.
+	Stamp time.Time
 }
 
 // pauseWas is a pause's start as a form carries it, "" for none.
@@ -413,7 +418,11 @@ func (s *Server) setPause(repo, who string, until time.Time, access int, forms .
 		case cur == nil && !from.Since.IsZero():
 			refused = pauseEnded(until)
 		case cur == nil:
-			st.Paused = &settings.Pause{By: who, Since: now, Until: until}
+			since := now
+			if !from.Stamp.IsZero() {
+				since = from.Stamp
+			}
+			st.Paused = &settings.Pause{By: who, Since: since, Until: until}
 		case cur.Until.Equal(until):
 			// Already paused so: nothing to change.
 		case access < mayPause:
@@ -1406,4 +1415,210 @@ func resumeAbove(r levels.Ref) string {
 		return "A workspace admin can resume them on the workspace's page."
 	}
 	return "A workspace admin can resume them on the workspace's page."
+}
+
+// "Pause all" and "Resume all" on Home (#1814): the repository's own Pause,
+// pressed once for every repository the person may pause. Each one is paused
+// by setPause as if the person had done it there, with its own line in its
+// history. The walk is internal/pauseall's. Every pause of one press carries
+// the same "since" (pauseall.Stamp), so Resume all ends those and no others.
+
+const (
+	pauseAllPath  = "/pause-all"
+	resumeAllPath = "/resume-all"
+)
+
+// pauseAllView is the page Pause all: the ends to pick, which repositories it
+// pauses and which it leaves out, Resume all while a press's pauses are on,
+// and what the last press did.
+type pauseAllView struct {
+	Until   ui.Choices
+	Pauses  []string // the repositories this person may pause
+	LeftOut []string // the others, named
+	// Resumable are the repositories of the person's latest press that are
+	// still paused (Resume all ends them, for those they may resume).
+	Resumable []string
+	// Result is what the last press did, in plain words, one line each.
+	Result  []string
+	Problem string
+}
+
+// registerPauseAll adds the routes of Pause all.
+func registerPauseAll(s *Server, mux *http.ServeMux) {
+	mux.Handle("GET "+pauseAllPath, s.ui(func(w http.ResponseWriter, r *http.Request) { pauseAllPage(s, w, r) }))
+	mux.Handle("POST "+pauseAllPath, s.ui(func(w http.ResponseWriter, r *http.Request) { pauseAllPress(s, w, r) }))
+	mux.Handle("POST "+resumeAllPath, s.ui(func(w http.ResponseWriter, r *http.Request) { resumeAllPress(s, w, r) }))
+}
+
+// pauseAllRepos is the repositories Home lists for this person, read as Home
+// reads them (never waiting on the code host).
+func pauseAllRepos(s *Server, r *http.Request) []string {
+	return slices.Clone(s.repoListOf(r, true).repos)
+}
+
+// pauseAllView is the page as it is now. Access is read as pages read it
+// (a few minutes old); each press asks again.
+func pauseAllViewOf(s *Server, r *http.Request) *pauseAllView {
+	ctx := r.Context()
+	v := &pauseAllView{Until: pauseUntils(clockOf(r, s.Now()))}
+	by := pagePauseBy(s.user(r))
+	var marks []pauseall.Mark
+	for _, repo := range pauseAllRepos(s, r) {
+		if may, _, _ := s.pageAccess(ctx, r, repo, false); may {
+			v.Pauses = append(v.Pauses, repo)
+		} else {
+			v.LeftOut = append(v.LeftOut, repo)
+		}
+		if p := s.pauseShown(ctx, repo); p != nil {
+			marks = append(marks, pauseall.Mark{Repo: repo, By: p.By, Since: p.Since})
+		}
+	}
+	v.Resumable = pauseall.Group(marks, by)
+	return v
+}
+
+func pauseAllRender(s *Server, w http.ResponseWriter, r *http.Request, v *pauseAllView, code int) {
+	if code != 0 {
+		w.WriteHeader(code)
+	}
+	s.render(w, "home", "layout.html", pageData{Title: "Pause all", PauseAll: v})
+}
+
+// pauseAllGate refuses what an access key or a missing sign-in does: only a
+// person pauses all.
+func pauseAllGate(s *Server, w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("Authorization") != "" {
+		http.Error(w, "Pause all is for people on the pages. An access key pauses one repository with POST /api/v1/pause.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func pauseAllPage(s *Server, w http.ResponseWriter, r *http.Request) {
+	if pauseAllGate(s, w, r) {
+		pauseAllRender(s, w, r, pauseAllViewOf(s, r), 0)
+	}
+}
+
+// pauseAllPress is POST /pause-all.
+func pauseAllPress(s *Server, w http.ResponseWriter, r *http.Request) {
+	if !pauseAllGate(s, w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	fail := func(msg string, code int) {
+		v := pauseAllViewOf(s, r)
+		v.Problem = msg
+		pauseAllRender(s, w, r, v, code)
+	}
+	var until time.Time
+	zone, ok := pickedZone(r, r.PostFormValue("tz"))
+	if ok {
+		until, ok = untilFrom(r.PostFormValue("until"), r.PostFormValue("date"), zone, s.Now())
+	}
+	switch {
+	case !ok && r.PostFormValue("until") == untilTonight && zone != nil:
+		fail("It is past 22:00, so that time has passed. Pick another time.", http.StatusUnprocessableEntity)
+		return
+	case !ok:
+		fail("Pick when the pause ends from the list, or a date and time. Then try again.", http.StatusUnprocessableEntity)
+		return
+	case !until.IsZero() && !until.UTC().Truncate(time.Minute).After(s.Now()):
+		fail("Pick a time in the future.", http.StatusUnprocessableEntity)
+		return
+	}
+	stamp := pauseall.Stamp(s.Now())
+	var left []string
+	var mine []string
+	for _, repo := range pauseAllRepos(s, r) {
+		if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
+			mine = append(mine, repo)
+		} else {
+			left = append(left, repo)
+		}
+	}
+	out := pauseall.Walk(r.Context(), mine, pauseall.Limit, func(ctx context.Context, repo string) (bool, error) {
+		// Asked fresh, repository by repository, as a press on its own page is.
+		may, login, problem := s.pageAccess(ctx, r, repo, true)
+		switch {
+		case problem != "":
+			return false, errors.New(problem)
+		case !may:
+			return false, errors.New("Only people with write access can pause it. Ask someone who has it.")
+		}
+		// Write access only (mayPause): a repository paused already keeps its
+		// own end, so a refusal to change it counts as "already".
+		changed, err := s.setPause(repo, pagePauseBy(login), until, mayPause, pauseFrom{Stamp: stamp})
+		var pe *pauseErr
+		if errors.As(err, &pe) && pe.code == http.StatusForbidden {
+			return false, nil
+		}
+		return changed, err
+	})
+	v := pauseAllViewOf(s, r)
+	v.Result = pauseAllWords("paused", "Paused", out, left)
+	pauseChanged(w)
+	pauseAllRender(s, w, r, v, 0)
+}
+
+// resumeAllPress is POST /resume-all: it ends the pauses of this person's
+// latest Pause all that are still on, in the repositories they may resume.
+func resumeAllPress(s *Server, w http.ResponseWriter, r *http.Request) {
+	if !pauseAllGate(s, w, r) {
+		return
+	}
+	who := pagePauseBy(s.user(r))
+	var marks []pauseall.Mark
+	for _, repo := range pauseAllRepos(s, r) {
+		if p := s.pauseShown(r.Context(), repo); p != nil {
+			marks = append(marks, pauseall.Mark{Repo: repo, By: p.By, Since: p.Since})
+		}
+	}
+	group := pauseall.Group(marks, who)
+	since := map[string]time.Time{}
+	for _, m := range marks {
+		since[m.Repo] = m.Since
+	}
+	out := pauseall.Walk(r.Context(), group, pauseall.Limit, func(ctx context.Context, repo string) (bool, error) {
+		admin, problem := s.mayEdit(ctx, r, repo)
+		switch {
+		case problem != "":
+			return false, errors.New(problem)
+		case !admin:
+			return false, errors.New("Only the repository's admins can resume it. Ask one of them.")
+		}
+		// Still the pause this press made? Someone may have paused again since.
+		if p := s.pauseShown(ctx, repo); p == nil || !p.Since.Equal(since[repo]) || p.By != who {
+			return false, nil
+		}
+		return s.resume(repo, who)
+	})
+	v := pauseAllViewOf(s, r)
+	v.Result = pauseAllWords("resumed", "Resumed", out, nil)
+	if len(group) == 0 {
+		v.Result = []string{"Nothing to resume: no pause of yours from Pause all is on."}
+	}
+	pauseChanged(w)
+	pauseAllRender(s, w, r, v, 0)
+}
+
+// pauseAllWords says what a press did: how many repositories changed, which
+// were left as they were, which couldn't be changed and why, and which were
+// left out (no access).
+func pauseAllWords(done, Done string, out pauseall.Outcome, left []string) []string {
+	lines := []string{fmt.Sprintf("%s %s.", Done, plural(len(out.Changed), "repository", "repositories"))}
+	if n := len(out.Already); n > 0 {
+		lines = append(lines, fmt.Sprintf("%s needed nothing: %s", plural(n, "repository", "repositories"), strings.Join(out.Already, ", ")+". A repository that was paused already keeps its own end."))
+	}
+	for _, repo := range out.Failed {
+		lines = append(lines, fmt.Sprintf("%s couldn't be %s: %s", repo, done, out.Reasons[repo]))
+	}
+	if len(left) > 0 {
+		lines = append(lines, "Left out, as you can't pause them: "+strings.Join(left, ", ")+".")
+	}
+	return lines
 }
