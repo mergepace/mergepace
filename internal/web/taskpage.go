@@ -826,6 +826,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	if !merged && !closed {
 		v.Stop = taskStopFor(ctx, s, r, d, place, v)
+		v.Quiet = taskQuietFor(ctx, s, repo, v.Task)
 	}
 	if r.URL.Query().Get("stopped") == "1" {
 		v.Stopped = stoppedNotice

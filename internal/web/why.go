@@ -106,6 +106,9 @@ type whyView struct {
 	// where the viewer may stop one; Stopped says the last press did.
 	Stop    *taskStop
 	Stopped string
+	// Quiet says its run's computer went quiet and when its task is given
+	// back (workalive.go, #1861); "" when it isn't quiet.
+	Quiet string
 	// InPanel: it is drawn in the side panel.
 	InPanel bool
 	// Attached is the one line naming the files attached to the task
