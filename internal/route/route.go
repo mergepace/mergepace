@@ -810,6 +810,9 @@ type Task struct {
 	late bool
 	// needsPerson: held until a person allows it (needsperson.go).
 	needsPerson bool
+	// forPerson: its text has the line "For: a person" (forperson.go): no
+	// builder is handed it, and it counts as no free work.
+	forPerson bool
 	// plannerOnly: it counts as a task only because Mergepace wrote it for
 	// a planner start (plannertasks.go), so it is held for a person on a
 	// risky Paths line whatever the ideas setting says.

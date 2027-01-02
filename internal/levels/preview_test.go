@@ -886,3 +886,22 @@ func TestValueTextAgentRangeSameEnds(t *testing.T) {
 		t.Errorf("range = %q, want 3 to 6", got)
 	}
 }
+
+func TestValueTextRecovery(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		s    Setting
+		v    string
+		want string
+	}{
+		{RecoveryMode, "fix", `"fix"`},
+		{RecoveryMode, "junk", `"tell"`},
+		{RecoveryHelper, "hosted", `"hosted"`},
+		{RecoveryHelper, "model:c1", `"model c1"`},
+		{RecoveryHelper, "model:", `"rules"`},
+	} {
+		if got := valueText(c.s, c.v); got != c.want {
+			t.Errorf("valueText(%s, %q) = %s, want %s", c.s, c.v, got, c.want)
+		}
+	}
+}

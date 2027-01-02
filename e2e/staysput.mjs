@@ -4,7 +4,8 @@
 // Input (environment): E2E_BASE and E2E_COOKIE, a site with settings at levels and
 // the signed-in person's cookies; E2E_RULES_BASE and E2E_RULES_COOKIE, the same
 // for one whose Rules page asks for its rest; E2E_PANEL_BASE and
-// E2E_PANEL_COOKIE, one whose settings have a history, for the side panel; E2E_CHANNEL and E2E_SHOTS as in
+// E2E_PANEL_COOKIE, one whose settings have a history, for the side panel;
+// E2E_HOME_BASE, Home while the person's list is checked; E2E_CHANNEL and E2E_SHOTS as in
 // phone.mjs.
 import * as playwright from "playwright";
 
@@ -164,6 +165,54 @@ for (const width of [390, 1280]) {
     await site.waitForSelector("#panel:not([hidden])", { timeout: 10000 }).catch(() => {});
     await site.waitForLoadState("networkidle");
     check(await opened() === 1 && await where() === "/r/acme/app" + to, `${from}: leads to ${await where()}, ${await opened()} panels open`);
+  }
+  // Home while the person's list is checked (#1982): the full page's own
+  // layout, so nothing on it moves (4 px at most) when the full page takes
+  // its place; what may show later keeps its place out of reach.
+  for (const colorScheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width === 390, colorScheme });
+    const home = await context.newPage();
+    home.on("pageerror", (e) => check(false, "Home: script error: " + e.message));
+    let letFull;
+    const full = new Promise((done) => { letFull = done; });
+    let askedFull = false;
+    await home.route("**/home/part**", async (route) => { askedFull = true; await full; await route.continue(); });
+    await home.goto(process.env.E2E_HOME_BASE + "/");
+    await home.waitForTimeout(300);
+    check(askedFull, "Home: the waiting page didn't ask for the full page, so this checks nothing");
+    const places = () => home.evaluate(() => {
+      const at = {};
+      const put = (key, el) => { if (el) { const r = el.getBoundingClientRect(); at[key] = { x: Math.round(r.left), y: Math.round(r.top + scrollY), w: Math.round(r.width) }; } };
+      put("heading", document.querySelector(".org-head h1"));
+      put("line under the heading", document.querySelector("#org-numbers > .lede"));
+      put("Find", document.querySelector("#org-find"));
+      for (const card of document.querySelectorAll("#org-list > .org-group")) put("card " + card.getAttribute("aria-label"), card.querySelector("h2") || card);
+      for (const a of document.querySelectorAll("#org-list .ui-row-title a")) put("row " + a.getAttribute("href"), a.closest(".ui-row"));
+      return at;
+    });
+    const before = await places();
+    const shot = async (name) => { if (process.env.E2E_SHOTS) await home.screenshot({ path: `${process.env.E2E_SHOTS}/home-${name}-${width}-${colorScheme}.png`, fullPage: true }); };
+    await shot("waiting");
+    check(Object.keys(before).filter((k) => k.startsWith("row ")).length === 4, `Home: the waiting page has ${JSON.stringify(Object.keys(before))}`);
+    // Nothing held back can be reached with the keyboard.
+    let heldFocus = 0;
+    for (let i = 0; i < 30; i++) { await home.keyboard.press("Tab"); if (await home.evaluate(() => !!document.activeElement?.closest(".held, [aria-hidden=true]") || document.activeElement?.disabled)) heldFocus++; }
+    check(heldFocus === 0, `Home: Tab reached a part held back ${heldFocus} times`);
+    const said = await home.evaluate(() => [...document.querySelectorAll("#main [role=status], #main [aria-live]")].map((el) => el.textContent.trim()).filter(Boolean));
+    check(said.length === 1 && said[0].endsWith("Checking what you can open…"), `Home: screen readers hear ${JSON.stringify(said)}`);
+    const swapped = home.waitForResponse("**/home/part**");
+    letFull();
+    await swapped;
+    await home.waitForSelector("#find-repo:not([disabled])");
+    await home.waitForTimeout(200);
+    await shot("full");
+    const after = await places();
+    for (const [key, was] of Object.entries(before)) {
+      const now = after[key];
+      check(!!now, `Home (${colorScheme}): ${key} is gone from the full page`);
+      if (now) check(Math.abs(now.x - was.x) <= 4 && Math.abs(now.y - was.y) <= 4, `Home (${colorScheme}): ${key} moved from ${JSON.stringify(was)} to ${JSON.stringify(now)}`);
+    }
+    await context.close();
   }
   await site.context().close();
   await team.context().close();

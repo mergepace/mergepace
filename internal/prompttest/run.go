@@ -100,6 +100,7 @@ type Result struct {
 	Duration time.Duration
 	Tokens   int64 // 0 when the output has none
 	HasUsage bool
+	Cost     *usage.Cost // the agent's own cost figure; nil when the output has none
 	Model    string
 }
 
@@ -184,7 +185,7 @@ func RunCase(ctx context.Context, cfg Config, c Case, n int) Result {
 		col := cfg.Collector()
 		_, _ = col.Write(out)
 		if rep, ok := col.Report(true); ok {
-			res.HasUsage, res.Tokens = true, sumTokens(rep.Tokens)
+			res.HasUsage, res.Tokens, res.Cost = true, sumTokens(rep.Tokens), rep.Cost
 			if len(rep.Models) > 0 {
 				res.Model = rep.Models[0].Model
 			}

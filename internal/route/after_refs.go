@@ -35,6 +35,7 @@ func PathsLines(body string) int { return taskhelp.PathsLines(body) }
 func (t *Task) SetAfter(text string) {
 	t.after = ParseAfterRefs(text)
 	t.afterMany = tooManyAfterRefs(text)
+	t.forPerson = ParseForPerson(text)
 }
 
 // SetBlockedBy adds the refs of the platform's own "blocked by" links to

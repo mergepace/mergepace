@@ -306,6 +306,16 @@ func offers(a featurelist.Ask, text string) bool {
 	return slices.ContainsFunc(a.Choices, func(c featurelist.Choice) bool { return c.Value == text })
 }
 
+// unitFor is a number's unit in the form that fits it: the plural unit
+// ("agents") is given, and a 1 reads "agent". A unit that doesn't change
+// ("percent") stays as it is.
+func unitFor(text, unit string) string {
+	if text != "1" || unit == "percent" {
+		return unit
+	}
+	return strings.TrimSuffix(unit, "s")
+}
+
 // Say is a value's text in words: its choice's name, a number with its unit,
 // how many entries a list has.
 func Say(a featurelist.Ask, text string) string {
@@ -333,7 +343,7 @@ func Say(a featurelist.Ask, text string) string {
 	switch a.Field.Kind {
 	case featurelist.Number:
 		if a.Field.Unit != "" {
-			return text + " " + a.Field.Unit
+			return text + " " + unitFor(text, a.Field.Unit)
 		}
 	case featurelist.List:
 		n := len(Entries(text))

@@ -759,6 +759,8 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "leftover_looks", key: "repo"},
 	// So do Mergepace's tries to update pull requests' branches (#4706).
 	{table: "branch_tries", key: "repo"},
+	// And what each repository was told about settings on by default (#1916).
+	{table: "new_defaults_told", key: "repo"},
 	// So do the heads Mergepace added to the merge queue (#4839).
 	{table: "merge_queued", key: "repo"},
 	// And Mergepace's own merge trains (#5870).

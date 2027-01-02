@@ -217,10 +217,10 @@ func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 }
 
 // repoListRead is list, saved and being read again, once that read ends, or
-// as it was after accessHold. A read that confirms nothing because
+// as it was after wait. A read that confirms nothing because
 // somebody's access changed meanwhile (changes) says rereading, so the page
 // asks again; one that failed doesn't.
-func repoListRead(s *Server, r *http.Request, list repoList) repoList {
+func repoListRead(s *Server, r *http.Request, list repoList, wait time.Duration) repoList {
 	key, ok := s.repoListKey(r)
 	if !ok {
 		return list
@@ -238,7 +238,7 @@ func repoListRead(s *Server, r *http.Request, list repoList) repoList {
 	if done != nil {
 		select {
 		case <-done:
-		case <-s.frameAfter(pageWait(accessHold)):
+		case <-s.frameAfter(pageWait(wait)):
 		case <-r.Context().Done():
 		}
 	}

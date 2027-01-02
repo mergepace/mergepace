@@ -128,7 +128,11 @@ nothing, and that no error holds a secret.
   merge checks and reads of repository IDs (settings, launchers and access
   keys need those). A call that waits is an `*Error` with `RateLimited`, and
   its `LimitText` says the budget is nearly used up. The GitHub client keeps
-  the same reserve per installation.
+  the same reserve per installation. There, the last fifth is also kept from
+  one busy repository: one that made more than half of the limit's calls by
+  itself waits for the reset, merge checks included, while the account's
+  other repositories go on. An account with one active repository never waits
+  for this.
 - **Lists are capped.** `Pages` stops after 500 items (or `MaxItems`) or 100
   pages and says there was `More`.
 
