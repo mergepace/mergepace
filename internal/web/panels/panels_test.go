@@ -484,3 +484,17 @@ func TestLockedAndAsked(t *testing.T) {
 		t.Errorf("no way back from a rare value: %+v", rare.Back)
 	}
 }
+
+func TestOneReadsInTheSingular(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ n, unit, want string }{
+		{"1", "agents", "1 agent"}, {"3", "agents", "3 agents"}, {"1", "merges", "1 merge"},
+		{"1", "runs", "1 run"}, {"1", "changes", "1 change"}, {"1", "minutes", "1 minute"},
+		{"1", "percent", "1 percent"}, {"1", "reviewers", "1 reviewer"}, {"0", "agents", "0 agents"},
+	} {
+		a := featurelist.Ask{Field: &featurelist.Field{Kind: featurelist.Number, Unit: c.unit}}
+		if got := Say(a, c.n); got != c.want {
+			t.Errorf("Say(%s %s) = %q, want %q", c.n, c.unit, got, c.want)
+		}
+	}
+}
