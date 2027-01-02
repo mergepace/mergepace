@@ -127,3 +127,22 @@ func TestReadyHeadlineIsShort(t *testing.T) {
 		t.Error("the line under the headline is empty")
 	}
 }
+
+func TestBudgetNoteSaysHowTextIsCounted(t *testing.T) {
+	t.Parallel()
+	want := "You used 1.3M in the last 7 days. Text an agent writes counts 5 times, text it reads again counts a tenth."
+	if got := BudgetNote("1.3M"); got != want {
+		t.Errorf("BudgetNote = %q, want %q", got, want)
+	}
+	if got := BudgetNote(""); got != "" {
+		t.Errorf("with no usage known BudgetNote = %q, want none", got)
+	}
+}
+
+func TestFewerDoesNotClaimSomeoneSetTheNumber(t *testing.T) {
+	t.Parallel()
+	got := Fewer(2, 8, "pull requests are merging on time, so one more agent can work")
+	if want := "Mergepace adds one at a time while changes merge on time, up to 8 for now"; got != want {
+		t.Errorf("Fewer = %q, want %q", got, want)
+	}
+}
