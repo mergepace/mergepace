@@ -44,7 +44,7 @@ var builderSteps = map[string]string{
 // plannerSteps maps a planner start's rule to the step it gets.
 var plannerSteps = map[string]string{
 	"planner": "planner", "plan": "plan", "paths": "paths", "runway": "runway",
-	"idea": "idea", "follow_ups": "followups", "test": "test",
+	"idea": "idea", "follow_ups": "followups", "design": "design", "test": "test",
 }
 
 // Reasons are the rules a role's text has steps for (a start with any
@@ -53,7 +53,7 @@ func Reasons(role string) []string {
 	if role == roleBuilder {
 		return []string{"merge", "changes", "ci_failing", "conflict", "checks", "fix_main", "new_work", "test"}
 	}
-	return []string{"planner", "plan", "paths", "runway", "idea", "follow_ups", "test"}
+	return []string{"planner", "plan", "paths", "runway", "idea", "follow_ups", "design", "test"}
 }
 
 // step is the step the scope's rule names; "" when the text holds them all.
@@ -66,7 +66,7 @@ func (d data) step() string {
 
 // Has reports whether the text holds part: a step by its name (merge,
 // changes, conflict, checks, fix_main, test, new_work; planner, plan,
-// paths, runway, idea, followups, waiting, findings, setaside), or a group
+// paths, runway, idea, followups, design, waiting, findings, setaside), or a group
 // (take: how to take new work; common: what every reason but a test holds;
 // planwrite: the task format and the steps that write tasks). A text with
 // no known rule holds all of them.

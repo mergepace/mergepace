@@ -25,6 +25,11 @@ const KindFilesRule = "kind_files"
 // and changes nothing itself.
 func KindFiles(repo string) string { return render(kindFiles, "kindfiles.txt", data{Repo: repo}) }
 
+// DesignRule is the rule of the planner start a person's press of "Write a
+// design first" makes (#1975): its text is the planner's design step, and
+// only a start with this rule gets it (Scope).
+const DesignRule = "design"
+
 // SetupRule is the rule of the start a person's press of the button on
 // Setup makes: an improver start that suggests settings.
 const SetupRule = "setup"
