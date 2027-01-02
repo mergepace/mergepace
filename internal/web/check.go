@@ -173,6 +173,10 @@ type checkQueue struct {
 	// of after ciWaitRecheck: GitHub can show the finished run a moment
 	// after its event (#4). Made on first use (noteCIDone).
 	ciDone *listcache.LRU[string, time.Time]
+	// limited: when each pull request's check, refused by the code host's
+	// rate limit, goes on ("repo#pr"; waitLimit, #2011): until then no
+	// event, sweep or recheck brings it sooner. Made on first use.
+	limited *listcache.LRU[string, time.Time]
 	// facts, when set (KeepSweepFacts), keeps the sweep's facts in the
 	// database, so a new server copy or a restart starts from them (#3697):
 	// sweepfacts below.
