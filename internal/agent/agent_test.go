@@ -267,3 +267,12 @@ func TestSkillsOnlyArgs(t *testing.T) {
 		t.Fatal("no adapter can limit skills")
 	}
 }
+
+// wantCommand checks that a's command for the task is want, with the
+// person's own arguments (--model m) before the task.
+func wantCommand(t *testing.T, a agent.Adapter, want []string) {
+	t.Helper()
+	if got := a.Command([]string{"--model", "m"}, "do it"); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

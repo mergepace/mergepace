@@ -44,11 +44,7 @@ func TestGrokLooser(t *testing.T) {
 // run never updates itself.
 func TestGrokCommand(t *testing.T) {
 	t.Parallel()
-	got := agent.Grok{}.Command([]string{"--model", "m"}, "do it")
-	want := []string{"grok", "--no-auto-update", "--model", "m", "-p", "do it"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
+	wantCommand(t, agent.Grok{}, []string{"grok", "--no-auto-update", "--model", "m", "-p", "do it"})
 }
 
 // The defaults never allow everything, and it signs in with the maker's own command.
