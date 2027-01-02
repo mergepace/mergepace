@@ -66,6 +66,68 @@ func TestFreshPasses(t *testing.T) {
 	}
 }
 
+// #1804: a pull request closed, pushed to or no longer allowed ends its
+// pass at once; a pass taken after that moment is kept, and the pull
+// requests held for something other than a moved base come back to be
+// checked again.
+func TestFreshPassDropped(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	take := func(pr int, at time.Time, dirs ...string) (int, bool) {
+		t.Helper()
+		other, ok, err := db.TakeFreshPass(ctx, "acme/app", FreshPass{PR: pr, Dirs: dirs, At: at}, at.Add(-10*time.Minute), at.Add(-24*time.Hour), nil, overlaps(dirs...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return other.PR, ok
+	}
+	hold := func(pr int, moved bool, at time.Time) {
+		t.Helper()
+		if _, err := db.NoteFreshHold(ctx, "acme/app", FreshHold{PR: pr, Head: "h", Held: true, Moved: moved, Title: "Waiting"}, at, at.Add(-24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := db.DropFreshPass(ctx, "", 41, t0); err == nil {
+		t.Fatal("a pass naming no repository was ended")
+	}
+	if ended, waiting, err := db.DropFreshPass(ctx, "acme/app", 41, t0); err != nil || ended || waiting != nil {
+		t.Fatalf("no pass to end: %v %v %v", ended, waiting, err)
+	}
+	if _, ok := take(41, t0, "internal/web"); !ok {
+		t.Fatal("first")
+	}
+	if o, ok := take(43, t0.Add(time.Second), "internal/web"); ok || o != 41 {
+		t.Fatalf("second: %d %v", o, ok)
+	}
+	hold(43, false, t0.Add(time.Second))
+	hold(44, true, t0.Add(time.Second)) // waits for its own branch update
+	hold(46, false, t0.Add(time.Second))
+	// A moment before the pass: it stays.
+	if ended, _, err := db.DropFreshPass(ctx, "Acme/App", 41, t0.Add(-time.Second)); err != nil || ended {
+		t.Fatalf("a pass taken after the event ended: %v %v", ended, err)
+	}
+	if o, ok := take(43, t0.Add(2*time.Second), "internal/web"); ok || o != 41 {
+		t.Fatalf("still held: %d %v", o, ok)
+	}
+	ended, waiting, err := db.DropFreshPass(ctx, "Acme/App", 41, t0.Add(3*time.Second))
+	if err != nil || !ended || !slices.Equal(waiting, []int{43, 46}) {
+		t.Fatalf("ended: %v, waiting %v %v, want [43 46]", ended, waiting, err)
+	}
+	// Ended once: asked again, nobody is checked again.
+	if ended, waiting, err := db.DropFreshPass(ctx, "acme/app", 41, t0.Add(4*time.Second)); err != nil || ended || waiting != nil {
+		t.Fatalf("ended twice: %v %v %v", ended, waiting, err)
+	}
+	if _, ok := take(43, t0.Add(4*time.Second), "internal/web"); !ok {
+		t.Fatal("still held by an ended pass")
+	}
+	// #41 comes back (reopened, or its new commit allowed): #43 goes first.
+	if o, ok := take(41, t0.Add(5*time.Second), "internal/web"); ok || o != 43 {
+		t.Fatalf("back after the end: %d %v, want blocked by 43", o, ok)
+	}
+}
+
 // Two copies taking passes for two pull requests in one folder at once:
 // exactly one is let through.
 func TestFreshPassesAtOnce(t *testing.T) {

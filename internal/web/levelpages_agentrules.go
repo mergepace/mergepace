@@ -328,6 +328,32 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	version, err := strconv.ParseInt(f.sentVersion, 10, 64)
+	if f.perRule() {
+		// A change to one rule is refused only when that rule changed (or
+		// went): found by what its panel read, never by its place.
+		saved, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
+		g, gone, moved := f.resolved(saved)
+		switch {
+		case gone:
+			show(http.StatusConflict, func(a *agentRulesView) {
+				a.Problem = ruleGoneWords + " Add it again below."
+				for n := range f.was {
+					if text := f.text[n]; text != "" {
+						a.NewTitle, a.NewText = f.title[n], text
+						break
+					}
+				}
+			})
+			return
+		case moved:
+			show(http.StatusConflict, func(a *agentRulesView) {
+				a.Problem = ruleChangedWords
+				a.keepPosted(g)
+			})
+			return
+		}
+		f, version, err = g, c.own.Version(levels.AgentRules), nil
+	}
 	if err != nil || version != c.own.Version(levels.AgentRules) {
 		show(http.StatusConflict, func(a *agentRulesView) { a.Stale = true })
 		return
@@ -354,6 +380,10 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	own, _ := c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)
+	if knowledge.Twin(own, f.newText) >= 0 && f.newText != "" {
+		problem(http.StatusUnprocessableEntity, ruleTwiceWords+" It is in the list above.")
+		return
+	}
 	next := nextBlocks(own, f)
 	if starter {
 		// Only while the level has no rules of its own: with some, a

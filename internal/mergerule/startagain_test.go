@@ -428,12 +428,13 @@ func TestChangesAddedLineLooser(t *testing.T) {
 		`Looser: "Security alert open" was 2 people, now 1 person.`,
 	})
 	// The same lines with stricter answers: just added.
-	// (117 more: the risky-files list has 122 patterns since #1858; it grew from 37 in #137.)
+	// (The line names the first 5 risky-files patterns and counts the rest, so
+	// the count follows the list as it grows: 37 in #137, 123 since #1871.)
 	got = Changes(saved, Answers{MergeNothing, two, Outcome{Kind: People, People: 3}, Sensitive})
 	sameTexts(t, "added, stricter", got, []string{
 		`Filled in from your lines: "Nothing", "2 people", "3 people".`,
 		"Nothing gets looser.",
-		`Added: "Risky files" (changes **/migrations/**, **/auth/**, **/payments/**, **/billing/**, **/security/** or 117 more: 3 people approve).`,
+		fmt.Sprintf(`Added: "Risky files" (changes **/migrations/**, **/auth/**, **/payments/**, **/billing/**, **/security/** or %d more: 3 people approve).`, len(Sensitive)-5),
 		`Added: "Security alert open" (has a security alert open: 3 people approve).`,
 	})
 }

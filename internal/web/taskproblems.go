@@ -55,6 +55,9 @@ func (s *Server) taskProblems(repo string, queue []route.Queued, suggested [][]s
 		if route.PathsLines(t.Check.Body) > 1 {
 			worth = append(worth, "Two Paths lines: only the last one counts.")
 		}
+		if route.HasExampleText(t.Check.Body) {
+			needs = append(needs, route.ExampleTextSays()) // not handed out until it is replaced (#1793)
+		}
 		for _, ref := range route.NotInTool(t.WaitsFor) {
 			needs = append(needs, "After: "+ref)
 		}

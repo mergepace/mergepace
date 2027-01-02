@@ -375,6 +375,7 @@ var Sensitive = append([]string{"**/migrations/**", "**/auth/**", "**/payments/*
 	// Other agents' instruction files.
 	"**/.clinerules", "**/.roo/**", "**/.aider*", "**/.continue/**", "**/.amazonq/**", "**/.junie/**",
 	"**/.clinerules/**", "**/.windsurf/**", "**/AGENT.md", "**/.kiro/**", "**/.gemini/**", "**/CONVENTIONS.md",
+	"**/.grok/**",
 	// Personal agent rules and the MCP servers (the tools) an agent gets,
 	// as the task floor holds them (route.NeedsPersonFiles, #2676).
 	"**/CLAUDE.local.md", "**/.mcp.json",
@@ -718,6 +719,17 @@ const NeedsTests = "Waiting for tests to finish."
 // next step is the agent's own, not a person changing the rules.
 const NeedsFailedTests = "Its tests fail. Fix them on its branch, then ask again when they have finished."
 
+// NeedsNoTests is a decision's Needs when no check at all ran on its
+// commit and the rules would let it merge (or ask for more) once tests
+// pass (#1805): the next step is a test run, not a person changing the
+// rules.
+const NeedsNoTests = "No tests have run on this commit. Start them, or add a test run, then ask again."
+
+// NeedsStoppedTests is a decision's Needs when its tests were stopped or
+// cancelled and the rules would let it merge (or ask for more) once they
+// pass (#1805).
+const NeedsStoppedTests = "Its tests were stopped. Run them again."
+
 // NeedsRuleChange is a decision's Needs when the rules let nothing merge
 // it, whatever its tests say.
 const NeedsRuleChange = "These rules don't allow merging it. A person can change the rules."
@@ -728,18 +740,32 @@ const ciStatePending = "pending"
 // ciStateFailing is Facts.CIState when a check failed.
 const ciStateFailing = "failing"
 
-// waitsForTests reports whether nothing merges f under p only because its
-// tests are still running: they are pending, and with them passing the
-// rules would give another outcome than "nothing merges".
-func waitsForTests(p Policy, f Facts) bool {
-	return f.CIState == ciStatePending && passingWouldMerge(p, f)
-}
+// ciStateStopped is Facts.CIState when nothing failed but a check was
+// stopped or cancelled and needs running again.
+const ciStateStopped = "stopped"
 
-// failsOnlyTests reports whether nothing merges f under p only because its
-// tests failed: with them passing the rules would give another outcome
-// than "nothing merges" (#849).
-func failsOnlyTests(p Policy, f Facts) bool {
-	return f.CIState == ciStateFailing && passingWouldMerge(p, f)
+// neverNeeds is the Needs of a decision that lets nothing merge f under p.
+// When with f's tests passing the rules would give another outcome than
+// "nothing merges", it says what the tests need: to finish (#3063), to be
+// fixed (#849), to be started or run again (#1805). Otherwise, or for a
+// state of the tests it doesn't know, it says a person can change the
+// rules. Only the words: the outcome stays "nothing merges".
+func neverNeeds(p Policy, f Facts) string {
+	needs := ""
+	switch f.CIState {
+	case ciStatePending:
+		needs = NeedsTests
+	case ciStateFailing:
+		needs = NeedsFailedTests
+	case ciStateNone:
+		needs = NeedsNoTests
+	case ciStateStopped:
+		needs = NeedsStoppedTests
+	}
+	if needs == "" || !passingWouldMerge(p, f) {
+		return NeedsRuleChange
+	}
+	return needs
 }
 
 // passingWouldMerge reports whether, with f's tests passing, p would give
@@ -862,16 +888,7 @@ func (p Policy) Decide(f Facts) Decision {
 			d.Needs = fmt.Sprintf("%s on GitHub (%d so far). An agent must not merge it.", approvalsText(need), f.Approvals)
 		}
 	default:
-		// Only the wording: the outcome stays "nothing merges" (#3063,
-		// #849).
-		switch {
-		case waitsForTests(p, f):
-			d.Needs = NeedsTests
-		case failsOnlyTests(p, f):
-			d.Needs = NeedsFailedTests
-		default:
-			d.Needs = NeedsRuleChange
-		}
+		d.Needs = neverNeeds(p, f)
 	}
 	// merge.agent_checks (#154): an extra condition on every outcome that
 	// can merge, never instead of what the line asks.

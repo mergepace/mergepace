@@ -179,7 +179,30 @@ func (s *Server) handOutIf(ctx context.Context, agent string, connector bool, an
 	s.Events.Add(e)
 	// The check says a reviewer is reading it now (#1806).
 	s.recheckHold(ans.Repo, ans.PR)
+	recheckWhenHandoutEnds(s, ans.Repo, ans.PR)
 	return withBrief(s, yours(ans.PR, now.Add(dispatch.HandoutIdle)), ans)
+}
+
+// recheckWhenHandoutEnds writes pull request pr's check again once a
+// hand-out that gets no verdict lapses (HandoutIdle), so "a reviewer agent
+// is reviewing it" doesn't stay until some other event. It is a one-time
+// wake-up for an event we caused, not a poll; a restart that loses it
+// fails safe, as the check is written again at the next event or sweep.
+func recheckWhenHandoutEnds(s *Server, repo string, pr int) {
+	time.AfterFunc(dispatch.HandoutIdle+time.Second, func() {
+		s.goBackground("handout ended: check", func() { recheckHandoutEnded(s, repo, pr) })
+	})
+}
+
+// recheckHandoutEnded asks for pr's check to be written again when no
+// reviewer holds a head of it any more (the hand-out lapsed or ended).
+func recheckHandoutEnded(s *Server, repo string, pr int) {
+	for _, h := range dispatch.LiveHandouts(s.Events.KeptLonger(repo), s.Now()) {
+		if h.PR == pr {
+			return // a newer hand-out schedules its own check
+		}
+	}
+	s.recheckHold(repo, pr)
 }
 
 // reviewerPaused reports whether agent, calling with ctx, is paused on

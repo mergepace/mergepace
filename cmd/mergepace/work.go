@@ -338,6 +338,12 @@ func runWork(args []string) error {
 	if w.openPR != "" {
 		fmt.Fprintln(w.out, openPRLine(w.openPR))
 	}
+	if au == nil && !inCI {
+		// Said once: the agents' commits then carry no computer's address (#1904).
+		if line := authorStartLine(context.Background(), adapter); line != "" {
+			fmt.Fprintln(w.out, line)
+		}
+	}
 	if !inCI {
 		fmt.Fprintln(w.out, separationLine(au, roles))
 	}

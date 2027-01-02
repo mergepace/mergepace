@@ -919,23 +919,41 @@ func TestMenuGroups(t *testing.T) {
 	}
 }
 
+// requireCSS fails for each snippet that static/app.css lacks.
+func requireCSS(t *testing.T, wants ...string) {
+	t.Helper()
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range wants {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css lacks %q", want)
+		}
+	}
+}
+
 // A change's link on the line and a merge's on main are 44 px to press at
 // every width, and a bar of Team's hours is a box of its own that keeps the
 // columns it shares with the others.
 func TestLineLinksAndHoursCSS(t *testing.T) {
 	t.Parallel()
-	css, err := os.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
+	requireCSS(t,
 		".mp-line-who a { border: solid transparent; border-width: var(--sp-2) 0; margin: calc(-1 * var(--sp-2)) 0; }", // not padding: a cut-off line shows in it
 		"-webkit-line-clamp: 2;",
 		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }",
 		".mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid;",
-	} {
-		if !strings.Contains(string(css), want) {
-			t.Errorf("app.css lacks %q", want)
-		}
-	}
+	)
+}
+
+// TestAppBarFitsTabletsAndSmallPhonesCSS keeps the bar's tablet and
+// 320 px rules, and the picked answer's accent border in Find (#1827).
+func TestAppBarFitsTabletsAndSmallPhonesCSS(t *testing.T) {
+	t.Parallel()
+	requireCSS(t,
+		"@media (min-width: 600px) and (max-width: 1199px) {\n  .top.appbar { flex-wrap: wrap; }",
+		"@media (max-width: 359px) {",
+		".top.appbar .needs-pill { padding: 0 var(--sp-1); white-space: normal;",
+		"#find-results a.active { background: var(--neutral-bg); box-shadow: inset 0 0 0 2px var(--accent); }",
+	)
 }

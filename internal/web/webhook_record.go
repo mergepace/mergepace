@@ -94,6 +94,7 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 			}
 			s.Events.Add(events.Event{Repo: repo, Kind: events.PRPushed, PR: pr.Number, Detail: head12(pr.Head.SHA)})
 			s.recordSize(repo, events.PRPushed+":"+pr.Head.SHA, pr)
+			freshEnded(s, repo, pr.Number, s.now()) // the old head never merges: its folders are free (#1804)
 			return
 		}
 		kind := ""
@@ -147,6 +148,9 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 		}
 		e.At = s.now().UTC() // as Add would: the merge and its first_merge step share it
 		s.Events.Add(e)
+		if kind == events.PRClosed {
+			freshEnded(s, repo, pr.Number, e.At) // closed without merging: its folders are free (#1804)
+		}
 		if kind == events.PRMerged {
 			s.recordMerge(repo, pr, who, cfg.Agents.Authors) // pr_merged's Detail stays as the stats read it
 		}

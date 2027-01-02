@@ -40,7 +40,7 @@ type UsageChain struct {
 	Off bool
 	// Budgets are every budget in the repository's chain, top first.
 	Budgets []store.ReserveBudget
-	// QuietHours are the UTC hours with no starts.
+	// QuietHours are the hours with no starts, each level's on its own clock.
 	QuietHours settings.QuietHours
 	// PlanPercent is the plan window use at which starts hold (0: the
 	// default). PlanLevels are the levels above the repository whose
@@ -156,24 +156,11 @@ func ReachedStates(states []usage.BudgetState) []usage.BudgetState {
 }
 
 // QuietUntil is when quiet hours q end, counting from now: zero when now
-// is not in a quiet hour. Hours are UTC. When every hour of the week is
-// quiet it is a week away (starts don't resume until someone changes it).
-func QuietUntil(q settings.QuietHours, now time.Time) time.Time {
-	now = now.UTC()
-	hour := now.Truncate(time.Hour)
-	quiet := func(t time.Time) bool {
-		return q.Quiet(settings.Weekdays[(int(t.Weekday())+6)%7], t.Hour())
-	}
-	if !quiet(hour) {
-		return time.Time{}
-	}
-	for i := 1; i <= 7*24; i++ {
-		if t := hour.Add(time.Duration(i) * time.Hour); !quiet(t) {
-			return t
-		}
-	}
-	return hour.Add(7 * 24 * time.Hour)
-}
+// is not in a quiet hour. Each level's hours are on its own clock (UTC when
+// it names none), at the moment asked, so a night when the clocks change
+// is right. When every hour of the week is quiet it is a week away (starts
+// don't resume until someone changes it).
+func QuietUntil(q settings.QuietHours, now time.Time) time.Time { return q.QuietEnd(now) }
 
 // planScope is the scope a repository's own plan holds are filed under;
 // level scopes are the level's kind and key.

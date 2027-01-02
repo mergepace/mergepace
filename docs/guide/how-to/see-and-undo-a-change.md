@@ -2,7 +2,7 @@
 
 Every detail is in [Changes and undo in detail](../reference/changes-in-detail.md).
 
-1. On the repository, open **Settings** in the app bar.
+1. On the repository, open **Setup** in the app bar.
 2. Open **What changed here**: the newest changes of settings, house rules,
    documents and decisions, and each pause, with who did it and when. It shows 5;
    **See more** shows up to 30.

@@ -290,7 +290,7 @@ goes to it: for a kind whose token you paste, paste it again in the same Save,
 or nothing is saved. For a kind whose secret Mergepace makes (a webhook),
 Mergepace makes a new one and shows it once in the form's place; put it on your
 side. Either way the row then shows **Not tested yet** until you press
-**Test**, as a new connection does. What happened and **Settings › What changed here** show who changed the address and its new host, never the whole
+**Test**, as a new connection does. What happened and **Setup › What changed here** show who changed the address and its new host, never the whole
 address.
 
 Each row is named by every role its connection starts and its tier, in the
@@ -343,7 +343,7 @@ account for the reviewer connections**, the same button as on Setup: it sets
 your GitHub account as the launcher's `runs_as`.
 
 That change is recorded with who made it and what it was before. It shows in
-**Settings › What changed here** ("carol · Reviewer · standard runs as: no one →
+**Setup › What changed here** ("carol · Reviewer · standard runs as: no one →
 carol"). Because it makes approvals count that didn't
 before, **Today › Needs you** also shows it to admins, with **See the change**,
 until one of them opens it. Setting a launcher to run as no one is stricter,
@@ -356,7 +356,7 @@ before, for example a builder launcher that stops building, so the reviewer
 running on its account no longer reviews its own account's code, **Today ›
 Needs you** shows it to admins ("carol stopped the builder launcher building,
 so the reviewer's approvals of its pull requests now count."), with **See the
-change**, until one of them opens it. It is listed in **Settings › What changed here** too ("carol · Planner · standard starts: builder → planner"). A
+change**, until one of them opens it. It is listed in **Setup › What changed here** too ("carol · Planner · standard starts: builder → planner"). A
 change that makes no approvals count is listed but not shown in Needs you; one
 Mergepace can't check is shown, to be safe.
 

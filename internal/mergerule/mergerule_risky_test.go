@@ -87,7 +87,7 @@ func TestReadyMadeSets(t *testing.T) {
 // their names resolve today, with the frozen or the current risky-files
 // list, ignoring names, order of patterns and case.
 func TestOlderSet(t *testing.T) {
-	if len(oldSensitive) != 21 || len(Sensitive) != 122 {
+	if len(oldSensitive) != 21 || len(Sensitive) != 123 {
 		t.Fatalf("lists: %d frozen, %d current", len(oldSensitive), len(Sensitive))
 	}
 	for _, name := range olderNames {
@@ -465,9 +465,19 @@ func TestExpectPeopleWithoutNumber(t *testing.T) {
 // under every set and never merged by an agent alone (#2676).
 func TestAgentLocalRulesAndToolsAreRisky(t *testing.T) {
 	t.Parallel()
+	riskyUnderEverySet(t,
+		[]string{"CLAUDE.local.md", "web/CLAUDE.local.md", "claude.LOCAL.md", ".mcp.json", "tools/.mcp.json", ".MCP.json"},
+		[]string{"CLAUDE.local.md.bak", "docs/mcp.json", "local.md"})
+}
+
+// riskyUnderEverySet checks that each of risky, changed alone by an agent,
+// is risky under every ready-made and older set and never merged by the
+// agent alone, and that none of ordinary is on the risky-files list.
+func riskyUnderEverySet(t *testing.T, risky, ordinary []string) {
+	t.Helper()
 	for _, name := range append(slices.Clone(PresetNames), olderNames...) {
 		p := mustPreset(name)
-		for _, file := range []string{"CLAUDE.local.md", "web/CLAUDE.local.md", "claude.LOCAL.md", ".mcp.json", "tools/.mcp.json", ".MCP.json"} {
+		for _, file := range risky {
 			f := Facts{Number: 1, Head: "abc", Files: []string{file}, Lines: 1, CI: Passing, CIState: "passing", ByAgent: true}
 			if !p.Risky(f) {
 				t.Errorf("%s: %s isn't risky", name, file)
@@ -477,7 +487,7 @@ func TestAgentLocalRulesAndToolsAreRisky(t *testing.T) {
 			}
 		}
 	}
-	for _, file := range []string{"CLAUDE.local.md.bak", "docs/mcp.json", "local.md"} {
+	for _, file := range ordinary {
 		if anyFold(Sensitive, file) {
 			t.Errorf("%s: risky, want ordinary", file)
 		}
@@ -639,5 +649,23 @@ func TestSavedPatternsStillThePreset(t *testing.T) {
 	}
 	if name, ok := OlderSet(withMarker); !ok || name != "agents_green" {
 		t.Errorf("older set with the marker: %q %v", name, ok)
+	}
+}
+
+// A change in a .grok folder (Grok Build's rules, hooks and settings), in
+// any folder and any case, is risky under every set, as .cursor is; the
+// frozen list of the older sets keeps its 21 patterns, and a saved copy of
+// the default list is told it lacks the new pattern (#1871).
+func TestGrokFolderIsRisky(t *testing.T) {
+	t.Parallel()
+	riskyUnderEverySet(t,
+		[]string{".grok/rules.md", "web/.grok/hooks/pre.sh", ".GROK/settings.json"},
+		[]string{"grok/rules.md", "src/grok.go", ".grokrc", "docs/grok.md"})
+	if slices.Contains(oldSensitive, "**/.grok/**") {
+		t.Error("the frozen list changed: it has **/.grok/**")
+	}
+	copied := slices.DeleteFunc(slices.Clone(Sensitive), func(g string) bool { return g == "**/.grok/**" })
+	if missing, ok := RiskyCopy(copied); !ok || !slices.Equal(missing, []string{"**/.grok/**"}) {
+		t.Errorf("copy without .grok: missing %v, ok %v", missing, ok)
 	}
 }

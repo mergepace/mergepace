@@ -68,9 +68,13 @@ var usageDefs = withWhy([]Def{
 	fewerDef(RunTasks, "Tasks in one run", settings.MaxRunTasks, settings.DefaultRunTasks),
 	fewerDef(ReviewRounds, "Review rounds", settings.MaxReviewRounds, settings.DefaultReviewRounds),
 	{Setting: QuietHours, Name: "Hours", Today: "none: new",
-		allowed:     "the hours of each weekday when no agents start",
+		allowed:     "the hours of each weekday when no agents start, on the clock of a time zone (universal time when none is named)",
 		StricterWay: "more hours: repositories can only add", zero: settings.QuietHours(nil), refuse: true,
-		ok:         func(v any) bool { return v.(settings.QuietHours).Validate() == nil },
+		// A zone that can't be read is no reason to drop the hours: they
+		// count as quiet all day (settings.QuietHours.QuietAt). Only a
+		// saved value is checked for the zone's name (why).
+		ok:         func(v any) bool { return v.(settings.QuietHours).ValidShape() },
+		why:        func(v any) error { return v.(settings.QuietHours).Validate() },
 		combine:    func(floor, v any) any { return floor.(settings.QuietHours).Add(v.(settings.QuietHours)) },
 		unsetFloor: settings.QuietHours{}},
 	{Setting: BiggestTask, Name: "Biggest task", Today: "none: new",
@@ -107,7 +111,6 @@ var usageDefs = withWhy([]Def{
 	RunReviews:   func(v any) error { return inRange(v.(int), 1, settings.MaxRunReviews, "Reviews in one run") },
 	RunTasks:     func(v any) error { return inRange(v.(int), 1, settings.MaxRunTasks, "Tasks in one run") },
 	ReviewRounds: func(v any) error { return inRange(v.(int), 1, settings.MaxReviewRounds, "Review rounds") },
-	QuietHours:   func(v any) error { return v.(settings.QuietHours).Validate() },
 	BiggestTask:  func(v any) error { return v.(settings.BiggestTask).Validate() },
 	PlanLimit:    func(v any) error { return v.(settings.PlanLimit).Validate() },
 })
