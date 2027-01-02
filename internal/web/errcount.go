@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/reqid"
 )
 
 // Server errors and panics (#1478, part 2 of #989): each server copy
@@ -106,13 +108,19 @@ func (s *Server) panicText(r *http.Request) string {
 // carry outside text.
 func (s *Server) countErrors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every line logged with r.Context() carries the request's ID, and
+		// the answer shows it, so a person can quote it in a report.
+		id := reqid.ForRequest(r)
+		r = r.WithContext(reqid.With(r.Context(), id))
+		w.Header().Set(reqid.Header, id)
+		ctx := r.Context()
 		rec := &statusWriter{ResponseWriter: w}
 		defer func() {
 			v := recover()
 			if v == nil {
 				if rec.status >= 500 && !healthPath(r) && !pprofPath(r) {
 					s.errs.add(s.Now())
-					s.Log.Warn("server error", "status", rec.status, "method", r.Method, "route", routeOf(r))
+					s.Log.WarnContext(ctx, "server error", "status", rec.status, "method", r.Method, "route", routeOf(r))
 				}
 				return
 			}
@@ -120,7 +128,7 @@ func (s *Server) countErrors(next http.Handler) http.Handler {
 				panic(v) // the handler meant to cut the answer short
 			}
 			s.errs.add(s.Now())
-			s.Log.Error("panic in a handler", "method", r.Method, "route", routeOf(r), "panic", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
+			s.Log.ErrorContext(ctx, "panic in a handler", "method", r.Method, "route", routeOf(r), "panic", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
 			if rec.status == 0 {
 				h := rec.Header()
 				for _, k := range []string{"Content-Encoding", "Content-Length", "Content-Disposition", "ETag", "Last-Modified"} {
