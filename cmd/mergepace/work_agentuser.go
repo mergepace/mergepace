@@ -340,6 +340,9 @@ func runAgentRun(args []string) error {
 	}
 	defer os.RemoveAll(dir)
 	writeRunName(dir, os.Getenv("MERGEPACE_AGENT"), *start)
+	// As the agent user: its own git settings decide (#1904).
+	authorVars := map[string]string{}
+	ctx = withAuthor(ctx, os.Environ(), authorVars, dir, authorNameForArgv(argv))
 	key, prompt, err := readAgentRunInput(os.Stdin, *keyEnv != "")
 	if err != nil {
 		return err
@@ -354,6 +357,7 @@ func runAgentRun(args []string) error {
 	defer os.Remove(pf)
 	// The adapter's own variables (#6587), then the git access, which wins.
 	set := runnerAdapterEnv(argv)
+	maps.Copy(set, authorVars)
 	for k, v := range gitVars {
 		set[k] = v
 	}

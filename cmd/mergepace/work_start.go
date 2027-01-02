@@ -655,6 +655,8 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 			}
 		}
 		defer func() { w.endDir(ctx, dir, repo, startID, was, ended, time.Now()) }()
+		// Commits that carry no computer's own address (#1904).
+		ctx = withAuthor(ctx, os.Environ(), vars, dir, authorName(w.adapter()))
 		writeRunName(dir, agent, startID)
 		if sk, _ := ctx.Value(skillsKey{}).([]startSkill); role != recoveryRole {
 			// The role's skills, until the run ends (#175).
