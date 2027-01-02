@@ -89,3 +89,19 @@ func TestForPersonLineTakenOut(t *testing.T) {
 		}
 	}
 }
+
+// #1986: ForPersonTasks lists the tasks with the line, in lower case, and
+
+func TestForPersonTasks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := ideasRouter(t, forPersonFake("Paths: docs/x.md\nFor: a person"), config.IdeasAsk)
+	refs, unread := r.ForPersonTasks(ctx, "acme/app")
+	if unread || !refs["#40"] || len(refs) != 1 {
+		t.Fatalf("refs %v unread %v, want #40 only", refs, unread)
+	}
+	r = ideasRouter(t, forPersonFake("Paths: docs/x.md"), config.IdeasAsk)
+	if refs, unread = r.ForPersonTasks(ctx, "acme/app"); unread || len(refs) != 0 {
+		t.Fatalf("refs %v unread %v, want none", refs, unread)
+	}
+}
