@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/jobwatch"
+	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -113,6 +116,7 @@ type Scheduler struct {
 	mu     sync.Mutex
 	jobs   map[string]Job
 	names  []string
+	source map[string]source    // job → where its code is, for the log
 	synced map[string]time.Time // job → when its repositories were last read here
 
 	nudge chan struct{} // a wake on this copy: Loop looks at once
@@ -152,7 +156,7 @@ func New(st Store, o Options) (*Scheduler, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, synced: map[string]time.Time{}, nudge: make(chan struct{}, 1),
+	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, source: map[string]source{}, synced: map[string]time.Time{}, nudge: make(chan struct{}, 1),
 		// RunDue backs off by itself, and must never sleep in a request.
 		guard: &safe.Guard{Log: o.Log, Now: o.Now, Sleep: func(context.Context, time.Duration) {}}}, nil
 }
@@ -166,12 +170,14 @@ func (s *Scheduler) Register(j Job) error {
 	if j.Run == nil {
 		return fmt.Errorf("due work: job %q has nothing to run", j.Name)
 	}
+	src := sourceOf(j.Run, 2)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.jobs[j.Name]; ok {
 		return fmt.Errorf("due work: job %q is registered twice", j.Name)
 	}
 	s.jobs[j.Name] = j
+	s.source[j.Name] = src
 	s.names = append(s.names, j.Name)
 	return nil
 }
@@ -442,7 +448,11 @@ const BrokenAfter = 5
 // later try.
 func (s *Scheduler) logFailed(p store.DuePair, r Ran) {
 	if r.Failures == BrokenAfter {
-		s.o.Log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+		s.mu.Lock()
+		src := s.source[p.Job]
+		s.mu.Unlock()
+		s.o.Log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err,
+			problems.JobFuncKey, src.fn, problems.JobFileKey, src.file)
 		return
 	}
 	s.o.Log.Warn("background job failed; trying it again later for this repository", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
@@ -517,4 +527,26 @@ func (s *Scheduler) Late(ctx context.Context, now time.Time) ([]jobwatch.Late, e
 		}
 	}
 	return out, err
+}
+
+// source is where a job's code is: a function's full name and its file, as
+// the runtime tells them.
+type source struct{ fn, file string }
+
+// sourceOf is where run is written, so a broken job's issue names the
+// job's own file rather than this scheduler (#2008). A method value
+// (s.digest) has only a wrapper the compiler wrote, with no file of its
+// own: then it is the code that registered the job, skip frames above
+// sourceOf.
+func sourceOf(run any, skip int) source {
+	if f := runtime.FuncForPC(reflect.ValueOf(run).Pointer()); f != nil {
+		if file, _ := f.FileLine(f.Entry()); strings.HasSuffix(file, ".go") {
+			return source{fn: f.Name(), file: file}
+		}
+	}
+	pc, file, _, ok := runtime.Caller(skip)
+	if f := runtime.FuncForPC(pc); ok && f != nil {
+		return source{fn: f.Name(), file: file}
+	}
+	return source{}
 }
