@@ -94,7 +94,7 @@ var todayFeatures = []Feature{
 		Routes: r("questions/answer", "remove-question-label")},
 	{ID: "needs", Name: "What needs you", Line: "Each item says why, and has its buttons beside it.", Page: Today, Section: "Needs you", Each: true,
 		Words:  w("needs you waiting for me held allow accept todo do approve review attention pending urgent"),
-		Routes: r("already-done/close", "ci-fixed", "team-fix", "today/runs-as-seen")},
+		Routes: r("already-done/close", "ci-fixed", "new-defaults", "team-fix", "today/runs-as-seen")},
 	{ID: "report", Name: "This week", Line: "What merged, and how often main worked.", Page: Today, Section: "Do",
 		Words: w("report numbers statistics how are we doing week read full summary weekly overview progress results stats went performance dashboard")},
 }
