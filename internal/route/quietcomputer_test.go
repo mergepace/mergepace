@@ -104,3 +104,14 @@ func TestReleaseQuietCountsFromRestartAndFailsClosed(t *testing.T) {
 		t.Fatalf("an hour after the restart: %+v, want it given back", got)
 	}
 }
+
+// The line marks both times as UTC, so a page shows them in the viewer's
+// own time.
+func TestQuietLineUTCMarksBothTimes(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 9, 5, 0, 0, time.FixedZone("x", 3600))
+	got := QuietLineUTC("laptop", at, at.Add(10*time.Minute))
+	if want := "laptop went quiet at 08:05 UTC. Its task is given to the next agent at 08:15 UTC."; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

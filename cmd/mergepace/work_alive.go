@@ -66,24 +66,24 @@ func (w *workCmd) sendAlive(ctx context.Context, token string) (ans aliveAnswer,
 	return aliveOK, false
 }
 
-// aliveLoop calls send every `every` by the wall clock, looking every
+// aliveLoop calls send every `every` by the wall clock now, looking every
 // look, until ctx ends, send answers aliveUnknown, or it answers aliveGone:
 // then gone is called, once, and it stops.
-func aliveLoop(ctx context.Context, every, look time.Duration, send func(context.Context) (aliveAnswer, bool), gone func(stopped bool)) {
+func aliveLoop(ctx context.Context, every, look time.Duration, now func() time.Time, send func(context.Context) (aliveAnswer, bool), gone func(stopped bool)) {
 	t := time.NewTicker(look)
 	defer t.Stop()
-	last := time.Now().Round(0) // wall clock: it counts the time asleep
+	last := now().Round(0) // wall clock: it counts the time asleep
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		now := time.Now().Round(0)
-		if now.Sub(last) < every {
+		at := now().Round(0)
+		if at.Sub(last) < every {
 			continue
 		}
-		last = now
+		last = at
 		switch ans, stopped := send(ctx); ans {
 		case aliveGone:
 			gone(stopped)
@@ -105,7 +105,7 @@ func (w *workCmd) keepAlive(ctx context.Context, token, agent, repo string) (con
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		aliveLoop(actx, aliveEvery, aliveLook, func(ctx context.Context) (aliveAnswer, bool) { return w.sendAlive(ctx, token) }, func(stopped bool) {
+		aliveLoop(actx, aliveEvery, aliveLook, time.Now, func(ctx context.Context) (aliveAnswer, bool) { return w.sendAlive(ctx, token) }, func(stopped bool) {
 			if wasGone.CompareAndSwap(false, true) {
 				fmt.Fprint(w.out, aliveGoneLine(agent, repo, stopped))
 				end()

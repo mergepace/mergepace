@@ -161,3 +161,48 @@ func TestAliveEndsAStoppedRun(t *testing.T) {
 		t.Fatalf("line %q", line)
 	}
 }
+
+// A computer that wakes up: the wall clock jumped while the ticks stood
+// still, so the next look sends at once rather than a minute later.
+func TestAliveSendsAtOnceWhenTheComputerWakesUp(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var asleep time.Duration // wall-clock time the computer slept
+		sent := 0
+		now := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return time.Now().Add(asleep)
+		}
+		send := func(context.Context) (aliveAnswer, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			sent++
+			return aliveOK, false
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			aliveLoop(ctx, aliveEvery, aliveLook, now, send, func(bool) { t.Error("gone") })
+		}()
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		mu.Lock()
+		if sent != 0 {
+			t.Errorf("%d signs in the first 30 seconds, want none", sent)
+		}
+		asleep = 20 * time.Minute
+		mu.Unlock()
+		time.Sleep(aliveLook)
+		synctest.Wait()
+		mu.Lock()
+		if sent != 1 {
+			t.Errorf("%d signs right after waking up, want 1", sent)
+		}
+		mu.Unlock()
+		cancel()
+		<-done
+	})
+}

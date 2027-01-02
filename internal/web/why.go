@@ -107,7 +107,7 @@ type whyView struct {
 	Stop    *taskStop
 	Stopped string
 	// Quiet says its run's computer went quiet and when its task is given
-	// back (workalive.go, #1861); "" when it isn't quiet.
+	// back (route.TaskQuietLine, #1861); "" when it isn't quiet.
 	Quiet string
 	// InPanel: it is drawn in the side panel.
 	InPanel bool

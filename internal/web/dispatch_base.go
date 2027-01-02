@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -93,7 +94,18 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 		s.Log.Info("dispatch: gave back a claim: "+route.StalledReason, "repo", repo, "task", l.Task, "agent", l.Agent)
 	}
 	// Claims of runs whose computer went quiet (#1861): saved signs only.
-	quiet := s.releaseQuiet(ctx, repo)
+	// Signs that can't be read give nothing back: it tries next time.
+	var quiet []lease.Lease
+	if ws := workerSignerOf(s.Launch.Store); ws != nil {
+		var qerr error
+		quiet, qerr = s.Router.ReleaseQuiet(repo, route.SignsOf(ctx, ws), s.started)
+		if qerr != nil {
+			s.Log.Warn("dispatch: couldn't check for claims whose computer went quiet; trying next time", "repo", repo, "err", qerr)
+		}
+	}
+	for _, l := range quiet {
+		s.Log.Info("dispatch: gave back a claim: its computer went quiet", "repo", repo, "task", l.Task, "agent", l.Agent)
+	}
 	gone, err := s.Router.ReleaseSilentStarts(ctx, repo, func(pr int) time.Time { return pushed[pr] })
 	if err != nil {
 		s.Log.Warn("dispatch: couldn't check the claims of silent starts; trying next time", "repo", repo, "err", err)

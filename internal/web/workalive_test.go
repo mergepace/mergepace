@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -22,7 +23,7 @@ import (
 )
 
 // signLaunchers is stopLaunchers that saves and reads the runs' signs of
-// life (WorkerSigner) as the store does, at most once a minute; fail makes
+// life (route.WorkerSigner) as the store does, at most once a minute; fail makes
 // every read and save fail.
 type signLaunchers struct {
 	*stopLaunchers
@@ -32,7 +33,7 @@ type signLaunchers struct {
 	fail   bool
 }
 
-var _ WorkerSigner = (*signLaunchers)(nil)
+var _ route.WorkerSigner = (*signLaunchers)(nil)
 
 func newSignLaunchers(starts ...launcher.Start) *signLaunchers {
 	return &signLaunchers{stopLaunchers: &stopLaunchers{startsDB: newStartsDB(starts...)}, signs: map[string]store.WorkerSign{}}
@@ -76,6 +77,14 @@ func (f *signLaunchers) setSign(startID string, w store.WorkerSign) {
 	f.signs[strings.ToLower(startID)] = w
 }
 
+// downHost is a git host that answers nothing: the dispatcher's steps
+// that read it give up, and only saved facts decide.
+type downHost struct{ route.Source }
+
+func (downHost) DefaultBranch(context.Context, string, string) (string, error) {
+	return "", errors.New("down")
+}
+
 // aliveServer is a server with its own claims and clock at *clock, started
 // an hour before it, with db as its launcher store.
 func aliveServer(t *testing.T, db LauncherStore, clock *time.Time) *Server {
@@ -86,7 +95,7 @@ func aliveServer(t *testing.T, db LauncherStore, clock *time.Time) *Server {
 	}
 	now := func() time.Time { return *clock }
 	leases.Now = now
-	s := &Server{Log: slog.New(slog.DiscardHandler), Now: now, Router: &route.Router{Leases: leases, Now: now}}
+	s := &Server{Log: slog.New(slog.DiscardHandler), Now: now, Router: &route.Router{Leases: leases, Now: now, Src: downHost{}, Config: config.Default()}}
 	s.Launch.Store = db
 	s.started = clock.Add(-time.Hour)
 	return s
@@ -98,7 +107,7 @@ func alive(t *testing.T, s *Server, c agenttoken.Claims) (int, map[string]string
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/work/alive", strings.NewReader(`{}`))
 	r = r.WithContext(context.WithValue(r.Context(), keyClaimsKey{}, c))
 	w := httptest.NewRecorder()
-	s.apiWorkAlive(w, r)
+	workAlive(s)(w, r)
 	var out map[string]string
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out
@@ -184,21 +193,23 @@ func TestReleaseQuietGivesBackAQuietComputersClaim(t *testing.T) {
 	db.signMu.Lock()
 	db.fail = true
 	db.signMu.Unlock()
-	if got := s.releaseQuiet(context.Background(), "acme/app"); len(got) != 0 {
-		t.Fatalf("signs unread: gave back %+v", got)
+	if s.releaseSilentStarts(context.Background(), "acme/app", nil) {
+		t.Fatal("signs unread: gave a claim back")
 	}
 	db.signMu.Lock()
 	db.fail = false
 	db.signMu.Unlock()
-	got := s.releaseQuiet(context.Background(), "acme/app")
-	if len(got) != 1 || got[0].ID != quiet.ID {
-		t.Fatalf("gave back %+v, want only #41", got)
+	if !s.releaseSilentStarts(context.Background(), "acme/app", nil) {
+		t.Fatal("the quiet computer's claim wasn't given back")
+	}
+	if _, ok := s.Router.Leases.Get(quiet.ID, clock); ok {
+		t.Fatal("#41 is still held")
 	}
 	if _, ok := s.Router.Leases.Get(older.ID, clock); !ok {
 		t.Fatal("a run with no sign lost its claim")
 	}
-	if again := s.releaseQuiet(context.Background(), "acme/app"); len(again) != 0 {
-		t.Fatalf("gave back twice: %+v", again)
+	if s.releaseSilentStarts(context.Background(), "acme/app", nil) {
+		t.Fatal("gave back twice")
 	}
 }
 
@@ -239,16 +250,5 @@ func TestTaskPageSaysItsComputerWentQuiet(t *testing.T) {
 		}
 		inOrder(t, page, "laptop went quiet at ", "Give it back now", "Give the task of", "This can't be undone.", `name="start" value="s-00000000d1"`)
 		wantNotIn(t, "a writer's quiet page", page, ">Stop this run<")
-	}
-}
-
-// The line marks both times as UTC, so the page shows them in the
-// viewer's own time.
-func TestQuietLineUTCMarksBothTimes(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2027, 1, 2, 9, 5, 0, 0, time.FixedZone("x", 3600))
-	got := quietLineUTC("laptop", at, at.Add(10*time.Minute))
-	if want := "laptop went quiet at 08:05 UTC. Its task is given to the next agent at 08:15 UTC."; got != want {
-		t.Fatalf("got %q, want %q", got, want)
 	}
 }

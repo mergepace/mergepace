@@ -291,7 +291,7 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 			// A start key may only end itself there (apiWorkEnd), ask for
 			// its run's git access (apiWorkGit, #6510), report the
 			// skills its worker put in place (workSkills, #1365), or send
-			// its run's sign of life (apiWorkAlive, #1861).
+			// its run's sign of life (workAlive, #1861).
 			if strings.HasPrefix(r.URL.Path, "/api/v1/work/") && (c.Kind != agenttoken.KindStart || !startKeyWorkPath(r.URL.Path)) {
 				writeErr(w, http.StatusForbidden, msgOnlyComputerKey)
 				return
