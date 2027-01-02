@@ -60,6 +60,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/designdraft"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -112,6 +113,8 @@ const (
 	KindFiles        Kind = "kind_files"
 )
 
+// KindDesign is in design.go.
+
 // State is where a proposal is.
 type State string
 
@@ -151,6 +154,14 @@ type Change struct {
 	KindName string              `json:"kind_name,omitempty"`
 	Files    []reviewkinds.Found `json:"files,omitempty"`
 	Dropped  []string            `json:"dropped,omitempty"`
+	// Issue, Path, Text, Questions and BranchHead: a KindDesign's issue, the
+	// file's path, the whole text (Text), its questions for the person, and
+	// the commit of the design's branch the planner read ("" when there was
+	// no branch yet). See design.go.
+	Issue      int                    `json:"issue,omitempty"`
+	Path       string                 `json:"path,omitempty"`
+	Questions  []designdraft.Question `json:"questions,omitempty"`
+	BranchHead string                 `json:"branch_head,omitempty"`
 }
 
 // NewTask is one task a split proposes: an issue's title and body (the
@@ -263,6 +274,9 @@ func (e *LooserError) Error() string {
 func (k *Keeper) Propose(ctx context.Context, in Input, current any) (Proposal, error) {
 	if k.Store == nil {
 		return Proposal{}, errNoStore
+	}
+	if in.Change.Kind == KindDesign {
+		return Proposal{}, ErrDesignNotKept
 	}
 	if err := Check(in); err != nil {
 		return Proposal{}, err
@@ -507,7 +521,12 @@ func Check(in Input) error {
 	}
 	here := levels.Ref{Kind: levels.Repo, Name: strings.TrimSpace(in.Repo)}
 	c := in.Change
+	if c.Kind != KindDesign && c.hasDesign() {
+		return errors.New("An issue, path, questions or branch_head go only with kind design. Send the design as its own proposal.")
+	}
 	switch c.Kind {
+	case KindDesign:
+		return checkDesign(c)
 	case KindSetting:
 		if c.Role != "" || c.Text != "" || c.IssueTitle != "" || c.IssueBody != "" || c.hasSplit() || c.hasFiles() {
 			return errors.New("A setting proposal holds only a setting and its new value. Send the other changes as their own proposals.")
