@@ -134,8 +134,11 @@ func riskyFilesProblem(list []string) string {
 			continue
 		case strings.HasPrefix(g, "@"):
 			return fmt.Sprintf("Patterns can't start with @: remove the @ from %q.", start(g))
-		case g == "" || strings.ContainsAny(g, " ,\n\t\r"):
-			return "Write one file pattern at a time, without spaces or commas."
+		case g == "":
+			return "Write a file pattern on each line, or remove the empty one."
+		case patternList(g) != "":
+			why := patternList(g)
+			return strings.ToUpper(why[:1]) + why[1:]
 		case len(g) > MaxPattern:
 			return fmt.Sprintf("A pattern can be at most %d characters. Shorten the one starting %q.", MaxPattern, start(g))
 		case badText(g):

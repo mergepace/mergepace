@@ -244,9 +244,9 @@ func TestAnswersValidate(t *testing.T) {
 		"pattern that can't be read": {func(a *Answers) { a.RiskyFiles = []string{"src/[a-/**"} },
 			AnswerProblems{RiskyFiles: `This pattern can't be read: "src/[a-/**". Check its [ ] brackets and \ characters, or remove it.`}},
 		"blank pattern": {func(a *Answers) { a.RiskyFiles = []string{"a/**", ""} },
-			AnswerProblems{RiskyFiles: "Write one file pattern at a time, without spaces or commas."}},
-		"pattern with a space": {func(a *Answers) { a.RiskyFiles = []string{"a/** b/**"} },
-			AnswerProblems{RiskyFiles: "Write one file pattern at a time, without spaces or commas."}},
+			AnswerProblems{RiskyFiles: "Write a file pattern on each line, or remove the empty one."}},
+		"several patterns in one": {func(a *Answers) { a.RiskyFiles = []string{"a/** b/**"} },
+			AnswerProblems{RiskyFiles: `Write one file pattern at a time: "a/** b/**" reads as several. Put commas or new lines between them, or list them one by one in the settings file.`}},
 		"several at once": {func(a *Answers) { a.Rest, a.RiskyFiles = Outcome{Kind: People}, nil },
 			AnswerProblems{Rest: "Choose a number from 1 to 10.", RiskyFiles: `Add at least one file pattern, or choose "Back to the default list".`}},
 	} {

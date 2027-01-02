@@ -144,7 +144,7 @@ func TestNeedsNoTestsRefusesBroadPatterns(t *testing.T) {
 	if err := withNoTests(own, "internal/web/**").Validate(); err != nil {
 		t.Errorf("internal/web/**: %v", err)
 	}
-	for _, g := range []string{"@risky", "a b", "", "docs/[x"} {
+	for _, g := range []string{"@risky", "a/** b", "", "docs/[x"} {
 		if err := withNoTests(Default(), g).Validate(); err == nil {
 			t.Errorf("%q accepted", g)
 		}
