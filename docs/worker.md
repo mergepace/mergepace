@@ -245,6 +245,14 @@ The check only nudges updates. A version that isn't `vX.Y.Z` (a development buil
 - **No gap between offers.** A wait that answered with offers and still has free slots keeps them counted as waiting (minus those offered) for 15 seconds, so the dispatcher doesn't see an empty worker while it reads the answer. Starts offered to it in that time come with its next wait, at once. If the worker doesn't wait again in time, those starts stay offered and go to the next worker that waits.
 - A worker should open its next wait as soon as it has read the answer, with the slots it has free then.
 
+### Who the agents' commits say they are
+
+If git on this computer has no email for the user an agent runs as, git makes one up from the account and the computer (`you@your-computer.local`), and in a public repository that name stays in the history for good. So for each run, the worker gives git the agent's name with "(Mergepace)" behind it, such as "Codex (Mergepace)", and the address `agent@mergepace.invalid`, which belongs to nobody. The worker says so once when it starts: "git has no email on this computer, so its agents' commits say Codex (Mergepace). To use yours: git config --global user.email ...".
+
+- A name or an email that is set, in git's settings or in the environment (`GIT_AUTHOR_EMAIL`, `EMAIL` and the like), is never changed. With a name but no email, only the email is added, and the other way round.
+- It holds for that run only: nothing is written to your git settings. It covers the folder Mergepace makes, a copy the agent makes inside it, agents as separate users (each looked at as its own user), `--open-pr` and the computer's own git sign-in.
+- The address belongs to no account, as the made-up one didn't, so who may approve and whose statuses count stay the same. Commits that exist already are not changed.
+
 ### Several server copies
 
 For whoever runs the server. Several copies of the server can share one PostgreSQL database (`DATABASE_URL`) behind one address; nothing else needs setting up:
