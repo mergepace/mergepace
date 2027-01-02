@@ -228,6 +228,7 @@ details.card { padding-block: var(--sp-2); }
 .skel-num { width: 3.5rem; height: 1.9rem; margin-bottom: .5rem; }
 .skel-line { width: 70%; height: .8rem; margin: .3rem 0; }
 .skel-line.short { width: 45%; }
+.skel-pill { width: 4.5rem; height: 1.3rem; border-radius: 999px; }
 .skel-title { width: 8rem; height: 1rem; margin-bottom: 1rem; }
 .skel-row { width: 100%; height: 1.1rem; margin: .7rem 0; }
 .progress-line { display: flex; align-items: center; gap: .6rem; color: var(--muted); margin: .5rem 0 0; }

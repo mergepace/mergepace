@@ -238,7 +238,7 @@ func repoListRead(s *Server, r *http.Request, list repoList, wait time.Duration)
 	if done != nil {
 		select {
 		case <-done:
-		case <-s.frameAfter(pageWait(accessHold)):
+		case <-s.frameAfter(pageWait(wait)):
 		case <-r.Context().Done():
 		}
 	}

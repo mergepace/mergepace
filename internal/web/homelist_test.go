@@ -134,12 +134,12 @@ func TestHomeWaitingShowsCardsNotAFlatList(t *testing.T) {
 	}
 	saveHomeRow(t, snaps, "acme/app", "Saved line of acme/app", at)
 	_, body := fetch(t, c, srv.URL+"/")
-	for _, want := range []string{`class="org-group card"`, `href="/r/acme/app"`, `href="/r/acme/web"`, `ui-skeleton`, homeChecks} {
+	for _, want := range []string{`class="org-group card"`, `href="/r/acme/app"`, `href="/r/acme/web"`, `skel skel-line short" aria-hidden="true"`, `skel skel-pill" aria-hidden="true"`, homeChecks} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Home while waiting doesn't show %q:\n%.2000s", want, body)
 		}
 	}
-	if strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "check which repositories") {
+	if strings.Contains(body, "ui-skeleton") || strings.Contains(body, "Saved line of acme/app") || strings.Contains(body, "check which repositories") {
 		t.Errorf("Home while waiting shows more than names:\n%.2000s", body)
 	}
 	answer()
@@ -178,6 +178,19 @@ func TestHomeFirstAnswerWaitsForTheRead(t *testing.T) {
 		t.Errorf("waits asked for = %d, want the frame's and the first answer's", n)
 	}
 	settleBackground(t, app)
+}
+
+// The first answer asks for homeFirstWait in all, frameWait of it spent; the
+// page's own second ask keeps accessHold (#1982). In tests pageWait makes
+// every wait a minute, so the values are checked where they are chosen.
+func TestHomeReadWaitIsChosenPerAsk(t *testing.T) {
+	t.Parallel()
+	if got := homeReadWait("/"); got+frameWait != homeFirstWait {
+		t.Errorf("first answer waits %v after frameWait %v, want %v in all", got, frameWait, homeFirstWait)
+	}
+	if got := homeReadWait(homePartPath); got != accessHold {
+		t.Errorf("second ask waits %v, want accessHold %v", got, accessHold)
+	}
 }
 
 // A read that failed shows no endless skeleton: names, and a line saying the

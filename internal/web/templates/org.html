@@ -164,7 +164,6 @@
 {{define "org-checking"}}<section class="org-group card"{{with .Card.Name}} aria-label="{{.}}"{{end}}>
   {{with .Card.Name}}<div class="org-ws-head"><h2><a href="{{$.Card.Link}}">{{.}}</a></h2></div>{{end}}
   {{if .Card.Rows}}{{template "rows" .Card.Rows}}{{end}}
-  {{if not .Failed}}{{template "skeleton"}}{{end}}
 </section>{{end}}
 
 {{define "org"}}{{with .Org}}{{$o := .}}

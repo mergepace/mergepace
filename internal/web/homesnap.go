@@ -173,13 +173,19 @@ func (s *Server) homeRepos(r *http.Request) repoList {
 	if s.Auth == nil || !list.saved || !list.rereading {
 		return list
 	}
-	if r.URL.Path == homePartPath {
-		return repoListRead(s, r, list, accessHold)
+	return repoListRead(s, r, list, homeReadWait(r.URL.Path))
+}
+
+// homeReadWait is how long Home waits for the read that confirms the list:
+// the page's own second ask keeps accessHold; the first answer waits so
+// that, with the frameWait repoListOf has spent, it is homeFirstWait in
+// all, so a read that ends in time comes as the full page and nothing
+// jumps (#1982).
+func homeReadWait(path string) time.Duration {
+	if path == homePartPath {
+		return accessHold
 	}
-	// The first answer waits for the read a little longer than the frame
-	// does, so a read that ends within homeFirstWait comes as the full page
-	// and nothing jumps (#1982). repoListOf has spent frameWait already.
-	return repoListRead(s, r, list, homeFirstWait-frameWait)
+	return homeFirstWait - frameWait
 }
 
 // homeFirstWait is the longest Home's first answer waits in all for the
@@ -250,8 +256,8 @@ func homeChecking(v orgView, list repoList, place func(repo string) (crumb, bool
 		}
 		ws, known := place(repo)
 		if !known {
-			// Its workspace isn't known without asking the code host: its name, in a card of its own.
-			o.Checking = append(o.Checking, checkCard{Name: repo, Link: repoPath(repo)})
+			// Its workspace isn't known without asking the code host: its row, in a card of its own.
+			o.Checking = append(o.Checking, checkCard{Rows: []uiRow{checkRow(repo, !o.CheckFailed)}})
 			continue
 		}
 		n, ok := at[ws.Link]
@@ -260,7 +266,7 @@ func homeChecking(v orgView, list repoList, place func(repo string) (crumb, bool
 			at[ws.Link] = n
 			o.Checking = append(o.Checking, checkCard{Name: ws.Text, Link: ws.Link})
 		}
-		o.Checking[n].Rows = append(o.Checking[n].Rows, uiRow{Title: repo, Href: repoPath(repo)})
+		o.Checking[n].Rows = append(o.Checking[n].Rows, checkRow(repo, !o.CheckFailed))
 	}
 	return o
 }
@@ -282,4 +288,16 @@ func (s *Server) homeStale(repo string) {
 		return
 	}
 	homeSnap.stale(s, repo)
+}
+
+// checkRow is a repository's row while the list is checked: its name as a
+// link, and short shapes (hidden from screen readers) where its agents and
+// its state come. A failed read has no shapes: nothing is coming.
+func checkRow(repo string, waiting bool) uiRow {
+	r := uiRow{Title: repo, Href: repoPath(repo)}
+	if waiting {
+		r.LineHTML = `<span class="skel skel-line short" aria-hidden="true"></span>`
+		r.Extra = `<span class="skel skel-pill" aria-hidden="true"></span>`
+	}
+	return r
 }
