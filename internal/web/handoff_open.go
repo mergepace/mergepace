@@ -102,7 +102,7 @@ func (s *Server) handoffTryStore() HandoffTryStore {
 // the notice line and answers no). Anything that can't be read counts as
 // off (fail closed) for what is written now.
 func (s *Server) handoffOpenOn(repo string) bool {
-	on, byDefault, err := s.handoffOpenState(context.Background(), repo)
+	on, byDefault, err := handoffOpenState(context.Background(), s, repo)
 	if err != nil || !on {
 		return false
 	}
@@ -115,7 +115,7 @@ func (s *Server) handoffOpenOn(repo string) bool {
 // that can't be read is not told as "off" (#6573): the hand-off stays saved
 // and the next decision tries again.
 func (s *Server) handoffOpenSetting(repo string) (bool, error) {
-	on, _, err := s.handoffOpenState(context.Background(), repo)
+	on, _, err := handoffOpenState(context.Background(), s, repo)
 	return on, err
 }
 
@@ -175,7 +175,7 @@ func handoffComing(ctx context.Context, s *Server, repo string, f handoffFacts) 
 // handoffOpenState is handoffComing for repo, read as the router reads its
 // settings (ConfigOf, which reads the repository's own file when it is
 // due).
-func (s *Server) handoffOpenState(ctx context.Context, repo string) (on, byDefault bool, err error) {
+func handoffOpenState(ctx context.Context, s *Server, repo string) (on, byDefault bool, err error) {
 	if s.Router == nil {
 		return false, false, nil
 	}
