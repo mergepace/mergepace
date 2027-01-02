@@ -38,13 +38,7 @@ func TestStartAgainWriteAccess(t *testing.T) {
 	})
 	t.Run("write access on another kind is refused", func(t *testing.T) {
 		t.Parallel()
-		app, _, kicks, press := startBuilderSite(t, "write", stuckPRLine(stuck.ChecksMissing))
-		if body := press(url.Values{"pr": {"42"}}); !strings.Contains(body, startBuilderRefused) {
-			t.Errorf("not refused:\n%s", body)
-		}
-		if len(asks(app)) != 0 || kicks() != 0 {
-			t.Errorf("refused press started: %d asks, %d kicks", len(asks(app)), kicks())
-		}
+		wantPressRefused(t, "write", stuck.ChecksMissing)
 	})
 	t.Run("read access is refused", func(t *testing.T) {
 		t.Parallel()
