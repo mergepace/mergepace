@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/whoseturn"
 	"net/http"
 	"slices"
 	"sort"
@@ -29,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/whoseturn"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -328,12 +328,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Checklist = append(item.Checklist, it.Text)
 		}
 		item.CouldntTry = couldntTryNeedOf(ans)
-		item.Unclaimed = ph.Phase == stats.PhaseReady && isUnclaimedWhy(held)
-		item.Turn = whoseturn.Decide(whoseturn.Facts{Phase: ph.Phase, Unclaimed: item.Unclaimed, YouMerge: item.YouMerge, ByAgent: ans.byAgent,
-			AgentComing: ans.byAgent && noBuilderNext(ph.Phase, holds, p.Number, now) == "", Asked: reviewAsk(ans), Host: s.wordsOf(repo).Title})
-		if item.Turn.Who == whoseturn.Author {
-			item.Next = item.Turn.Words // not "the agent fixes it": none is coming
-		}
+		item.decideTurn(ph.Phase, held, ans, noBuilderNext(ph.Phase, holds, p.Number, now) == "", s.wordsOf(repo).Title)
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -1373,4 +1368,15 @@ func couldntTryStreakFor(ctx context.Context, s *Server, repo string) *couldntTr
 		return nil
 	}
 	return &couldntTryStreak{PRs: prs, Why: why}
+}
+
+// decideTurn fills in whose turn it is (internal/whoseturn decides, once for
+// every page). noBuilder says no builder is due to start on it.
+func (p *overviewPull) decideTurn(phase, held string, ans mergeAnswer, noBuilder bool, host string) {
+	p.Unclaimed = phase == stats.PhaseReady && isUnclaimedWhy(held)
+	p.Turn = whoseturn.Decide(whoseturn.Facts{Phase: phase, Unclaimed: p.Unclaimed, YouMerge: p.YouMerge, ByAgent: ans.byAgent,
+		AgentComing: ans.byAgent && noBuilder, Asked: reviewAsk(ans), Host: host})
+	if p.Turn.Who == whoseturn.Author {
+		p.Next = p.Turn.Words // not "the agent fixes it": none is coming
+	}
 }
