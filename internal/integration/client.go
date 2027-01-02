@@ -977,6 +977,19 @@ func BudgetSentence(service, scope, keptFor string, remaining, limit int, until,
 		service, scope, remaining, limit, until.UTC().Format("15:04"), inMinutes(until.Sub(now)), keptFor)
 }
 
+// ShareSentence says the rest of a budget is kept for others than the
+// repository that used most of it: "This repository used more than half of
+// GitHub's API limit for this installation (900 of 5000 left until 13:00
+// UTC, in 8 min); Mergepace keeps the rest for your other repositories, and
+// goes on with this one then."
+func ShareSentence(service, scope string, remaining, limit int, until, now time.Time) string {
+	if service == "" {
+		service = "the service"
+	}
+	return fmt.Sprintf("This repository used more than half of %s's API limit for this %s (%d of %d left until %s UTC, %s); Mergepace keeps the rest for your other repositories, and goes on with this one then.",
+		service, scope, remaining, limit, until.UTC().Format("15:04"), inMinutes(until.Sub(now)))
+}
+
 // noteBudget keeps target's latest rate-limit numbers, when the answer
 // has them (X-RateLimit-* or RateLimit-*).
 func (c *Client) noteBudget(target string, h http.Header) {
