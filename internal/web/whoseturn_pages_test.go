@@ -55,7 +55,7 @@ func TestTurnUnclaimedCardsSayItInOneVoice(t *testing.T) {
 	if _, state, note := d.pullPlace(p); state != ui.StateStop || note != "Names no task, so Mergepace won't merge it." {
 		t.Fatalf("work card: %s %q", state, note)
 	}
-	if a := unclaimedAction(p); !a.Ask || len(a.Buttons) != 1 || a.Buttons[0].Label != "Merge it on GitHub" || !strings.Contains(a.Line, "how to let Mergepace") && !strings.Contains(a.Line, "Part of #N") {
+	if a := turnAction("Waits for you to merge it", p); !a.Ask || len(a.Buttons) != 1 || a.Buttons[0].Label != "Merge it on GitHub" || !strings.Contains(a.Line, "how to let Mergepace") && !strings.Contains(a.Line, "Part of #N") {
 		t.Fatalf("page: %+v", a)
 	}
 }
@@ -73,7 +73,7 @@ func TestTurnNoFixerIsTheAuthorsWithSeeIt(t *testing.T) {
 		if _, state, note := d.pullPlace(p); state != ui.StateStop || note != "waits for its author" {
 			t.Fatalf("%s card: %s %q", phase, state, note)
 		}
-		if a := authorAction(p); !a.Ask || a.Buttons[0].Label != "See it" {
+		if a := turnAction("Waits for its author", p); !a.Ask || a.Buttons[0].Label != "See it" {
 			t.Fatalf("%s page: %+v", phase, a)
 		}
 	}

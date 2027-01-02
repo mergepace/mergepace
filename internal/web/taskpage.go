@@ -1184,12 +1184,12 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 	case p.Pull != nil && p.Pull.Cause != "":
 		return p.Pull.causeAction(repo)
 	case p.Pull != nil && p.Pull.Unclaimed:
-		return unclaimedAction(*p.Pull)
+		return turnAction("Waits for you to merge it", *p.Pull)
 	case p.Pull != nil && p.Pull.Phase == stats.PhaseChangesAsked:
 		ans, _, _ := s.keptDecision(repo, v.PR)
 		return changesAskedAction(*p.Pull, ans, s.wordsOf(repo).Title)
 	case p.Pull != nil && p.Pull.Turn.Who == whoseturn.Author:
-		return authorAction(*p.Pull)
+		return turnAction("Waits for its author", *p.Pull)
 	case p.Pull != nil && p.Approvers != "":
 		a := &taskAction{Ask: p.State == ui.StateStop, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: strings.TrimSpace(p.Approvers + " " + sentenceOf(p.Pull.Facts)), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {
@@ -1571,21 +1571,11 @@ func changesAskedAction(p overviewPull, ans mergeAnswer, title string) *taskActi
 	return a
 }
 
-// unclaimedAction is the card of a green pull request Mergepace doesn't
-// merge because it names no task an agent took (whoseturn): a person merges
-// it, or names its task.
-func unclaimedAction(p overviewPull) *taskAction {
-	a := &taskAction{Ask: true, Title: "Waits for you to merge it", Line: p.Turn.Words}
-	if strings.HasPrefix(p.Link, "https://") {
-		a.Buttons = []*ui.Action{{Label: p.Turn.Action, Href: p.Link, Primary: true}}
-	}
-	return a
-}
-
-// authorAction is the card of a pull request with failing tests or changes
-// asked that no agent is coming to fix: its author's turn (whoseturn).
-func authorAction(p overviewPull) *taskAction {
-	a := &taskAction{Ask: true, Title: "Waits for its author", Line: p.Turn.Words}
+// turnAction is the card of a pull request that waits for a person by
+// whoseturn's answer: green but naming no task (Mergepace doesn't merge it),
+// or failing tests or changes asked with no agent coming (its author's turn).
+func turnAction(title string, p overviewPull) *taskAction {
+	a := &taskAction{Ask: true, Title: title, Line: p.Turn.Words}
 	if strings.HasPrefix(p.Link, "https://") {
 		a.Buttons = []*ui.Action{{Label: p.Turn.Action, Href: p.Link, Primary: true}}
 	}
