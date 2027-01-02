@@ -182,6 +182,10 @@ type Row struct {
 	Holds  int
 	Since  time.Time
 	Change int
+	// Cause names what the row waits for when it isn't a pull request ("task
+	// #12"): rows with one cause are one line in Needs you, which says what
+	// else it holds up. "" for none.
+	Cause string
 	// ID and Data become the row's id and its data-* attributes, for links
 	// and scripts that find a row.
 	ID   string

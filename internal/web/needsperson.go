@@ -413,12 +413,19 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Also = []*uiAction{needLink("Open it", whyPRPath(repo, pr))}
 		return r
 	}
-	switch ref := strings.TrimSpace(l.Ref); {
+	ref := strings.TrimSpace(l.Ref)
+	switch {
 	case l.SetAside != "":
 		r.Href = whyTaskPath(repo, l.SetAside)
 		r.Also = append(r.Also, needWhy(r.Href))
 	case l.Kind == stuck.NeedsAnswer && strings.HasPrefix(ref, "#"):
 		r.Href = whyTaskPath(repo, ref)
+	}
+	if strings.HasPrefix(ref, "#") && (l.Kind == stuck.NeedsAnswer || l.Kind == stuck.WaitingNotTask) {
+		// "Fix what blocks #12" and the question on #12 are one problem.
+		r.Cause = "task " + ref
+	}
+	switch {
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
 			r.Href, r.Change = whyPRPath(repo, n), n

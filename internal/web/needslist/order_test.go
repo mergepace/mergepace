@@ -76,3 +76,26 @@ func TestBoardUp(t *testing.T) {
 		}
 	}
 }
+
+// Rows with one cause are one line, which says what else waits for it; a row
+// with an answer wins over one without.
+func TestOnePerCause(t *testing.T) {
+	t.Parallel()
+	rows := []ui.Row{
+		{Title: "Fix what blocks #7", Cause: "task #7", Holds: 2, Action: &ui.Action{Label: "Open it"}},
+		{Title: "Other", Holds: 1},
+		{Title: "Answer the question on #7", Cause: "task #7", Holds: 1, Line: "Which one?", Answers: []*ui.Action{{Label: "Yes"}}},
+		{Title: "Third", Cause: "task #7", Holds: 1},
+	}
+	got := OnePerChange(rows)
+	if len(got) != 2 || got[0].Title != "Fix what blocks #7" || got[0].Holds != 2 || got[1].Title != "Other" {
+		t.Fatalf("rows %+v", got)
+	}
+	if !strings.HasSuffix(got[0].Line, "2 more wait for this") || len(got[0].Answers) != 1 {
+		t.Errorf("line %q answers %d", got[0].Line, len(got[0].Answers))
+	}
+	// Rows with no cause stay as they are.
+	if n := len(OnePerChange([]ui.Row{{Title: "a"}, {Title: "b"}})); n != 2 {
+		t.Errorf("%d rows with no cause", n)
+	}
+}
