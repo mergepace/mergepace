@@ -970,7 +970,7 @@ func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Runni
 		}
 	}
 	s.forgetTrainKnown(repo)
-	s.trainDropBranchKept(ctx, repo, run.Branch)
+	trainDropBranchKept(ctx, s, repo, run.Branch)
 	mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
 	trainAfterEnd(ctx, s, repo, run.Number, why)
 	trainWake(s, repo, run)
@@ -1926,11 +1926,11 @@ func trainReadJobOf(s *Server, repos func(context.Context) ([]string, error)) du
 // that fails returns its error: the scheduler tries again after the
 // limit's reset or its growing wait, for this repository only.
 func runTrainRead(ctx context.Context, s *Server, repo string) (time.Time, error) {
-	if s.trainDropPending(repo) {
+	if trainDropPending(s, repo) {
 		if err := trainSweepBranches(background(ctx, "merge train"), s, repo); err != nil {
 			return time.Time{}, err
 		}
-		s.trainDropSet(repo, false)
+		trainDropSet(s, repo, false)
 	}
 	if possible, known := s.trainPossible(repo); (known && !possible) || s.trainStore() == nil {
 		return time.Time{}, nil // no train runs here: nothing to read
@@ -2010,7 +2010,7 @@ func trainStuckItem(ctx context.Context, s *Server, repo string, now time.Time) 
 // else asks for it again), so the same saved wait as a failed CI read is
 // kept (trainReadLater): the train read job then runs trainSweepBranches
 // again, on any server copy, until the branch is gone.
-func (s *Server) trainDropBranchKept(ctx context.Context, repo, branch string) {
+func trainDropBranchKept(ctx context.Context, s *Server, repo, branch string) {
 	h := s.trainHost()
 	if h == nil || branch == "" {
 		return
@@ -2027,7 +2027,7 @@ func (s *Server) trainDropBranchKept(ctx context.Context, repo, branch string) {
 	}()
 	if err != nil {
 		s.Log.Warn("merge train: couldn't delete an ended train's branch; Mergepace tries again by itself", "repo", repo, "branch", branch, "err", err)
-		s.trainDropSet(repo, true)
+		trainDropSet(s, repo, true)
 		trainReadLater(ctx, s, repo, err)
 	}
 }
@@ -2035,7 +2035,7 @@ func (s *Server) trainDropBranchKept(ctx context.Context, repo, branch string) {
 // trainDropSet remembers (or forgets) that repo has an ended train's branch
 // still to delete. Only this copy's memory: the wait itself is saved, and the
 // branch is also found again by the next sweep, which lists the branches.
-func (s *Server) trainDropSet(repo string, pending bool) {
+func trainDropSet(s *Server, repo string, pending bool) {
 	st := s.train()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -2046,7 +2046,7 @@ func (s *Server) trainDropSet(repo string, pending bool) {
 	}
 }
 
-func (s *Server) trainDropPending(repo string) bool {
+func trainDropPending(s *Server, repo string) bool {
 	st := s.train()
 	st.mu.Lock()
 	defer st.mu.Unlock()
