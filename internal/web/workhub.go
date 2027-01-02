@@ -46,6 +46,7 @@ import (
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 const (
@@ -171,6 +172,9 @@ type waiter struct {
 	agentWhy  string
 	agentNext time.Time
 	machine   string
+	// start is the command that starts the worker again on its computer
+	// (workerstate.Start), shown under it on the Agents page (#1798).
+	start string
 	// agentOff is why its agent gets no work on this server (agentStopped),
 	// with agentState workerstate.TurnedOff; "" otherwise.
 	agentOff string
@@ -277,6 +281,9 @@ type workHub struct {
 	// outdated: workers told to update (workversion.go), by key nonce.
 	// Bounded by outdatedMax.
 	outdated map[string]outdatedWorker
+	// left: the workers that stopped waiting, with the command that starts
+	// each again, for the Agents page (#1798). Bounded.
+	left workerstate.Stops
 	// tiers: the strongest task size each worker key's last wait on this
 	// copy served, for the Agents tab's machine slots no launcher started
 	// (keyTier). Bounded by ackedMax.

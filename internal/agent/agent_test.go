@@ -19,7 +19,7 @@ func TestAdaptersPassTheKit(t *testing.T) {
 }
 
 func TestRegistered(t *testing.T) {
-	if got := strings.Join(agent.Names(), ","); got != "antigravity,claude,codex,opencode" {
+	if got := strings.Join(agent.Names(), ","); got != "antigravity,claude,codex,copilot,opencode" {
 		t.Fatalf("names %q", got)
 	}
 	// A machine with several agents keeps the one it ran before.
@@ -27,7 +27,7 @@ func TestRegistered(t *testing.T) {
 	for _, a := range agent.All() {
 		order = append(order, a.Name())
 	}
-	if got := strings.Join(order, ","); got != "claude,codex,opencode,antigravity" {
+	if got := strings.Join(order, ","); got != "claude,codex,opencode,antigravity,copilot" {
 		t.Errorf("order %q", got)
 	}
 	if _, ok := agent.For("nope"); ok {

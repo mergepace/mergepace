@@ -180,6 +180,30 @@ type addAgentsData struct {
 	// Made is the secret Mergepace just made for the launcher saved, shown
 	// on this page only; nil otherwise.
 	Made *madeSecret
+	// Before is what the picked agent needs on the computer first (#1798):
+	// its own sign-in and install commands; nil when no agent is picked.
+	Before *beforeStart
+}
+
+// beforeStart is "Before you start" on a computer: the picked agent's own
+// commands, from its adapter's Setup, each with Copy.
+type beforeStart struct {
+	Title, SignIn, Install string
+}
+
+// beforeStartOf is what the agent adapter named preset needs on the
+// computer first; nil when Mergepace knows no such agent, or it says
+// neither command.
+func beforeStartOf(preset string) *beforeStart {
+	a, ok := agentpkg.For(preset)
+	if !ok {
+		return nil
+	}
+	su := a.Setup()
+	if su.SignIn == "" && su.Install == "" {
+		return nil
+	}
+	return &beforeStart{Title: a.Spec().Title, SignIn: su.SignIn, Install: su.Install}
 }
 
 // eventsView is the steps for tasks started by GitHub events instead of by
@@ -445,7 +469,7 @@ func (s *Server) allNamedAgents(d *pageData, a *addAgentsData) []namedAgent {
 		other.Ways = append(other.Ways, way)
 	}
 	// It works on the main code host only: a task there is assigned to it.
-	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Docs: "docs/launchers/copilot.md"}
+	copilot := namedAgent{Value: "copilot", Title: hostName + " Copilot", Preset: "copilot", Docs: "docs/launchers/copilot.md"}
 	if !a.Alone && !reviews && hostInfo(s.Router, d.Repo) == nil {
 		copilot.Ways = []uiChoice{{Value: howAssign, Title: "On " + hostName, Line: "You assign it a task there.", Icon: "chat"}}
 		if d.TokensOn {
@@ -547,6 +571,7 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 	}
 	a.Short = s.shortStepsOf(d, *a.Named, a.How)
 	a.Seen = s.addSeenOf(r, d, *a.Named, a.How, s.Now())
+	a.Before = beforeStartOf(a.Named.Preset)
 }
 
 // shortSteps are the guide's steps, in short, for an agent the app has no
@@ -598,16 +623,6 @@ func (s *Server) shortStepsOf(d *pageData, n namedAgent, how string) *shortSteps
 		add("Hand it a task", "Open a ready issue on "+hostName+" and assign it to Copilot. Mergepace counts the task as taken once it's assigned.", "", "")
 		add("Let its tests run", "Press Approve and run workflows on its pull requests, unless you turned that off in Copilot's settings for this repository.", "", "")
 		add("Merge its work", "Copilot doesn't ask Mergepace, so a person merges its pull requests when your rules allow.", "", "")
-	case how == howComputer && n.Value == "copilot":
-		out.Docs = s.guideDocs("docs/agents/your-own-agent.md")
-		login := "mergepace login"
-		if server := strings.TrimSpace(s.PublicURL); server != "" {
-			login += " --server " + server
-		}
-		add("Install Copilot's command line and sign in", "Run these on the computer.", "Commands to run", "npm install -g @github/copilot\ncopilot login")
-		add("Sign the computer in to Mergepace", "This needs the mergepace program on it.", "Command to sign in", login)
-		add("Start the worker", "Copilot can then run any command in its folder without asking, so use a computer or container of its own.", "Command to start it",
-			`mergepace work --agent "copilot --no-ask-user --allow-tool=write --allow-tool=shell" --clone "`+s.webBase()+`/{repo}.git"`)
 	default:
 		return nil
 	}
@@ -678,13 +693,15 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 		}
 		return out
 	}
-	if how == howComputer && n.Preset+n.Value != "copilot" {
+	if how == howComputer {
 		for _, row := range d.Add.Rows {
 			if row.State != setupDone || !slices.Contains(row.Choice.Repos, d.Repo) || n.Preset != "" && n.Preset != row.Choice.Agent {
 				continue
 			}
 			workers := s.waitingWorkers(d.Repo)
-			i := slices.IndexFunc(workers, func(w workerLine) bool { return login != "" && strings.EqualFold(w.By, login) })
+			// A computer that left (Left) isn't connected now, whatever its
+			// last wait said.
+			i := slices.IndexFunc(workers, func(w workerLine) bool { return !w.Left && login != "" && strings.EqualFold(w.By, login) })
 			if i < 0 {
 				continue
 			}

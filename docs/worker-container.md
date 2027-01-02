@@ -156,7 +156,7 @@ docker push ghcr.io/acme/mergepace-worker:latest
 ```
 
 - `MERGEPACE_URL` is your server's `https` address (the one people use, as `MERGEPACE_PUBLIC_URL`). The image downloads the CLI from it and the worker connects to it.
-- Optional: `--build-arg MERGEPACE_SUMS=<hash>`, the `--sums` value from the install line on the Agents page, so the build also proves the list of builds is the one the screen showed.
+- Optional: `--build-arg MERGEPACE_SUMS=<hash>`, the hash on the `sums=` line of the script the server serves at `/install` (the install line on the Agents page checks that script), so the build also proves the list of builds is that one.
 - The server must have a build for the image's machine (`linux-amd64` or `linux-arm64`): see [worker.md](worker.md#install).
 - Rebuild and push the image when you update the server.
 

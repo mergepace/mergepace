@@ -160,6 +160,8 @@
       <label>Agents at once on the machine <input type="number" name="slots" min="1" max="{{.Add.MaxSlots}}" value="{{.Add.Slots}}"></label>
       <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
     </details>
+    {{with .Add.Before}}<p id="before-start">Before you start: on that computer, {{with .SignIn}}sign in to {{$.Add.Before.Title}} with {{template "copyline" (dict "ID" "before-signin" "Label" "Command to sign in to the agent" "Text" .)}}{{else}}make sure {{.Title}} is signed in{{end}}.{{with .Install}} Not there yet? Install it with {{template "copyline" (dict "ID" "before-install" "Label" "Command to install the agent" "Text" .)}}.{{end}}</p>
+    {{else}}<p id="before-start">Before you start: install the agent on that computer and sign in to it there.</p>{{end}}
     <button type="submit" class="make-line">Make the line to copy</button>
     <div id="setup-problem" data-asks></div>
   </form>
@@ -420,7 +422,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <p class="hint">A paused agent finishes or gives back the task it has. Its access key and its connection pause too.</p></section>
   {{else}}{{if and (ne $of "connections") $conns}}<p class="hint">None has asked for work yet. It shows up here after its first request.</p>{{end}}{{end}}
   {{$workers := .Workers}}{{with $workers}}<section aria-labelledby="workers-waiting-title"><h3 id="workers-waiting-title">Computers</h3>
-  <ul>{{range .}}<li>{{with .Name}}{{.}}: {{end}}{{.By}}'s {{.Role}}{{if not .Name}} worker{{end}}.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{if not .Next.IsZero}} It is tried again {{when .Next}}.{{end}}{{end}}</li>{{end}}</ul></section>{{end}}
+  <ul>{{range .}}<li>{{with .Name}}{{.}}: {{end}}{{.By}}'s {{.Role}}{{if not .Name}} worker{{end}}.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{if not .Next.IsZero}} It is tried again {{when .Next}}.{{end}}{{end}}{{with .Start}} If its window closed, start it again on its computer with <code>{{.}}</code>.{{end}}</li>{{end}}</ul></section>{{end}}
   {{if $conns}}<section aria-labelledby="starts"><h3 id="starts">{{if eq $of "connections"}}Connected{{else}}How they start{{end}}</h3>
   {{range $conns}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>
   {{else if and (eq $of "connections") (not $workers)}}<p class="hint">Nothing is connected yet.</p>{{end}}
