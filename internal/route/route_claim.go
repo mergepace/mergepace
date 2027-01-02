@@ -232,7 +232,7 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 		// pull request was just handed in, so the task isn't taken straight
 		// back (#2258): release_claim said it stays held. Review findings
 		// and failing CI on it come later, and are claimed then.
-		if res, ok, err := r.handedIn(repo, task, paths, own, now); err != nil || ok {
+		if res, ok, err := r.handedIn(repo, task, paths, own, snap, now); err != nil || ok {
 			return res, err
 		}
 	}
