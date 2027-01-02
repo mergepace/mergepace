@@ -16,7 +16,7 @@ import (
 // Answers to question 1: what agents may merge on their own once tests pass.
 const (
 	MergeNothing    = "nothing"
-	MergeOnlyDocs   = "only_docs"  // only docs/** and **/*.md, up to 300 lines
+	MergeOnlyDocs   = "only_docs"  // only docs/** and well-known project files (DocsUnread), up to 300 lines
 	MergeSmall      = "small"      // up to 300 lines and 15 files
 	MergeEverything = "everything" // except risky files or open security alerts
 )
@@ -180,7 +180,76 @@ func testsLine() Rule {
 
 func alertsCond() Cond { return Cond{Alerts: HasAlerts} }
 
-func docsCond() Cond { return Cond{OnlyIn: []string{"docs/**", "**/*.md"}, MaxLines: 300} }
+// docsCond is the Docs line of "Only docs" (Careful): changes only under
+// docs/** or to a well-known project file in any folder, 300 lines or
+// fewer (#1997). Other Markdown (a policy, a prompt, a runbook) gets what
+// "Anything else" asks.
+func docsCond() Cond {
+	return Cond{OnlyIn: append([]string{"docs/**"}, wellKnownDocs...), MaxLines: 300}
+}
+
+// wellKnownDocs are the project files that merge unread as docs in any
+// folder, letter case aside (Match folds it).
+var wellKnownDocs = []string{"**/README.md", "**/CHANGELOG.md", "**/CONTRIBUTING.md"}
+
+// oldDocsCond is the Docs line as "Only docs" wrote it before #1997: every
+// Markdown file anywhere. Saved rules may still hold it; it reads back as
+// "Only docs" (isDocsCond), and Decide holds it to what docsCond lets
+// through (notUnread), so such a repository gets the stricter line without
+// doing anything.
+func oldDocsCond() Cond { return Cond{OnlyIn: []string{"docs/**", "**/*.md"}, MaxLines: 300} }
+
+// isDocsCond reports whether c is the Docs line of "Only docs", as written
+// now or before #1997.
+func isDocsCond(c Cond) bool { return sameCond(c, docsCond()) || sameCond(c, oldDocsCond()) }
+
+// newDocsLine is p with each line saved before #1997 as the Docs line of
+// "Only docs" (oldDocsCond, the agent merges it) written as it is now
+// (docsCond); other lines are kept as they are. Only for comparing saved
+// lines with new ones: a line the agent merges by that covers fewer files
+// is never looser, as every other outcome is at least as strict.
+func newDocsLine(p Policy) Policy {
+	var rules []Rule
+	for i, r := range p.Rules {
+		if sameCond(r.When, oldDocsCond()) && r.Then.normalize() == (Outcome{Kind: AgentMerges}) {
+			if rules == nil {
+				rules = slices.Clone(p.Rules)
+			}
+			rules[i].When = docsCond()
+		}
+	}
+	if rules != nil {
+		p.Rules = rules
+	}
+	return p
+}
+
+// steersAgents are the files that steer agents wherever they are, under
+// docs/ too: they never merge unread as docs (#1997). The agents'
+// instruction files Mergepace knows by name are on the risky-files list
+// (Sensitive); these are the folders and skills of a team's own agents.
+var steersAgents = []string{"**/SKILL.md", "**/prompts/**", "**/skills/**", "**/agents/**"}
+
+// DocsUnread says in one sentence what the Docs line of "Only docs" lets
+// an agent merge unread, for pages and docs that describe it.
+const DocsUnread = "Small changes under docs/ and to README, CHANGELOG and CONTRIBUTING files merge unread; prompts, skills and other agent files always get a look."
+
+// notUnread is the first changed file of f that the Docs line must not let
+// an agent merge unread, and why, in words ("" when there is none): a file
+// that steers agents (steersAgents), or one that is neither under docs/**
+// nor a well-known project file (what the line saved before #1997 let
+// through).
+func notUnread(f Facts) (file, why string) {
+	for _, p := range f.touched() {
+		switch {
+		case coversFold(steersAgents, p):
+			return p, p + " steers agents"
+		case !anyFold(docsCond().OnlyIn, p):
+			return p, p + " isn't under docs/ or a README, CHANGELOG or CONTRIBUTING file"
+		}
+	}
+	return "", ""
+}
 
 func smallCond() Cond { return Cond{MaxLines: 300, MaxFiles: 15} }
 
@@ -282,7 +351,7 @@ func readBack(p Policy) (Answers, []int, int, bool) {
 		}
 		if len(r) > at && r[at].Then.normalize() == (Outcome{Kind: AgentMerges}) {
 			switch {
-			case sameCond(r[at].When, docsCond()):
+			case isDocsCond(r[at].When):
 				a.AgentsMerge, rest, agentLine = MergeOnlyDocs, at+1, at
 			case sameCond(r[at].When, smallCond()):
 				a.AgentsMerge, rest, agentLine = MergeSmall, at+1, at

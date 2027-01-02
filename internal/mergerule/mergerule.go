@@ -587,7 +587,8 @@ func (p Policy) Normalize() Policy {
 	a.AgentChecks, b.AgentChecks = false, false
 	a.NeedsNoTests, b.NeedsNoTests = nil, nil
 	// Presets write RiskyMarker; rules saved before it list Sensitive.
-	a, b = a.WithRiskyFiles(nil), b.WithRiskyFiles(nil)
+	// Careful saved before #1997 has the older Docs line: still Careful.
+	a, b = a.WithRiskyFiles(nil), newDocsLine(b.WithRiskyFiles(nil))
 	if fmt.Sprintf("%+v", a) != fmt.Sprintf("%+v", b) {
 		p.Preset = ""
 	}
@@ -802,13 +803,14 @@ func (p Policy) Decide(f Facts) Decision {
 			break
 		}
 		if ok, _ := r.When.Match(f); ok {
-			if why := p.riskyNotAgent(i, f); why != "" {
+			if why, risky := p.riskyNotAgent(i, f); why != "" {
 				// #1896, #1913: risky files never merge as docs, nor
 				// found entries and docs code as small changes. They get
 				// what "Risky files" or "Everything else" asks, whichever
-				// is stricter.
+				// is stricter. #1997: other files the Docs line mustn't
+				// merge unread get what "Everything else" asks.
 				notAgent = why
-				if atLeastAsStrict(p.Rules[1].Then, p.Default) {
+				if risky && atLeastAsStrict(p.Rules[1].Then, p.Default) {
 					d.Rule, d.Name, d.Outcome = 2, p.Rules[1].Name, p.Rules[1].Then
 				}
 				break
@@ -976,29 +978,37 @@ func (f Facts) floors(d *Decision, where *string, broken string) (setup, errFix 
 //
 // A found entry stays out of the "Risky files" line when that line is
 // looser than "Everything else" (WithFound), which is how such a file could
-// reach these lines. It is "" when rule i decides as written.
-func (p Policy) riskyNotAgent(i int, f Facts) string {
+// reach these lines.
+//
+// The "Docs" line, as written now or before #1997, also never merges a
+// file that steers agents, nor one outside docs/ that isn't a well-known
+// project file (notUnread): those get what "Everything else" asks, and
+// risky is false for them. It is "" when rule i decides as written.
+func (p Policy) riskyNotAgent(i int, f Facts) (why string, risky bool) {
 	if p.Rules[i].Then.normalize() != (Outcome{Kind: AgentMerges}) {
-		return ""
+		return "", false
 	}
 	a, _, agentLine, ok := readBack(p)
 	if !ok || i != agentLine {
-		return ""
+		return "", false
 	}
 	var pats []string
 	switch {
-	case a.AgentsMerge == MergeOnlyDocs && sameCond(p.Rules[i].When, docsCond()):
+	case a.AgentsMerge == MergeOnlyDocs && isDocsCond(p.Rules[i].When):
 		if !p.Risky(f) {
-			return ""
+			if _, why := notUnread(f); why != "" {
+				return fmt.Sprintf("%s, so %s doesn't apply: \"Everything else\" does", why, ruleLabel(i+1, p.Rules[i].Name)), false
+			}
+			return "", false
 		}
 		pats = p.RiskyPaths()
 	case a.AgentsMerge == MergeSmall && sameCond(p.Rules[i].When, smallCond()):
 		pats = append(slices.Clone(p.Found), match.DocsCodeAnywhere()...)
 		if !touchesAny(pats, f) {
-			return ""
+			return "", false
 		}
 	default:
-		return ""
+		return "", false
 	}
 	// Code in a docs folder is on the risky-files list in force through
 	// the presets' list, which the Risky files line need not show: then
@@ -1014,7 +1024,7 @@ func (p Policy) riskyNotAgent(i int, f Facts) string {
 			break
 		}
 	}
-	return fmt.Sprintf("%s, so %s doesn't apply: the stricter of \"Risky files\" and \"Everything else\" does", what, ruleLabel(i+1, p.Rules[i].Name))
+	return fmt.Sprintf("%s, so %s doesn't apply: the stricter of \"Risky files\" and \"Everything else\" does", what, ruleLabel(i+1, p.Rules[i].Name)), true
 }
 
 // ruleLabel names rule n (from 1) with its name once: "Rule 3 (Docs)", or

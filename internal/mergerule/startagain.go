@@ -69,7 +69,7 @@ func StartAgainWith(p Policy, inForce []string) Answers {
 		a.AgentsMerge = MergeEverything
 	case hasMergeLine(p, smallCond()):
 		a.AgentsMerge = MergeSmall
-	case hasMergeLine(p, docsCond()):
+	case hasMergeLine(p, docsCond()) || hasMergeLine(p, oldDocsCond()):
 		a.AgentsMerge = MergeOnlyDocs
 	default:
 		a.AgentsMerge = MergeNothing
@@ -164,7 +164,8 @@ func ChangesWith(saved Policy, a Answers, inForce []string) []Change {
 	if a.Validate() != nil {
 		return nil
 	}
-	return changes(saved.WithRiskyFiles(inForce), a.Lines().WithRiskyFiles(inForce), filledText(a))
+	// The Docs line saved before #1997 compares as today's (newDocsLine).
+	return changes(newDocsLine(saved.WithRiskyFiles(inForce)), a.Lines().WithRiskyFiles(inForce), filledText(a))
 }
 
 // The new lines' indexes in Answers.Lines: the tests, risky-files and
