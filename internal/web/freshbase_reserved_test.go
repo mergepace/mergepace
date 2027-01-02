@@ -176,7 +176,7 @@ func TestReserveMergeCountsUnconfirmed(t *testing.T) {
 	if app.reserveMerge(context.Background(), "acme/app", 43, p) {
 		t.Fatal("a second merge took the last place while the first had no answer")
 	}
-	app.confirmMerge("acme/app", 42)
+	app.queue().confirmMerge("acme/app", 42)
 	if app.reserveMerge(context.Background(), "acme/app", 43, p) {
 		t.Fatal("a confirmed merge gave its place back")
 	}

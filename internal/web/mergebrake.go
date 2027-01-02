@@ -761,8 +761,7 @@ func (s *Server) unreserveMerge(repo string, pr int) {
 // host answered Mergepace's own merge without an error (#1887). Never for
 // an add to the code host's merge queue: the queue merges it later, and
 // its pr_merged event says so.
-func (s *Server) confirmMerge(repo string, pr int) {
-	q := s.queue()
+func (q *checkQueue) confirmMerge(repo string, pr int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	list := q.brakeLocked().own[strings.ToLower(repo)]
