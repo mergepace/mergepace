@@ -114,7 +114,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	// lost), the other tasks are handed out as on a green main. Merges
 	// still wait for the fix (the merge brake).
 	if snap.signals.MainRed || !snap.mainKnown {
-		res, err := r.nextFixMain(repo, agent, lease.By{Holder: holder, Program: ProgramFrom(ctx)}, snap, h)
+		res, err := r.nextFixMain(repo, agent, byAs(ctx, holder), snap, h)
 		if err != nil || !snap.mainKnown || res.Why != MainBroken {
 			return res, err
 		}

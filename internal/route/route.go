@@ -1258,28 +1258,41 @@ func WithProgram(ctx context.Context, program string) context.Context {
 }
 
 // WithProgramOf is WithProgram for a program that takes a read to know
-// (a start key's start): of is called only when a claim is made, at most
-// once per ctx if the caller makes it so (sync.OnceValue), and "" on any
-// error.
-func WithProgramOf(ctx context.Context, of func() string) context.Context {
+// (a start key's start), with the machine the agent runs on
+// (lease.Lease.Machine): of is called only when a claim is made, at most
+// once per ctx if the caller makes it so (sync.OnceValues), and "" on any
+// error. Both are outside text, cut by agentname.Program.
+func WithProgramOf(ctx context.Context, of func() (program, machine string)) context.Context {
 	return context.WithValue(ctx, programKey{}, of)
 }
 
 // ProgramFrom is the program WithProgram or WithProgramOf put in ctx, cut
 // by agentname.Program ("" when none).
 func ProgramFrom(ctx context.Context) string {
-	switch p := ctx.Value(programKey{}).(type) {
-	case string:
-		return p
-	case func() string:
-		return agentname.Program(p())
-	}
-	return ""
+	p, _ := agentFrom(ctx)
+	return p
 }
 
-// byFrom is who claims with ctx: the holder and program in it.
-func byFrom(ctx context.Context) lease.By {
-	return lease.By{Holder: HolderFrom(ctx), Program: ProgramFrom(ctx)}
+// agentFrom is the program and the machine WithProgram or WithProgramOf
+// put in ctx, each cut by agentname.Program ("" when none).
+func agentFrom(ctx context.Context) (program, machine string) {
+	switch p := ctx.Value(programKey{}).(type) {
+	case string:
+		return p, ""
+	case func() (string, string):
+		program, machine := p()
+		return agentname.Program(program), agentname.Program(machine)
+	}
+	return "", ""
+}
+
+// byFrom is who claims with ctx: the holder, program and machine in it.
+func byFrom(ctx context.Context) lease.By { return byAs(ctx, HolderFrom(ctx)) }
+
+// byAs is byFrom for holder.
+func byAs(ctx context.Context, holder string) lease.By {
+	program, machine := agentFrom(ctx)
+	return lease.By{Holder: holder, Program: program, Machine: machine}
 }
 
 type maxTierKey struct{}

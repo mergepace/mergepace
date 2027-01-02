@@ -96,10 +96,10 @@ func (db *DB) FirstTaskClaim(ctx context.Context, repo, task string) (e events.E
 		return events.Event{}, false, nil
 	}
 	var paths []string
-	err = db.pool.QueryRow(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, paths, program FROM events
+	err = db.pool.QueryRow(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, paths, program, machine FROM events
 		WHERE lower(repo) = lower($1) AND task = $2 AND kind = 'claim_granted'
 		ORDER BY at, id LIMIT 1`, repo, task).
-		Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths, &e.Program)
+		Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &paths, &e.Program, &e.Machine)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return events.Event{}, false, nil
 	}
