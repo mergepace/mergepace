@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/designdraft"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -51,7 +52,7 @@ const msgProposeWho = "Only an improver run Mergepace started sends proposals (a
 const msgSplitWho = "Only a planner run Mergepace started sends a split."
 
 // msgPlannerSplitOnly is the refusal of another kind from a planner run.
-const msgPlannerSplitOnly = "A planner run sends only a split (kind split) for a task set aside. Improver runs send the other proposals."
+const msgPlannerSplitOnly = "A planner run sends only a split (kind split) for a task set aside, or a design (kind design) when it was started to write one. Improver runs send the other proposals."
 
 // msgSplitReadFail: the set-aside tasks couldn't be read, so no split is
 // kept (fail closed).
@@ -95,6 +96,12 @@ type proposalChangeIn struct {
 	// file patterns as sent (Mergepace keeps those that match files).
 	KindName string   `json:"kind_name"`
 	Patterns []string `json:"patterns"`
+	// Issue, Path, Questions and BranchHead: kind design (Text is the
+	// design's whole text).
+	Issue      int                    `json:"issue"`
+	Path       string                 `json:"path"`
+	Questions  []designdraft.Question `json:"questions"`
+	BranchHead string                 `json:"branch_head"`
 }
 
 // proposalView is one proposal as the API and the tools show it: no
@@ -125,6 +132,7 @@ func proposalInput(repo string, req proposalReq) (proposals.Input, error) {
 		Kind: proposals.Kind(strings.TrimSpace(c.Kind)), Setting: levels.Setting(strings.TrimSpace(c.Setting)),
 		Role: strings.TrimSpace(c.Role), Text: c.Text, IssueTitle: c.IssueTitle, IssueBody: c.IssueBody,
 		Task: strings.TrimSpace(c.Task), ClosePR: c.ClosePR, NewTasks: c.NewTasks, KindName: c.KindName,
+		Issue: c.Issue, Path: strings.TrimSpace(c.Path), Questions: c.Questions, BranchHead: strings.TrimSpace(c.BranchHead),
 	}}
 	raw := bytes.TrimSpace(c.Value)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -204,11 +212,14 @@ func (s *Server) proposalAfter(ctx context.Context, repo string, set levels.Sett
 // has, a planner only a split. "" when it may, else the refusal's words.
 func proposeWho(role launcher.Role, in proposals.Input) string {
 	split := in.Change.Kind == proposals.KindSplit
+	design := in.Change.Kind == proposals.KindDesign
 	switch {
-	case role == launcher.RolePlanner && !split:
+	case role == launcher.RolePlanner && !split && !design:
 		return msgPlannerSplitOnly
 	case role != launcher.RolePlanner && split:
 		return msgSplitWho
+	case role != launcher.RolePlanner && design:
+		return msgDesignWho
 	}
 	return ""
 }
@@ -392,7 +403,7 @@ func (s *Server) apiPropose(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, `"start_id" isn't this start key's start. Send your own start ID, or leave it out.`)
 		return
 	}
-	code, out, msg := s.propose(r.Context(), repo, role, req)
+	code, out, msg := s.proposeOrDesign(r.Context(), repo, role, c.Start, req)
 	if msg != "" {
 		writeErr(w, code, msg)
 		return
@@ -449,7 +460,7 @@ func (s *Server) mcpProposeChange(ctx context.Context, args json.RawMessage) (an
 	if err != nil {
 		return nil, err
 	}
-	code, out, msg := s.propose(ctx, st.Repo, st.Role, req)
+	code, out, msg := s.proposeOrDesign(ctx, st.Repo, st.Role, st.ID, req)
 	if code >= 400 {
 		return nil, &mcp.UserError{Msg: msg}
 	}
@@ -480,7 +491,7 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 		Name: "propose_change", Title: "Propose a change",
 		Description: "For an improver or planner run Mergepace started: propose one change for the repository, with a title and why (what you saw, with the numbers). " +
 			"The change is one of: kind setting (a rule setting and its new value, as the Settings API shows it), kind instructions (a role and the new text " +
-			"of what that role is told; empty removes it), kind issue (the title and body of an issue to file), or kind kind_files (a kind of work's kind_name and the file patterns it reads: only those that match files on the default branch are kept, each with its number of files). A planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
+			"of what that role is told; empty removes it), kind issue (the title and body of an issue to file), or kind kind_files (a kind of work's kind_name and the file patterns it reads: only those that match files on the default branch are kept, each with its number of files). A planner run started to write a design sends only kind design: the issue, the file's path, the whole text and its questions; Mergepace checks it and opens a pull request that only a person merges, or tells you what to fix, or to read the branch again. Any other planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
 			"nothing changes until then, and a change that makes a rule looser is marked looser with its Looser: lines. Refused: the same change skipped " +
 			"in the last 30 days, or already waiting. Send your start ID (with a start key, it is the key's own start).",
 		InputSchema: obj(map[string]any{
@@ -489,11 +500,11 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 			"title":    map[string]any{"type": "string", "maxLength": proposals.TitleMax, "description": "What the change is, in a few words."},
 			"why":      map[string]any{"type": "string", "maxLength": proposals.WhyMax, "description": "What you saw, with the numbers, and why the change helps."},
 			"change": map[string]any{"type": "object", "description": "The one change.", "properties": map[string]any{
-				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindFiles), string(proposals.KindSplit)}},
+				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindFiles), string(proposals.KindSplit), string(proposals.KindDesign)}},
 				"setting":     map[string]any{"type": "string", "description": "kind setting: the setting's name, e.g. claim_minutes."},
 				"value":       map[string]any{"description": "kind setting: its new value, of the setting's own kind (a number, text, list…)."},
 				"role":        map[string]any{"type": "string", "enum": proposals.Roles, "description": "kind instructions: the role."},
-				"text":        map[string]any{"type": "string", "description": "kind instructions: the new text of what the role is told."},
+				"text":        map[string]any{"type": "string", "description": "kind instructions: the new text of what the role is told. kind design: the design's whole text."},
 				"issue_title": map[string]any{"type": "string", "maxLength": proposals.IssueTitleMax, "description": "kind issue: the issue's title."},
 				"issue_body":  map[string]any{"type": "string", "maxLength": proposals.IssueBodyMax, "description": "kind issue: the issue's body."},
 				"task":        map[string]any{"type": "string", "description": "kind split: the set-aside task, such as #40."},
@@ -503,6 +514,17 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 						"title": map[string]any{"type": "string", "maxLength": proposals.IssueTitleMax},
 						"body":  map[string]any{"type": "string", "maxLength": proposals.IssueBodyMax, "description": "Holds the task's own Paths: and Done when."},
 					}, "required": []string{"title", "body"}}},
+				"issue":       map[string]any{"type": "integer", "minimum": 1, "description": "kind design: the issue the design is for."},
+				"path":        map[string]any{"type": "string", "maxLength": 200, "description": "kind design: the design file's path, a .md file inside the repository's design paths."},
+				"branch_head": map[string]any{"type": "string", "maxLength": 64, "description": "kind design: the commit of the design's branch you read (from start_info), so a person's edits are never overwritten; leave out when there was no branch."},
+				"questions": map[string]any{"type": "array", "maxItems": designdraft.MaxQuestions, "description": "kind design: the questions only a person can answer, each with 2 to 4 choices and at most one marked recommended.",
+					"items": map[string]any{"type": "object", "properties": map[string]any{
+						"text": map[string]any{"type": "string", "maxLength": designdraft.MaxQuestionChars},
+						"choices": map[string]any{"type": "array", "minItems": designdraft.MinChoices, "maxItems": designdraft.MaxChoices, "items": map[string]any{"type": "object", "properties": map[string]any{
+							"text":        map[string]any{"type": "string", "maxLength": designdraft.MaxChoiceChars},
+							"recommended": map[string]any{"type": "boolean"},
+						}, "required": []string{"text"}}},
+					}, "required": []string{"text", "choices"}}},
 				"kind_name": map[string]any{"type": "string", "maxLength": reviewkinds.MaxNameLen, "description": "kind kind_files: the kind of work, as the message that started you names it."},
 				"patterns": map[string]any{"type": "array", "maxItems": reviewkinds.MaxProposed, "description": "kind kind_files: the file patterns of the kind's files, such as **/migrations/**. Only those that match files on the default branch are kept.",
 					"items": map[string]any{"type": "string", "maxLength": reviewkinds.MaxPatternLen}},
