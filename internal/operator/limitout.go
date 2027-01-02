@@ -7,15 +7,15 @@ import (
 	"time"
 )
 
-// GitHub's hourly limit running out (#2007): one server case for each time
-// an installation's limit runs out, opened by the copy that saw GitHub
+// The code host's hourly limit running out (#2007): one server case for each time
+// an installation's limit runs out, opened by the copy that saw the host
 // refuse (the database lets one copy open it, and only that one tells
 // people), and closed by itself once the limit is back. It has the rules
 // only, like the rest of this package.
 const (
 	// LimitOutPrefix starts the cause of a limit-out case; the
 	// installation's account follows it.
-	LimitOutPrefix = "github-limit-out:"
+	LimitOutPrefix = "host-limit-out:"
 	// LimitOutJob is the due-work job that closes these cases, woken when
 	// one opens and run again when the limit is due to end.
 	LimitOutJob = "operator-limit-out"
@@ -24,7 +24,7 @@ const (
 	// open for good.
 	LimitOutMostFor = 70 * time.Minute
 	// LimitOutClosedWhy is why Mergepace closes the case.
-	LimitOutClosedWhy = "GitHub's limit is back, and Mergepace went on by itself."
+	LimitOutClosedWhy = "The limit is back, and Mergepace went on by itself."
 )
 
 // LimitOutCause is the cause of the case for installation (its account).
@@ -39,9 +39,13 @@ func LimitOutInstallation(cause string) (string, bool) {
 	return inst, ok && inst != ""
 }
 
-// LimitOutTitle is the case's title: what stopped and when it goes on.
-func LimitOutTitle(installation string, until time.Time) string {
-	return "GitHub's hourly limit for " + installation + " ran out. Mergepace makes no calls with it and goes on by itself at " +
+// LimitOutTitle is the case's title: what stopped and when it goes on. host
+// is the code host's name, from its adapter.
+func LimitOutTitle(host, installation string, until time.Time) string {
+	if host = strings.TrimSpace(host); host == "" {
+		host = "The code host"
+	}
+	return host + "'s hourly limit for " + installation + " ran out. Mergepace makes no calls with it and goes on by itself at " +
 		until.UTC().Format("2 Jan 15:04 UTC") + "."
 }
 

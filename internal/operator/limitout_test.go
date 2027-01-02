@@ -31,7 +31,7 @@ func TestLimitOutCauseRoundTrips(t *testing.T) {
 	if inst, ok := LimitOutInstallation(c); !ok || inst != "acme" {
 		t.Fatalf("got %q %v from %q", inst, ok, c)
 	}
-	for _, other := range []string{ConnCause, "github-limit-out:", ""} {
+	for _, other := range []string{ConnCause, "host-limit-out:", ""} {
 		if _, ok := LimitOutInstallation(other); ok {
 			t.Fatalf("%q read as a limit-out cause", other)
 		}

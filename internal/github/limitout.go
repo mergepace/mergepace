@@ -12,6 +12,8 @@ import (
 // only, never a token or any text from GitHub, so it can be told to people
 // while the limit is out.
 type LimitOut struct {
+	// Host is the code host's name, "GitHub".
+	Host string
 	// Installation is the installation's account (the owner), "token" for
 	// a plain token or "app" for the App's own calls.
 	Installation string
@@ -41,7 +43,7 @@ func (c *Client) OnLimitOut(fn func(LimitOut)) {
 // limitOut is the event for e, whose limit just started. Called with
 // s.mu held; the caller sends it with sendLimitOut after unlocking.
 func (e *keyState) limitOut(key string, now time.Time) LimitOut {
-	o := LimitOut{Installation: displayKey(key), Until: e.until}
+	o := LimitOut{Host: "GitHub", Installation: displayKey(key), Until: e.until}
 	if !e.hour.Equal(now.UTC().Truncate(time.Hour)) {
 		return o
 	}

@@ -53,7 +53,7 @@ func keepLimitOut(due *duework.Scheduler, app *web.Server, conn func() *store.DB
 // the repositories' admins. A failure is logged: the log line "rate limit
 // started" is there either way.
 func limitOutOpened(ctx context.Context, cases errorCases, now func() time.Time, tell func(context.Context, github.LimitOut, int64), o github.LimitOut, log *slog.Logger) {
-	id, opened, err := cases.SawServerError(ctx, operator.LimitOutCause(o.Installation), operator.LimitOutTitle(o.Installation, o.Until), version, now())
+	id, opened, err := cases.SawServerError(ctx, operator.LimitOutCause(o.Installation), operator.LimitOutTitle(o.Host, o.Installation, o.Until), version, now())
 	if err != nil {
 		log.Warn("github: couldn't save the case about the limit running out, so nobody is told of it", "err", err)
 		return
@@ -114,7 +114,7 @@ func limitOutTeller(app *web.Server, log *slog.Logger) func(context.Context, git
 			base = strings.TrimSuffix(app.Auth.PublicURL(), "/")
 		}
 		links := notify.Links{Repo: func(repo string) string { return base + "/r/" + repo }}
-		n := notify.LimitOut{Owner: o.Installation, Until: o.Until, Top: o.Top, TopCalls: o.TopCalls, Calls: o.Calls, Case: id}
+		n := notify.LimitOut{Host: o.Host, Owner: o.Installation, Until: o.Until, Top: o.Top, TopCalls: o.TopCalls, Calls: o.Calls, Case: id}
 		if err := notify.TellLimitOut(ctx, app.Notify, notify.Recipients{}, links, n, app.Now()); err != nil {
 			log.Warn("github: couldn't tell the admins the limit ran out; the operator's case is there", "err", err)
 		}

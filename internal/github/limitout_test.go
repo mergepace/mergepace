@@ -56,7 +56,7 @@ func TestLimitOutTellsOnceWithTopCaller(t *testing.T) {
 		t.Fatalf("told %d times, want once for each installation: %+v", len(got), got)
 	}
 	o := got[0]
-	if o.Installation != "acme" || !o.Until.Equal(reset) || o.Top != "page" || o.TopCalls != 1 || o.Calls != 1 {
+	if o.Host != "GitHub" || o.Installation != "acme" || !o.Until.Equal(reset) || o.Top != "page" || o.TopCalls != 1 || o.Calls != 1 {
 		t.Fatalf("got %+v, want acme until 13:00 with page as the top caller", o)
 	}
 }
