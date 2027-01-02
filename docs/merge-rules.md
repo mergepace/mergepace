@@ -1523,6 +1523,12 @@ Each check reads the pull request from GitHub again (about 10 to 75 requests,
 from the app installation's 5,000 an hour). A very busy repository uses a
 real part of that; the server log shows each check posted.
 
+When that hourly limit is used up, a check GitHub refused waits for the
+reset and then goes on by itself, the waiting ones spread over the minute
+after it. Nothing merges meanwhile, a new push or review doesn't make it ask
+sooner, and the wait counts as no failed try. The server log names the time
+it goes on.
+
 ### Set up changes Mergepace opens
 
 A pull request from a `mergepace/` branch (for example

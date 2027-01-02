@@ -33,3 +33,16 @@ func TestNeedRowsOneLinePerCause(t *testing.T) {
 		t.Errorf("rows for #7: %d, for #8: %d", seven, eight)
 	}
 }
+
+// A hold about one pull request and the failing tests on that pull request
+// are one problem: one line (#1810).
+func TestHeldAboutPullRequestIsItsLine(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "o/r", Stuck: []stuckLine{
+		{Item: stuck.Item{Kind: stuck.FailingNotFixed, Ref: "PR #9", Why: "Tests fail."}},
+		{Item: stuck.Item{Kind: stuck.Held, Refs: []string{"PR #9"}, Why: "New work waits."}},
+	}}
+	if rows := d.NeedRows(); len(rows) != 1 {
+		t.Errorf("%d rows, want 1: %+v", len(rows), rows)
+	}
+}

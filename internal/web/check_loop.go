@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -329,6 +330,13 @@ func (s *Server) checkWorker(ctx context.Context, j checkJob) {
 	if passed {
 		return
 	}
+	if at, limited := s.queue().limitedFor(checkKey(j.repo, j.pr), s.Now()); mine && retry > 0 && limited {
+		// The code host's rate limit refused it: it waits for the reset,
+		// which is no failed try (#2011).
+		j.at = at
+		s.scheduleRetry(j)
+		return
+	}
 	// Queued again (if it is) before it stops running, so
 	// one waiting for it (waitChecked) never sees it gone in
 	// between.
@@ -412,6 +420,87 @@ func (s *Server) backoff(n int) time.Duration {
 		d *= 2
 	}
 	return min(d, 10*time.Minute)
+}
+
+// checkLimitSpread spreads the merge checks that waited for one rate limit
+// over the minute after it resets, as the background jobs that waited are
+// (duework), so they don't all ask the code host at once.
+const checkLimitSpread = time.Minute
+
+// checkLimitMost is the longest a merge check waits for a rate limit before
+// it is tried again: a reset further away is looked at again then.
+const checkLimitMost = time.Hour
+
+// limitedAt says when a check the code host's rate limit refused with err,
+// at now, goes on: at a random moment of the checkLimitSpread after the
+// reset (at most checkLimitMost away). limited is false when err is no
+// limit still in force.
+func limitedAt(err error, now time.Time) (at time.Time, limited bool) {
+	l, ok := integration.AsLimit(err)
+	if !ok || !l.LimitedUntil().After(now) {
+		return time.Time{}, false
+	}
+	return now.Add(min(l.LimitedUntil().Sub(now), checkLimitMost) + rand.N(checkLimitSpread)), true
+}
+
+// waitLimit notes that repo's pull request pr's check waits for the rate
+// limit err says is used up: it returns how long, and until then the queue
+// brings it no sooner (putFrom, checkNow), and the wait counts as no failed
+// try (checkWorker). limited is false when err is no limit in force. A
+// function, not a Server method (docs/web-packages.md).
+//
+// Kept in memory only: the code host's client keeps the limit in memory
+// too, and after a restart one refused call learns it again.
+func waitLimit(s *Server, repo string, pr int, err error) (wait time.Duration, limited bool) {
+	now := s.Now()
+	at, limited := limitedAt(err, now)
+	if !limited {
+		return 0, false
+	}
+	at = s.queue().holdForLimit(checkKey(repo, pr), at)
+	s.Log.Warn("merge check waits for the code host's API limit to reset; it goes on by itself at retry_at", "repo", repo, "pr", pr, "retry_at", at.UTC().Format(time.RFC3339), "err", err)
+	return at.Sub(now), true
+}
+
+// holdForLimit keeps key's check from going on before at (a later time
+// already kept stays: its place after the reset), and returns when it goes
+// on.
+func (q *checkQueue) holdForLimit(key string, at time.Time) time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.limited == nil {
+		q.limited = listcache.NewLRU[string, time.Time](checkQueued, checkQueued, ownerOf)
+	}
+	if old, ok := q.limited.Get(key); ok && old.After(at) {
+		at = old
+	}
+	q.limited.Put(key, at)
+	return at
+}
+
+// limitedFor is when key's check goes on after a rate limit (waitLimit),
+// if that is still ahead at now.
+func (q *checkQueue) limitedFor(key string, now time.Time) (time.Time, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.limitedLocked(key, now)
+}
+
+// limitedLocked is limitedFor with q.mu held; one whose
+// time has come is forgotten.
+func (q *checkQueue) limitedLocked(key string, now time.Time) (time.Time, bool) {
+	if q.limited == nil {
+		return time.Time{}, false
+	}
+	at, ok := q.limited.Get(key)
+	if !ok {
+		return time.Time{}, false
+	}
+	if !at.After(now) {
+		q.limited.Delete(key)
+		return time.Time{}, false
+	}
+	return at, true
 }
 
 // checkOff reports whether GitHub refused this repository's check lately.
@@ -623,6 +712,9 @@ func (s *Server) checkNow(ctx context.Context, keys []string) error {
 	now := s.Now()
 	q.mu.Lock()
 	for _, k := range keys {
+		if _, limited := q.limitedLocked(k, now); limited {
+			continue // waits for the rate limit to reset: asking now can't work
+		}
 		if j, ok := q.due[k]; ok && j.at.After(now) {
 			j.at = now
 			q.due[k] = j
