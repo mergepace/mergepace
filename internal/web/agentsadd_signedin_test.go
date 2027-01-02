@@ -28,7 +28,7 @@ func TestAddAgentSignedIn(t *testing.T) {
 	}
 	codex := namedAgent{Value: "codex", Title: "Codex"}
 	opened := time.Now()
-	if app.signedInSince(req, codex, opened) {
+	if signedInSince(app.Auth, req, codex, opened) {
 		t.Fatal("no app signed in, yet the step says one did")
 	}
 	n := time.Now()
@@ -40,15 +40,15 @@ func TestAddAgentSignedIn(t *testing.T) {
 		}
 	}
 	grant("other", 2, "Codex", n) // another person's
-	if app.signedInSince(req, codex, opened) {
+	if signedInSince(app.Auth, req, codex, opened) {
 		t.Error("another person's sign-in counted")
 	}
 	grant("old", 1, "Something else", opened.Add(-time.Hour)) // before the steps, another name
-	if app.signedInSince(req, codex, opened) {
+	if signedInSince(app.Auth, req, codex, opened) {
 		t.Error("an older app with another name counted")
 	}
 	grant("mine", 1, "Codex CLI", opened.Add(-time.Hour))
-	if !app.signedInSince(req, codex, opened) {
+	if !signedInSince(app.Auth, req, codex, opened) {
 		t.Error("this person's Codex sign-in isn't seen")
 	}
 }

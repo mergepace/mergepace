@@ -719,7 +719,7 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 			return addSeen{Who: a.Name, At: a.LastSeen.UTC().Format("15:04") + " UTC"}
 		}
 	}
-	if connector && s.signedInSince(r, n, since) {
+	if connector && signedInSince(s.Auth, r, n, since) {
 		out.Signed, out.Say = cmp.Or(out.Wait, n.Title), sayCopy(d.Repo)
 		out.Slow = false
 	}
@@ -732,11 +732,11 @@ func (s *Server) addSeenOf(r *http.Request, d *pageData, n namedAgent, how strin
 // signedInSince reports whether this person signed an agent app in to
 // Mergepace (their connector sign-ins, saved by internal/oauth): one named
 // like n, or any since the steps were opened. Nobody else's count.
-func (s *Server) signedInSince(r *http.Request, n namedAgent, since time.Time) bool {
-	if s.Auth == nil {
+func signedInSince(sessions *auth.Sessions, r *http.Request, n namedAgent, since time.Time) bool {
+	if sessions == nil {
 		return false
 	}
-	list, err := s.Auth.SignIns(r.Context(), r)
+	list, err := sessions.SignIns(r.Context(), r)
 	if err != nil {
 		return false
 	}
