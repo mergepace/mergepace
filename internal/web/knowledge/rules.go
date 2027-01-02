@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
@@ -232,4 +235,94 @@ func CheckWords(c *principles.Check) string {
 		return "a line with a certain text is added"
 	}
 	return "its check says so"
+}
+
+// A told rule has no id of its own, so the panel that opens it sends what
+// it read (WasField, its fingerprint: the rule's version) and its name
+// (NameField, the title it had). A save looks the rule up by these, never by
+// its place in the list, which moves when another rule goes.
+const (
+	WasField  = "rule_was"
+	NameField = "rule_name"
+)
+
+// Where a rule a panel opened is in the saved list now.
+type Where int
+
+const (
+	// Unmoved: it is there as it was opened, at Locate's place.
+	Unmoved Where = iota
+	// Changed: a rule of that name is there, but it says something else now.
+	Changed
+	// Removed: no rule of that name is there any more.
+	Removed
+)
+
+// Locate finds the told rule a panel opened: by its fingerprint (was), else
+// by its name, which says it changed, else it was removed. It never
+// answers another rule's place.
+func Locate(blocks []agentrules.Block, was, name string) (int, Where) {
+	for i, b := range blocks {
+		if !b.IsPrinciple() && Print(b) == was {
+			return i, Unmoved
+		}
+	}
+	for i, b := range blocks {
+		if !b.IsPrinciple() && strings.EqualFold(strings.TrimSpace(b.Title), strings.TrimSpace(name)) {
+			return i, Changed
+		}
+	}
+	return -1, Removed
+}
+
+// SameWords reports whether two rules say the same words: case, spaces and
+// punctuation at the end ignored.
+func SameWords(a, b string) bool { return sayings(a) != "" && sayings(a) == sayings(b) }
+
+func sayings(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+	return strings.TrimRight(s, " .,;:!?…")
+}
+
+// Twin is the place of the rule in blocks that says the same words as
+// text, -1 for none.
+func Twin(blocks []agentrules.Block, text string) int {
+	for i, b := range blocks {
+		if !b.IsPrinciple() && SameWords(b.Text, text) {
+			return i
+		}
+	}
+	return -1
+}
+
+// ruleFields are the form fields that belong to one rule, by place.
+var ruleFields = []string{"rule_title", "rule_text", "rule_remove", "rule_roles", "rule_role", WasField, NameField}
+
+// Remap is form with each rule's fields moved to where that rule is in
+// blocks now, so a panel shows what was typed in the boxes of the rule it
+// was typed for. A rule that is gone keeps no fields.
+func Remap(form url.Values, blocks []agentrules.Block) url.Values {
+	out := url.Values{}
+	moved := map[string]string{}
+	for k := range form {
+		if name, at, ok := strings.Cut(k, "."); ok && name == WasField {
+			i, where := Locate(blocks, form.Get(k), form.Get(NameField+"."+at))
+			if where == Removed {
+				moved[at] = ""
+			} else {
+				moved[at] = strconv.Itoa(i)
+			}
+		}
+	}
+	for k, v := range form {
+		name, at, ok := strings.Cut(k, ".")
+		if to, has := moved[at]; ok && has && slices.Contains(ruleFields, name) {
+			if to != "" {
+				out[name+"."+to] = v
+			}
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
