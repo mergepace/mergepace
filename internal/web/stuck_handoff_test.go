@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -81,5 +82,27 @@ func TestPendingHandoffsOpenedAndSetting(t *testing.T) {
 	log.Add(events.Event{Repo: "acme/app", Kind: events.HandoffPROpened, PR: 9, Task: "#7", Detail: "feat/7-x", At: saved.Add(5 * time.Second)})
 	if got := s.pendingHandoffs(context.Background(), "acme/app", now); len(got) != 1 || got[0].Task != "#8" {
 		t.Fatalf("an opened pull request should end its line: %+v", got)
+	}
+}
+
+// With handoff.open_pull_request on, rows carry Opens (the 2 minutes apply)
+// and the saved reason; when the setting can't be read they show at once.
+func TestPendingHandoffsOpensFollowsSetting(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	mem := &memHandoffs{rows: []route.Handoff{{Task: "#7", Branch: "feat/7-x", SavedAt: now.Add(-time.Minute), LastError: "no access"}}}
+	on := func(string) (config.Config, error) {
+		cfg := config.Default()
+		cfg.Handoff.OpenPullRequest = true
+		return cfg, nil
+	}
+	s := &Server{Router: &route.Router{Handoffs: mem, ConfigFor: on}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got := s.pendingHandoffs(context.Background(), "acme/app", now)
+	if len(got) != 1 || !got[0].Opens || got[0].Error != "no access" {
+		t.Fatalf("setting on: want Opens and the saved reason: %+v", got)
+	}
+	s.Router.ConfigFor = func(string) (config.Config, error) { return config.Config{}, errors.New("unreadable") }
+	if got := s.pendingHandoffs(context.Background(), "acme/app", now); len(got) != 1 || got[0].Opens {
+		t.Fatalf("unreadable setting counts as off: %+v", got)
 	}
 }

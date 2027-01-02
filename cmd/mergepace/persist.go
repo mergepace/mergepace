@@ -2358,7 +2358,7 @@ func (d handoffsDB) Handoffs(ctx context.Context, repo string, most int) ([]rout
 	}
 	out := make([]route.Handoff, len(rows))
 	for i, h := range rows {
-		out[i] = route.Handoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Agent: h.Agent, Paths: h.Paths, SavedAt: h.SavedAt}
+		out[i] = route.Handoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Agent: h.Agent, Paths: h.Paths, SavedAt: h.SavedAt, LastError: h.LastError}
 	}
 	return out, nil
 }
