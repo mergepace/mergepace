@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-const homeChecks = "Checking you can still open each one"
+const homeChecks = "Checking what you can open…"
 
 // homeHolds is homeFastSite with acme/app and acme/web saved and Home open on its names.
 // From here every wait of a page lasts, and waiting tells when one began. The read of the
@@ -134,7 +135,7 @@ func TestHomeWaitingShowsCardsNotAFlatList(t *testing.T) {
 	}
 	saveHomeRow(t, snaps, "acme/app", "Saved line of acme/app", at)
 	_, body := fetch(t, c, srv.URL+"/")
-	for _, want := range []string{`class="org-group card"`, `href="/r/acme/app"`, `href="/r/acme/web"`, `skel skel-line short" aria-hidden="true"`, `skel skel-pill" aria-hidden="true"`, homeChecks} {
+	for _, want := range []string{`class="org-group card"`, `href="/r/acme/app"`, `href="/r/acme/web"`, `skel skel-line short" aria-hidden="true"`, `class="ui-pill skel"`, homeChecks} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Home while waiting doesn't show %q:\n%.2000s", want, body)
 		}
@@ -214,4 +215,102 @@ func TestHomeFailedReadOffersTryAgain(t *testing.T) {
 		t.Errorf("a failed read shows:\n%.2000s", body)
 	}
 	settleBackground(t, app)
+}
+
+// waitingPage is Home while acme/web, beta/api and acme/app are checked, in that
+// saved order, with several workspaces (or one) and the read failed or not.
+func waitingPage(t *testing.T, s *Server, several, failed bool) string {
+	t.Helper()
+	place := func(repo string) (crumb, bool) {
+		owner, _, _ := strings.Cut(repo, "/")
+		return crumb{owner, "/w/" + owner}, true
+	}
+	o := homeChecking(orgView{Show: orgShowAll, Page: 1}, repoList{repos: []string{"acme/web", "beta/api", "acme/app"}, saved: true, rereading: !failed, at: time.Now()}, place)
+	o.Several = several
+	return renderOrg(t, s, o)
+}
+
+// While the list is checked Home is the full page's own layout (#1982): Find in
+// its place, switched off; the same line under the heading with only its end
+// changed, said once; Pause all and Invite people held in place, out of reach;
+// and each card drawn by the full card's own template.
+func TestHomeWaitingIsTheFullPagesLayout(t *testing.T) {
+	t.Parallel()
+	s, _ := orgSite(t)
+	for _, several := range []bool{true, false} {
+		body := waitingPage(t, s, several, false)
+		lede := "Numbers for the last 7 days. " + homeChecks
+		if several {
+			lede = "A workspace is one team: its repositories, its people and its rules. " + homeChecks
+		}
+		wantIn(t, "waiting", body, lede, `id="org-find"`, `id="find-repo" type="search" name="q" value="" maxlength="100" autocomplete="off" disabled>`,
+			`class="secondary" disabled>Find</button>`, `<a class="button held" aria-hidden="true">Pause all</a>`,
+			`<a class="held" aria-hidden="true">Invite people</a>`, `<a class="button" href="/w/acme" aria-label="Open acme">Open</a>`,
+			`<details class="org-numbers held" aria-hidden="true">`, `hx-get="/home/part?order=saved"`)
+		wantNotIn(t, "waiting", body, `href="/pause-all"`, "people?open=people", "Updated", "updated", "repositories</span>")
+		if n := strings.Count(body, homeChecks); n != 1 {
+			t.Errorf("several=%v: %q is said %d times, want once", several, homeChecks, n)
+		}
+		if !several {
+			wantIn(t, "one waiting", body, `name="show" value="needs" disabled>`)
+		}
+	}
+	// A failed read: the same sentence, ending with the list's age, and no shapes.
+	body := waitingPage(t, s, true, true)
+	wantIn(t, "failed", body, "A workspace is one team: its repositories, its people and its rules. Updated ", ">Try again<")
+	wantNotIn(t, "failed", body, homeChecks, "skel-line")
+}
+
+// The full page ends the same sentence with its age (#1982).
+func TestHomeFullPageLedeEndsWithItsAge(t *testing.T) {
+	t.Parallel()
+	s, _ := orgSite(t)
+	o := orgData{Several: true, Updated: time.Now(), View: orgView{Show: orgShowAll, Page: 1},
+		Groups: []orgGroup{{Name: "acme", Link: "/w/acme", Rows: []orgRow{{Name: "acme/app", Link: "/r/acme/app", hasData: true}}}}}
+	body := renderOrg(t, s, o)
+	wantIn(t, "full", body, "A workspace is one team: its repositories, its people and its rules. Updated ", `href="/pause-all"`,
+		`<a class="held" aria-hidden="true">Invite people</a>`)
+	wantNotIn(t, "full", body, homeChecks, "disabled>Find")
+}
+
+// The waiting cards keep the saved list's order, grouped by workspace in the
+// order each first comes; the full page that replaces them keeps it, where
+// without it the one that needs the person most comes first (#1982).
+func TestHomeFullPageKeepsTheWaitingOrder(t *testing.T) {
+	t.Parallel()
+	s, _ := orgSite(t)
+	body := waitingPage(t, s, true, false)
+	if a, b, c := strings.Index(body, `href="/r/acme/web"`), strings.Index(body, `href="/r/acme/app"`), strings.Index(body, `href="/r/beta/api"`); a < 0 || !(a < b && b < c) {
+		t.Errorf("waiting order: acme/web %d, acme/app %d, beta/api %d; want acme's card first, in the saved order", a, b, c)
+	}
+	saved := []string{"acme/web", "beta/api", "acme/app"}
+	full := func() orgData {
+		return orgData{Groups: []orgGroup{
+			{Name: "beta", Link: "/w/beta", Rows: []orgRow{{Name: "beta/api", Link: "/r/beta/api", needs: 3}}},
+			{Name: "acme", Link: "/w/acme", Rows: []orgRow{{Name: "acme/app", Link: "/r/acme/app", needs: 2}, {Name: "acme/web", Link: "/r/acme/web"}}},
+		}}
+	}
+	o := full()
+	keepOrder(&o, saved)
+	if o.Groups[0].Name != "acme" || !o.Kept {
+		t.Errorf("kept groups = %s, %s (kept %v), want acme first", o.Groups[0].Name, o.Groups[1].Name, o.Kept)
+	}
+	if rows := o.Groups[0].Short(); rows[0].Href != "/r/acme/web" {
+		t.Errorf("kept rows start with %s, want acme/web as it waited", rows[0].Href)
+	}
+	if o.AskHref() != "/home/part?order=saved" {
+		t.Errorf("a kept page asks again at %s, want its order kept", o.AskHref())
+	}
+	o = full()
+	if rows := o.Groups[1].Short(); rows[0].Href != "/r/acme/app" {
+		t.Errorf("rows on a new visit start with %s, want acme/app, which needs the person", rows[0].Href)
+	}
+	if o.AskHref() != "/home/part" {
+		t.Errorf("a new visit asks again at %s", o.AskHref())
+	}
+	for target, want := range map[string]bool{"/home/part?order=saved": true, "/home/part?q=x&order=saved": true, "/home/part": false, "/?order=saved": false} {
+		if got := keepOrderAsked(httptest.NewRequest("GET", target, nil)); got != want {
+			t.Errorf("keepOrderAsked(%s) = %v, want %v", target, got, want)
+		}
+	}
 }

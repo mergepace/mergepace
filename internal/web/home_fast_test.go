@@ -190,8 +190,7 @@ func TestHomeAnswersFromSavedListWhileHostHangs(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
-	for _, want := range []string{`href="/r/acme/app"`, `href="/r/acme/web"`, "Checking you can still open each one",
-		`datetime="` + at.UTC().Format(time.RFC3339) + `"`, `hx-trigger="load"`} {
+	for _, want := range []string{`href="/r/acme/app"`, `href="/r/acme/web"`, homeChecks, `hx-trigger="load"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Home doesn't show %q", want)
 		}
@@ -257,7 +256,7 @@ func TestHomeDropsRepositoryTheReadLeavesOut(t *testing.T) {
 	again := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}}
 	app.setListRepos(again.list)
 	if _, body := fetch(t, c, srv.URL+"/"); !strings.Contains(body, `href="/r/acme/web"`) ||
-		strings.Contains(body, "Saved line of acme/web") || strings.Contains(body, "Numbers for the last 7 days") {
+		strings.Contains(body, "Saved line of acme/web") || strings.Contains(body, "Slowest first · this week") {
 		t.Fatalf("before the read, Home must show the saved names only:\n%.1500s", body)
 	}
 	close(again.release)
