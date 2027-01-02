@@ -256,7 +256,7 @@ func TestWorkspaceDecisionRecordAndStrike(t *testing.T) {
 	}
 
 	code, page = o.post("/w/fabrikam/decisions/strike", form("id", itoa64(id)))
-	if code != http.StatusOK || !strings.Contains(page, "Decision replaced.") {
+	if code != http.StatusOK || !strings.Contains(page, "Marked as no longer true.") {
 		t.Fatalf("strike: %d\n%s", code, page)
 	}
 	if list, _ := f.WorkspaceDecisions(context.Background(), fabrikamID, 10); list[0].Struck == nil || list[0].Struck.Who != "octo" {
@@ -344,7 +344,7 @@ func TestWorkspaceDecisionsPanelMember(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(panel, "Dates are UTC") || !strings.Contains(panel, "can record or strike these.") {
 		t.Fatalf("member's panel: %d\n%s", code, panel)
 	}
-	if strings.Contains(panel, "Record it") || strings.Contains(panel, "Strike") {
+	if strings.Contains(panel, "Record it") || strings.Contains(panel, "No longer true") {
 		t.Errorf("member's panel offers Record it or Strike\n%s", panel)
 	}
 }

@@ -335,3 +335,47 @@ func TestRunGoesOnPastARepositoryItCannotRead(t *testing.T) {
 		t.Errorf("%d issues, want the one of the repository that works", len(h.issues))
 	}
 }
+
+// onAgain is the database, with repos' workspace turned counting on again
+// so that it counts from from.
+type onAgain struct {
+	*store.DB
+	repos []string
+	from  time.Time
+}
+
+func (o onAgain) WeakRepos(ctx context.Context, who store.WeakWho, since, now time.Time) ([]store.WeakRepo, error) {
+	list, err := o.DB.WeakRepos(ctx, who, since, now)
+	for i := range list {
+		if slices.Contains(o.repos, list[i].Repo) {
+			list[i].From = o.from
+		}
+	}
+	return list, err
+}
+
+// A workspace turned off and on again is counted from the first whole day
+// after, even on a repository it never counted before; one that never
+// turned it off is still counted 30 days back.
+func TestRunStartsWhereItWasTurnedOnAgain(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	healed(t, db, "acme-secret/app", 1, 2, 3, 4, 5, 29)
+	healed(t, db, "acme-secret/new", 2, 5)
+	healed(t, db, "acme-secret/never", 1, 2, 29)
+	k := keeper(db, nil)
+	k.Store = func() Store {
+		return onAgain{DB: db, repos: []string{"acme-secret/app", "acme-secret/new"}, from: today.AddDate(0, 0, -3)}
+	}
+	run(t, k, today.Add(20*time.Minute))
+	got := map[string]int{}
+	for _, d := range saved(t, db, store.WeakWho{Everyone: true}) {
+		got[d.Repo] += d.Count
+		if d.Repo != "acme-secret/never" && d.Date.Before(today.AddDate(0, 0, -3)) {
+			t.Errorf("%s counted on %v, before it was on again", d.Repo, d.Date)
+		}
+	}
+	if got["acme-secret/app"] != 3 || got["acme-secret/new"] != 1 || got["acme-secret/never"] != 3 {
+		t.Errorf("counted %v, want app 3, new 1 and never 3", got)
+	}
+}

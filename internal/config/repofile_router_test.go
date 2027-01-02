@@ -56,3 +56,39 @@ func TestRepoRouterApply(t *testing.T) {
 		t.Error("a file without handoff turned a person's own setting off")
 	}
 }
+
+// #1917: false in a repository's own file, a value Mergepace can't read
+// there, or a file it can't read, keeps Mergepace's default off; it never
+// undoes a person's own "on". A file that doesn't name it leaves the
+// default.
+func TestRepoRouterHandoffOff(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		file string
+		off  bool
+	}{
+		{"handoff:\n  open_pull_request: false\n", true},
+		{"handoff:\n  open_pull_request: \"yes\"\n", true},
+		{"handoff: [\n", true},
+		{"handoff:\n  open_pull_request: true\n", false},
+		{"pace:\n  max_agents: 4\n", false},
+		{"", false},
+	} {
+		s := RepoRouter([]byte(c.file))
+		if s.HandoffOff != c.off {
+			t.Errorf("%q: off %v, want %v", c.file, s.HandoffOff, c.off)
+		}
+		out := s.Apply(Default())
+		if out.HandoffOpenDefault() != (!c.off && !s.HandoffOpen) || out.Handoff.OpenPullRequestOff != c.off {
+			t.Errorf("%q: applied, by default %v, off %v", c.file, out.HandoffOpenDefault(), out.Handoff.OpenPullRequestOff)
+		}
+	}
+	if s := RepoRouter([]byte(strings.Repeat("#", maxRepoFile+1))); !s.HandoffOff {
+		t.Error("a file too large left the default on")
+	}
+	on := Default()
+	on.Handoff.OpenPullRequest = true
+	if out := RepoRouter([]byte("handoff:\n  open_pull_request: false\n")).Apply(on); !out.Handoff.OpenPullRequest || out.Handoff.OpenPullRequestOff {
+		t.Errorf("false in the file undid a person's own on: %+v", out.Handoff)
+	}
+}

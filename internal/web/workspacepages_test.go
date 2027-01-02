@@ -109,7 +109,7 @@ func TestWorkspaceKnowledgeFurtherDown(t *testing.T) {
 	o, _, _ := manyReposSite(t, 12, own)
 	page := mustGet(t, o, "/w/acme/knowledge")
 	_, below, _ := strings.Cut(page, `id="further-down"`)
-	for _, want := range []string{"acme/r007", "acme/r006", "acme/r005", "acme/r004", "acme/r003", "See all 13 repositories"} {
+	for _, want := range []string{"acme/r007", "acme/r006", "acme/r005", "acme/r004", "acme/r003", "See all repositories", "In one repository only"} {
 		wantIn(t, "further down", below, want)
 	}
 	wantNotIn(t, "further down", below, "acme/r002", "acme/r011", "NO MATCH")
@@ -206,4 +206,20 @@ func TestWorkspaceKnowledgeBoxTakesOnlyKnownSources(t *testing.T) {
 	}
 	file := mustGet(t, o, "/w/acme/knowledge?open=docs2&as=git&text=acme/r000:docs/a.md")
 	wantIn(t, "file", file, `name="new_ref_address" value="acme/r000:docs/a.md"`)
+}
+
+// Home's New workspace panel, like the page, shows the install step and not
+// the form when no account is free (#2042).
+func TestHomeNewWorkspacePanelInstallFirst(t *testing.T) {
+	t.Parallel()
+	o, f := newOrgPageSite(t, "", nil, nil)
+	o.gh("/orgs/acme/memberships/octo", `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"acme","id":50}}`)
+	f.setUp = map[string]bool{fabrikamID: true}
+	o.app.App = removedAppHost(t, new(atomic.Bool))
+	page := mustGet(t, o, "/w/fabrikam?open=newws")
+	wantIn(t, "install first", page, "First, install Mergepace on the GitHub account that holds your code.", "Install on GitHub",
+		`href="/organizations/new?empty=1"`)
+	if strings.Contains(page, `id="new-org-name"`) {
+		t.Fatalf("the panel shows the form with the install first\n%s", page)
+	}
 }

@@ -252,7 +252,7 @@ func (c CodeFacts) line() string {
 		}
 		out = strings.TrimSpace(out + " " + fact)
 	}
-	return wording.Shorten(out, 160)
+	return wording.AtWord(out, 160)
 }
 
 func (f FileFacts) value() (string, string) {

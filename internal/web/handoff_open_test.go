@@ -154,12 +154,21 @@ func (p *pullHost) opened() []map[string]string {
 // set to on, hand-offs kept in h and a clock at *at.
 func handoffOpenServer(t *testing.T, host *pullHost, h *triedHandoffs, on bool, at *time.Time) (*httptest.Server, *Server) {
 	t.Helper()
+	return handoffOpenServerWith(t, host, h, at, func(cfg *config.Config) { cfg.Handoff.OpenPullRequest = on }, nil)
+}
+
+// handoffOpenServerWith is handoffOpenServer with the server's settings set
+// by set, and prep run on the app before it serves (nil: neither).
+func handoffOpenServerWith(t *testing.T, host *pullHost, h *triedHandoffs, at *time.Time, set func(cfg *config.Config), prep func(app *Server)) (*httptest.Server, *Server) {
+	t.Helper()
 	gh := githubtest.NewServer(t, http.HandlerFunc(host.serve))
 	t.Cleanup(gh.Close)
 	client := &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	leases, _ := lease.Open("")
 	cfg := config.Default()
-	cfg.Handoff.OpenPullRequest = on
+	if set != nil {
+		set(&cfg)
+	}
 	app, err := New(client, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +182,9 @@ func handoffOpenServer(t *testing.T, host *pullHost, h *triedHandoffs, on bool, 
 	app.Now = clock
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: clock, Handoffs: h}
 	app.APIToken = "secret"
+	if prep != nil {
+		prep(app)
+	}
 	srv := serveApp(t, app)
 	return srv, app
 }

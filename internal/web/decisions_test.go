@@ -105,7 +105,7 @@ func TestRecordDecision(t *testing.T) {
 		t.Errorf("strike again: err = %v, want ErrDecisionNotFound", err)
 	}
 	list, err := s.RepoDecisions(ctx, "acme/app", 10)
-	if err != nil || len(list) != 1 || list[0].Label() != "replaced on 2026-11-28" {
+	if err != nil || len(list) != 1 || list[0].Label() != "no longer true since 2026-11-28" {
 		t.Errorf("list = %+v, %v", list, err)
 	}
 }
@@ -188,7 +188,7 @@ func TestDecisionsPageRecordAndStrike(t *testing.T) {
 		t.Fatalf("saved %+v", fake.rows)
 	}
 	_, body = get(t, c, srv.URL+loc)
-	if !strings.Contains(body, "Use Postgres") || !strings.Contains(body, "octo") || !strings.Contains(body, "Strike") || !strings.Contains(body, "Decision recorded.") {
+	if !strings.Contains(body, "Use Postgres") || !strings.Contains(body, "octo") || !strings.Contains(body, "No longer true") || !strings.Contains(body, "Decision recorded.") {
 		t.Fatalf("list after record:\n%s", body)
 	}
 	if got := app.Events.Recent("acme/app", 10); len(got) != 1 || got[0].Kind != events.SettingChanged || got[0].Agent != "octo" || !strings.Contains(got[0].Detail, "Decision recorded: Use Postgres") {
@@ -199,7 +199,7 @@ func TestDecisionsPageRecordAndStrike(t *testing.T) {
 		t.Fatalf("strike: %d %q %q", code, loc, msg)
 	}
 	_, body = get(t, c, srv.URL+"/r/acme/app/knowledge?open=dec")
-	if !strings.Contains(body, "replaced on 2026-") && !strings.Contains(body, "replaced on ") || strings.Contains(body, ">Strike<") {
+	if !strings.Contains(body, "no longer true since 2026-") && !strings.Contains(body, "no longer true since ") || strings.Contains(body, ">No longer true<") {
 		t.Fatalf("struck decision should be marked replaced, with no Strike:\n%s", body)
 	}
 	if got := app.Events.Recent("acme/app", 10); len(got) != 2 || !strings.Contains(got[0].Detail+got[1].Detail, "Decision struck") {
@@ -269,12 +269,12 @@ func TestDecisionsPageReadOnly(t *testing.T) {
 		{ID: 2, Repo: "acme/app", Text: "Old way", Who: "alex", When: time.Now().Add(-time.Hour), Struck: &decisions.Strike{Who: "alex", When: time.Now()}},
 	}
 	_, body := get(t, c, srv.URL+"/r/acme/app/knowledge?open=dec")
-	for _, want := range []string{"Keep it", "Old way", "replaced on ", "Only people with write access to acme/app"} {
+	for _, want := range []string{"Keep it", "Old way", "no longer true since ", "Only people with write access to acme/app"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}
 	}
-	for _, not := range []string{"What was decided?", ">Strike<", "<textarea", "disabled"} {
+	for _, not := range []string{"What was decided?", ">No longer true<", "<textarea", "disabled"} {
 		if strings.Contains(body, not) {
 			t.Errorf("a reader sees %q", not)
 		}

@@ -64,7 +64,7 @@ func TestChecklistFoldSaves(t *testing.T) {
 		t.Fatalf("no patterns:\n%s", page)
 	}
 	page := checklistPage(t, c, srv.URL, "r2")
-	for _, want := range []string{`data-panel="r2"`, `name="tests" value="1" checked`, `name="docs" value="1" checked`, `name="change_note" value="1" checked`, "nothing waits for it"} {
+	for _, want := range []string{`data-panel="r2"`, `name="tests" value="1" checked`, `name="docs" value="1" checked`, `name="change_note" value="1" checked`, "never stops a merge"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q:\n%s", want, page)
 		}

@@ -107,7 +107,7 @@ func (r Rule) Line() string {
 		out = append(out, "For "+RolesText(r.Roles)+".")
 	}
 	if text := strings.Join(strings.Fields(r.Text), " "); text != "" && !strings.EqualFold(strings.TrimRight(text, "."), strings.TrimRight(r.Title, ".")) {
-		out = append(out, wording.Shorten(text, 90))
+		out = append(out, wording.AtWord(text, 90))
 	}
 	if len(out) == 0 {
 		return "Every agent reads it."

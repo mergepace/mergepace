@@ -715,8 +715,8 @@ func flakyTasksOn(ctx context.Context, s *Server, repo string, fresh time.Durati
 // (merging.Switches): the repository's own saved one, or the settings file
 // that turns it on, where it is then changed. ok is false for another key.
 func (v *panelValues) switchValue(key string) (panels.Value, bool) {
-	a, _ := v.s.statusIssue.getAlerts(v.sp.repo)
-	saved, server, file := false, false, false
+	a, kept := v.s.statusIssue.getAlerts(v.sp.repo)
+	saved, server, file, byDefault := false, false, false, false
 	switch key {
 	case "merging.land":
 		return v.landValue(), true
@@ -728,10 +728,11 @@ func (v *panelValues) switchValue(key string) (panels.Value, bool) {
 		saved, file = bool(v.st.FlakyIssues), a.FlakyIssues
 	case "handoff.open_pull_request":
 		saved, server, file = bool(v.st.OpenPulls), v.base.Handoff.OpenPullRequest, a.Router.HandoffOpen
+		byDefault = v.handoffDefaultShown(a, kept)
 	default:
 		return panels.Value{}, false
 	}
-	out := panels.Value{Text: onOffValue(saved), Version: shortHash(onOffValue(saved)), Changed: saved}
+	out := panels.Value{Text: onOffValue(saved || byDefault), Version: shortHash(onOffValue(saved || byDefault)), Changed: saved}
 	switch {
 	case server:
 		out.Text, out.Locked = "on", "This server's settings file turns it on. Whoever runs the server changes it there."
@@ -741,6 +742,17 @@ func (v *panelValues) switchValue(key string) (panels.Value, bool) {
 		out.Locked = "It needs " + hostName + " issues as a place tasks come from. Turn that on in Work first."
 	}
 	return out, true
+}
+
+// handoffDefaultShown reports whether handoff.open_pull_request is on here
+// only by Mergepace's default (#1917), from what is saved: the repository's
+// settings, its own file as last read (a, when kept), the mode as the pages
+// read it and the notice. Nothing the page can't read counts as on.
+func (v *panelValues) handoffDefaultShown(a repoAlerts, kept bool) bool {
+	f := handoffFacts{cfg: a.Router.Apply(v.st.Apply(v.base)), offHere: bool(v.st.OpenPullsOff), fileRead: kept || v.s.RepoFiles == nil}
+	f.mode, f.modeKnown = v.s.modeShown(v.ctx, v.sp.repo)
+	on, byDefault, err := handoffComing(v.ctx, v.s, v.sp.repo, f)
+	return err == nil && on && byDefault
 }
 
 // landValue is whether pull requests with no task may land here by their label

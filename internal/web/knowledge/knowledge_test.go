@@ -427,3 +427,13 @@ func TestRuleSaysHowManyReviewsItAsks(t *testing.T) {
 		t.Errorf("a rule Mergepace checks: %q", got)
 	}
 }
+
+// A long fact line is cut at the end of a whole word (#1819).
+func TestCodeFactsLineCutsAtAWord(t *testing.T) {
+	t.Parallel()
+	c := CodeFacts{Text: "- " + strings.Repeat("alphabet ", 30)}
+	got := c.line()
+	if !strings.HasSuffix(got, "alphabet…") || len([]rune(got)) > 160 {
+		t.Errorf("line %q", got)
+	}
+}

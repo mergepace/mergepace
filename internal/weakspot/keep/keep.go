@@ -135,6 +135,9 @@ func (k *Keeper) count(ctx context.Context, db Store, repos []store.WeakRepo, no
 		if d := r.Through.AddDate(0, 0, 1); d.After(from) {
 			from = d
 		}
+		if r.From.After(from) { // turned off and on again: never a day with time off in it
+			from = r.From
+		}
 		for day := from; !day.After(yesterday); day = day.AddDate(0, 0, 1) {
 			if k.Now().After(end) {
 				return true, errors.Join(errs...)

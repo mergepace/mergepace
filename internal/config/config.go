@@ -285,10 +285,16 @@ type Config struct {
 	// but couldn't open the pull request.
 	Handoff struct {
 		// OpenPullRequest lets Mergepace open that pull request itself,
-		// from the branch it saved for the task (off by default: it
-		// writes to the git host, so it is opt-in). A file that can't be
-		// read counts as off.
+		// from the branch it saved for the task: true when somebody turned
+		// it on (the server's file, the repository's page or its own
+		// file). A file that can't be read counts as off.
 		OpenPullRequest bool `yaml:"open_pull_request"`
+		// OpenPullRequestOff: somebody turned it off in a settings file
+		// (false in the server's or the repository's own), so Mergepace's
+		// default (on where agents may take tasks, after the repository
+		// was told: defaults design, #1917) doesn't apply. It is set from
+		// the file's words, never read as a key of its own.
+		OpenPullRequestOff bool `yaml:"-"`
 	} `yaml:"handoff"`
 	// Conflicts turns on conflict fixes (launch design, "A ready-made
 	// team", part 2, rule 6b): "on" (the default) or "off". Off starts no
@@ -612,8 +618,8 @@ func Default() Config {
 	c.Tasks.PlanLabel = DefaultPlanLabel
 	c.Leases.TTLMinutes = 120
 	c.Retention.RawDays = DefaultRawDays
-	c.Merging.Enabled = true // owner, 2026-11-05: on by default (AGENTS.md, Practice)
-	c.Handoff.OpenPullRequest = false
+	c.Merging.Enabled = true          // owner, 2026-11-05: on by default (AGENTS.md, Practice)
+	c.Handoff.OpenPullRequest = false // not set: on where agents may take tasks (HandoffOpenDefault)
 	c.Merge = mergerule.Default()
 	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
 	c.Conflicts = "on"
@@ -640,6 +646,16 @@ func Default() Config {
 	c.AgentRules = agentrules.Starter()
 	c.Lock = DefaultLock()
 	return c
+}
+
+// HandoffOpenDefault reports whether handoff.open_pull_request is left to
+// Mergepace's default: nobody turned it on or off in a settings file (a
+// person's "off" on the repository's page is settings.Settings'
+// OpenPullsOff, which the caller checks). The default is on where agents
+// may take tasks, and waits until the repository was told
+// (internal/newdefaults; defaults design, #1917).
+func (c Config) HandoffOpenDefault() bool {
+	return !c.Handoff.OpenPullRequest && !c.Handoff.OpenPullRequestOff
 }
 
 // The planner setting's values (launch design, "The planner role"), each
@@ -704,6 +720,9 @@ func parse(c Config, path string, b []byte) (Config, error) {
 	}
 	if err := train.apply(&c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, off := handoffOpenIn(b); off {
+		c.Handoff.OpenPullRequestOff = true
 	}
 	c.Tasks.QuestionLabel = strings.TrimSpace(c.Tasks.QuestionLabel)
 	c.Tasks.PlanLabel = strings.TrimSpace(c.Tasks.PlanLabel)

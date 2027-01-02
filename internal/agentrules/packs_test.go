@@ -33,8 +33,8 @@ func TestPacksAreValidAndFitTogether(t *testing.T) {
 // of a setting or an answer.
 func plain(t *testing.T, of, says string) {
 	t.Helper()
-	if !strings.HasSuffix(says, ".") || len(strings.Fields(says)) > 20 {
-		t.Errorf("%s: want one short sentence, got %q", of, says)
+	if !strings.HasSuffix(says, ".") || len(strings.Fields(says)) > 30 {
+		t.Errorf("%s: want a sentence or two, got %q", of, says)
 	}
 	for _, w := range []string{"Paths", "Advise", "Warn", "Send back", "Block merge", "until you", "checked by", "principle", "_", ":"} {
 		if strings.Contains(says, w) {
@@ -64,6 +64,24 @@ func TestAddPacksTwiceAddsOnce(t *testing.T) {
 	twice, n, err := AddPacks("x", once, []Pack{tests})
 	if err != nil || n != 0 || len(twice) != len(once) {
 		t.Fatalf("second add: %d added, %d blocks, %v", n, len(twice), err)
+	}
+}
+
+// Security basics says plainly what holds a risky change and who decides when
+// no reviewer agent is connected, and leaves out the outside-calls line.
+func TestSecurityBasicsWords(t *testing.T) {
+	t.Parallel()
+	sec, _ := PackByID(PackSecurity)
+	if want := "Keep passwords and keys out of the code. Changes to risky files wait for a reviewer agent on a strong AI model."; sec.Asks != want {
+		t.Errorf("asks: %q", sec.Asks)
+	}
+	if strings.Contains(sec.Asks, "other services") {
+		t.Errorf("asks names outside calls: %q", sec.Asks)
+	}
+	for _, l := range sec.Lines {
+		if l.RiskyFilesRule && !strings.Contains(l.Says, "With none connected, a person has to approve it.") {
+			t.Errorf("risky line says %q", l.Says)
+		}
 	}
 }
 

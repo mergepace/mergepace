@@ -542,6 +542,9 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 		if _, ok := s.newOrgMaker(r); ok {
 			form = newOrgForm(s, r, "", "")
 			form.Post = newOrgPath
+			if r.URL.Query().Get("empty") != "1" {
+				form.installFirst() // no free account: install first, as New workspace does
+			}
 		}
 		draw("new-org-form", &levelPage{NewOrg: form})
 	case "people", "sso":

@@ -21,6 +21,9 @@ const (
 	// BranchUpdates is branch_updates: Mergepace merges main into an
 	// agent's pull request when only main moved (#1916).
 	BranchUpdates = "branch_updates"
+	// HandoffOpen is handoff.open_pull_request: Mergepace opens the pull
+	// request for a branch a builder handed over when it couldn't (#1917).
+	HandoffOpen = "handoff.open_pull_request"
 )
 
 // Wait is how long a notice starts nothing for, counted from when it was
@@ -41,12 +44,25 @@ type Def struct {
 	// Panel is where it is turned off later: the panel's id on its page,
 	// under the repository ("/merging?open=conflict").
 	Panel string
+	// Changes is what the repository's list of changes ("What changed
+	// here") calls it, when that isn't Line.
+	Changes string
+}
+
+// changeName is what the list of changes calls d.
+func (d Def) changeName() string {
+	if d.Changes != "" {
+		return d.Changes
+	}
+	return d.Line
 }
 
 // List is every setting that became on by default, in the notice's order.
 func List() []Def {
 	return []Def{
 		{Key: BranchUpdates, Line: "Bring a pull request up to date with main", Panel: "/merging?open=conflict"},
+		{Key: HandoffOpen, Line: "Open the pull request when an agent can't", Panel: "/merging?open=cantopen",
+			Changes: "Open an agent's pull request for it"},
 	}
 }
 
@@ -184,7 +200,7 @@ func plural(one bool, single, many string) string {
 func TurnedOffIn(lines []string, d Def) bool {
 	for _, line := range lines {
 		for _, part := range strings.Split(line, "; ") {
-			rest, ok := strings.CutPrefix(strings.TrimSpace(part), d.Line+": ")
+			rest, ok := strings.CutPrefix(strings.TrimSpace(part), d.changeName()+": ")
 			if !ok {
 				continue
 			}

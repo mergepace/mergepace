@@ -82,7 +82,7 @@ func TestDecisionsSaveStrikeList(t *testing.T) {
 	if last.Struck == nil || last.Struck.Who != "octo" || !last.Struck.When.Equal(decisionT0.AddDate(0, 0, 1)) {
 		t.Errorf("struck = %+v", last.Struck)
 	}
-	if last.Label() != "replaced on 2026-11-28" || last.Who != "alex" || last.Issue != 10 {
+	if last.Label() != "no longer true since 2026-11-28" || last.Who != "alex" || last.Issue != 10 {
 		t.Errorf("struck decision = %+v", last)
 	}
 	if list[0].Struck != nil || list[0].Issue != 12 {

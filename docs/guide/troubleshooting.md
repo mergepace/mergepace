@@ -392,9 +392,11 @@ branch, so there is nothing to do. Mergepace never opens a pull request from
 such a branch itself, because the work may be half-done. When Today's
 "Waiting:" line already covers the task, this item isn't shown as well.
 
-With `handoff.open_pull_request: true` in the settings file
-([reference](reference/settings-file.md#handoff)), Mergepace opens a finished
-branch's pull request itself, at once, and tries again after the repository's next events
+Where agents may take tasks, Mergepace opens a finished branch's pull request
+itself (`handoff.open_pull_request`, on unless someone turned it off:
+[reference](reference/settings-file.md#handoff)). In a repository that was
+just told about it under **Needs you**, it starts 24 hours after that notice,
+or at once after **Keep it on**. It opens it at once, and tries again after the repository's next events
 or every 10 minutes, 5 times in all. If the line stays after that, GitHub kept
 refusing it: check that the GitHub App may write pull requests, and that the
 branch has commits the default branch doesn't, then open the pull request

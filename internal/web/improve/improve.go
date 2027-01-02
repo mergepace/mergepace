@@ -24,10 +24,10 @@ const title = "Help improve Mergepace"
 var counted = []string{
 	"How often setup stops, a form is refused and a page is slow.",
 	"How often Mergepace gets stuck, starts an agent for nothing, or a person has to step in.",
-	"Which way settings were moved from this server's own, never their values.",
+	"Which settings were moved from this server's own, and which way: up, down, on or off. Never the number or text they were changed to.",
 	"The rough type of each repository: its size, main language, and whether it has tests.",
 	"Never kept: who did it, code, titles, comments, file or branch names, or what anyone typed.",
-	"If the same problem shows in 3 or more workspaces, it becomes a task for Mergepace that says nothing about whose it was.",
+	"If the same problem shows in 3 or more workspaces, it becomes a public task for Mergepace. Whoever runs this server can also make a public task of a problem fewer workspaces have. Either way the task says nothing about whose it was.",
 }
 
 // Switch is one workspace's switch.
@@ -69,7 +69,8 @@ func (s Switch) Row(ctx context.Context, admin bool, post string) []ui.Row {
 }
 
 // Press turns it off or on for by, an admin or not, as read fresh. Off
-// deletes what was counted at once, and no server copy counts it again.
+// deletes what was counted at once, and no server copy counts it again. On
+// again counts from the next whole UTC day (store.WeakOnFrom).
 func (s Switch) Press(ctx context.Context, admin, off bool, by string, now time.Time) (code int, done, failed string) {
 	if s.none() {
 		return http.StatusNotFound, "", "This server doesn't count where Mergepace gets in the way of workspaces, so there is nothing to change."
@@ -85,5 +86,5 @@ func (s Switch) Press(ctx context.Context, admin, off bool, by string, now time.
 	if off {
 		return http.StatusOK, title + " is off. What was counted for " + s.Name + " is deleted.", ""
 	}
-	return http.StatusOK, title + " is on. Counting starts again from today.", ""
+	return http.StatusOK, title + " is on. Counting starts again tomorrow.", ""
 }

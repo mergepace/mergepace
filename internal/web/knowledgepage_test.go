@@ -682,7 +682,7 @@ func TestKnowledgeDecisions(t *testing.T) {
 	wantIn(t, "confirm", press("/confirm", url.Values{"comment": {"7"}}), "Saved: the decision.", "Old links expire.")
 	wantIn(t, "record", press("", url.Values{"text": {"Use Postgres"}}), "Saved: the decision.", "Use Postgres", `id="section-decisions" hx-swap-oob="true"`)
 	wantIn(t, "too long", press("", url.Values{"text": {strings.Repeat("a", decisions.MaxText+1)}}), `role="alert"`, "at most 1000 characters")
-	wantIn(t, "strike", press("/strike", url.Values{"id": {"1"}}), "marked as replaced", "replaced on ")
+	wantIn(t, "strike", press("/strike", url.Values{"id": {"1"}}), "no longer true", "no longer true since ")
 	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Launch.Store = &fakeLaunchers{}
 	wantIn(t, "no database", press("", url.Values{"text": {"x"}}), "DATABASE_URL")

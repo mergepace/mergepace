@@ -331,7 +331,7 @@ func TestDefaultsDifferOnlyWhereSeen(t *testing.T) {
 	wantIn(t, "a budget", featureRow(t, mustGet(t, o, "/w/acme/defaults"), "d4"), "Same everywhere")
 	o.fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
 	page := mustGet(t, o, "/w/acme/defaults?open=limits")
-	wantIn(t, "a limit", page, "1 of 1 differs", `<a href="/r/acme/app/panel/limits">acme/app</a>`)
+	wantIn(t, "a limit", page, "1 of 1 changed something here", `<a href="/r/acme/app/panel/limits">acme/app</a>`)
 	c := &levelCall{db: o.fl, ref: apiOrg}
 	if got := o.app.changedIn(context.Background(), c, []string{"acme/other"}); len(got[levels.ReviewRounds]) != 0 {
 		t.Errorf("a repository out of sight: %+v", got)
@@ -368,7 +368,7 @@ func TestWorkspaceOwnBudgetKeepsItsButtons(t *testing.T) {
 	o, _ := twoRepoWorkspace(t)
 	o.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: own})
 	page := mustGet(t, o, panel)
-	wantIn(t, "a rolling budget", page, "Can repositories change it?", `name="lock"`, "Use this server's value")
+	wantIn(t, "a rolling budget", page, "Can repositories change it?", `name="lock"`, "Back to the default")
 	up := form("turn", "follow", "v.usage_budgets", "1")
 	_, body := o.post("/w/fabrikam/panel/budget", up, asPanel)
 	wantIn(t, "it asks first", body, "Looser: the usage budget of 7,000,000 tokens over the last 5 hours (from workspace acme) is removed.")
