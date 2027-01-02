@@ -451,19 +451,29 @@ func (d *decider) strongReviewer() bool {
 
 // kindStarted reports whether a reviewer of kind was started for pull
 // request pr at head, by an earlier run or this one: a start whose request
-// failed or was limited isn't in Facts.Starts, so it is tried again.
+// failed or was limited isn't in Facts.Starts, so it is tried again. A start
+// that ended with no verdict (no approval, no request for changes) doesn't
+// cover the head: the kind may start again, but once MaxReviewerStarts such
+// runs ended so, or the run stopped half-way (it is handed out again by its
+// own bound), the head counts as started and waits for a new commit, so
+// there is no loop (#1934).
 func (d *decider) kindStarted(pr int, head, kind string) bool {
-	for _, s := range d.f.Starts {
-		if s.Rule == RuleReviewKind && s.PR == pr && strings.EqualFold(s.Head, head) && strings.EqualFold(s.Kind, kind) {
-			return true
-		}
-	}
 	for _, s := range d.out.Starts {
 		if s.Rule == RuleReviewKind && s.PR == pr && strings.EqualFold(s.Head, head) && strings.EqualFold(s.Kind, kind) {
 			return true
 		}
 	}
-	return false
+	ended := 0
+	for _, s := range d.f.Starts {
+		if s.Rule != RuleReviewKind || s.PR != pr || !strings.EqualFold(s.Head, head) || !strings.EqualFold(s.Kind, kind) {
+			continue
+		}
+		if d.running(s) || s.ID == "" || GaveVerdictCounting(d.f.ReviewEvents, Handout{PR: pr, Head: head, StartID: s.ID}, d.f.ReviewCounts) {
+			return true
+		}
+		ended++
+	}
+	return ended >= MaxReviewerStarts
 }
 
 // unhandedReviewer reports whether a reviewer start made for the pull

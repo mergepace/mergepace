@@ -27,7 +27,7 @@ func kindsFacts(files ...string) Facts {
 		{Name: "Security", Files: []string{"internal/auth/**"}, Text: "who may", Size: reviewkinds.SizeStandard},
 		{Name: "Tests", Files: []string{"**/*_test.go"}, Text: "fails without", Size: reviewkinds.SizeStandard, Advice: true},
 	}
-	f.WaitingReview = []PRHead{{PR: 7, Head: "aaa", Changes: &reviewkinds.Changes{Files: files, Whole: true}}}
+	f.WaitingReview = []PRHead{{PR: 7, Head: "aaaaaaa", Changes: &reviewkinds.Changes{Files: files, Whole: true}}}
 	return f
 }
 
@@ -51,7 +51,7 @@ func TestReviewKindsStartOnePerKindAndCommit(t *testing.T) {
 		t.Fatalf("starts: %s (held %+v)", got, d.Held)
 	}
 	db, sec := d.Starts[1], d.Starts[2]
-	if db.Role != RoleReviewer || db.PR != 7 || db.Head != "aaa" || db.Tier != TierStrong || db.LauncherTier != TierStrong {
+	if db.Role != RoleReviewer || db.PR != 7 || db.Head != "aaaaaaa" || db.Tier != TierStrong || db.LauncherTier != TierStrong {
 		t.Errorf("Database start: %+v", db)
 	}
 	if sec.Tier != TierStandard || !strings.Contains(sec.Reason, "Review it for Security only") {
@@ -61,17 +61,21 @@ func TestReviewKindsStartOnePerKindAndCommit(t *testing.T) {
 	// The next run: the general reviewer holds its hand-out, and each kind
 	// was started for this commit, one (Database) with a different case:
 	// nothing more starts for aaa.
-	f.Handouts = []Handout{{PR: 7, Head: "aaa", StartID: "s-1", At: ago(0)}}
+	f.Handouts = []Handout{{PR: 7, Head: "aaaaaaa", StartID: "s-1", At: ago(0)}}
 	f.Starts = []Start{
-		{ID: "s-1", Role: RoleReviewer, Rule: RuleReview, PR: 7, Head: "aaa", At: ago(0)},
-		{ID: "s-2", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaa", Kind: "database", At: ago(0), Ended: true},
-		{ID: "s-3", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaa", Kind: "Security", At: ago(0), Ended: true},
+		{ID: "s-1", Role: RoleReviewer, Rule: RuleReview, PR: 7, Head: "aaaaaaa", At: ago(0)},
+		{ID: "s-00000a02", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaaaaaa", Kind: "database", At: ago(0), Ended: true},
+		{ID: "s-00000a03", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaaaaaa", Kind: "Security", At: ago(0), Ended: true},
+	}
+	f.ReviewEvents = []events.Event{
+		{Kind: events.Approved, PR: 7, Detail: "aaaaaaa", Agent: "octo/reviewer-s-00000a02", At: ago(0)},
+		{Kind: events.Approved, PR: 7, Detail: "aaaaaaa", Agent: "octo/reviewer-s-00000a03", At: ago(0)},
 	}
 	if d := Decide(f); len(d.Starts) != 0 {
 		t.Fatalf("started again for the same commit: %v", kindsOf(d))
 	}
 	// A new commit asks each kind again.
-	f.WaitingReview[0].Head = "bbb"
+	f.WaitingReview[0].Head = "bbbbbbb"
 	f.Handouts = nil
 	if got := strings.Join(kindsOf(Decide(f)), " "); got != "review: review_kind:Database review_kind:Security" {
 		t.Fatalf("new commit: %s", got)
@@ -164,8 +168,8 @@ func TestReviewKindNotGeneral(t *testing.T) {
 	t.Parallel()
 	f := kindsFacts("db/migrations/0001.sql")
 	f.Starts = []Start{
-		{ID: "s-2", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaa", Kind: "Database", At: ago(0), Ended: true},
-		{ID: "s-3", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaa", Kind: "Database", At: ago(0), Ended: true},
+		{ID: "s-00000a02", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaaaaaa", Kind: "Database", At: ago(0), Ended: true},
+		{ID: "s-00000a03", Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaaaaaa", Kind: "Database", At: ago(0), Ended: true},
 	}
 	if got := strings.Join(kindsOf(Decide(f)), " "); got != "review:" {
 		t.Fatalf("starts: %s", got)
@@ -250,15 +254,16 @@ func TestReviewKindsWaitingKindsOnly(t *testing.T) {
 	t.Parallel()
 	f := kindsFacts()
 	f.WaitingReview = nil
-	f.WaitingKinds = []PRHead{{PR: 9, Head: "ccc", Changes: &reviewkinds.Changes{Files: []string{"db/migrations/0002.sql"}, Whole: true}}}
+	f.WaitingKinds = []PRHead{{PR: 9, Head: "ccccccc", Changes: &reviewkinds.Changes{Files: []string{"db/migrations/0002.sql"}, Whole: true}}}
 	d := Decide(f)
 	if got := strings.Join(kindsOf(d), " "); got != "review_kind:Database" {
 		t.Fatalf("starts: %s (held %+v)", got, d.Held)
 	}
-	if s := d.Starts[0]; s.PR != 9 || s.Head != "ccc" || s.Tier != TierStrong {
+	if s := d.Starts[0]; s.PR != 9 || s.Head != "ccccccc" || s.Tier != TierStrong {
 		t.Fatalf("Database start: %+v", s)
 	}
-	f.Starts = []Start{{ID: "s-4", Role: RoleReviewer, Rule: RuleReviewKind, PR: 9, Head: "ccc", Kind: "Database", At: ago(0), Ended: true}}
+	f.Starts = []Start{{ID: "s-00000a04", Role: RoleReviewer, Rule: RuleReviewKind, PR: 9, Head: "ccccccc", Kind: "Database", At: ago(0), Ended: true}}
+	f.ReviewEvents = []events.Event{{Kind: events.Approved, PR: 9, Detail: "ccccccc", Agent: "octo/reviewer-s-00000a04", At: ago(0)}}
 	if d := Decide(f); len(d.Starts) != 0 {
 		t.Fatalf("started again for the same commit: %v", kindsOf(d))
 	}
@@ -293,14 +298,14 @@ func TestReviewKindTryItOnlyAfterTests(t *testing.T) {
 	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Try the app" {
 		t.Fatalf("starts: %s (held %+v)", got, d.Held)
 	}
-	if r := d.Starts[1].Reason; !strings.Contains(r, "pull request #7 in acme/app passed its tests at aaa") || !strings.Contains(r, "docs/qa.md on the default branch") {
+	if r := d.Starts[1].Reason; !strings.Contains(r, "pull request #7 in acme/app passed its tests at aaaaaaa") || !strings.Contains(r, "docs/qa.md on the default branch") {
 		t.Errorf("Try the app's start text: %q", r)
 	}
 
 	// Its tests failed on the head: not waiting for review, so nothing
 	// tries it.
 	f.WaitingReview = nil
-	f.CIFailing = []CIFailure{{PR: 7, Head: "aaa", Task: "#1"}}
+	f.CIFailing = []CIFailure{{PR: 7, Head: "aaaaaaa", Task: "#1"}}
 	for _, s := range Decide(f).Starts {
 		if s.Kind != "" {
 			t.Fatalf("a kind started for a head whose tests failed: %+v", s)
@@ -318,7 +323,7 @@ func TestReviewKindTryItWaitsForPreview(t *testing.T) {
 	tryIt := reviewkinds.Kind{Name: reviewkinds.TryItName, Files: []string{reviewkinds.EveryPull}, Text: "use it", Size: reviewkinds.SizeStandard, Advice: true}
 	f := kindsFacts("internal/auth/login.go")
 	f.Kinds = append(f.Kinds, tryIt)
-	f.Previews = map[int]deploy.Preview{7: {Repo: "acme/app", Commit: "AAA", State: deploy.PreviewBuilding, At: ago(10 * time.Minute)}}
+	f.Previews = map[int]deploy.Preview{7: {Repo: "acme/app", Commit: "AAAAAAA", State: deploy.PreviewBuilding, At: ago(10 * time.Minute)}}
 	d := Decide(f)
 	if got := strings.Join(kindsOf(d), " "); got != "review: review_kind:Security" {
 		t.Fatalf("starts while the preview is made: %s", got)
@@ -328,10 +333,10 @@ func TestReviewKindTryItWaitsForPreview(t *testing.T) {
 		t.Fatalf("no hold says it waits for the preview: %+v", d.Held)
 	}
 	for name, p := range map[string]deploy.Preview{
-		"ready":         {Commit: "aaa", State: deploy.PreviewReady, URL: "https://pr-7.example.com", At: ago(time.Minute)},
-		"failed":        {Commit: "aaa", State: deploy.PreviewFailed, At: ago(time.Minute)},
+		"ready":         {Commit: "aaaaaaa", State: deploy.PreviewReady, URL: "https://pr-7.example.com", At: ago(time.Minute)},
+		"failed":        {Commit: "aaaaaaa", State: deploy.PreviewFailed, At: ago(time.Minute)},
 		"older commit":  {Commit: "zzz", State: deploy.PreviewBuilding, At: ago(time.Minute)},
-		"never came":    {Commit: "aaa", State: deploy.PreviewBuilding, At: ago(deploy.PreviewWait)},
+		"never came":    {Commit: "aaaaaaa", State: deploy.PreviewBuilding, At: ago(deploy.PreviewWait)},
 		"never started": {},
 	} {
 		f.Previews = map[int]deploy.Preview{7: p}
@@ -341,5 +346,45 @@ func TestReviewKindTryItWaitsForPreview(t *testing.T) {
 		if got := strings.Join(kindsOf(Decide(f)), " "); got != "review: review_kind:Security review_kind:Try the app" {
 			t.Errorf("%s: %s", name, got)
 		}
+	}
+}
+
+// A kind's run that ended with no verdict for the head doesn't cover it
+// (#1934): the kind starts again, up to MaxReviewerStarts ended runs, so
+// there is no loop. A run still working, or one that gave a verdict, covers
+// the head as before.
+func TestReviewKindEndedWithoutVerdictStartsAgain(t *testing.T) {
+	t.Parallel()
+	kindStart := func(id, kind string, ended bool) Start {
+		return Start{ID: id, Role: RoleReviewer, Rule: RuleReviewKind, PR: 7, Head: "aaaaaaa", Kind: kind, At: ago(time.Minute), Ended: ended}
+	}
+	base := func(starts ...Start) Facts {
+		f := kindsFacts("db/migrations/0001.sql")
+		f.Handouts = []Handout{{PR: 7, Head: "aaaaaaa", StartID: "s-1", At: ago(0)}}
+		f.Starts = append([]Start{{ID: "s-1", Role: RoleReviewer, Rule: RuleReview, PR: 7, Head: "aaaaaaa", At: ago(0)}}, starts...)
+		return f
+	}
+	dbStarts := func(f Facts) int {
+		n := 0
+		for _, s := range Decide(f).Starts {
+			if s.Rule == RuleReviewKind && s.Kind == "Database" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := dbStarts(base(kindStart("s-2", "Database", true))); n != 1 {
+		t.Errorf("one run ended with no verdict: %d Database starts, want 1", n)
+	}
+	if n := dbStarts(base(kindStart("s-2", "Database", true), kindStart("s-3", "Database", true))); n != 0 {
+		t.Errorf("%d ended runs: %d Database starts, want 0", MaxReviewerStarts, n)
+	}
+	if n := dbStarts(base(kindStart("s-2", "Database", false))); n != 0 {
+		t.Errorf("a run still working: %d Database starts, want 0", n)
+	}
+	f := base(kindStart("s-00000a02", "Database", true))
+	f.ReviewEvents = []events.Event{{Kind: events.Approved, PR: 7, Detail: "aaaaaaa", Agent: "octo/reviewer-s-00000a02", At: ago(0)}}
+	if n := dbStarts(f); n != 0 {
+		t.Errorf("a run that gave a verdict: %d Database starts, want 0", n)
 	}
 }
