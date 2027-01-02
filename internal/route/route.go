@@ -374,6 +374,10 @@ type Router struct {
 	// asked: repo (lower case) → the refs carrying the question label
 	// (question.go), cached like tasks.
 	asked map[string]askedList
+	// marks: repo (lower case) → task ref → the mark (taskMark) of its Paths
+	// line as the last task list read had it, kept after the task leaves
+	// that list (a question label, say) so a give-back is saved with it.
+	marks map[string]map[string]string
 	locks map[string]*sync.Mutex // one per repo: decide-and-grant is atomic
 	// trees: repo (lower case) → its generation when its head was last
 	// asked for; under the key "" the tree cache itself (paths.go, repoTree).
