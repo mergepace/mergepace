@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/jobwatch"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
@@ -266,7 +268,8 @@ type Pair struct {
 
 // Ran is one pair RunDue ran: Err is the run's failure (nil when it
 // worked), Next when it is next due (zero: when woken) and Failures its
-// failures in a row.
+// failures in a row. A run a service's rate limit refused has its Err, but
+// isn't one of the Failures.
 type Ran struct {
 	Job      string
 	Repo     string
@@ -410,7 +413,10 @@ func (s *Scheduler) runPair(ctx context.Context, p store.DuePair) (r Ran, ran bo
 	if r.Err == nil {
 		s.watch.Done(p.Job, end) // a run with nothing to do counts too
 	}
-	if r.Err != nil {
+	if until, limited := s.afterLimit(r.Err, end); limited {
+		r.Failures, r.Next = failures, until
+		s.o.Log.Warn("background job waits for a service's rate limit to reset; it runs again by itself", "job", p.Job, "repo", p.Repo, "retry_at", r.Next, "err", r.Err)
+	} else if r.Err != nil {
 		r.Failures = failures + 1
 		r.Next = end.Add(s.backoff(r.Failures))
 		s.logFailed(p, r)
@@ -440,6 +446,22 @@ func (s *Scheduler) logFailed(p store.DuePair, r Ran) {
 		return
 	}
 	s.o.Log.Warn("background job failed; trying it again later for this repository", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+}
+
+// limitSpread spreads the runs that waited for one rate limit over the
+// minute after it resets, so they don't all call the service at once.
+const limitSpread = time.Minute
+
+// afterLimit says when a run that ended at end with err runs again, when err
+// is a service's rate limit still in force: just after it resets, or after
+// MaxBackoff if that is sooner. Such a run waits, it didn't fail: nothing is
+// broken, and trying sooner can't work.
+func (s *Scheduler) afterLimit(err error, end time.Time) (next time.Time, limited bool) {
+	l, ok := integration.AsLimit(err)
+	if !ok || !l.LimitedUntil().After(end) {
+		return time.Time{}, false
+	}
+	return end.Add(min(l.LimitedUntil().Sub(end), s.o.MaxBackoff) + rand.N(limitSpread)), true
 }
 
 // backoff is the wait after failures failures in a row.
