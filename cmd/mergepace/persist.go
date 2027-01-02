@@ -135,6 +135,10 @@ func (c *conn) ensure() { c.once.Do(func() { c.DB.Follow(c.ptr.Load, nil) }) }
 
 func init() { store.ErrNotOpen = web.ErrNoDatabase }
 
+// launcherDB saves and reads the runs' signs of life (#1861): without it,
+// web's type assertion fails, no sign is kept and no run is called quiet.
+var _ route.WorkerSigner = launcherDB{}
+
 // persister keeps the database in step with what the server holds in
 // memory. The server never waits for it: if the database is down, it logs
 // and tries again next time.

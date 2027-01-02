@@ -43,3 +43,31 @@ func TestReleaseStalledEndsQuietClaimsAndSaysSo(t *testing.T) {
 		t.Fatal("ended twice")
 	}
 }
+
+func TestReleaseStalledIfEndsOnlyPickedClaimsOnce(t *testing.T) {
+	t.Parallel()
+	s, _ := Open("")
+	t0 := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return t0 }
+	a, _ := s.GrantBy("o/r", "b-a-s-1111", "token:A", "#1", []string{"a.go"}, 2*time.Hour, t0)
+	b, _ := s.GrantBy("o/r", "b-b-s-2222", "token:B", "#2", []string{"b.go"}, 2*time.Hour, t0)
+	var asked []string
+	pick := func(l Lease) bool { asked = append(asked, l.Task); return l.ID == a.ID }
+	got, err := s.ReleaseStalledIf("o/r", pick)
+	if err != nil || len(got) != 1 || got[0].ID != a.ID {
+		t.Fatalf("ended %+v %v, want only #1", got, err)
+	}
+	if _, ok := s.Get(b.ID, t0); !ok {
+		t.Fatal("a claim not picked was ended")
+	}
+	if e, ok, _ := s.Ended(a.ID, t0); !ok || e.Reason != EndStalled {
+		t.Fatalf("end record %+v %v, want %s", e, ok, EndStalled)
+	}
+	// Asked again (another server copy): the ended claim isn't there to end.
+	if again, _ := s.ReleaseStalledIf("o/r", pick); len(again) != 0 {
+		t.Fatalf("ended twice: %+v", again)
+	}
+	if len(asked) == 0 {
+		t.Fatal("pick was never asked")
+	}
+}

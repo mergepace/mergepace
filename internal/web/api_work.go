@@ -15,7 +15,9 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -302,4 +304,60 @@ func silentEndComment(words string, review, strong bool) string {
 		m.Next = "If no new commit follows, a person has to look at the failing test."
 	}
 	return message.Comment(m).Body
+}
+
+// A computer that goes to sleep gives its task back (#1861; the rules are
+// route/quietcomputer.go). While a run goes on, its worker sends a sign of
+// life once a minute with the run's own start key (workAlive); it doesn't
+// make the claim longer. The dispatcher gives back the claims of a
+// computer quiet for 15 minutes beside the stalled ones
+// (releaseSilentStarts), and the task's page says it went quiet after 5,
+// with Give it back now (taskpage.go).
+
+// The answers to a sign of life.
+const (
+	aliveWorking   = "working"
+	aliveGivenBack = "given_back"
+	// msgAliveGivenBack is the words with aliveGivenBack.
+	msgAliveGivenBack = "This run's computer went quiet, so Mergepace gave its task to the next agent. End the agent now, before it pushes again; what it pushed before is kept for the next agent."
+)
+
+// workerSignerOf is the launcher store's route.WorkerSigner (*store.DB
+// through launcherDB), nil when it has none: then no sign is kept and no
+// run is ever called quiet.
+func workerSignerOf(ls LauncherStore) route.WorkerSigner {
+	ws, _ := ls.(route.WorkerSigner)
+	return ws
+}
+
+// routerLeases is r's claims, nil without a router.
+func routerLeases(r *route.Router) *lease.Store {
+	if r == nil {
+		return nil
+	}
+	return r.Leases
+}
+
+// workAlive is POST /api/v1/work/alive: a run's own start key (only that:
+// it names its own run) says its computer is awake (route.Alive). The
+// answer says whether the run's task is still its own: "working", or
+// "given_back" once its claim was given back as quiet. A sign that can't
+// be saved is still answered: the claim keeps its length either way.
+func workAlive(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, ok := keyClaims(r)
+		if !ok || c.Kind != agenttoken.KindStart || c.Start == "" {
+			writeErr(w, http.StatusForbidden, "Only a run's own start key (MERGEPACE_TOKEN, from mergepace work) can send its sign of life.")
+			return
+		}
+		gone, err := route.Alive(r.Context(), routerLeases(s.Router), workerSignerOf(s.Launch.Store), c.Repo, c.Start, "token:"+c.Nonce, s.Now())
+		if err != nil {
+			s.Log.Warn("saving a run's sign of life", "repo", c.Repo, "start", c.Start, "err", err)
+		}
+		if gone {
+			writeJSON(w, http.StatusOK, map[string]string{"status": aliveGivenBack, "message": msgAliveGivenBack})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": aliveWorking})
+	}
 }

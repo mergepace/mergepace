@@ -62,6 +62,8 @@ var apiMethods = map[string]string{
 	// A start's worker reports the skills it put in place, before its
 	// agent starts (api_work.go, #1365).
 	"/api/v1/work/skills": http.MethodPost,
+	// A run's sign of life, once a minute from its worker (api_work.go, #1861).
+	"/api/v1/work/alive": http.MethodPost,
 	// Pause everything, and resume (pause.go).
 	"/api/v1/pause":  http.MethodPost,
 	"/api/v1/resume": http.MethodPost,
@@ -103,6 +105,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"/api/v1/work/wait":                        s.apiWorkWait,
 		"/api/v1/work/ack":                         s.apiWorkAck,
 		"/api/v1/work/git":                         s.apiWorkGit,
+		"/api/v1/work/alive":                       workAlive(s),
 		"/api/v1/pause":                            s.apiPause,
 		"/api/v1/resume":                           s.apiResume,
 		"/api/v1/repos/{owner}/{name}/team-report": s.apiTeamReport,
