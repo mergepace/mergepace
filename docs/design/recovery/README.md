@@ -82,6 +82,8 @@ Each is something a person with write access can already do with a button, runs 
 | `recheck_merge` | Checks a pull request's merge again | once per head |
 | `ask_person` | Tells, does nothing | always |
 
+Merging main in and running tests again can also be on through their own settings, which are on by default since 2027-01-01 ([defaults](../defaults/README.md)); that changes nothing about recovery's modes. The first setup offers the helper and Fix mode.
+
 Fix mode, chosen by an admin behind "Looser:", is the opt-in AGENTS.md ("Read-only by default") asks for: `update_branch` and `run_again` write to the repository only in Fix mode.
 
 Never, whatever the helper answers or the mode: merge, approve, close, comment, push, edit a task or issue, change a setting, rule, limit, lock or permission, resume a paused connection, end a merge stop, delete anything.
