@@ -154,8 +154,11 @@ func (p Policy) validateNeedsNoTests(readable bool) error {
 	}
 	risky := p.RiskyPaths()
 	for _, g := range p.NeedsNoTests {
-		if g == "" || len(g) > MaxPattern || badText(g) || strings.ContainsAny(g, " ,") {
-			return fmt.Errorf("Needs no tests: each file pattern must be 1 to %d characters, without spaces or commas.", MaxPattern)
+		if g == "" || len(g) > MaxPattern || badText(g) {
+			return fmt.Errorf("Needs no tests: each file pattern must be 1 to %d characters, without commas or hidden characters.", MaxPattern)
+		}
+		if why := patternList(g); why != "" {
+			return fmt.Errorf("Needs no tests: %s", why)
 		}
 		if strings.HasPrefix(g, "@") {
 			return fmt.Errorf("Needs no tests: %q isn't a file pattern: patterns here can't start with @. Write the folder, like docs/**.", g)
