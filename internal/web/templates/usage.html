@@ -27,7 +27,7 @@
   <h2 id="work-hours-title">When do they work?</h2>
   <p class="hint">Agents start new tasks only in the green hours. Work already started always finishes.</p>
   {{if .Res.Hours}}{{template "answer" .Answer}}{{end}}
-  {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
+  {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{with $.Usage.HoursSays}}<p class="hint">Quiet hours: {{.}}.</p>{{end}}{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
   {{template "usagequiet" .}}
 </section>{{end}}
 {{if .BudgetForm}}<section class="mp-section" id="usage-budget" aria-labelledby="usage-budget-title">
@@ -110,6 +110,13 @@
   <summary>Change hours</summary>
   {{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}
   {{with .Quiet}}{{with .Unshown}}<p class="hint">{{.}}</p>{{end}}
+  {{with .Ask}}<form id="quiet-hours-ask" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
+    <input type="hidden" name="v" value="{{$v.Version}}">
+    <input type="hidden" name="quiet_zone" value="{{$r.Quiet.Clock.Zone}}">
+    <p>{{.}}</p>
+    <button type="submit" name="quiet_hours" value="keep_zone" class="primary">Yes</button>
+    <button type="submit" name="quiet_hours" value="keep_utc" class="secondary">No</button>
+  </form>{{end}}
   <form id="quiet-hours-form" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
     <input type="hidden" name="v" value="{{$v.Version}}">
     <input type="hidden" name="quiet_zone" value="{{.Clock.Zone}}">

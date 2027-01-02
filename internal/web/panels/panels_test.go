@@ -294,7 +294,7 @@ func TestHoursAreWhenAgentsMayStart(t *testing.T) {
 			t.Errorf("%s: %+v %+v", name, list, wrongs)
 			continue
 		}
-		q := list[0].Value.(settings.QuietHours)
+		q := testCodec.Clock.Flat(list[0].Value.(settings.QuietHours)) // the UTC hours they mean at the test's moment
 		for i, hours := range [][]string{c.works, c.quiet} {
 			for _, h := range hours {
 				day, hour, _ := strings.Cut(h, " ")

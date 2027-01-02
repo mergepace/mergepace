@@ -63,11 +63,13 @@ func TestHoursSayTheirZone(t *testing.T) {
 		t.Errorf("after the save: %v", got)
 	}
 	q, _ := p.saved(levels.QuietHours).(settings.QuietHours)
-	if q.Quiet("tue", 0) || q.Quiet("tue", 7) || !q.Quiet("tue", 8) || !q.Quiet("mon", 23) {
+	tokyo := q.Part("Asia/Tokyo")
+	if tokyo.Quiet("tue", 9) || tokyo.Quiet("tue", 16) || !tokyo.Quiet("tue", 8) || !tokyo.Quiet("tue", 17) || !tokyo.Quiet("mon", 9) {
 		t.Errorf("9 to 17 in Tokyo on Tuesday is quiet at %v", q)
 	}
-	// Opened again, the same hours are on the browser's own clock.
-	if got := panelForm(p.open("hours")); got.Get("quiet_hours.zone") != "America/Toronto" || !slices.Equal(got["quiet_hours.days"], []string{"", "mon"}) {
+	// Opened again, the hours are still the ones picked, on the zone they were
+	// picked on, whatever the browser's own clock is.
+	if got := panelForm(p.open("hours")); got.Get("quiet_hours.zone") != "Asia/Tokyo" || got.Get("quiet_hours.start") != "09:00" || !slices.Equal(got["quiet_hours.days"], []string{"", "tue"}) {
 		t.Errorf("opened again: %v", got)
 	}
 }

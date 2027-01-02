@@ -227,10 +227,21 @@ may start** offers **Any time**, **Only on work days** (Monday to Friday),
 **Only at night** (from 18:00 to 08:00) and **Only in these hours**, with
 **From**, **Until**, a button for each day and the **Time zone** the hours are
 in. It starts at your browser's zone and you can pick another. The hours are
-kept as moments of the week, so someone elsewhere sees the same hours on their
-own clock. A night such as 22:00 to 06:00 runs into the next morning, and the
+kept as you picked them, with that zone, so they read the same in January and
+in July. The row names the zone ("22:00 to 06:00 every day, Toronto time");
+someone in another zone sees the same hours with that zone's name and their own
+clock beside them, and where a level above has hours in another zone, both are
+shown and both count. If a saved zone can't be read, the row says "No new
+starts: the time zone of these hours can't be read" until you pick a zone and
+save the hours again. Hours saved before zones were kept stay in universal
+time and work as before, and **Change hours** asks once: "Keep 22:00 to 06:00 all
+year in Toronto time?". **Yes** keeps them on your zone. **No** keeps them in
+universal time, and it isn't asked again. Opening the page changes nothing.
+**Undo** puts back the zone too.
+A night such as 22:00 to 06:00 runs into the next morning, and the
 same hour twice is the whole day. Hours you set before that no one answer says,
-such as no new work by day on work days, show in words and stay as they are. More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
+such as no new work by day on work days, show in words and stay as they are.
+More quiet hours save at once, with **Undo**; fewer ask **Looser:** first.
 Hours locked above can't be changed here, and where a level above allows only
 stricter ones, yours add to them.
 

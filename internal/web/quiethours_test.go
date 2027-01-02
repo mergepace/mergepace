@@ -93,14 +93,18 @@ func TestTeamHoursOnThePersonsClock(t *testing.T) {
 	}
 	code, b := u.postLimits(form, true)
 	card = hoursCard(t, b)
-	inOrder(t, card, "When do they work?", "Saved: Hours none → 22:00 to 06:00 every day", ">Undo</button>", "Every day", "06:00 to 22:00", "Change hours", "Remove the hours")
+	inOrder(t, card, "When do they work?", "Saved: Hours none → 22:00 to 06:00 every day, Tokyo time", ">Undo</button>", "Every day", "06:00 to 22:00", "Change hours", "Remove the hours")
 	if code != http.StatusOK || strings.Contains(moreLimits(t, b), "Saved:") {
 		t.Errorf("%d: the other limits answer for the hours", code)
 	}
 	q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours)
+	// Kept as picked on Tokyo's clock, not as the UTC hours of the day.
+	if !reflect.DeepEqual(q.Zones(), []string{"Asia/Tokyo"}) {
+		t.Fatalf("stored on %v, want Asia/Tokyo", q.Zones())
+	}
 	for _, d := range settings.Weekdays {
-		if !reflect.DeepEqual(q[d], []int{13, 14, 15, 16, 17, 18, 19, 20}) {
-			t.Fatalf("stored on %s: %v, want 13 to 20 UTC", d, q[d])
+		if got := q.Part("Asia/Tokyo")[d]; !reflect.DeepEqual(got, []int{0, 1, 2, 3, 4, 5, 22, 23}) {
+			t.Fatalf("stored on %s: %v, want 22 to 6 on Tokyo's clock", d, got)
 		}
 	}
 	// Opened again, the form shows what is saved, and saving it changes
@@ -140,8 +144,8 @@ func TestTeamHoursAskInTheirOwnCard(t *testing.T) {
 	lacks(t, moreLimits(t, b), "Looser:")
 	shorter.Set("confirm", fieldAfter(card, `name="confirm" value="`, `"`))
 	_, b = u.postLimits(shorter, true)
-	inOrder(t, hoursCard(t, b), "Saved: Hours 22:00 to 06:00 every day → 22:00 to 05:00 every day", "05:00 to 22:00")
-	if q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours); len(q["mon"]) != 7 {
+	inOrder(t, hoursCard(t, b), "Saved: Hours 22:00 to 06:00 every day, Tokyo time → 22:00 to 05:00 every day, Tokyo time", "05:00 to 22:00")
+	if q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours); len(q.Part("Asia/Tokyo")["mon"]) != 7 {
 		t.Errorf("stored %v, want 7 hours a day", q)
 	}
 	// A refused save says why in the card and leaves the form open, as it
