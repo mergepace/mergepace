@@ -206,7 +206,8 @@ func TestWarningsAreStillLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range Warnings {
-		if !strings.Contains(src.String(), `Warn("`+w+`"`) {
+		// Warn("…" or WarnContext(ctx, "…": the second carries the request ID.
+		if !strings.Contains(src.String(), `Warn("`+w+`"`) && !strings.Contains(src.String(), `WarnContext(ctx, "`+w+`"`) {
 			t.Errorf("no code logs %q any more: change it here too", w)
 		}
 	}
