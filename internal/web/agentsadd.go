@@ -180,6 +180,30 @@ type addAgentsData struct {
 	// Made is the secret Mergepace just made for the launcher saved, shown
 	// on this page only; nil otherwise.
 	Made *madeSecret
+	// Before is what the picked agent needs on the computer first (#1798):
+	// its own sign-in and install commands; nil when no agent is picked.
+	Before *beforeStart
+}
+
+// beforeStart is "Before you start" on a computer: the picked agent's own
+// commands, from its adapter's Setup, each with Copy.
+type beforeStart struct {
+	Title, SignIn, Install string
+}
+
+// beforeStartOf is what the agent adapter named preset needs on the
+// computer first; nil when Mergepace knows no such agent, or it says
+// neither command.
+func beforeStartOf(preset string) *beforeStart {
+	a, ok := agentpkg.For(preset)
+	if !ok {
+		return nil
+	}
+	su := a.Setup()
+	if su.SignIn == "" && su.Install == "" {
+		return nil
+	}
+	return &beforeStart{Title: a.Spec().Title, SignIn: su.SignIn, Install: su.Install}
 }
 
 // eventsView is the steps for tasks started by GitHub events instead of by
@@ -547,6 +571,7 @@ func (s *Server) addNames(r *http.Request, d *pageData, a *addAgentsData, q url.
 	}
 	a.Short = s.shortStepsOf(d, *a.Named, a.How)
 	a.Seen = s.addSeenOf(r, d, *a.Named, a.How, s.Now())
+	a.Before = beforeStartOf(a.Named.Preset)
 }
 
 // shortSteps are the guide's steps, in short, for an agent the app has no

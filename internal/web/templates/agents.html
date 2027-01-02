@@ -160,6 +160,8 @@
       <label>Agents at once on the machine <input type="number" name="slots" min="1" max="{{.Add.MaxSlots}}" value="{{.Add.Slots}}"></label>
       <label><input type="checkbox" name="service" value="1"> Keep it running: start with the machine and restart if it stops</label>
     </details>
+    {{with .Add.Before}}<p id="before-start">Before you start: on that computer, {{with .SignIn}}sign in to {{$.Add.Before.Title}} with {{template "copyline" (dict "ID" "before-signin" "Label" "Command to sign in to the agent" "Text" .)}}{{else}}make sure {{.Title}} is signed in{{end}}.{{with .Install}} Not there yet? Install it with {{template "copyline" (dict "ID" "before-install" "Label" "Command to install the agent" "Text" .)}}.{{end}}</p>
+    {{else}}<p id="before-start">Before you start: install the agent on that computer and sign in to it there.</p>{{end}}
     <button type="submit" class="make-line">Make the line to copy</button>
     <div id="setup-problem" data-asks></div>
   </form>
