@@ -1376,13 +1376,9 @@ func repoScope(ctx context.Context, s *Server, r *http.Request, repo string) (kn
 	}
 	repos := s.orgPageRepos(ctx, r, c)
 	sc.Reach = len(repos)
-	for _, x := range repos {
-		// The visibility kept already, no read of the code host; one not
-		// known counts as public (fail closed).
-		if private, ok := s.knownPrivate(x); !ok || !private {
-			sc.Public++
-		}
-	}
+	// The visibility saved already, no read of the code host; one never
+	// learned counts as public (fail closed).
+	sc.Public = publicCount(ctx, s, repos)
 	sc.All = s.canEditLevel(ctx, r, c.target, false).OK
 	return sc, c
 }

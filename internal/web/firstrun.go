@@ -64,8 +64,10 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/looser"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -76,7 +78,7 @@ const (
 	stepRepo    = "repo"
 	stepAgent   = "agent"
 	stepCareful = "careful"
-	stepTour    = "tour"
+	stepTour    = "tour" // the last screen, "Turn it on" (the address keeps its old name)
 	// stepLand stands in for the agent and How careful; it is no step of its
 	// own on the progress bar.
 	stepLand = "land"
@@ -84,7 +86,7 @@ const (
 
 // firstSteps are the steps' IDs and their names on the progress bar.
 var firstSteps = []struct{ id, label string }{
-	{stepRepo, "Repository"}, {stepAgent, "First agent"}, {stepCareful, "How careful"}, {stepTour, "Tour"},
+	{stepRepo, "Repository"}, {stepAgent, "First agent"}, {stepCareful, "How careful"}, {stepTour, "Turn on"},
 }
 
 // firstRunPage is the form field a pick on the first run sends (page=first):
@@ -217,10 +219,8 @@ type firstRun struct {
 	AskAdmin *setupLink
 	// Step 3.
 	Careful *firstCareful
-	// Step 4: a card for each tab, and what to do first.
-	Tour     []ui.TaskCard
-	TourNext string
-	TourLink *setupLink
+	// Step 4: "Turn it on" (firstOn).
+	On *firstOn
 
 	// What Setup's steps read (setFlow): the agent connected, the task
 	// label is there (or a task was taken), a first task was taken.
@@ -329,6 +329,14 @@ type firstFacts struct {
 	// land is the label Mergepace merges a pull request with no task by, ""
 	// while it merges none so (landingNow).
 	land string
+	// now is when the facts were read. An agent counts as connected while it
+	// asked for work within agentspage.AskedFor of now, or a connection that
+	// isn't paused can start one (can): not one that was seen once.
+	now time.Time
+	can bool
+	// testsOK: test results arrived on pull requests (Setup's tests row);
+	// testsKnown: that row was read at all.
+	testsOK, testsKnown bool
 	// seenDone: the first run was seen done for repo before, by this copy
 	// (labelTried.wasDone) or noted by any copy (Noted.FirstRunDone), so
 	// it stays done when the facts behind it have aged out of the events
@@ -336,10 +344,18 @@ type firstFacts struct {
 	seenDone bool
 }
 
-// connected says an agent asked Mergepace for something here, or did the
-// work that needs it.
+// connected says an agent is connected now (connectedNow), or the first run
+// was seen done before: it is over then, and Setup's own agent step says
+// when none asks for work any more (withQuietAgents).
 func (f firstFacts) connected() bool {
-	return f.agent != "" || f.taken()
+	return f.seenDone || f.connectedNow()
+}
+
+// connectedNow says an agent asked Mergepace for something here within
+// agentspage.AskedFor, or a connection that isn't paused can start one: not
+// an agent that was seen once.
+func (f firstFacts) connectedNow() bool {
+	return f.can || f.agent != "" && f.now.Sub(f.agentAt) < agentspage.AskedFor
 }
 
 // taken says a first task was taken (or would have been, in Watch only).
@@ -351,7 +367,7 @@ func (f firstFacts) taken() bool {
 // checks and the events log, and the saved keys and claims. It never
 // reads the code host.
 func (s *Server) firstRunFacts(ctx context.Context, repo string) firstFacts {
-	f := firstFacts{repo: repo, label: "agent-ready"}
+	f := firstFacts{repo: repo, label: "agent-ready", now: s.Now()}
 	if repo == "" {
 		return f
 	}
@@ -363,6 +379,9 @@ func (s *Server) firstRunFacts(ctx context.Context, repo string) firstFacts {
 			for _, row := range rows {
 				if row.Key == setupcheck.KeyTaskLabel && labelThere(row) {
 					f.labelOK = true // on issues, or there and on no issue yet
+				}
+				if row.Key == setupcheck.KeyTests && row.State != setupcheck.Unknown {
+					f.testsKnown, f.testsOK = true, row.State == setupcheck.Done
 				}
 			}
 		}
@@ -377,19 +396,30 @@ func (s *Server) firstRunFacts(ctx context.Context, repo string) firstFacts {
 	f.land = s.landingNow(ctx, repo)
 	if s.firstRunSeenDone(repo) {
 		f.seenDone = true
+		agentNow(ctx, s, &f) // the last screen still says whether one is connected now
 		return f
 	}
 	if s.Events != nil {
 		f.readEvents(s.Events.Recent(repo, events.KeepPerRepo))
-		// next_task's answers are stats only, so they never show in
-		// Recent: an agent that asked for work and got none (a new
-		// repository has no task yet) is still connected.
-		if e, ok := s.Events.LastAsked(repo); ok && (f.agent == "" || e.At.After(f.agentAt)) {
+	}
+	s.savedFirstFacts(ctx, &f)
+	agentNow(ctx, s, &f)
+	return f
+}
+
+// agentNow fills in who is connected now: the last agent that asked for
+// work (from the events kept; next_task's answers are stats only, so they
+// never show in Recent) and whether a connection that isn't paused can start
+// one.
+func agentNow(ctx context.Context, s *Server, f *firstFacts) {
+	if s.Events != nil {
+		if e, ok := s.Events.LastAsked(f.repo); ok && (f.agent == "" || e.At.After(f.agentAt)) {
 			f.agent, f.agentAt = e.Agent, e.At
 		}
 	}
-	s.savedFirstFacts(ctx, &f)
-	return f
+	if !f.connectedNow() {
+		f.can = s.readyFor(ctx, f.repo).Can
+	}
 }
 
 // readEvents fills in the facts from repo's newest events (newest first).
@@ -540,6 +570,7 @@ func (s *Server) firstRunState(ctx context.Context, r *http.Request, repo string
 	}
 	fr := s.firstRunSteps(f, asked)
 	fr.Way = way
+	fr.tickAgent(f)
 	if way == wayOwn {
 		fr.WaysHref = firstRunHref(f.repo, stepAgent)
 	}
@@ -592,6 +623,20 @@ func (s *Server) firstRunSteps(f firstFacts, asked string) *firstRun {
 	return fr
 }
 
+// tickAgent takes the tick off "First agent" while it isn't true: a person
+// who went on with "My agent is running" has no agent connected yet. A path
+// that needs no agent (the person's agents open pull requests, or Mergepace
+// lands them by label) keeps it.
+func (fr *firstRun) tickAgent(f firstFacts) {
+	for i := range fr.Steps {
+		if fr.Steps[i].ID != stepAgent || !fr.Steps[i].Done || f.connected() || f.land != "" || fr.Way == wayOwn {
+			continue
+		}
+		fr.Steps[i].Done = false
+		fr.Track.Steps[i].State = ui.StateNext
+	}
+}
+
 // firstScreen fills in the screen shown: its title and line, and what it
 // offers. Everything comes from what the server holds: the install
 // address is cached after the first read, the rules are the saved ones.
@@ -637,28 +682,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 			fr.Title = "Mergepace merges your agents' pull requests"
 		}
 	case stepTour:
-		fr.Title = "You're set. Here's your app, one card for each tab"
-		for _, c := range repoTabs {
-			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.Name, Note: c.Tour, Href: repoPath(fr.Repo) + c.Path})
-		}
-		mode, known := s.modeOf(fr.Repo)
-		switch {
-		case f.gave != "" && f.took == "" && !f.tookSaved:
-			fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
-		case f.land != "":
-			fr.Line = "Mergepace merges a pull request that has the label " + f.land + ", once your rules allow it."
-		case f.taken():
-			fr.Line = "An agent already took your first task. See it on Work."
-		case !f.labelOK:
-			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
-			fr.TourLink = &setupLink{Text: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}
-		case known && mode == settings.ModeWatch: // a new repository starts so
-			fr.Line = "Mergepace is only watching for now, so agents get no tasks yet. Turn it on from Today, then label an issue " + f.label + "."
-			fr.TourLink = &setupLink{Text: "Open Today", Href: repoPath(fr.Repo) + "/today"}
-		default:
-			fr.Line = "Label an issue " + f.label + " and an agent takes it."
-			fr.TourLink = &setupLink{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(fr.Repo)}
-		}
+		firstOnScreen(ctx, s, r, fr, f)
 	default:
 		fr.Title = "Every step is done"
 		fr.Line = "Today shows what is happening and what needs you."
@@ -1189,17 +1213,40 @@ type firstLand struct {
 	Looser  *ui.Looser
 }
 
-// firstLandKeys are what the screen turns on beside the choice it asks.
-var firstLandKeys = []struct{ feature, key, text string }{
-	{"who", "mode", settings.ModeFull}, {"z_merges", "mergepace_merges", "on"}, {"z_land", "merging.land", "on"},
+// firstTurn is one screen that turns something on with one press: where the
+// press goes, the screen it belongs to, and what it saves. The land screen
+// asks How careful too (levels); the last screen ("Turn it on") only turns
+// Mergepace on.
+type firstTurn struct {
+	post, step string
+	// base is the feature whose questions the save checks, and keys what
+	// the press sets beside it.
+	base string
+	keys []firstTurnKey
+	// levels: the screen asks How careful, and shows the line for agents.
+	levels bool
 }
 
-// firstLandFeature is Merging's How careful with what the screen turns on, so
+type firstTurnKey struct{ feature, key, text string }
+
+var (
+	// turnLand is the screen for agents that already open pull requests.
+	turnLand = firstTurn{post: "/start/land", step: stepLand, base: "level", levels: true, keys: []firstTurnKey{
+		{"who", "mode", settings.ModeFull}, {"z_merges", "mergepace_merges", "on"}, {"z_land", "merging.land", "on"}}}
+	// turnOn is the last screen: agents get tasks and Mergepace merges what
+	// the rules allow.
+	turnOn = firstTurn{post: "/start/on", step: stepTour, base: "who", keys: []firstTurnKey{{"who", "mode", settings.ModeFull}}}
+)
+
+// feature is the save's feature: the base one with what the keys turn on, so
 // one save checks, asks about and saves all of it.
-func firstLandFeature() featurelist.Feature {
-	f, _ := featurelist.ByID("level")
+func (t firstTurn) feature() featurelist.Feature {
+	f, _ := featurelist.ByID(t.base)
 	f.Asks = slices.Clone(f.Asks)
-	for _, k := range firstLandKeys {
+	for _, k := range t.keys {
+		if k.feature == t.base {
+			continue
+		}
 		of, _ := featurelist.ByID(k.feature)
 		f.Asks = append(f.Asks, of.Asks...)
 	}
@@ -1208,11 +1255,20 @@ func firstLandFeature() featurelist.Feature {
 
 // firstLandFor is the screen for repo, with what a press left (res).
 func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, res panels.Result) *firstLand {
+	return firstTurnFor(ctx, s, r, repo, res, turnLand)
+}
+
+// firstTurnFor is turn's screen for repo, with what a press left (res).
+func firstTurnFor(ctx context.Context, s *Server, r *http.Request, repo string, res panels.Result, turn firstTurn) *firstLand {
 	v := readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)})
 	base := v.st.Apply(v.base)
-	l := &firstLand{Post: repoPath(repo) + "/start/land", Problem: res.Problem,
-		Agents: landlabel.AgentLine(cmp.Or(base.Merging.LandLabel, v.base.Merging.LandLabel, landlabel.Label))}
-	l.On = res.Problem == "" && len(res.Ask) == 0 && s.landingNow(ctx, repo) != ""
+	l := &firstLand{Post: repoPath(repo) + turn.post, Problem: res.Problem}
+	if turn.levels {
+		l.Agents = landlabel.AgentLine(cmp.Or(base.Merging.LandLabel, v.base.Merging.LandLabel, landlabel.Label))
+		l.On = res.Problem == "" && len(res.Ask) == 0 && s.landingNow(ctx, repo) != ""
+	} else if mode, known := s.modeShown(ctx, repo); known && mode != settings.ModeWatch {
+		l.On = res.Problem == "" && len(res.Ask) == 0
+	}
 	inForce := func(key string) (string, panels.Value) {
 		x := v.Value(key)
 		if _, isSetting := panels.SettingOf(key); isSetting {
@@ -1235,12 +1291,18 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 		l.Fields = append(l.Fields, ui.Field{Name: panels.WasField + key, Value: now}, ui.Field{Name: panels.VersionField + key, Value: x.Version})
 		return now
 	}
-	for _, k := range firstLandKeys {
+	for _, k := range turn.keys {
 		if now, x := inForce(k.key); now != k.text && x.Locked != "" {
 			no(x.Locked)
 		}
 		was(k.key)
 		l.Fields = append(l.Fields, ui.Field{Name: k.key, Value: k.text})
+	}
+	if !turn.levels {
+		if len(res.Ask) > 0 {
+			l.Looser = firstTurnAsk(l, res, repo, turn)
+		}
+		return l
 	}
 	now := was(string(levels.Merge))
 	_, rules := inForce(string(levels.Merge))
@@ -1269,19 +1331,26 @@ func firstLandFor(ctx context.Context, s *Server, r *http.Request, repo string, 
 		}
 	}
 	if len(res.Ask) > 0 {
-		use := uiPostAction("", l.Post)
-		for _, name := range slices.Sorted(maps.Keys(res.Posted)) {
-			if name != panels.ConfirmField {
-				use.Fields = append(use.Fields, ui.Field{Name: name, Value: res.Posted.Get(name)})
-			}
-		}
-		use.Fields = append(use.Fields, ui.Field{Name: panels.ConfirmField, Value: res.Confirm})
-		use.Plain, use.Primary = true, res.Fix == nil
-		keep := &uiAction{Label: "Not now", Href: firstRunHref(repo, stepLand)}
-		l.Looser = uiLooserAsk("first-land-looser", use, keep, res.Ask...).In(cmp.Or(res.Say, looser.Unnamed))
-		l.Looser.Title, l.Looser.Fix = res.AskTitle, res.Fix
+		l.Looser = firstTurnAsk(l, res, repo, turn)
 	}
 	return l
+}
+
+// firstTurnAsk is the "Looser:" question a press of turn's screen left: the
+// lines, and the yes that posts what was posted again, confirmed.
+func firstTurnAsk(l *firstLand, res panels.Result, repo string, turn firstTurn) *ui.Looser {
+	use := uiPostAction("", l.Post)
+	for _, name := range slices.Sorted(maps.Keys(res.Posted)) {
+		if name != panels.ConfirmField {
+			use.Fields = append(use.Fields, ui.Field{Name: name, Value: res.Posted.Get(name)})
+		}
+	}
+	use.Fields = append(use.Fields, ui.Field{Name: panels.ConfirmField, Value: res.Confirm})
+	use.Plain, use.Primary = true, res.Fix == nil
+	keep := &uiAction{Label: "Not now", Href: firstRunHref(repo, turn.step)}
+	ask := uiLooserAsk("first-"+turn.step+"-looser", use, keep, res.Ask...).In(cmp.Or(res.Say, looser.Unnamed))
+	ask.Title, ask.Fix = res.AskTitle, res.Fix
+	return ask
 }
 
 // firstLandReview says who approves a change the rules want a reviewer for
@@ -1324,6 +1393,15 @@ func (s *Server) landingNow(ctx context.Context, repo string) string {
 // check a panel's save makes, asks first about what gets looser, and ends on
 // Today.
 func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
+	startTurn(s, w, r, turnLand, nil)
+}
+
+// startTurn is a press of turn's screen: it saves what the press sets as one
+// change, with every check a panel's save makes, and asks first about what
+// gets looser. It ends on Today. after runs once the save is done and asked
+// nothing (firstOnAfter makes the label); a problem it returns shows on the
+// screen instead, and nothing more is done.
+func startTurn(s *Server, w http.ResponseWriter, r *http.Request, turn firstTurn, after func(ctx context.Context, repo string, r *http.Request) string) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -1335,8 +1413,13 @@ func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	save := &panelSave{panelValues: readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)}), f: firstLandFeature(), first: true}
+	save := &panelSave{panelValues: readPanelValues(ctx, s, r, panelSpot{repo: repo, base: repoPath(repo)}), f: turn.feature(), first: true}
 	res, code := save.run()
+	if code == http.StatusOK && len(res.Ask) == 0 && after != nil {
+		if res.Problem = after(ctx, repo, r); res.Problem != "" {
+			code = http.StatusUnprocessableEntity
+		}
+	}
 	if code == http.StatusOK && len(res.Ask) == 0 {
 		http.Redirect(w, r, repoPath(repo)+"/today", http.StatusSeeOther)
 		return
@@ -1348,10 +1431,15 @@ func (s *Server) startLanding(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code) // with script the answer is 200, as htmx drops the rest
 	}
-	renderStart(s, w, stepAsked(r, repo, stepLand), s.myReposNow(r), repo, func(fr *firstRun) {
-		if fr.Open == stepLand {
-			fr.Land = firstLandFor(ctx, s, r, repo, res)
-			fr.Quiet = fr.Land.Looser != nil // the question has the page's one filled button
+	renderStart(s, w, stepAsked(r, repo, turn.step), s.myReposNow(r), repo, func(fr *firstRun) {
+		if fr.Open == turn.step {
+			if turn.levels {
+				fr.Land = firstTurnFor(ctx, s, r, repo, res, turn)
+				fr.Quiet = fr.Land.Looser != nil // the question has the page's one filled button
+			} else {
+				fr.On.Turn = firstTurnFor(ctx, s, r, repo, res, turn)
+				fr.Quiet = fr.On.Turn.Looser != nil
+			}
 		}
 	})
 }
@@ -1591,7 +1679,7 @@ func (s *Server) startTask(w http.ResponseWriter, r *http.Request) {
 	if err != nil || strings.TrimSpace(label) == "" {
 		label = "agent-ready"
 	}
-	http.Redirect(w, r, newIssueLink(s.webBase(), repo, firstTaskBody(paths), []string{label}), http.StatusSeeOther)
+	http.Redirect(w, r, newIssueLink(s.webBase(), repo, firstTaskBodyOf(paths, r.URL.Query().Get("example")), []string{label}), http.StatusSeeOther)
 }
 
 // firstTaskBody is the new issue's text: what to write, and, with a folder
@@ -1873,4 +1961,146 @@ func firstRunBackFor(s *Server, r *http.Request, repo string, q url.Values) *fir
 		b.NextHref = firstRunHref(repo, stepCareful)
 	}
 	return b
+}
+
+// The first run's last screen, "Turn it on" (#1793; docs/design/app,
+// "Get started"): a true list of what is ready and what is missing, each
+// missing one with its button, and one button that turns Mergepace on. A row
+// is ticked only when it is true: it is read from what the server holds, never
+// from a step the person pressed through.
+
+// firstOn is the last screen.
+type firstOn struct {
+	// Rows is the true list: installed, the agent, the tests, the label.
+	Rows []uiRow
+	// Turn is the one press that turns it on (fields, the person's right to
+	// press it, and its "Looser:" question); nil once it is on.
+	Turn *firstLand
+	// Own is "I merge myself", the other way to turn it on, under the button.
+	Own *uiAction
+	// On: agents get tasks already.
+	On bool
+	// Tasks are the three ready examples of "Write a first task".
+	Tasks []*uiAction
+}
+
+// Words of the last screen.
+const (
+	firstOnPress    = "Turn it on"
+	firstOnLine     = "Agents get tasks, and Mergepace merges what your rules allow. You can pause it on Today."
+	firstOnNoAgent  = "One thing is missing: no agent is connected, so nothing starts yet."
+	firstOnNoTests  = "No tests yet: nothing merges until they run."
+	firstOnOwnLabel = "I'll merge myself"
+)
+
+// firstOnScreen fills in the last screen: the title, the true list and the
+// one button. It reads only what the server holds.
+func firstOnScreen(ctx context.Context, s *Server, r *http.Request, fr *firstRun, f firstFacts) {
+	fr.Title = firstOnPress
+	mode, known := s.modeOf(fr.Repo)
+	on := &firstOn{On: known && mode != settings.ModeWatch}
+	fr.On = on
+	on.Rows = firstOnRows(fr, f)
+	on.Tasks = firstTaskExamples(fr.Repo)
+	if on.On {
+		fr.Title = "It's on"
+		fr.Line = "Agents get tasks, and Mergepace merges what your rules allow. You can pause it on Today."
+		return
+	}
+	fr.Line = firstOnLine
+	if f.gave != "" {
+		fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on below when you're happy with what it would do."
+	}
+	on.Turn = firstTurnFor(ctx, s, r, fr.Repo, panels.Result{}, turnOn)
+	if on.Turn.Can {
+		own := uiPostAction(firstOnOwnLabel, on.Turn.Post)
+		for _, fld := range on.Turn.Fields {
+			if fld.Name == "mode" {
+				fld.Value = settings.ModeHandOut
+			}
+			own.Fields = append(own.Fields, fld)
+		}
+		own.Plain, own.Quiet = true, true
+		on.Own = own
+	}
+}
+
+// firstOnRows is the true list for repo. The agent row is left out where no
+// agent is needed (the person's agents open pull requests themselves, or
+// Mergepace lands them by label).
+func firstOnRows(fr *firstRun, f firstFacts) []uiRow {
+	done := &uiPill{Text: "Done", Tone: toneOK}
+	todo := &uiPill{Text: "To do", Tone: toneWarn}
+	rows := []uiRow{{Title: "Installed", Line: "Mergepace is installed on " + fr.Repo + ".", Pill: done}}
+	if fr.Way != wayOwn && f.land == "" {
+		switch {
+		case f.connectedNow():
+			rows = append(rows, uiRow{Title: "Agent connected", Line: cmpOr(shownName(f.agent), "An agent") + " asked for work lately.", Pill: done})
+		default:
+			rows = append(rows, uiRow{Title: "No agent is connected", Line: firstOnNoAgent, Pill: todo,
+				Action: &uiAction{Label: connectAgent, Href: agentsAt(fr.Repo, agentspage.Add)}})
+		}
+	}
+	switch {
+	case f.testsOK:
+		rows = append(rows, uiRow{Title: "Tests run", Line: "Test results arrive on pull requests here.", Pill: done})
+	case f.testsKnown:
+		rows = append(rows, uiRow{Title: "No tests yet", Line: firstOnNoTests, Pill: todo,
+			Action: &uiAction{Label: "See how to add tests", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTests}})
+	default:
+		rows = append(rows, uiRow{Title: "Tests not checked yet", Line: "Mergepace hasn't looked for test results here yet. Nothing merges until they run.", Pill: todo,
+			Action: &uiAction{Label: "Open Setup", Href: setupAt(fr.Repo)}})
+	}
+	if f.labelOK || f.taken() {
+		rows = append(rows, uiRow{Title: "Task label ready", Line: "Agents take issues with the label " + f.label + ".", Pill: done})
+	} else {
+		rows = append(rows, uiRow{Title: "The label " + f.label + " is missing", Line: "Agents take issues with this label. Turn it on makes it, or make it now.", Pill: todo,
+			Action: &uiAction{Label: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}})
+	}
+	return rows
+}
+
+// startOn is POST /r/{owner}/{name}/start/on: the last screen's one press.
+// It turns Mergepace on as a save with every check a panel's save makes
+// (admins only, asked fresh, "Looser:" first) and, once that is saved, makes
+// the task label when it is missing.
+func startOn(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		startTurn(s, w, r, turnOn, firstOnLabel(s))
+	}
+}
+
+// firstOnLabel makes repo's task label when it is missing, after the save.
+// It returns why not, "" when it is there. The save checked that the person
+// is an admin before this runs.
+func firstOnLabel(s *Server) func(ctx context.Context, repo string, r *http.Request) string {
+	return func(ctx context.Context, repo string, r *http.Request) string {
+		if s.GitHub == nil || s.firstRunFacts(ctx, repo).labelOK {
+			return ""
+		}
+		status, problem := s.createTaskLabel(ctx, repo, s.user(r))
+		if status == 0 {
+			s.firstLabels.done(repo, s.Now())
+			return ""
+		}
+		return "Mergepace is on, but the label couldn't be made. " + problem
+	}
+}
+
+// firstTaskExamples are the three links that start a first task.
+func firstTaskExamples(repo string) []*uiAction {
+	out := make([]*uiAction, 0, len(route.Examples))
+	for _, e := range route.Examples {
+		out = append(out, &uiAction{Label: e.Title + " ↗", Href: "/start/task?repo=" + url.QueryEscape(repo) + "&example=" + e.ID})
+	}
+	return out
+}
+
+// firstTaskBodyOf is a new first task's text: the example named, or the plain
+// prompt when none was picked (or the name is none of the three).
+func firstTaskBodyOf(paths, example string) string {
+	if body, ok := route.ExampleBody(example, paths); ok {
+		return body
+	}
+	return firstTaskBody(paths)
 }

@@ -221,7 +221,7 @@ func TestAddAgentSignInSteps(t *testing.T) {
 	app, _, _ := launcherServer(t)
 	d := &pageData{Repo: "acme/app", ConnectorURL: "https://mp.example.com/mcp"}
 	for agent, want := range map[string]string{
-		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp\ncodex mcp login mergepace",
+		"codex":  "codex mcp add mergepace --url https://mp.example.com/mcp",
 		"cursor": `"mergepace": { "url": "https://mp.example.com/mcp" }`,
 
 		"antigravity": "https://mp.example.com/mcp",
@@ -230,6 +230,11 @@ func TestAddAgentSignInSteps(t *testing.T) {
 		if got == nil || len(got.Steps) != 2 || !strings.Contains(got.Steps[0].Copy.Value, want) || got.Steps[1].Copy.Value != "Get your next task from Mergepace in acme/app." {
 			t.Errorf("%s: %+v", agent, got)
 		}
+	}
+	got := app.shortStepsOf(d, namedAgent{Value: "codex"}, howSignIn)
+	if strings.Contains(got.Steps[0].Copy.Value, "login") || got.IfNot == nil || got.IfNot.Copy.Value != "codex mcp login mergepace" ||
+		!strings.HasPrefix(got.Steps[1].Text, "In your copy of the repository, say this to Codex.") || !strings.Contains(got.Steps[1].Text, "Codex asks before it makes a branch and before it pushes. Say yes, for this repository.") {
+		t.Errorf("codex: one command, the login under If it doesn't work, and what to say: %+v", got)
 	}
 }
 

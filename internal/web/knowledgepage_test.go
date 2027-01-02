@@ -977,3 +977,21 @@ func TestPickPagesOnlyForAdmins(t *testing.T) {
 		t.Errorf("a member listed pages: %d %s (%d calls)", code, body, calls())
 	}
 }
+
+// #1756: "Who gets it?" counts the public repositories from the saved
+// answers, with nothing kept in this copy's memory (after a restart): the
+// one saved private isn't counted, the others, never learned, are.
+func TestWhoGetsItCountsSaved(t *testing.T) {
+	t.Parallel()
+	o, _ := scopeSite(t)
+	db := &visibilityDB{}
+	if err := db.SaveRepoVisibility(t.Context(), "acme/app", true, o.app.Now()); err != nil {
+		t.Fatal(err)
+	}
+	KeepVisibility(o.app, db)
+	code, page := o.get("/r/acme/app/knowledge?open=addrule")
+	if code != http.StatusOK {
+		t.Fatalf("got %d\n%s", code, page)
+	}
+	wantIn(t, "add panel", page, "4 repositories. On the 3 public ones, only people and agents with write access get it.")
+}
