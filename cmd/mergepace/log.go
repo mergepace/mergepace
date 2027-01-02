@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/reqid"
 )
 
 // logEnv names the setting that picks the log's format.
@@ -58,8 +60,12 @@ func jsonLogKeys(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
+// requestIDKey is the field that ties a line to the request it came from.
+const requestIDKey = "request_id"
+
 // stackTraceHandler copies a line's "stack" attribute to "stack_trace", the
-// name many log services group crashes by. The "stack" attribute stays.
+// name many log services group crashes by. The "stack" attribute stays. It
+// also adds request_id to a line logged with a request's context.
 type stackTraceHandler struct{ slog.Handler }
 
 func (h stackTraceHandler) Handle(ctx context.Context, r slog.Record) error {
@@ -71,9 +77,15 @@ func (h stackTraceHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 		return true
 	})
-	if trace != "" {
+	id := reqid.From(ctx)
+	if trace != "" || id != "" {
 		r = r.Clone()
+	}
+	if trace != "" {
 		r.AddAttrs(slog.String("stack_trace", trace))
+	}
+	if id != "" {
+		r.AddAttrs(slog.String(requestIDKey, id))
 	}
 	return h.Handler.Handle(ctx, r)
 }
