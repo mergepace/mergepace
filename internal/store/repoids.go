@@ -639,6 +639,8 @@ var movedHistory = []struct {
 	{"commit_facts", []string{"api", "kind", "key"}},
 	{"weak_days", []string{"day", "kind", "what"}},
 	{"weak_repos", nil},
+	// The computers its workers waited from (#1860).
+	{"worker_computers", []string{"key_id"}},
 }
 
 // moveRepoHistory moves the rows movedHistory names from the old names

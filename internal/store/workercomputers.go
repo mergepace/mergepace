@@ -1,0 +1,111 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Worker computers (#1860): each computer whose worker waited for work, by
+// its access key and repository, so the Agents page lists one that left
+// for a day (ComputersLeft) with the command that starts it again, also
+// after a restart and on every server copy.
+
+// ComputerKept is how long a computer that left is kept and listed.
+const ComputerKept = 24 * time.Hour
+
+// computersListed bounds the computers one ComputersLeft answers, and
+// computersSwept the old rows one SaveComputer deletes.
+const (
+	computersListed = 50
+	computersSwept  = 500
+)
+
+// WorkerComputer is one computer a worker waited from, for one repository.
+type WorkerComputer struct {
+	// KeyID is its access key's ID (the nonce), never the key: two
+	// computers with the same name are two rows.
+	KeyID string
+	// Repos: SaveComputer's repositories; Repo: the one a listed row is of
+	// (lower case).
+	Repos []string
+	Repo  string
+	// Role, Machine (the computer's name), Agent (the agent's kind) and
+	// Start (the command that starts it again) as the worker said them,
+	// cleaned by the caller.
+	Role, Machine, Agent, Start string
+	// At is when it was last here.
+	At time.Time
+}
+
+// SaveComputer saves that c's computer was here at c.At, for each of
+// c.Repos; a later At than the saved one wins, so two server copies can
+// save the same computer in any order. It also deletes rows (at most
+// computersSwept) last here more than ComputerKept before c.At, or whose
+// key ended, so rows go by themselves while any worker waits.
+func (db *DB) SaveComputer(ctx context.Context, c WorkerComputer) error {
+	if c.KeyID == "" || c.At.IsZero() {
+		return errors.New("saving a worker's computer needs its key's ID and a time")
+	}
+	repos := make([]string, 0, len(c.Repos))
+	for _, r := range c.Repos {
+		if r = strings.ToLower(r); r != "" {
+			repos = append(repos, r)
+		}
+	}
+	if len(repos) == 0 {
+		return nil
+	}
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO worker_computers (key_id, repo, role, machine, agent, start, at)
+				SELECT $1, r, $3, $4, $5, $6, $7 FROM unnest($2::text[]) r ORDER BY r
+			ON CONFLICT (key_id, repo) DO UPDATE SET role = EXCLUDED.role, machine = EXCLUDED.machine,
+				agent = EXCLUDED.agent, start = EXCLUDED.start, at = EXCLUDED.at
+			WHERE EXCLUDED.at > worker_computers.at`,
+			c.KeyID, repos, c.Role, c.Machine, c.Agent, c.Start, c.At); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM worker_computers WHERE ctid IN (
+			SELECT c.ctid FROM worker_computers c WHERE c.at < $1
+				OR NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.nonce = c.key_id AND t.cancelled IS NULL AND t.expires > $2)
+			LIMIT $3 FOR UPDATE SKIP LOCKED)`, c.At.Add(-ComputerKept), c.At, computersSwept)
+		return err
+	})
+}
+
+// ComputersLeft lists repo's computers that left: last here less than
+// ComputerKept before now, with a key that still works, and waiting on no
+// server copy (no wait row of their key that counts at now). Newest first,
+// at most computersListed.
+func (db *DB) ComputersLeft(ctx context.Context, repo string, now time.Time) ([]WorkerComputer, error) {
+	rows, err := db.pool.Query(ctx, `SELECT c.key_id, c.repo, c.role, c.machine, c.agent, c.start, c.at FROM worker_computers c
+		WHERE c.repo = $1 AND c.at > $2
+			AND EXISTS (SELECT 1 FROM agent_tokens t WHERE t.nonce = c.key_id AND t.cancelled IS NULL AND t.expires > $3)
+			AND NOT EXISTS (SELECT 1 FROM worker_waits w WHERE w.nonce = c.key_id AND w.until > $3)
+		ORDER BY c.at DESC, c.key_id LIMIT $4`, strings.ToLower(repo), now.Add(-ComputerKept), now, computersListed)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (WorkerComputer, error) {
+		var c WorkerComputer
+		err := row.Scan(&c.KeyID, &c.Repo, &c.Role, &c.Machine, &c.Agent, &c.Start, &c.At)
+		return c, err
+	})
+}
+
+// DropComputers deletes the computers of repos (the app removed from
+// them).
+func (db *DB) DropComputers(ctx context.Context, repos []string) error {
+	lower := make([]string, 0, len(repos))
+	for _, r := range repos {
+		lower = append(lower, strings.ToLower(r))
+	}
+	if len(lower) == 0 {
+		return nil
+	}
+	_, err := db.pool.Exec(ctx, `DELETE FROM worker_computers WHERE repo = ANY($1::text[])`, lower)
+	return err
+}
