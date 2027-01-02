@@ -78,7 +78,7 @@ settings, where you connect code later.
 
 If you install Mergepace on an organization you don't own, GitHub asks one
 of its owners to accept it. Mergepace remembers that you asked: until they
-accept, Home says "Waiting for an owner of {account} to accept Mergepace." on
+accept, Home says "Waiting for an owner of acme to accept Mergepace." on
 any device you sign in on (only you see it). Once they accept, your next
 visit goes on with setup. Press **Stop waiting** to install somewhere else
 instead; after 30 days the wait ends by itself.
