@@ -1187,7 +1187,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		ans, _, _ := s.keptDecision(repo, v.PR)
 		return changesAskedAction(*p.Pull, ans, s.wordsOf(repo).Title)
 	case p.Pull != nil && p.Pull.Turn.Who == whoseturn.Author:
-		return turnAction("Waits for its author", *p.Pull)
+		return withStartAgain(turnAction("Waits for its author", *p.Pull), d, repo, v.Self, v.PR)
 	case p.Pull != nil && p.Approvers != "":
 		a := &taskAction{Ask: p.State == ui.StateStop, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: strings.TrimSpace(p.Approvers + " " + sentenceOf(p.Pull.Facts)), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {

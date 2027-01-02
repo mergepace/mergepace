@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/whoseturn"
 )
 
@@ -153,6 +154,27 @@ func (d liveData) startBuilderRow(r *uiRow, l stuckLine) {
 	}
 }
 
+// withStartAgain puts "Start an agent again" on the change's own page (#1955)
+// when its agent gave up: the same press as Today's Needs you row
+// (startBuilderPath, handled by startBuilder), shown to the same people
+// (d.CanStartAgain, asked again on the post). Anyone else, and a change that
+// isn't in that state on Today's cards, sees the lines and no button. A press
+// already made shows no button, as on Today (its note says so).
+func withStartAgain(a *taskAction, d liveData, repo, self string, pr int) *taskAction {
+	if a == nil || pr <= 0 || !d.CanStartAgain {
+		return a
+	}
+	for _, l := range d.Stuck {
+		if startAgainKinds[l.Kind] && l.startBuilderPR() == pr {
+			b := taskPost(self, whoseturn.StartAgainAction, repo, startBuilderPath, "pr", strconv.Itoa(pr))
+			b.Primary = true
+			a.Buttons = append([]*ui.Action{b}, a.Buttons...)
+			break
+		}
+	}
+	return a
+}
+
 // startBuilder is POST /r/{owner}/{name}/pulls/start-builder: "Start a
 // builder on this pull request now". It refuses, and starts nothing, for
 // an agent's call, anyone but an admin (asked fresh; fail closed while
@@ -205,6 +227,10 @@ func (s *Server) startBuilder(w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("builder asked for a pull request", "repo", repo, "pr", pr, "by", login)
 	s.Launch.kick(repo)
 	if s.liveApply(w, r, repo, noCardChange) {
+		return
+	}
+	if back, ok := taskBackPath(r, repo); ok { // pressed on the change's own page
+		http.Redirect(w, r, back, http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
