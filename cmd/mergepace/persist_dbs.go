@@ -263,7 +263,10 @@ func (d autoRevertsDB) AutoRevertOf(ctx context.Context, repoKey, commit string)
 // only in this copy's memory.
 type freshPassesDB struct{ conn func() *store.DB }
 
-var _ web.FreshPassStore = freshPassesDB{}
+var (
+	_ web.FreshPassStore   = freshPassesDB{}
+	_ web.FreshPassDropper = freshPassesDB{}
+)
 
 func (d freshPassesDB) TakeFreshPass(ctx context.Context, repo string, p store.FreshPass, expired, kept time.Time, gone []int, blocks func(store.FreshPass) bool) (store.FreshPass, bool, error) {
 	db := d.conn()
@@ -279,6 +282,14 @@ func (d freshPassesDB) NoteFreshHold(ctx context.Context, repo string, h store.F
 		return time.Time{}, errNoDB
 	}
 	return db.NoteFreshHold(ctx, repo, h, now, kept)
+}
+
+func (d freshPassesDB) DropFreshPass(ctx context.Context, repo string, pr int, upTo time.Time) (bool, []int, error) {
+	db := d.conn()
+	if db == nil {
+		return false, nil, errNoDB
+	}
+	return db.DropFreshPass(ctx, repo, pr, upTo)
 }
 
 func (d freshPassesDB) FreshHold(ctx context.Context, repo string, pr int) (store.FreshHold, bool, error) {

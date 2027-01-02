@@ -1890,10 +1890,13 @@ Mergepace looks at what changed on its base branch (main) since then:
 - Several pull requests in one folder are ready at once: Mergepace lets one
   through and the others say "Waiting: #N merges first". Once #N merges,
   main moved under them, so each is updated and tested again before it
-  merges: one pull request per folder per CI run. If #N doesn't merge, the
-  others go on after 10 minutes. This holds across every copy of the
-  Mergepace server and after a restart: which pull requests went first is
-  saved in the database.
+  merges: one pull request per folder per CI run. If #N is closed without
+  merging, gets a new commit, or can't merge any more (its check no longer
+  says it may), the others are checked again at once and the next one goes
+  through; #N, reopened or on its new commit, then waits its turn. If #N
+  just doesn't merge, the others go on after 10 minutes. This holds across
+  every copy of the Mergepace server and after a restart: which pull
+  requests went first is saved in the database.
 - Mergepace can't read what changed on main, or which pull requests went
   first: nothing merges until it can (it reads again within a minute).
 

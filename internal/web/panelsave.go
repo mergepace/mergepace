@@ -419,6 +419,11 @@ func (p *panelSave) inWords(ch panels.Change) looser.Question {
 			return looser.Merge(was, now)
 		}
 	}
+	if ch.Setting == levels.Mode {
+		if to, ok := ch.Value.(string); ok {
+			return looser.Mode(to)
+		}
+	}
 	return looser.Of(cmp.Or(string(ch.Setting), ch.Key))
 }
 

@@ -777,6 +777,9 @@ var orgDeleteStages = []orgDeleteStage{
 	// And each repository's routing.first as last seen (#4987).
 	{table: "suggestion_first_seen", key: "repo"},
 	{table: "repo_viewers", key: "lower(repo)"},
+	// Whether each repository is private, for what pages say (#1756), by
+	// the repository in lower case.
+	{table: "repo_visibility", key: "repo"},
 	{table: "ci_logins", key: "lower(repo)"},
 	// The repository's own task list and its change counter (titles,
 	// files and who changed them), and its improvement proposals (#3402).

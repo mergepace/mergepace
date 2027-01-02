@@ -155,7 +155,7 @@ func TestFollowNamesWhatItDoesntShow(t *testing.T) {
 		p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: own})
 		p.app.LevelsChanged()
 		body := p.followed("level")
-		has(t, body, `class="ui-looser"`, "Risky files, 2 people → A person", "Whose approval counts, Only another person → Any reviewer",
+		has(t, body, `class="ui-looser"`, "Risky files, 2 people → A person", "Whose approval counts, Only somebody else → Any reviewer",
 			"Checks an agent ran, Yes → No", "Folders that need no tests, notes/** → None")
 		if got, _ := p.saved(levels.Merge).(mergerule.Policy); !got.AgentChecks {
 			t.Fatal("given up without a yes")

@@ -155,7 +155,7 @@ func TestAwayWayBackLoosensOnUseIt(t *testing.T) {
 		t.Fatalf("after I'm back %+v; want both still stricter", st)
 	}
 	_, b := get(t, c, site+"/r/acme/app/today")
-	for _, want := range []string{`id="away-back"`, "Looser: merging and starting agents come back.", "Looser: Mergepace and agents will merge", `action="/r/acme/app/away/use"`, ">Go back to before<"} {
+	for _, want := range []string{`id="away-back"`, "Looser: merging and starting agents come back.", "Looser: Mergepace merges the pull requests your rules allow", `action="/r/acme/app/away/use"`, ">Go back to before<"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("way back lacks %q", want)
 		}

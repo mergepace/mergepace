@@ -387,8 +387,10 @@ type prWho struct {
 	// asked" lift the dispatcher's older hold on the head (changesHeld).
 	changesKnown bool
 	// changesAskedBy: who asked for the changes the stats reading found
-	// (changesAsked), so the hold names them.
-	changesAskedBy string
+	// (changesAsked), so the hold names them; changesAskedLine the first
+	// line of what they wrote (reviewLine), for the change's page (#1807).
+	changesAskedBy   string
+	changesAskedLine string
 	// approvalsUnchecked: approvals made through Mergepace may have been
 	// left out only because something they need couldn't be read just
 	// now (mergepaceApprovals' unchecked, #1750). They don't count (fail
@@ -1269,8 +1271,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 	}
 	asks = kept
-	var askedAt time.Time
-	f.ChangesAsked, askedAt, who.changesAskedBy = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
+	askedWith := changesAskedWith(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
@@ -1279,6 +1280,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 		return comments, commentsOK
 	})
+	f.ChangesAsked, who.changesAskedBy, who.changesAskedLine = askedWith.asked, askedWith.by, askedWith.line
+	askedAt := askedWith.at
 	who.changesKnown = f.ChangesAsked || changesAskedKnown(commentsOK && !unsure, comments, others, pr.Head.SHA)
 	if commentsOK {
 		asking, approving := verdictComments(comments, pr.Head.SHA, own, statsWriter)
@@ -1434,6 +1437,10 @@ type mergeAnswer struct {
 	changesAskedAt    time.Time
 	changesKnown      bool
 	changesAskedBy    string // who asked (changesAsked's by)
+	// changesAskedLine is the first line of what they wrote (reviewLine):
+	// outside text, quoted on the change's page as the reviewer's words,
+	// never acted on (#1807). Kept in memory only, with the verdict.
+	changesAskedLine string
 	// risky: the head touches a risky path (Policy.Risky), so its review
 	// and any fix need a strong agent (#82). alerts: the repository has
 	// open security alerts, or they couldn't be read (the alert line
@@ -2277,6 +2284,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			// which line and whose (projects design, "API and MCP").
 			ans.Why += " " + lineWords(ans.Decision, decidedBy) + ", from " + levels.SetName(rf.ref) + "."
 		}
+		// Why it waits for a review, naming the file or the rule, saved
+		// with the decision so the change's page shows it (#1807).
+		ans.Held = mergerule.HeldWhy(decidedBy, decidedFacts, ans.Decision)
 		if perr != nil { // replaced: say the defaults decided
 			ans.Why = replacedNote(perr) + ans.Why
 		}
@@ -2308,6 +2318,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
 		ans.landLabel, ans.fork = who.landLabel, who.fork
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
+		ans.changesAskedLine = who.changesAskedLine
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {

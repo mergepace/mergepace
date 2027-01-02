@@ -317,6 +317,12 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 				return
 			}
 		}
+		// What the delivery says of its visibility is saved for what
+		// pages say (#1756), under the name it has now; the checks still
+		// read it again (above).
+		if repo := repoName(p.Repository); validRepo(repo) && p.Action != "deleted" && p.Repository.Private != nil {
+			saveVisibility(s, visibilityStore(s), repo, *p.Repository.Private, arrived)
+		}
 		if p.Action == "deleted" {
 			// Gone from the code host: its place is free, once the code
 			// host confirms it is gone.
@@ -335,6 +341,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 					http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
 					return
 				}
+				forgetSavedVisibility(r.Context(), s, []string{repo})
 			}
 		}
 	case "organization":
@@ -397,6 +404,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 					http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
 					return
 				}
+				forgetSavedVisibility(r.Context(), s, page)
 			}
 		}
 		// Uninstalled from every repository: the organization's data is

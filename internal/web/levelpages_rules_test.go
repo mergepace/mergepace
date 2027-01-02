@@ -114,7 +114,7 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 		t.Fatalf("removed before the yes button")
 	}
 	fold = agentRulesFold(t, page)
-	wantIn(t, "looser", fold, "Agents stop getting this rule.", "Looser:", ">Remove it<", `name="rule_remove.0" value="1" checked`)
+	wantIn(t, "looser", fold, "Agents stop getting this rule, and Mergepace stops warning about it.", "Looser:", ">Remove it<", `name="rule_remove.0" value="1" checked`)
 	rm.Set("confirm", rulesConfirm(t, page))
 	code, page = o.post("/w/acme/rules", rm)
 	saves = o.fl.savesMade()

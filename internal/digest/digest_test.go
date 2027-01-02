@@ -44,7 +44,7 @@ func facts() Facts {
 func TestBuild(t *testing.T) {
 	t.Parallel()
 	d := Build(facts())
-	if d.Merged.Count != 2 || len(d.Merged.Pulls) != 2 || d.Merged.Pulls[0].Title != "fix: login <!channel> @everyone" {
+	if d.Merged.Count != 2 || len(d.Merged.Pulls) != 2 || d.Merged.Pulls[0].Title != "Login <!channel> @everyone" {
 		t.Errorf("merged: %+v", d.Merged)
 	}
 	if len(d.Stuck) != 1 || len(d.NeedsYou) != 1 || d.TasksReady != 4 || d.Agents.Count != 2 || d.Agents.Names[1] != "octo/reviewer-1" {
@@ -689,5 +689,13 @@ func TestFirstLineSaysWhenMainIsNotKnown(t *testing.T) {
 		if !strings.HasSuffix(first, want) || strings.Contains(first, "tests pass") {
 			t.Errorf("first line %q, want it to end %q", first, want)
 		}
+	}
+}
+
+func TestBuildShowsPlainTitles(t *testing.T) {
+	t.Parallel()
+	d := Build(Facts{Merged: []Pull{{Number: 1, Title: "fix(web): stop it"}}})
+	if got := d.Merged.Pulls[0].Title; got != "Stop it" {
+		t.Errorf("title = %q", got)
 	}
 }

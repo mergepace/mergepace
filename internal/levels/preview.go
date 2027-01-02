@@ -547,14 +547,9 @@ func usageLooser(s Setting, b, a any) (looser, ok bool) {
 		if !bok || !aok {
 			return true, true
 		}
-		for day, hs := range bv {
-			for _, h := range hs {
-				if !av.Quiet(day, h) {
-					return true, true
-				}
-			}
-		}
-		return false, true
+		// What the hours mean on each one's own clock, over the coming year
+		// (which holds every change of the clocks), not how they are written.
+		return bv.Loosens(av, time.Now()), true
 	case BiggestTask:
 		bv, bok := b.(settings.BiggestTask)
 		av, aok := a.(settings.BiggestTask)

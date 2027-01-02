@@ -334,6 +334,11 @@ type Decision struct {
 	// leaves it out (docs/design/messages, "Safety"); can_merge and the
 	// pages keep Why whole. Never sent.
 	Approved string `json:"-"`
+	// Held is HeldWhy: why it waits for a review, naming the file or the
+	// rule, saved with the decision so a page shows it without working it
+	// out again (#1807). "" when it waits for none, or its line names no
+	// file. Never sent.
+	Held string `json:"-"`
 }
 
 // Match reports whether c holds for f, and why not when it doesn't. Its file
