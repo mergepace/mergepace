@@ -45,6 +45,18 @@ mergepace logout --role builder
 | `--role` | `builder`, `reviewer` or `planner`. Needed when more than one is signed in. |
 | `--setup` | Which setup to sign out, when this computer has several. Without it, `logout` lists them. Only the one named is signed out. |
 
+### uninstall
+
+Removes Mergepace from this computer: every setup on it (their access keys are cancelled first), the settings folder, the service, the folder the agents worked in and the program in `~/.local/bin`. It lists what it takes away, by setup name, and asks first. The agents' own files (their sign-in and settings) stay. If a key can't be cancelled, nothing is removed: run it again in a minute.
+
+```sh
+~/.local/bin/mergepace uninstall
+```
+
+| Flag | What it does |
+|---|---|
+| `--yes` | Don't ask first. Needed without a terminal. |
+
 ### setup
 
 Sets this computer up to run agents. Run it once. With `--agent-user`, run it

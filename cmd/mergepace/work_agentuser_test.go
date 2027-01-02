@@ -146,8 +146,8 @@ func TestCheckAgentUser(t *testing.T) {
 	if err := checkAgentUser(context.Background(), au, "builder"); err == nil || !strings.Contains(err.Error(), "run as mpa-builder") || !strings.Contains(err.Error(), setupCmd(os.Executable, "mpa")) {
 		t.Fatalf("failed check: %v", err)
 	}
-	if !strings.Contains(separationLine(au, []string{"builder", "reviewer"}), "builder agents as mpa-builder, reviewer agents as mpa-reviewer") ||
-		!strings.Contains(separationLine(nil, []string{"builder"}), "could read this worker's keys") {
+	if !strings.Contains(separationLine(au, []string{"builder", "reviewer"}, "https://mp.example.com"), "builder agents as mpa-builder, reviewer agents as mpa-reviewer") ||
+		!strings.Contains(separationLine(nil, []string{"builder"}, "https://mp.example.com"), "could read this worker's keys") {
 		t.Fatal("start line")
 	}
 }

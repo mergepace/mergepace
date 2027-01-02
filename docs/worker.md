@@ -19,10 +19,10 @@ The agent you run finds the `mergepace` command in the folder of the worker's ow
 The Agents screen gives you one line to copy (see [Set up with one line](#set-up-with-one-line) below). It is the same on every machine (Linux and macOS, Intel and ARM), like:
 
 ```sh
-curl -fsSL https://mergepace.example.com/install -o mergepace-install.sh && echo "<script sha256>  mergepace-install.sh" | (read -r l; command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || { echo "Neither sha256sum nor shasum is installed, so the download could not be checked and nothing was run. Install one, then run the line again." >&2; exit 1; }; echo "$l" | sha256sum -c - >/dev/null 2>&1 || echo "$l" | shasum -a 256 -c - >/dev/null 2>&1 || { echo "The download did not match, so nothing was run. Run the line again." >&2; exit 1; }) && sh mergepace-install.sh --sums <sums sha256> --code BCDF-GHJK
+curl -fsSL https://mergepace.example.com/install -o m.sh && (sha256sum m.sh||shasum -a 256 m.sh)2>&-|grep -q ^<script sha256, first 32 letters>||! echo Download check failed, nothing ran>&2 && sh m.sh BCDF-GHJK
 ```
 
-It checks the script with `sha256sum`, or with `shasum` where that's what the machine has (macOS). If the download doesn't match, it says "The download did not match, so nothing was run. Run the line again." If neither tool is installed, it says so and to install one, and runs nothing. The line carries the hash of the script and of `SHA256SUMS` as the signed-in screen saw them, so the check proves the files are the ones the screen showed, not just that the download wasn't broken. The script then picks the build for your machine, checks it against the sums, installs it as `~/.local/bin/mergepace` (no `sudo`) and runs `mergepace setup --server <server> --code <code>`. Without `--code` it only installs and says the next step. It stops, installing nothing, when a hash doesn't match.
+It checks the script with `sha256sum`, or with `shasum` where that's what the machine has (macOS), against the first 32 letters (128 bits) of the script's SHA-256 as the signed-in screen saw it. If the download doesn't match, or neither tool is installed, it says "Download check failed, nothing ran" and runs nothing. The script carries the hash of `SHA256SUMS` (its `sums=` line), so the line's check covers the list of builds too: the files are the ones the screen showed, not just downloads that weren't broken. The script then picks the build for your machine, checks it against the sums, installs it as `~/.local/bin/mergepace` (no `sudo`) and runs `mergepace setup --server <server> --code <code>`. Without a code it only installs and says the next step. It stops, installing nothing, when a hash doesn't match.
 
 **For whoever runs the server:** the script uses `MERGEPACE_PUBLIC_URL` as the server's address (set it to the `https` address people use). The Docker image already carries all four builds, so with it there's nothing to do. Only a server built another way serves just its own program for its own machine (e.g. `linux-amd64`); for the others, put builds named `mergepace-<os>-<arch>` in the folder that holds the server's program (e.g. `GOOS=darwin GOARCH=arm64 go build -o mergepace-darwin-arm64 ./cmd/mergepace`, from the same commit). A machine with no build there, or whose build file can't be read, gets a plain `404` that says to ask whoever runs the server to add it, and the script says the same. Builds are sent as a stream with no `Content-Length`, so a host that caps one answer (Cloud Run: 32 MiB) still delivers them; the sum in `SHA256SUMS` is what proves the download whole.
 
@@ -33,7 +33,7 @@ The fewest steps: no key to copy, no second sign-in for the second role.
 When the server has a worker image (`MERGEPACE_WORKER_IMAGE`), the screen gives a `docker run` line first, which runs the worker in a container with the agents as separate users: see [worker-container.md](worker-container.md). The install line below is then folded under "Without a container".
 
 1. On the repository's **Agents** page, under **Add an agent**, pick the repositories and what the agents do (build, review, or both). It starts with **Build** only (or **Review** only, when a reviewer is all the repository is missing), since a reviewer set up on the builder's machine can read the builder's keys and its approvals don't count: add reviewers from another machine. While the repository's planner setting is on, you can also tick **Plan: answer builders' questions**: the machine then gets a planner key too and waits for planner work. The screen doesn't ask which agent: the machine finds it (step 4). **Task sizes, agents at once, start with the machine** has the task sizes and how many agents run at once on the machine; most people change nothing.
-2. Press **Make the line to copy**, copy it, and run it on the machine. It installs `mergepace` (see Install above) and runs `mergepace setup --server <server> --code <code>`. Only the part with the lines changes, so the page stays where it is, the new line is in view and your picks stay picked; if the press is refused, the reason shows next to the button. Only the newest line for the same choice (the same repositories, roles and agent) shows: the older ones end by themselves after 10 minutes. Once a computer has used a line, the unused ones for that choice go from the screen.
+2. Press **Make the line to copy**, copy it, and run it on the machine. Before the button the page says what the agent needs there first, with the agent's own sign-in and install commands to copy (for example `codex login` and `npm install -g @openai/codex`) when you picked one. Under the line it says what it installs (Mergepace's small program, `mergepace`, in `~/.local/bin`), that the worker then keeps running in that window until Ctrl-C stops it (or runs by itself, with **Keep it running**), and how to remove it (`~/.local/bin/mergepace uninstall`). The line installs `mergepace` (see Install above) and runs `mergepace setup --server <server> --code <code>`. Only the part with the lines changes, so the page stays where it is, the new line is in view and your picks stay picked; if the press is refused, the reason shows next to the button. Only the newest line for the same choice (the same repositories, roles and agent) shows: the older ones end by themselves after 10 minutes. Once a computer has used a line, the unused ones for that choice go from the screen.
 3. The screen changes to "A machine named … used your code. Approve?" with the machine's name, address and time. Only approve if you just ran the line there yourself. Press **Approve**.
 4. The machine saves its keys and the screen's choices, picks your agent and checks it (below), then starts waiting for work (`mergepace work`).
 
@@ -233,7 +233,7 @@ Each wait carries the worker's version (`version=v1.5.0`). A worker is supported
 
 ```
 This worker (v1.3.2) is too old for this server (v1.5.0). Update it by running this on this machine, then start it again:
-curl -fsSL https://mergepace.example.com/install -o mergepace-install.sh && …
+curl -fsSL https://mergepace.example.com/install -o m.sh && …
 ```
 
 The line is the install line without a setup code: it installs the newest `mergepace` and keeps your saved keys. If the server can't make the line (no `https` address, see Install), the worker says to install the newest `mergepace` instead. The repository's **Agents** page shows the same worker with **Update this worker** and the same line, for 24 hours after its last wait. The row goes as soon as that worker waits again with a supported version.
@@ -318,5 +318,23 @@ mergepace logout            # or: mergepace logout --role reviewer
 ```
 
 It cancels the key on the server, then deletes the file. If the server can't be reached, the file is kept and the command says so: run it again later.
+
+## Start it again
+
+The worker runs in the window you started it in. After that window closes, start it again with the command the repository's **Agents** page shows under the computer (under **Computers**, also for a day after it stopped): the program's own path, so it works even when `~/.local/bin` isn't on your `PATH`, and the setup's name where the computer has more than one, for example:
+
+```sh
+~/.local/bin/mergepace work --setup acme-app-builder-codex
+```
+
+Each wait sends this command (`start=`); the page shows it only when it is a plain path followed by `work` and maybe `--setup <name>`, and otherwise shows `~/.local/bin/mergepace work`.
+
+## Remove it
+
+```sh
+~/.local/bin/mergepace uninstall
+```
+
+It lists what it takes away and asks first: every setup on the computer by name (their access keys are cancelled on the server first), the settings folder, the service when there is one (stopped first), the folder the agents worked in and the program in `~/.local/bin`. The agents' own files (their sign-in and settings) stay. If a key can't be cancelled (the server can't be reached), nothing is removed and it says to run it again in a minute. Without a terminal it asks for `--yes`. Separate agent users made with `sudo mergepace setup --agent-user` stay; remove them with your system's tools.
 
 Run the worker in a separate VM or container with no access to your other files, like a CI runner.

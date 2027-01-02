@@ -32,7 +32,6 @@ import (
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
-	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
@@ -353,8 +352,8 @@ func runWork(args []string) error {
 			fmt.Fprintln(w.out, line)
 		}
 	}
-	if !inCI {
-		fmt.Fprintln(w.out, separationLine(au, roles))
+	if !inCI && len(keys) > 0 {
+		fmt.Fprintln(w.out, separationLine(au, roles, keys[0].Server))
 	}
 	if w.adapter() == nil {
 		fmt.Fprintf(w.out, "This agent command isn't %s, so its usage can't be read: its runs count as \"not known\".\n", strings.Join(agentpkg.Names(), " or "))
@@ -388,7 +387,7 @@ func runWork(args []string) error {
 			// back unfinished, so it doesn't wait for work there.
 			pf := gitPreflight(ctx, kw.client, k.Server, k.Token, kw.repos(), kw.clone, kw.runAs != "")
 			for _, line := range pf.Warn {
-				fmt.Fprintf(w.out, "Couldn't check git access just now, so this builder serves it anyway: %s\n", line)
+				fmt.Fprintln(w.out, gitUncheckedLine(line))
 			}
 			for _, line := range pf.Notes {
 				fmt.Fprintln(w.out, line)
@@ -409,7 +408,7 @@ func runWork(args []string) error {
 				kw.key.Repos, kw.only = good, ""
 			}
 		}
-		fmt.Fprintf(w.out, "Working as a %s on %s (tiers: %s, %s shared by %s). Asking for work every %s.\n", k.Role, strings.Join(kw.repos(), ", "), strings.Join(kw.served(), ", "), wording.Count(*nslots, "slot", "slots"), wording.Count(len(keys), "role", "roles"), *every)
+		fmt.Fprintln(w.out, workingLine(k.Role, kw.repos(), kw.served(), *nslots, len(keys), *poll, *every))
 		if w.pre != nil && w.pre.probe == nil {
 			// The first key that serves tries the agent for all of them. Set
 			// before it starts: w itself has no key.

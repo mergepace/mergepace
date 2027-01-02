@@ -163,14 +163,15 @@ func checkAgentUser(ctx context.Context, au *agentUsers, role string) error {
 }
 
 // separationLine is what the worker says at start about who its agents
-// run as.
-func separationLine(au *agentUsers, roles []string) string {
+// run as. Agents that run as the worker's own user get one line, with the
+// link to how to keep them apart on server, the worker's Mergepace.
+func separationLine(au *agentUsers, roles []string, server string) string {
 	if au == nil {
 		me := "this account"
 		if u, err := user.Current(); err == nil {
 			me = u.Username
 		}
-		return fmt.Sprintf("Agents run as you (%s), so they could read this worker's keys: keep the worker in its own VM or container, or on Linux make separate agent users once with %s.", me, setupCmd(os.Executable, ""))
+		return fmt.Sprintf("Agents run as you (%s), so they could read this worker's keys. How to keep them apart: %s/docs/reference/command-line#setup", me, strings.TrimRight(server, "/"))
 	}
 	var as []string
 	for _, r := range roles {

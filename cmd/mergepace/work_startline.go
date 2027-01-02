@@ -8,9 +8,13 @@ package main
 // command (workerstate.Start).
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // startCommand is the command that starts this program's worker again:
@@ -47,4 +51,24 @@ func ownStartCommand() string {
 	}
 	home, _ := os.UserHomeDir()
 	return startCommand(exe, home, listSetups(), pickedSetup.sub)
+}
+
+// gitUncheckedLine is what the worker says of a repository whose git
+// access it couldn't check at start (Mergepace or the git host didn't
+// answer): one thing, in plain words. line is "<repo>: <why>".
+func gitUncheckedLine(line string) string {
+	return "Git access not checked this time, " + line + "."
+}
+
+// workingLine is what the worker says once it serves a key: the role, the
+// repositories, the task sizes and the agents at once, and how it gets
+// work. It waits for Mergepace to hand it work, so it says so; only with
+// --poll does it ask on a timer.
+func workingLine(role string, repos, tiers []string, slots, roles int, poll bool, every time.Duration) string {
+	how := "Waiting for work."
+	if poll {
+		how = "Asking for work every " + every.String() + "."
+	}
+	return fmt.Sprintf("Working as a %s on %s (task sizes: %s; %s, shared by %s). %s", role, strings.Join(repos, ", "), strings.Join(tiers, ", "),
+		wording.Count(slots, "agent at once", "agents at once"), wording.Count(roles, "role", "roles"), how)
 }
