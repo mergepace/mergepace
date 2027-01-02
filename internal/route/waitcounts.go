@@ -24,7 +24,7 @@ func (w WaitCounts) Total() int {
 func (w *WaitCounts) add(h hold) {
 	switch {
 	case h.class == heldDone:
-	case h.class == heldPerson, h.class == heldUnread, h.class == heldAside:
+	case h.class == heldPerson, h.class == heldForPerson, h.class == heldUnread, h.class == heldAside:
 		w.Person++
 	case h.class == heldAfter:
 		w.AfterTask++
