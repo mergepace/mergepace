@@ -28,7 +28,7 @@ Owner request (owner, 2026-12-26): when agents run out of credits, or stop for a
 - **What is saved:** only files the claim covers. Never an ignored file, and never one that looks like it holds a secret (the check behind the "no secrets" rule). Files left out are named in the note, so nothing is dropped in silence.
 - Public repositories too (owner, 2026-12-26): the saved branch is then public, like any branch.
 - A saved branch gets no pull request, and never counts as work handed in. Mergepace deletes it when the task's pull request merges or its issue closes, and after 7 days at the latest.
-- It writes to the repository, so it is a setting, off until an admin turns it on. Setup offers it as one step.
+- It writes to the repository, so it is a setting. In a private repository it is on by default, after the repository was told (owner, 2027-01-01; [defaults](../defaults/README.md)). In a public one it is off until an admin turns it on, and Setup offers it as one step.
 
 ## 2. Say why it stopped
 
