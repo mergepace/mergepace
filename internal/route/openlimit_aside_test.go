@@ -90,3 +90,12 @@ func TestOpenLimitPersonPushesTakesNoSlot(t *testing.T) {
 		t.Fatalf("status %+v, %v: want both pull requests still listed", st, err)
 	}
 }
+
+// #1986: a pull request held as a person's to fix (HeldForPerson) takes no
+// slot of the open limit either.
+func TestOpenLimitForPersonTakesNoSlot(t *testing.T) {
+	t.Parallel()
+	if !heldForPersonCodes[dispatch.HeldForPerson] {
+		t.Fatal("HeldForPerson must take no slot of the open limit")
+	}
+}

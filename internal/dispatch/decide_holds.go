@@ -123,8 +123,8 @@ func (d *decider) asked() {
 // none may, or pr needs no builder any more.
 func (d *decider) askedStart(pr int) (StartRequest, bool) {
 	f := d.f
-	free := func(task, head string, held bool) bool {
-		return !held && !d.waitsForAnswer(pr, task) && !d.emptyPR(pr, task) && !d.fixing(pr) && !d.waitsForFiles(pr) &&
+	free := func(task, head string, held, fixMain bool) bool {
+		return !held && !d.waitsForAnswer(pr, task) && !d.isForPerson(task, fixMain) && !d.emptyPR(pr, task) && !d.fixing(pr) && !d.waitsForFiles(pr) &&
 			(head == "" || !d.waitsForRefusal(pr, head, task))
 	}
 	for _, c := range f.ChangesRequested {
@@ -137,22 +137,22 @@ func (d *decider) askedStart(pr int) (StartRequest, bool) {
 		if d.refusedFor(pr, c.ReviewID, func(s Start) bool { return d.refusalStands(s, c.Task) }) != nil {
 			continue
 		}
-		if free(c.Task, "", c.TaskHeld) {
+		if free(c.Task, "", c.TaskHeld, c.FixMain) {
 			return d.changesStart(c), true
 		}
 	}
 	for _, c := range f.CIFailing {
-		if c.PR == pr && !d.mainsFailure(c) && free(c.Task, c.Head, c.TaskHeld) {
+		if c.PR == pr && !d.mainsFailure(c) && free(c.Task, c.Head, c.TaskHeld, c.FixMain) {
 			return d.ciFailingStart(c), true
 		}
 	}
 	for _, c := range f.Conflicts {
-		if c.PR == pr && free(c.Task, c.Head, c.TaskHeld) {
+		if c.PR == pr && free(c.Task, c.Head, c.TaskHeld, c.FixMain) {
 			return conflictStart(c, f.Repo), true
 		}
 	}
 	for _, c := range f.ChecksMissing {
-		if c.PR == pr && free(c.Task, c.Head, c.TaskHeld) {
+		if c.PR == pr && free(c.Task, c.Head, c.TaskHeld, c.FixMain) {
 			return checksStart(c, f.Repo), true
 		}
 	}

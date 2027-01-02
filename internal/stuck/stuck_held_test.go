@@ -588,3 +588,27 @@ func TestHeldFixNotOwned(t *testing.T) {
 		}
 	}
 }
+
+// #1986: a pull request whose task is for a person says a person fixes it,
+// never "Start a builder".
+func TestChangesNotFixedForPerson(t *testing.T) {
+	t.Parallel()
+	if heldForPerson != string(dispatch.HeldForPerson) {
+		t.Fatal("stuck's for_person code differs from the dispatcher's")
+	}
+	asked := now.Add(-7 * time.Hour)
+	f := Facts{
+		Now:  now,
+		PRs:  []PR{{Number: 9, ChangesAsked: asked, HeadPushed: asked.Add(-time.Hour)}},
+		Held: []HeldReason{{Code: string(dispatch.HeldForPerson), PR: "#9", Since: asked, Why: dispatch.ForPersonWhy(9, "Changes asked")}},
+	}
+	for _, it := range Find(f) {
+		if it.Kind == ChangesNotFixed {
+			if strings.Contains(it.Fix, "Start a builder") || !strings.Contains(it.Fix, "Fix #9 yourself") {
+				t.Fatalf("fix %q", it.Fix)
+			}
+			return
+		}
+	}
+	t.Fatal("no changes_not_fixed item")
+}

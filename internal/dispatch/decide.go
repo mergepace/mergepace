@@ -425,6 +425,15 @@ type RepoFacts struct {
 	// no builder and no second reviewer of the same head is started for
 	// them until the label is removed, as for a task in Asked.
 	AskedPRs map[int]bool
+	// TaskForPerson lists the tasks (refs in lower case, as ChangeRequest.Task)
+	// whose text says "For: a person" (#1985): no builder is started to fix
+	// their pull requests (changes, failing tests, a conflict, missing
+	// checks), and Needs you says the pull request is the person's to fix
+	// (HeldForPerson, #1986). TaskForPersonUnread is true when the tasks
+	// couldn't be read: then no fixer starts this run (fail closed). A fix
+	// for a red main is never held back.
+	TaskForPerson       map[string]bool
+	TaskForPersonUnread bool
 	// AfterPRs lists the pull requests that wait for other tasks (an
 	// "After: #N" line in their description), with what they wait for
 	// ("#129"): no fixer or reviewer is started for them until each is
@@ -1422,7 +1431,7 @@ var HoldCodes = []HoldCode{
 	HeldReviewStands, HeldReviewNotCounted, HeldNoChanges, HeldSendBackRounds, HeldReviewRounds,
 	HeldWatchdog, HeldNoReason, HeldFactsUnread, HeldFilesHeld, HeldFilesUnread,
 	HeldAgentWorking, HeldDailyLimit, HeldWaiting, HeldNeedsPerson, HeldWaitsForMain,
-	HeldPersonPushes, HeldNotOwned,
+	HeldPersonPushes, HeldNotOwned, HeldForPerson,
 }
 
 // WaitsForMainWhy is the HeldWaitsForMain hold's sentence for pull request
@@ -1506,7 +1515,7 @@ func (h Hold) Key() string {
 // Decide applies the rules in the design's order and returns the starts to
 // make: at most one per rule.
 func Decide(f Facts) Decision {
-	d := &decider{f: f, noLauncher: map[Role]bool{}, askedHeld: map[int]bool{}, filesHeld: map[int]bool{}, emptyHeld: map[int]bool{}}
+	d := &decider{f: f, noLauncher: map[Role]bool{}, askedHeld: map[int]bool{}, personHeld: map[int]bool{}, filesHeld: map[int]bool{}, emptyHeld: map[int]bool{}}
 	out := d.run()
 	out.FixWaits = d.fixWaits()
 	return out
@@ -1522,6 +1531,9 @@ type decider struct {
 	// askedHeld: pull requests already given a "waiting for an answer"
 	// hold this run (one line each, whichever rule found it).
 	askedHeld map[int]bool
+	// personHeld: pull requests already given a "yours to fix" hold
+	// (forPerson).
+	personHeld map[int]bool
 	// filesHeld: pull requests already given a "files are held" hold.
 	filesHeld map[int]bool
 	// emptyHeld: pull requests already given a "changes no files" hold.
