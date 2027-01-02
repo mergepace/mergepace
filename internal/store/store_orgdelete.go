@@ -590,6 +590,8 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "leases", key: "lower(repo)", keep: keepMovedHistory("leases")},
 	{table: "claim_ends", key: "lower(repo)", keep: keepMovedHistory("claim_ends")}, // why claims ended (#2752)
 	{table: "worker_waits", match: orgOf},
+	// The computers its workers waited from, kept a day (#1860).
+	{table: "worker_computers", match: orgOf},
 	{table: "launcher_starts", key: "lower(repo)", keep: keepMovedHistory("launcher_starts")},
 	{table: "usage_reservations", match: orgOf},
 	{table: "usage_assumed", key: "lower(repo)", keep: keepMovedHistory("usage_assumed")},

@@ -114,9 +114,19 @@ type workCmd struct {
 	fastLease string
 }
 
+// agentFlagHelp is the --agent flag's help: every agent adapter Mergepace
+// knows, in the order a worker looks for them, then any command.
+func agentFlagHelp() string {
+	var names []string
+	for _, a := range agentpkg.All() {
+		names = append(names, a.Name())
+	}
+	return strings.Join(names, ", ") + ", or any command (gets the task on stdin)"
+}
+
 func runWork(args []string) error {
 	fs := flag.NewFlagSet("work", flag.ContinueOnError)
-	agent := fs.String("agent", "", `claude, codex, or any command (gets the task on stdin)`)
+	agent := fs.String("agent", "", agentFlagHelp())
 	role := fs.String("role", "", "builder, reviewer or planner: serve that role only (every role signed in here when left out)")
 	light := fs.String("light", "", "agent arguments for light tasks, in place of the agent's light preset (serves light tasks when set)")
 	standard := fs.String("standard", "", "agent arguments for standard tasks, in place of the agent's standard preset")

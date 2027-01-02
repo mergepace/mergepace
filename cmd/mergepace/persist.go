@@ -210,6 +210,7 @@ type persister struct {
 	prunedConnLog   time.Time // old connection log rows last deleted; under mu
 	prunedAccess    time.Time // old saved access answers last deleted; under mu
 	prunedInvites   time.Time // ended invites' addresses last cleared; under mu
+	prunedComputers time.Time // worker computers a day old or of ended keys last deleted; under mu
 	prunedAudit     time.Time // audit entries past store.AuditKeep last deleted; under mu
 	prunedAppErrors time.Time // errors from apps past their keep times last deleted; under mu
 	// tokensRead: the saved access keys were read. Until then access keys
@@ -1267,6 +1268,9 @@ func (p *persister) flushLocked(ctx context.Context) {
 	p.pruneDue(ctx, &p.prunedAppErrors, "errors from apps", p.db.DeleteOldAppErrors)
 	// The addresses of emailed invites that have ended (#655).
 	p.pruneDue(ctx, &p.prunedInvites, "invite addresses", p.db.CleanInviteAddresses)
+	// Computers workers waited from, a day after they were last here or
+	// once their key ended, also when no worker waits again (#1860).
+	p.pruneDue(ctx, &p.prunedComputers, "worker computers", p.db.DeleteOldComputers)
 	// Marks of repositories the app was removed from, past their keep
 	// time, even while nothing more is removed (#2074).
 	if now := p.now(); now.Sub(p.prunedDropped) >= pruneEvery {

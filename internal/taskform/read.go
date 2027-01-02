@@ -197,9 +197,12 @@ func (r *reader) task() Task {
 	scan := strings.Join(r.scan, "\n")
 	names, unread := taskhelp.ParsePathsChecked(scan)
 	t.PathsUnread = string(unread)
-	if t.PathsUnread == "" { // an unreadable Paths line comes first
-		_, bad := taskhelp.ParseAfterChecked(scan)
+	_, bad := taskhelp.ParseAfterChecked(scan)
+	switch {
+	case t.PathsUnread == "":
 		t.PathsUnread = string(taskhelp.AfterUnread(bad))
+	case !unread.Dropped(): // both lines can't be read: say so
+		t.PathsUnread = string(taskhelp.AlsoAfterUnread(unread, bad))
 	}
 	for _, n := range names {
 		t.Paths = append(t.Paths, Path{Name: n, New: markedNew(scan, n)})

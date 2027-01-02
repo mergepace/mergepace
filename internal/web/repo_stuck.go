@@ -247,7 +247,7 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		// Ready tasks held because their Paths line can't be read (#3391),
 		// from the cached task list; unreadable shows nothing.
 		for _, u := range s.Router.PathsUnread(ctx, repo) {
-			f.Unread = append(f.Unread, stuck.UnreadPaths{Ref: u.Ref, Entry: u.Entry, Fix: u.Fix, After: u.After, Since: u.Since})
+			f.Unread = append(f.Unread, stuck.UnreadPaths{Ref: u.Ref, Entry: u.Entry, Fix: u.Fix, After: u.After, Both: u.Both, Since: u.Since})
 		}
 		// Tasks that wait only for open issues that aren't tasks (#4394):
 		// from the same cached lists, no extra reads.

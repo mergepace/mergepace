@@ -524,6 +524,8 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	me.ended = true // no offer is written to it from now on
 	h.reindex(me)
 	h.left.Note(goneOf(me, s.Now()))
+	here := computerOf(me, s.Now())
+	saveHere := h.left.SaveDue(here.KeyID, here.At)
 	bumpedFor := me.bumpedFor
 	for more := true; more; {
 		select {
@@ -546,6 +548,13 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	lingerUntil := me.lingerUntil
 	lingerSlots := me.free() // the free slots that still count while it lingers
 	h.mu.Unlock()
+	// Saved for the Agents page of every copy, at most once a minute for
+	// the key (#1860).
+	if saveHere {
+		if err := h.saveComputer(r.Context(), here); err != nil {
+			s.warnOften("saving a worker's computer for the other server copies", err)
+		}
+	}
 	if !joined.IsZero() {
 		// Before answering: the worker's next wait may reach another copy.
 		s.endWait(r.Context(), c.Nonce, joined, lingerUntil, lingerSlots)
