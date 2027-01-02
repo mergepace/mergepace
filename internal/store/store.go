@@ -849,7 +849,8 @@ var _ events.Backend = (*EventRows)(nil)
 
 func scanEvent(row pgx.CollectableRow) (events.Event, error) {
 	var e events.Event
-	err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &e.Title, &e.Program)
+	into := []any{&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Task, &e.PR, &e.Detail, &e.MakerID, &e.Maker, &e.Holder, &e.Launcher, &e.AccountID, &e.Title, &e.Program}
+	err := row.Scan(into...)
 	e.At = e.At.UTC()
 	return e, err
 }

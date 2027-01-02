@@ -1,9 +1,6 @@
 package oauth
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
-	"strings"
 	"testing"
 	"time"
 )
@@ -11,18 +8,24 @@ import (
 // namedCodeFlow is newCodeFlow for a client that registered as name.
 func namedCodeFlow(t *testing.T, s *Server, name string, now time.Time) codeFlow {
 	t.Helper()
-	client, err := s.seal(sealed{Kind: "client", ID: randomID(), Name: name, URIs: []string{"https://app.example/cb"}})
+	f := newCodeFlow(t, s, now)
+	client, err := s.open("client", f.client)
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier := strings.Repeat("v", 43)
-	sum := sha256.Sum256([]byte(verifier))
-	code, err := s.seal(sealed{Kind: "code", ID: randomID(), Exp: now.Add(CodeTTL).Unix(), User: &User{Login: "octo", ID: 1},
-		Client: client, URIs: []string{"https://app.example/cb"}, PKCE: base64.RawURLEncoding.EncodeToString(sum[:]), Auth: now.Unix()})
+	client.Name = name
+	code, err := s.open("code", f.code)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return codeFlow{s: s, client: client, code: code, verifier: verifier}
+	if f.client, err = s.seal(client); err != nil {
+		t.Fatal(err)
+	}
+	code.Client = f.client
+	if f.code, err = s.seal(code); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 // The name an app registered with comes back with its person from Verify

@@ -75,10 +75,10 @@ func TestClaimsTakeTheProgramFromTheSignIn(t *testing.T) {
 	starts := &programStarts{starts: map[string]launcher.Start{"s-0a0b0c0d": {ID: "s-0a0b0c0d", Repo: "acme/app", Program: "Claude Code"}}}
 	settleBackground(t, app)
 	app.Launch.Store = starts
-	if got := app.startProgram(context.Background(), "acme/app", "s-0a0b0c0d"); got != "Claude Code" {
+	if got := startProgram(context.Background(), app.Launch.Store, "acme/app", "s-0a0b0c0d"); got != "Claude Code" {
 		t.Errorf("start key: %q, want Claude Code", got)
 	}
-	if got := app.startProgram(context.Background(), "acme/app", "s-0f0f0f0f"); got != "" {
+	if got := startProgram(context.Background(), app.Launch.Store, "acme/app", "s-0f0f0f0f"); got != "" {
 		t.Errorf("an unknown start: %q, want none", got)
 	}
 }
@@ -109,16 +109,16 @@ func TestHandoffProgramIsTheNewestClaims(t *testing.T) {
 	t.Parallel()
 	app := newWebTest(t).App
 	settleBackground(t, app)
-	if got := app.handoffProgram(context.Background(), "acme/app", "#5"); got != "" {
+	if got := handoffProgram(context.Background(), app.TaskClaims, "acme/app", "#5"); got != "" {
 		t.Errorf("no claims saved: %q", got)
 	}
 	app.TaskClaims = func(_ context.Context, repo string, tasks []string) ([]events.Event, error) {
 		return []events.Event{{Kind: events.ClaimGranted, Task: "#5", Program: "Codex"}, {Kind: events.ClaimGranted, Task: "#5", Program: "OpenCode"}}, nil
 	}
-	if got := app.handoffProgram(context.Background(), "acme/app", "#5"); got != "Codex" {
+	if got := handoffProgram(context.Background(), app.TaskClaims, "acme/app", "#5"); got != "Codex" {
 		t.Errorf("program %q, want the newest claim's", got)
 	}
-	_, body := app.handoffPullText("acme/app", "#5", "Add the API page", app.handoffProgram(context.Background(), "acme/app", "#5"))
+	_, body := app.handoffPullText("acme/app", "#5", "Add the API page", handoffProgram(context.Background(), app.TaskClaims, "acme/app", "#5"))
 	if !strings.Contains(body, "Codex finished this task. Mergepace opened the pull request, because the agent can't.") {
 		t.Errorf("body %q, want the agent named", body)
 	}

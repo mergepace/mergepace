@@ -309,7 +309,8 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 			// A start's claims keep the program its worker said it runs
 			// (#1800), read only when a claim is made.
 			if c.Kind == agenttoken.KindStart {
-				ctx = route.WithProgramOf(ctx, sync.OnceValue(func() string { return s.startProgram(ctx, c.Repo, c.Start) }))
+				starts := s.Launch.Store
+				ctx = route.WithProgramOf(ctx, sync.OnceValue(func() string { return startProgram(ctx, starts, c.Repo, c.Start) }))
 			}
 			// A worker's run gets only tasks of its tier or below.
 			if c.Kind == agenttoken.KindStart && c.Tier != "" {
@@ -466,14 +467,16 @@ func roleReports(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // startProgram is the program repo's start startID was confirmed with
-// (launcher.Start.Program, #1800): what its waiting worker said its agent
-// runs. "" when it said none, or when the start can't be read: the name is
+// (launcher.Start.Program, #1800), read from starts: what its waiting
+// worker said its agent runs. "" when it said none, or when the start
+// can't be read (a store that reads no single start included): the name is
 // only shown, so a read that fails never stops the claim.
-func (s *Server) startProgram(ctx context.Context, repo, startID string) string {
-	if s.Launch.Store == nil || startID == "" {
+func startProgram(ctx context.Context, starts LauncherStore, repo, startID string) string {
+	r, ok := starts.(StartReader)
+	if !ok || startID == "" {
 		return ""
 	}
-	st, ok, err := s.callInStart(ctx, repo, startID, s.Now())
+	st, ok, err := r.Start(ctx, repo, startID)
 	if err != nil || !ok {
 		return ""
 	}
