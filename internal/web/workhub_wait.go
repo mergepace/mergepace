@@ -525,6 +525,7 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	h.reindex(me)
 	h.left.Note(goneOf(me, s.Now()))
 	here := computerOf(me, s.Now())
+	saveHere := h.left.SaveDue(here.KeyID, here.At)
 	bumpedFor := me.bumpedFor
 	for more := true; more; {
 		select {
@@ -549,7 +550,11 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	// Saved for the Agents page of every copy, at most once a minute for
 	// the key (#1860).
-	s.saveComputer(r.Context(), here)
+	if saveHere {
+		if err := h.saveComputer(r.Context(), here); err != nil {
+			s.warnOften("saving a worker's computer for the other server copies", err)
+		}
+	}
 	if !joined.IsZero() {
 		// Before answering: the worker's next wait may reach another copy.
 		s.endWait(r.Context(), c.Nonce, joined, lingerUntil, lingerSlots)

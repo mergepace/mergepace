@@ -8,12 +8,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
-	"github.com/mergepace/mergepace/internal/listcache"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
@@ -48,90 +45,70 @@ type workerLine struct {
 	At time.Time
 }
 
-// ComputerBook keeps the computers workers waited from (#1860):
-// store.DB's SaveComputer and ComputersLeft.
-type ComputerBook interface {
-	SaveComputer(ctx context.Context, c store.WorkerComputer) error
-	ComputersLeft(ctx context.Context, repo string, now time.Time) ([]store.WorkerComputer, error)
-}
-
-const (
-	// computerSaveEvery is the least time between two saves of one
-	// worker key's computer, so many workers don't write all the time.
-	computerSaveEvery = time.Minute
-	// computersWait bounds one save, and one read for the Agents page.
-	computersWait = 2 * time.Second
-)
-
-// computerSaves is when each worker key's computer was last saved on this
-// copy (at most waitersMax keys; the oldest goes first). Safe for use by
-// several goroutines.
-type computerSaves struct {
-	once sync.Once
-	last *listcache.LRU[string, time.Time]
-}
-
-// due says whether key's computer is to be saved at now, and notes it
-// saved if so.
-func (c *computerSaves) due(key string, now time.Time) bool {
-	c.once.Do(func() { c.last = listcache.NewLRU[string, time.Time](waitersMax, waitersMax, nil) })
-	if t, ok := c.last.Get(key); ok && now.Sub(t) < computerSaveEvery && !t.After(now) {
-		return false
-	}
-	c.last.Put(key, now)
-	return true
-}
+// computersWait bounds one save of a computer, and one read for the
+// Agents page.
+const computersWait = 2 * time.Second
 
 // computerOf is w's computer as it is saved once its wait ended at now
 // (h.mu held): no key, no address, only the key's ID.
-func computerOf(w *waiter, now time.Time) store.WorkerComputer {
+func computerOf(w *waiter, now time.Time) workerstate.Computer {
 	repos := make([]string, 0, len(w.repos))
 	for r := range w.repos {
 		repos = append(repos, r)
 	}
 	sort.Strings(repos)
-	return store.WorkerComputer{KeyID: w.key.Nonce, Repos: repos, Role: w.key.Role, Machine: w.machine, Agent: w.agentName, Start: w.start, At: now}
+	return workerstate.Computer{KeyID: w.key.Nonce, Repos: repos, Role: w.key.Role, Machine: w.machine, Agent: w.agentName, Start: w.start, At: now}
 }
 
-// saveComputer saves c, a computer whose wait just ended, at most once
-// every computerSaveEvery for its key. Never with the hub's lock held.
-func (s *Server) saveComputer(ctx context.Context, c store.WorkerComputer) {
-	if s.Computers == nil || c.KeyID == "" || !s.computerSaves.due(c.KeyID, c.At) {
-		return
+// book is where the computers of every server copy are kept: the shared
+// waits' database, when it keeps them; nil with one copy and no database.
+func (h *workHub) book() workerstate.Book {
+	if sh := h.shared(); sh != nil {
+		if b, ok := sh.db.(workerstate.Book); ok {
+			return b
+		}
+	}
+	return nil
+}
+
+// saveComputer saves c, a computer whose wait just ended, for every
+// server copy. Never with h.mu held. On a failure, the key's next wait
+// saves it again.
+func (h *workHub) saveComputer(ctx context.Context, c workerstate.Computer) error {
+	b := h.book()
+	if b == nil {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), computersWait)
 	defer cancel()
-	if err := s.Computers.SaveComputer(ctx, c); err != nil && !errors.Is(err, ErrNoDatabase) {
-		// The next wait of a minute on saves it again.
-		s.computerSaves.last.Delete(c.KeyID)
-		s.warnOften("saving a worker's computer", err)
-	}
-}
-
-// savedLeft is repo's computers that left as the database keeps them (on
-// any server copy), and false when they can't be read: the page then
-// lists this copy's only.
-func (s *Server) savedLeft(ctx context.Context, repo string) ([]store.WorkerComputer, bool) {
-	if s.Computers == nil || repo == "" {
-		return nil, false
-	}
-	ctx, cancel := context.WithTimeout(ctx, pageWait(computersWait))
-	defer cancel()
-	got, err := s.Computers.ComputersLeft(ctx, repo, s.Now())
+	err := b.SaveComputer(ctx, c)
 	if err != nil {
-		if !errors.Is(err, ErrNoDatabase) {
-			s.Log.Warn("reading the computers that left", "repo", repo, "err", err)
-		}
-		return nil, false
+		h.mu.Lock()
+		h.left.Unsaved(c.KeyID)
+		h.mu.Unlock()
 	}
-	return got, true
+	if errors.Is(err, ErrNoDatabase) {
+		return nil
+	}
+	return err
 }
 
 // computersOf is repo's computers for the Agents page's Connections: those
-// that wait now and those that left, on any server copy (savedLeft).
-func (s *Server) computersOf(ctx context.Context, repo string) []workerLine {
-	saved, _ := s.savedLeft(ctx, repo)
-	return s.workersWith(repo, saved)
+// that wait now and those that left, on any server copy. When the saved
+// ones can't be read, this copy's own, as waitingWorkers lists them.
+func computersOf(ctx context.Context, s *Server, repo string) []workerLine {
+	var saved []workerstate.Computer
+	if b := s.hub.book(); b != nil && repo != "" {
+		ctx, cancel := context.WithTimeout(ctx, pageWait(computersWait))
+		got, err := b.ComputersLeft(ctx, repo, s.Now())
+		cancel()
+		if err == nil {
+			saved = got
+		} else if !errors.Is(err, ErrNoDatabase) {
+			s.Log.Warn("reading the computers that left", "repo", repo, "err", err)
+		}
+	}
+	return workersWith(s, repo, saved)
 }
 
 // goneOf is w as Stops remembers it once its wait ended at now.
@@ -181,13 +158,13 @@ func agentLine(l *workerLine, w *waiter) {
 // agents run as (what its last wait said, ?agents=). At most 20, in a
 // steady order.
 func (s *Server) waitingWorkers(repo string) []workerLine {
-	return s.workersWith(repo, nil)
+	return workersWith(s, repo, nil)
 }
 
 // workersWith is waitingWorkers with saved, the computers that left as the
 // database keeps them, listed too: once each, with the later of the two
 // times where this copy remembers one as well.
-func (s *Server) workersWith(repo string, saved []store.WorkerComputer) []workerLine {
+func workersWith(s *Server, repo string, saved []workerstate.Computer) []workerLine {
 	if repo == "" {
 		return nil
 	}
@@ -217,7 +194,7 @@ func (s *Server) workersWith(repo string, saved []store.WorkerComputer) []worker
 		out = append(out, l)
 	}
 	waitsNow := func(key string) bool { return h.waiting[key] != nil || listed[key] }
-	out = append(out, s.leftLines(h.left.In(strings.ToLower(repo), now, waitsNow), saved, waitsNow)...)
+	out = append(out, leftLines(s, workerstate.AllLeft(h.left.In(strings.ToLower(repo), now, waitsNow), saved, waitsNow, agentTitle))...)
 	for _, o := range h.outdatedIn(strings.ToLower(repo), now) {
 		out = append(out, workerLine{By: cmpOr(o.by, "this server"), Role: o.role, Update: true, UpdateLine: o.line})
 	}
@@ -235,31 +212,15 @@ func (s *Server) workersWith(repo string, saved []store.WorkerComputer) []worker
 	return out
 }
 
-// leftLines is the lines of the computers that left: gone, those this
-// copy remembers, and saved, those the database keeps, once for each key
-// with the later time, skipping a key that waits here now (waitsNow). No
-// line for a key this copy knows has ended (memory, never the database:
-// h.mu is held).
-func (s *Server) leftLines(gone []workerstate.Stopped, saved []store.WorkerComputer, waitsNow func(key string) bool) []workerLine {
+// leftLines is the lines of the computers that left, newest first; none
+// for a key this copy knows has ended (memory, never the database: h.mu
+// is held).
+func leftLines(s *Server, gone []workerstate.Stopped) []workerLine {
 	now := s.Now()
-	byKey := map[string]workerstate.Stopped{}
+	out := make([]workerLine, 0, len(gone))
 	for _, g := range gone {
-		byKey[g.Key] = g
-	}
-	for _, c := range saved {
-		if g, ok := byKey[c.KeyID]; ok && !c.At.After(g.At) || waitsNow(c.KeyID) {
-			continue
-		}
-		a := workerstate.Agent{Machine: c.Machine}
-		if ag, ok := agentpkg.For(c.Agent); ok {
-			a.Title = ag.Spec().Title
-		}
-		byKey[c.KeyID] = workerstate.Stopped{Key: c.KeyID, Role: c.Role, Name: a.Name(), Start: workerstate.Start(c.Start), At: c.At}
-	}
-	out := make([]workerLine, 0, len(byKey))
-	for key, g := range byKey {
 		l := workerLine{By: "this server", Role: g.Role, Name: g.Name, Start: g.Start, Left: true, At: g.At}
-		if t, ok := s.Issued.Held(key); ok {
+		if t, ok := s.Issued.Held(g.Key); ok {
 			if !t.Live(now) {
 				continue
 			}
@@ -267,13 +228,6 @@ func (s *Server) leftLines(gone []workerstate.Stopped, saved []store.WorkerCompu
 		}
 		out = append(out, l)
 	}
-	// Newest first, in a steady order.
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].At.Equal(out[j].At) {
-			return out[i].At.After(out[j].At)
-		}
-		return out[i].Name < out[j].Name
-	})
 	return out
 }
 

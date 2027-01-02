@@ -605,10 +605,6 @@ func useDatabase(app *web.Server, keeper *persister) {
 	// The agents seen are kept per repository in the database, so every
 	// server copy sees the same names and acceptances (#157).
 	app.SeenAgents = &agents.Book{Store: agentsDB{followingDB(keeper.conn.Load, errAgentsNotConnected)}}
-	// The computers workers waited from, so the Agents page of every
-	// server copy lists one that left for a day, also after a restart
-	// (#1860).
-	app.Computers = followingDB(keeper.conn.Load, errNoDB)
 	// Tasks a person allowed while ideas is decide are kept in the
 	// database, so every server copy and a restart hold the same ones
 	// (#2649).

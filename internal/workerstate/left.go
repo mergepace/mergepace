@@ -66,7 +66,42 @@ type Stopped struct {
 // for use by several goroutines: its owner's lock guards it.
 type Stops struct {
 	gone map[string]Stopped
+	// saved: when each key's computer was last saved for every copy
+	// (SaveDue). Bounded by leftMax.
+	saved map[string]time.Time
 }
+
+// SaveDue says whether key's computer is to be saved at now, at most once
+// every SaveEvery (#1860), and notes it saved if so.
+func (l *Stops) SaveDue(key string, now time.Time) bool {
+	if l.saved == nil {
+		l.saved = map[string]time.Time{}
+	}
+	if t, ok := l.saved[key]; ok && now.Sub(t) < SaveEvery && !t.After(now) {
+		return false
+	}
+	if _, ok := l.saved[key]; !ok && len(l.saved) >= leftMax {
+		// Full: those saved long enough ago go, then any, as the
+		// worst is one save more.
+		for k, t := range l.saved {
+			if now.Sub(t) >= SaveEvery {
+				delete(l.saved, k)
+			}
+		}
+		for k := range l.saved {
+			if len(l.saved) < leftMax {
+				break
+			}
+			delete(l.saved, k)
+		}
+	}
+	l.saved[key] = now
+	return true
+}
+
+// Unsaved forgets that key's computer was saved (its save failed), so its
+// next wait saves it.
+func (l *Stops) Unsaved(key string) { delete(l.saved, key) }
 
 // Note remembers g, a worker whose wait ended at g.At.
 func (l *Stops) Note(g Stopped) {

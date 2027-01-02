@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
 // Worker computers (#1860): each computer whose worker waited for work, by
@@ -15,7 +17,7 @@ import (
 // after a restart and on every server copy.
 
 // ComputerKept is how long a computer that left is kept and listed.
-const ComputerKept = 24 * time.Hour
+const ComputerKept = workerstate.LeftListed
 
 // computersListed bounds the computers one ComputersLeft answers, and
 // computersSwept the old rows one SaveComputer deletes.
@@ -24,22 +26,8 @@ const (
 	computersSwept  = 500
 )
 
-// WorkerComputer is one computer a worker waited from, for one repository.
-type WorkerComputer struct {
-	// KeyID is its access key's ID (the nonce), never the key: two
-	// computers with the same name are two rows.
-	KeyID string
-	// Repos: SaveComputer's repositories; Repo: the one a listed row is of
-	// (lower case).
-	Repos []string
-	Repo  string
-	// Role, Machine (the computer's name), Agent (the agent's kind) and
-	// Start (the command that starts it again) as the worker said them,
-	// cleaned by the caller.
-	Role, Machine, Agent, Start string
-	// At is when it was last here.
-	At time.Time
-}
+// WorkerComputer is one computer a worker waited from (workerstate's).
+type WorkerComputer = workerstate.Computer
 
 // SaveComputer saves that c's computer was here at c.At, for each of
 // c.Repos; a later At than the saved one wins, so two server copies can
@@ -50,12 +38,7 @@ func (db *DB) SaveComputer(ctx context.Context, c WorkerComputer) error {
 	if c.KeyID == "" || c.At.IsZero() {
 		return errors.New("saving a worker's computer needs its key's ID and a time")
 	}
-	repos := make([]string, 0, len(c.Repos))
-	for _, r := range c.Repos {
-		if r = strings.ToLower(r); r != "" {
-			repos = append(repos, r)
-		}
-	}
+	repos := orgRepoKeys(c.Repos)
 	if len(repos) == 0 {
 		return nil
 	}
@@ -99,13 +82,10 @@ func (db *DB) ComputersLeft(ctx context.Context, repo string, now time.Time) ([]
 // DropComputers deletes the computers of repos (the app removed from
 // them).
 func (db *DB) DropComputers(ctx context.Context, repos []string) error {
-	lower := make([]string, 0, len(repos))
-	for _, r := range repos {
-		lower = append(lower, strings.ToLower(r))
-	}
-	if len(lower) == 0 {
+	keys := orgRepoKeys(repos)
+	if len(keys) == 0 {
 		return nil
 	}
-	_, err := db.pool.Exec(ctx, `DELETE FROM worker_computers WHERE repo = ANY($1::text[])`, lower)
+	_, err := db.pool.Exec(ctx, `DELETE FROM worker_computers WHERE repo = ANY($1::text[])`, keys)
 	return err
 }

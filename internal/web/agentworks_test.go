@@ -10,7 +10,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
 
@@ -239,12 +238,11 @@ func TestTryingWaitIsShort(t *testing.T) {
 func TestAgentsPageListsSavedComputers(t *testing.T) {
 	t.Parallel()
 	app, site, c, _ := worksSite(t, "admin")
-	book := &fakeComputers{}
-	app.Computers = book // before any page or wait: only those read it
+	book := shareComputers(t, app, nil)
 	now := app.Now()
 	app.Issued.Add(agenttoken.Claims{Nonce: "n1", By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"},
 		Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
-	book.left = []store.WorkerComputer{{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-9", Agent: "codex", Start: "/opt/mp/mergepace work", At: now.Add(-time.Hour)}}
+	book.set([]workerstate.Computer{{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-9", Agent: "codex", Start: "/opt/mp/mergepace work", At: now.Add(-time.Hour)}}, nil)
 	_, page := get(t, c, site+"/r/acme/app/agents?open=connections")
 	has(t, page, "Codex on build-9, last here", "Start it again on that computer with <code>/opt/mp/mergepace work</code>.")
 	lacks(t, page, "Nothing is connected yet")

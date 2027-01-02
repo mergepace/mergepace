@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/workerstate"
 )
@@ -88,47 +86,72 @@ func TestWaitingWorkersListLeft(t *testing.T) {
 	lacks(t, b.String(), "stopped", "Codex on build-1:")
 }
 
-// fakeComputers is a ComputerBook in memory: what was saved, and what
-// ComputersLeft answers (or err).
+// fakeComputers keeps computers in memory (workerstate.Book): what was
+// saved, and what ComputersLeft answers (or err).
 type fakeComputers struct {
 	mu    sync.Mutex
-	saved []store.WorkerComputer
-	left  []store.WorkerComputer
+	saved []workerstate.Computer
+	left  []workerstate.Computer
 	err   error
 }
 
-func (f *fakeComputers) SaveComputer(_ context.Context, c store.WorkerComputer) error {
+func (f *fakeComputers) SaveComputer(_ context.Context, c workerstate.Computer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saved = append(f.saved, c)
 	return f.err
 }
 
-func (f *fakeComputers) ComputersLeft(_ context.Context, repo string, _ time.Time) ([]store.WorkerComputer, error) {
+func (f *fakeComputers) ComputersLeft(_ context.Context, repo string, _ time.Time) ([]workerstate.Computer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.left, f.err
 }
 
-func (f *fakeComputers) savedNow() []store.WorkerComputer {
+func (f *fakeComputers) savedNow() []workerstate.Computer {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]store.WorkerComputer(nil), f.saved...)
+	return append([]workerstate.Computer(nil), f.saved...)
+}
+
+func (f *fakeComputers) set(left []workerstate.Computer, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.left, f.err = left, err
+}
+
+// keptComputers is the shared waits of server copies that keep their
+// computers too, as the database does.
+type keptComputers struct {
+	*fakeCopies
+	*fakeComputers
+}
+
+// shareComputers makes app one of several server copies whose database
+// keeps the computers (fakeComputers).
+func shareComputers(t *testing.T, app *Server, db *stateLaunchers) *fakeComputers {
+	t.Helper()
+	book := &fakeComputers{}
+	app.ShareWaits(keptComputers{&fakeCopies{servers: []*Server{app}, launchers: db}, book}, false)
+	t.Cleanup(app.StopWaits)
+	return book
 }
 
 // #1860: a wait that ends saves its computer for every server copy: its
 // key's ID, repositories, role, computer, agent and start command, never
-// the key; the same key's next wait within a minute saves nothing more.
+// the key; the same key's next wait within a minute saves nothing more,
+// unless the save failed.
 func TestWaitSavesComputer(t *testing.T) {
 	t.Parallel()
-	app, srv, _ := workHubServer(t)
-	book := &fakeComputers{}
-	app.Computers = book // before any wait: only waits and pages read it
+	app, srv, db := workHubServer(t)
+	book := shareComputers(t, app, db)
 	wtok, c := worker(t, app, "builder")
 	start := "/opt/mp/mergepace work"
-	for range 2 {
+	wait := func() {
 		<-waitFor(srv.URL+"/api/v1/work/wait?tiers=standard&agent_name=codex&machine=build-1&start="+url.QueryEscape(start), wtok)
 	}
+	wait()
+	wait()
 	got := book.savedNow()
 	if len(got) != 1 {
 		t.Fatalf("saved %d times, want once: %+v", len(got), got)
@@ -141,32 +164,15 @@ func TestWaitSavesComputer(t *testing.T) {
 	if strings.Contains(g.Start+g.Machine+g.Role+g.Agent, wtok) {
 		t.Fatal("the key was saved")
 	}
-}
-
-// A computer is saved at most once a minute for each key; a save that
-// failed is tried again with the next wait.
-func TestComputerSavesOnceAMinute(t *testing.T) {
-	t.Parallel()
-	book := &fakeComputers{}
-	at := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
-	s := &Server{Computers: book, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return at }}
-	save := func(key string, d time.Duration) {
-		s.saveComputer(context.Background(), store.WorkerComputer{KeyID: key, Repos: []string{"acme/app"}, At: at.Add(d)})
-	}
-	save("k1", 0)
-	save("k1", 30*time.Second)
-	save("k2", 30*time.Second) // another computer
-	save("k1", time.Minute)
+	// A save that fails is tried again with the next wait.
+	app.hub.mu.Lock()
+	app.hub.left.Unsaved(c.Nonce)
+	app.hub.mu.Unlock()
+	book.set(nil, errors.New("database down"))
+	wait()
+	wait()
 	if n := len(book.savedNow()); n != 3 {
-		t.Fatalf("saves: %d, want 3", n)
-	}
-	book.mu.Lock()
-	book.err = errors.New("database down")
-	book.mu.Unlock()
-	save("k3", 0)
-	save("k3", time.Second)
-	if n := len(book.savedNow()); n != 5 {
-		t.Fatalf("after a failed save: %d saves, want 5 (tried again)", n)
+		t.Fatalf("after a failed save: %d saves, want 3 (tried again)", n)
 	}
 }
 
@@ -177,9 +183,8 @@ func TestComputerSavesOnceAMinute(t *testing.T) {
 // When they can't be read, it lists what this copy knows, as before.
 func TestComputersOfListsSavedLeft(t *testing.T) {
 	t.Parallel()
-	book := &fakeComputers{}
-	app, _, _ := workHubServer(t)
-	app.Computers = book // before any wait or page: only those read it
+	app, _, db := workHubServer(t)
+	book := shareComputers(t, app, db)
 	now := app.Now()
 	for _, n := range []string{"n1", "n2", "n3", "n4", "ended"} {
 		app.Issued.Add(agenttoken.Claims{Nonce: n, By: "octo", Kind: agenttoken.KindWorker, Role: "builder", Repos: []string{"acme/app"}, Issued: now.Add(-time.Hour).Unix(), Expires: now.Add(time.Hour).Unix()}, now)
@@ -187,23 +192,22 @@ func TestComputersOfListsSavedLeft(t *testing.T) {
 	if _, err := app.Issued.Cancel("ended", "octo", now); err != nil {
 		t.Fatal(err)
 	}
-	book.left = []store.WorkerComputer{
+	book.set([]workerstate.Computer{
 		{KeyID: "n1", Repo: "acme/app", Role: "builder", Machine: "build-1", Agent: "codex", Start: "/opt/mp/mergepace work", At: now.Add(-2 * time.Hour)},
 		{KeyID: "n2", Repo: "acme/app", Role: "builder", Machine: "build-1", Agent: "codex", Start: "rm -rf / ; mergepace work", At: now.Add(-3 * time.Hour)},
 		{KeyID: "n3", Repo: "acme/app", Role: "reviewer", Machine: "waits", At: now.Add(-time.Hour)},
 		{KeyID: "n4", Repo: "acme/app", Role: "builder", Machine: "here", At: now.Add(-3 * time.Hour)},
 		{KeyID: "ended", Repo: "acme/app", Role: "builder", Machine: "gone", At: now.Add(-time.Hour)},
-	}
+	}, nil)
 	h := &app.hub
 	h.mu.Lock()
-	h.init()
 	// n4: this copy remembers a later time; n3 waits here now.
 	h.left.Note(workerstate.Stopped{Key: "n4", Repos: []string{"acme/app"}, Role: "builder", Name: "Codex on here", Start: workerstate.DefaultStart, At: now.Add(-time.Minute)})
 	h.perRepo = map[string]map[string]*waiter{"acme/app": {"n3": {key: agenttoken.Claims{Nonce: "n3", Role: "reviewer"}, start: workerstate.DefaultStart}}}
 	h.waiting["n3"] = h.perRepo["acme/app"]["n3"]
 	h.mu.Unlock()
 	var got []string
-	for _, l := range app.computersOf(context.Background(), "acme/app") {
+	for _, l := range computersOf(context.Background(), app, "acme/app") {
 		away := "waits"
 		if l.Left {
 			away = now.Sub(l.At).String()
@@ -220,10 +224,8 @@ func TestComputersOfListsSavedLeft(t *testing.T) {
 		t.Fatalf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	// Can't be read: this copy's own, as before.
-	book.mu.Lock()
-	book.err = errors.New("database down")
-	book.mu.Unlock()
-	lines := app.computersOf(context.Background(), "acme/app")
+	book.set(nil, errors.New("database down"))
+	lines := computersOf(context.Background(), app, "acme/app")
 	if len(lines) != 2 || lines[0].Name != "Codex on here" && lines[1].Name != "Codex on here" {
 		t.Fatalf("unread: %+v", lines)
 	}
