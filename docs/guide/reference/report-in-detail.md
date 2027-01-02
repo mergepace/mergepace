@@ -310,7 +310,8 @@ The parts, one by one:
   with one line for each kind. It happens now and then; if the same line
   shows every day, something keeps stalling, so report it as a bug. A
   failing agent pull request that no agent is coming to fix shows on Today
-  under Needs you as "No fixer is coming for #N", with what to do.
+  under Needs you as "#N can't merge yet: its tests fail. Nobody is on it
+  now.", with what to do.
 - **Agents**: one row for each agent that worked in the period: tasks
   taken and given back, pull requests opened and merged, how long its
   pull requests usually took to merge, rounds of changes asked, runs and

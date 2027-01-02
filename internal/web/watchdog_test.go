@@ -367,12 +367,12 @@ func TestWatchdogNoFixerIsComing(t *testing.T) {
 			s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{}, nil)
 			return f
 		}
-		if f := run(); holdsWith(f, "No fixer is coming") {
+		if f := run(); holdsWith(f, "can't merge yet: its tests fail") {
 			t.Fatalf("held %v, at once: %q", held, f.WatchdogHolds)
 		}
 		clock.add(21 * time.Minute)
 		f := run()
-		if got := holdsWith(f, "No fixer is coming for #8: its tests fail"); got == held {
+		if got := holdsWith(f, "#8 can't merge yet: its tests fail"); got == held {
 			t.Fatalf("held %v, after 21 minutes: %q", held, f.WatchdogHolds)
 		}
 	}
@@ -435,7 +435,7 @@ func TestSlotStallLineOncePerPass(t *testing.T) {
 }
 
 // While main is red, a pull request that failed only in that window gets no
-// builder start and no "No fixer is coming": it waits for main (#6026). One
+// builder start and no "can't merge yet: its tests fail": it waits for main (#6026). One
 // that failed while main was green keeps the old line.
 func TestWatchdogPullFailedWhileMainRedWaitsForMain(t *testing.T) {
 	t.Parallel()
@@ -457,7 +457,7 @@ func TestWatchdogPullFailedWhileMainRedWaitsForMain(t *testing.T) {
 		run()
 		clock.add(21 * time.Minute)
 		f := run()
-		if got := holdsWith(f, "No fixer is coming for #8"); got == whileRed {
+		if got := holdsWith(f, "#8 can't merge yet: its tests fail"); got == whileRed {
 			t.Fatalf("main red %v: %q", whileRed, f.WatchdogHolds)
 		}
 		if got := holdsWith(f, "#8 waits for main to be fixed"); got != whileRed {

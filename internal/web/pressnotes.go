@@ -24,7 +24,7 @@ import (
 // press checks everything again.
 func (s *Server) pressNotes(ctx context.Context, d *liveData) {
 	var notes []func(stuckLine) string
-	if d.CanStartBuilder {
+	if d.CanStartBuilder || d.CanStartAgain {
 		if note := s.startBuilderNotes(ctx, d.Repo); note != nil {
 			notes = append(notes, note)
 		}

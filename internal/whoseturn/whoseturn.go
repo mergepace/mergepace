@@ -43,6 +43,9 @@ type Facts struct {
 	Host string
 	// Asked is the first line of what the reviewer asked, when it is known.
 	Asked string
+	// GaveUp, when a page has it, is what a change whose agent stopped
+	// says on every page (gaveup.go); without it the words are "Yours".
+	GaveUp *GaveUp
 }
 
 // Turn is the answer.
@@ -88,6 +91,9 @@ func Decide(f Facts) Turn {
 	case stats.PhaseChangesAsked, stats.PhaseTestsFailed:
 		if f.AgentComing {
 			return Turn{Who: Agent}
+		}
+		if f.GaveUp != nil && f.Phase == stats.PhaseTestsFailed && f.ByAgent {
+			return Turn{Who: Author, Words: f.GaveUp.Words(), Short: "can't merge yet, nobody is on it", Action: SeeFailingAction, NeedsYou: true}
 		}
 		return Turn{Who: Author, Words: yours(f), Short: "waits for its author", Action: SeeAction, NeedsYou: true}
 	case stats.PhaseReviewPeople:
