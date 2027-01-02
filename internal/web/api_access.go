@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -305,6 +307,12 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 			if c.Nonce != "" {
 				ctx = route.WithHolder(ctx, "token:"+c.Nonce)
 			}
+			// A start's claims keep the program its worker said it runs
+			// (#1800), read only when a claim is made.
+			if c.Kind == agenttoken.KindStart {
+				starts := s.Launch.Store
+				ctx = route.WithProgramOf(ctx, sync.OnceValue(func() string { return startProgram(ctx, starts, c.Repo, c.Start) }))
+			}
 			// A worker's run gets only tasks of its tier or below.
 			if c.Kind == agenttoken.KindStart && c.Tier != "" {
 				ctx = route.WithMaxTier(ctx, c.Tier)
@@ -457,4 +465,23 @@ func roleReports(w http.ResponseWriter, r *http.Request) bool {
 		writeErr(w, http.StatusForbidden, "This start key isn't a builder's or a reviewer's, so it can't report checks. Only builder and reviewer runs do.")
 	}
 	return false
+}
+
+// startProgram is the program repo's start startID was confirmed with
+// (launcher.Start.Program, #1800), read from starts: what its waiting
+// worker said its agent runs. "" when it said none, or when the start
+// can't be read (a store that reads no single start included): the name is
+// only shown, so a read that fails never stops the claim.
+func startProgram(ctx context.Context, starts LauncherStore, repo, startID string) string {
+	r, ok := starts.(interface {
+		Start(ctx context.Context, repo, startID string) (launcher.Start, bool, error)
+	})
+	if !ok || startID == "" {
+		return ""
+	}
+	st, ok, err := r.Start(ctx, repo, startID)
+	if err != nil || !ok {
+		return ""
+	}
+	return st.Program
 }

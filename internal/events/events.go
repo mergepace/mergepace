@@ -1193,6 +1193,12 @@ type Event struct {
 	//     clears a reviewer hold with it (#2015).
 	// Never shown: it isn't in the API's JSON.
 	Holder string `json:"-"`
+	// Program, on claim_granted, is the program the claim's agent runs
+	// ("Codex", "Claude Code"; lease.Lease.Program, cut by
+	// agentname.Program), or "" when not known: claims saved before it was
+	// kept (#1800) read as before. Outside text, for showing only: no rule,
+	// limit or approval reads it. Not in the API's JSON.
+	Program string `json:"-"`
 	// Launcher, on a launcher's events (launcher_added, launcher_broken,
 	// launcher_fixed and the others recorded with the launcher), is its
 	// ID, so readers find the launcher without parsing Detail (#2041).

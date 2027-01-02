@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -1243,6 +1244,42 @@ type holderKey struct{}
 // token, "account:<id>" for a connector session (see lease.Lease.Holder).
 func WithHolder(ctx context.Context, holder string) context.Context {
 	return context.WithValue(ctx, holderKey{}, holder)
+}
+
+type programKey struct{}
+
+// WithProgram says which program the asking agent runs ("Codex", "Claude
+// Code": the name its sign-in's app registered with, or what its start
+// says), for the claims Next and Claim make with ctx (lease.Lease.Program,
+// #1800). Outside text: it is cut by agentname.Program here, and only
+// shown, never read by a rule, a limit or an approval.
+func WithProgram(ctx context.Context, program string) context.Context {
+	return context.WithValue(ctx, programKey{}, agentname.Program(program))
+}
+
+// WithProgramOf is WithProgram for a program that takes a read to know
+// (a start key's start): of is called only when a claim is made, at most
+// once per ctx if the caller makes it so (sync.OnceValue), and "" on any
+// error.
+func WithProgramOf(ctx context.Context, of func() string) context.Context {
+	return context.WithValue(ctx, programKey{}, of)
+}
+
+// ProgramFrom is the program WithProgram or WithProgramOf put in ctx, cut
+// by agentname.Program ("" when none).
+func ProgramFrom(ctx context.Context) string {
+	switch p := ctx.Value(programKey{}).(type) {
+	case string:
+		return p
+	case func() string:
+		return agentname.Program(p())
+	}
+	return ""
+}
+
+// byFrom is who claims with ctx: the holder and program in it.
+func byFrom(ctx context.Context) lease.By {
+	return lease.By{Holder: HolderFrom(ctx), Program: ProgramFrom(ctx)}
 }
 
 type maxTierKey struct{}
