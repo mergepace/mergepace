@@ -429,6 +429,10 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		// "Fix what blocks #12" and the question on #12 are one problem.
 		r.Cause = "task " + ref
 	}
+	if l.Kind == stuck.Held && ref == "" && len(l.Refs) == 1 {
+		// A hold about one pull request is that pull request's problem.
+		ref = strings.TrimSpace(l.Refs[0])
+	}
 	switch {
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
