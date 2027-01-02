@@ -362,6 +362,10 @@ func principlesVersion(st settings.Settings) string {
 	return hex.EncodeToString(sum[:12])
 }
 
+// numberChoiceField is sent by either answer to "Check 50 too?": once it is
+// there, the save doesn't ask again.
+const numberChoiceField = knowledge.NumberChoiceField
+
 // principleSummary is a checked rule in a Saved line: who checks it, then
 // what happens when it fails.
 func principleSummary(b agentrules.Block) string {
@@ -506,6 +510,15 @@ func ruleLevelWords(f agentrules.From) string {
 	return f.Level
 }
 
+// numberChange is ", 400 lines → 50 lines" for a check whose number changed,
+// "" for any other change.
+func numberChange(was, now *principles.Check) string {
+	if was == nil || now == nil || was.Kind != now.Kind || was.Max == now.Max || principles.Unit(now.Kind, now.Max) == "" {
+		return ""
+	}
+	return ", " + principles.Unit(was.Kind, was.Max) + " → " + principles.Unit(now.Kind, now.Max)
+}
+
 // principleSaved says a save in a Saved line, and what undoes it.
 func principleSaved(action string, was, now *agentrules.Block, newID string) (text string, undo principleUndo) {
 	switch {
@@ -514,7 +527,7 @@ func principleSaved(action string, was, now *agentrules.Block, newID string) (te
 	case was == nil && now != nil:
 		return "“" + now.Title + "” → added: " + principleSummary(*now), principleUndo{principleRemove, principleForm{ID: newID}}
 	case was != nil && now != nil:
-		return "“" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now), principleUndo{principleSave, formOf(*was)}
+		return "“" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now) + numberChange(was.Check, now.Check), principleUndo{principleSave, formOf(*was)}
 	}
 	return "house rules", principleUndo{}
 }
@@ -574,157 +587,45 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		problem(http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
-	var newBlock agentrules.Block
-	var above []agentrules.Rule // a stricter override: the principles it may name
-	switch action {
-	case principleSave:
-		b, ok := form.block()
-		if !ok {
-			show(http.StatusUnprocessableEntity, func(v *principlesView) {
-				v.Problem, v.Edit = "Nothing was saved.", &form
-			})
-			return
-		}
-		newBlock = b
-	case principleRemove:
-		if form.ID == "" {
-			problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
-			return
-		}
-	case principleStricter:
-		above = s.principlesAbove(r, repo, s.canEdit(r.Context(), r, repo))
-		i := slices.IndexFunc(above, func(a agentrules.Rule) bool { return a.ID == form.ID })
-		if i < 0 || (form.WhenFails != "" && (!slices.Contains(agentrules.WhenFailsOrder, form.WhenFails) ||
-			agentrules.Strictness(form.WhenFails) <= agentrules.Strictness(above[i].WhenFails))) {
-			problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
-			return
-		}
-	case principlePack:
-		if _, ok := agentrules.PackByID(r.PostFormValue("pack")); !ok {
-			problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
-			return
-		}
-	case principleUnpack:
-		_, okPack := agentrules.PackByID(form.Pack)
-		if _, ok := readPrints(form.Added); !ok || !okPack {
-			problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
-			return
-		}
-	default:
-		problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
+	newBlock, above, code, msg := principleFormCheck(r, action, &form, func() []agentrules.Rule {
+		return s.principlesAbove(r, repo, s.canEdit(r.Context(), r, repo))
+	})
+	if code != 0 {
+		problem(code, msg)
 		return
 	}
 	sent, confirm := r.PostFormValue("v"), postedConfirm(r)
 	by, at := s.user(r), s.Now().UTC()
-	type result int
-	const (
-		saved result = iota
-		unchanged
-		stale
-		ask
-		refused
-	)
-	var (
-		out                      result
-		packAdded                int
-		packRisky                bool
-		packErr                  error
-		packPrinted              []string
-		unpacked, unpackKept     int
-		lines                    []string
-		was, now                 *agentrules.Block
-		before                   []agentrules.Block // the blocks before a pack was added
-		overrideTo, prevOverride string
-	)
+	var o principleOutcome
+	step := principleStep{action: action, form: form, newBlock: newBlock, pack: r.PostFormValue("pack"),
+		rolesSent: r.PostFormValue(knowledge.RolesSent) == "1", numberChosen: r.PostFormValue(numberChoiceField) != ""}
+	out := stSaved
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
-		lines, was, now = nil, nil, nil
+		o.lines, o.was, o.now = nil, nil, nil
 		// A pack's Undo removes only blocks that match what the pack added
 		// (blockPrint), so a change made since leaves those alone and needs
 		// no version.
 		if action != principleUnpack && principlesVersion(*st) != sent {
-			out = stale
+			out = stStale
 			return
 		}
 		next := *st
 		next.AgentRules = slices.Clone(st.AgentRules)
 		next.PrincipleOverrides = slices.Clone(st.PrincipleOverrides)
-		switch action {
-		case principleSave:
-			if form.ID == "" {
-				nb := newBlock
-				next.AgentRules = append(next.AgentRules, nb)
-				now = &nb
-			} else {
-				i := principleIndex(next.AgentRules, form.ID)
-				if i < 0 {
-					out = stale // removed meanwhile
-					return
-				}
-				old := next.AgentRules[i]
-				was = &old
-				nb := newBlock
-				nb.ID, nb.References = old.ID, old.References
-				if r.PostFormValue(knowledge.RolesSent) != "1" { // a panel that doesn't ask who reads it
-					nb.Roles = old.Roles
-				}
-				if nb.Check != nil && old.Check != nil && nb.Check.Kind == old.Check.Kind {
-					nb.Check.Pairs = old.Check.Pairs // no panel shows them
-				}
-				if sameFolders(nb.AppliesTo, old.AppliesTo) {
-					nb.AppliesTo = old.AppliesTo
-				}
-				if sameFolders(nb.ExceptIn, old.ExceptIn) {
-					nb.ExceptIn = old.ExceptIn
-				}
-				next.AgentRules[i] = nb
-				now = &nb
-			}
-		case principleRemove:
-			i := principleIndex(next.AgentRules, form.ID)
-			if i < 0 {
-				out = stale
-				return
-			}
-			old := next.AgentRules[i]
-			was = &old
-			next.AgentRules = slices.Delete(next.AgentRules, i, i+1)
-		case principlePack:
-			var n int
-			var err error
-			next, n, err = applyPacks(next, []string{r.PostFormValue("pack")})
-			if err != nil {
-				out, packErr = refused, err
-				return
-			}
-			packAdded, packRisky = n, next.Merge != st.Merge
-		case principleUnpack:
-			prints, _ := readPrints(form.Added)
-			next.AgentRules, unpacked = removePrints(next.AgentRules, prints)
-			unpackKept = len(prints) - unpacked
-		case principleStricter:
-			overrideTo, prevOverride = form.WhenFails, ""
-			for _, o := range st.PrincipleOverrides {
-				if o.Principle == form.ID {
-					prevOverride = o.WhenFails
-				}
-			}
-			next.PrincipleOverrides = slices.DeleteFunc(next.PrincipleOverrides, func(o agentrules.Override) bool { return o.Principle == form.ID })
-			if form.WhenFails != "" {
-				next.PrincipleOverrides = append(next.PrincipleOverrides, agentrules.Override{Principle: form.ID, WhenFails: form.WhenFails})
-			}
+		if out = step.apply(st, &next, &o); out != stSaved {
+			return
 		}
 		if principlesVersion(next) == principlesVersion(*st) && next.Merge == st.Merge {
-			out = unchanged
+			out = stUnchanged
 			return
 		}
-		lines = settings.AgentRulesLooser(*st, next)
-		if len(lines) > 0 && confirm != looserKey(lines) {
-			out = ask
+		o.lines = settings.AgentRulesLooser(*st, next)
+		if len(o.lines) > 0 && confirm != looserKey(o.lines) {
+			out = stAsk
 			return
 		}
-		out = saved
 		if action == principlePack {
-			before = st.AgentRules
+			o.before = st.AgentRules
 		}
 		st.AgentRules, st.PrincipleOverrides, st.Merge = next.AgentRules, next.PrincipleOverrides, next.Merge
 		st.UpdatedBy, st.UpdatedAt = by, at
@@ -737,22 +638,25 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		}
 		problem(code, msg)
 		return
-	case out == stale:
+	case out == stStale:
 		show(http.StatusConflict, func(v *principlesView) { v.Stale = true })
 		return
-	case out == refused:
-		problem(http.StatusUnprocessableEntity, "Nothing was added. "+packErr.Error())
+	case out == stRefused:
+		problem(http.StatusUnprocessableEntity, "Nothing was added. "+o.packErr.Error())
 		return
-	case out == ask:
+	case out == stAsk:
 		show(http.StatusConflict, func(v *principlesView) {
-			v.Looser, v.Confirm = lines, looserKey(lines)
+			v.Looser, v.Confirm = o.lines, looserKey(o.lines)
 		})
 		return
-	case out == unchanged:
+	case out == stAskNumber:
+		problem(http.StatusConflict, principles.NumberAskWords(o.askedCheck, o.askedNumber))
+		return
+	case out == stUnchanged:
 		show(http.StatusOK, func(v *principlesView) { v.Unchanged = true })
 		return
 	}
-	for _, l := range lines {
+	for _, l := range o.lines {
 		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
 	}
 	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", "principles")
@@ -761,52 +665,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 	s.forgetRulesFacts(repo)
 	s.queueRepoChecks(repo)
 	s.afterSettings(repo)
-	var text string
-	var undo principleUndo
-	if action == principlePack {
-		pk, _ := agentrules.PackByID(r.PostFormValue("pack"))
-		text = "added " + pk.Title + " (" + plural(packAdded, "rule", "rules") + "). Open any of them to change it."
-		if packRisky {
-			text += " Risky files now need a reviewer agent, a stricter merge rule."
-		}
-		if packPrinted = packPrints(before, after.AgentRules); len(packPrinted) > 0 {
-			undo = principleUndo{principleUnpack, principleForm{Pack: pk.ID, Added: strings.Join(packPrinted, " ")}}
-		}
-	} else if action == principleUnpack {
-		pk, _ := agentrules.PackByID(form.Pack)
-		text = "removed " + pk.Title + " (" + plural(unpacked, "rule", "rules") + ")."
-		if unpackKept > 0 {
-			if unpackKept == 1 {
-				text += " 1 rule was changed since, so it stays."
-			} else {
-				text += " " + strconv.Itoa(unpackKept) + " rules were changed since, so they stay."
-			}
-		}
-		merge := mergerule.Default()
-		if after.Merge != nil {
-			merge = *after.Merge
-		}
-		if slices.ContainsFunc(pk.Lines, func(l agentrules.PackLine) bool { return l.RiskyFilesRule }) && hasRiskyRule(merge) {
-			// Undo takes out principles only: the merge rule it turned on stays.
-			text += " Risky files still need a reviewer agent: change that under Risky files, on Merging."
-		}
-		undo = principleUndo{principlePack, principleForm{Pack: pk.ID}}
-	} else if action == principleStricter {
-		text, undo = overrideSaved(above, form.ID, overrideTo, prevOverride)
-	} else {
-		id := ""
-		if now != nil && was == nil {
-			for _, b := range after.AgentRules {
-				if b.IsPrinciple() && b.Title == now.Title && b.Text == now.Text {
-					id = b.ID // the last such one: the number just given
-				}
-			}
-		}
-		text, undo = principleSaved(action, was, now, id)
-		if action == principleSave && was != nil {
-			undo.Form.ID = was.ID
-		}
-	}
+	text, undo := principleSavedLine(action, form, r.PostFormValue("pack"), above, after, &o)
 	show(http.StatusOK, func(v *principlesView) {
 		v.Saved, v.Undo, v.Version = text, &undo, principlesVersion(after)
 	})
@@ -879,4 +738,210 @@ func overrideSaved(above []agentrules.Rule, id, to, prev string) (string, princi
 	}
 	return "“" + title + "” → " + strings.ToLower(knowledge.FailsName(now)),
 		principleUndo{principleStricter, principleForm{ID: id, WhenFails: prev}}
+}
+
+// principleFormCheck checks the form for its action and returns the block to save
+// (save) or the principles above it (a stricter override). A non-zero code is
+// the refusal, with its message.
+func principleFormCheck(r *http.Request, action string, form *principleForm, rulesAbove func() []agentrules.Rule) (b agentrules.Block, above []agentrules.Rule, code int, msg string) {
+	const reload = "Nothing was saved. Reload the page and try again."
+	switch action {
+	case principleSave:
+		nb, ok := form.block()
+		if !ok {
+			return b, nil, http.StatusUnprocessableEntity, "Nothing was saved."
+		}
+		return nb, nil, 0, ""
+	case principleRemove:
+		if form.ID != "" {
+			return b, nil, 0, ""
+		}
+	case principleStricter:
+		above = rulesAbove()
+		i := slices.IndexFunc(above, func(a agentrules.Rule) bool { return a.ID == form.ID })
+		if i >= 0 && (form.WhenFails == "" || (slices.Contains(agentrules.WhenFailsOrder, form.WhenFails) &&
+			agentrules.Strictness(form.WhenFails) > agentrules.Strictness(above[i].WhenFails))) {
+			return b, above, 0, ""
+		}
+	case principlePack:
+		if _, ok := agentrules.PackByID(r.PostFormValue("pack")); ok {
+			return b, nil, 0, ""
+		}
+	case principleUnpack:
+		_, okPack := agentrules.PackByID(form.Pack)
+		if _, ok := readPrints(form.Added); ok && okPack {
+			return b, nil, 0, ""
+		}
+	}
+	return b, nil, http.StatusUnprocessableEntity, reload
+}
+
+// saveStep is how one save ends inside the settings lock.
+type saveStep int
+
+const (
+	stSaved     saveStep = iota
+	stUnchanged          // nothing differs
+	stStale              // the version sent is no longer the one in force
+	stAsk                // looser: ask first
+	stAskNumber          // the words now give another number than the check's
+	stRefused
+)
+
+// principleOutcome is what a save learned inside the lock, for its answer.
+type principleOutcome struct {
+	packAdded, unpacked, unpackKept int
+	packRisky                       bool
+	packErr                         error
+	lines                           []string
+	was, now                        *agentrules.Block
+	before                          []agentrules.Block // the blocks before a pack was added
+	overrideTo, prevOverride        string
+	askedNumber                     int // the number the new words give, to ask about
+	askedCheck                      *principles.Check
+}
+
+// principleStep is one action's edit to the settings.
+type principleStep struct {
+	action, pack            string
+	form                    principleForm
+	newBlock                agentrules.Block
+	rolesSent, numberChosen bool
+}
+
+// apply makes the action's change in next (a copy of st) and notes in o what
+// the answer needs. It returns stSaved to go on, or why not.
+func (p principleStep) apply(st, next *settings.Settings, o *principleOutcome) saveStep {
+	form := p.form
+	switch p.action {
+	case principleSave:
+		return p.applySave(next, o)
+	case principleRemove:
+		i := principleIndex(next.AgentRules, form.ID)
+		if i < 0 {
+			return stStale
+		}
+		old := next.AgentRules[i]
+		o.was = &old
+		next.AgentRules = slices.Delete(next.AgentRules, i, i+1)
+	case principlePack:
+		n, err := 0, error(nil)
+		*next, n, err = applyPacks(*next, []string{p.pack})
+		if err != nil {
+			o.packErr = err
+			return stRefused
+		}
+		o.packAdded, o.packRisky = n, next.Merge != st.Merge
+	case principleUnpack:
+		prints, _ := readPrints(form.Added)
+		next.AgentRules, o.unpacked = removePrints(next.AgentRules, prints)
+		o.unpackKept = len(prints) - o.unpacked
+	case principleStricter:
+		o.overrideTo, o.prevOverride = form.WhenFails, ""
+		for _, ov := range st.PrincipleOverrides {
+			if ov.Principle == form.ID {
+				o.prevOverride = ov.WhenFails
+			}
+		}
+		next.PrincipleOverrides = slices.DeleteFunc(next.PrincipleOverrides, func(ov agentrules.Override) bool { return ov.Principle == form.ID })
+		if form.WhenFails != "" {
+			next.PrincipleOverrides = append(next.PrincipleOverrides, agentrules.Override{Principle: form.ID, WhenFails: form.WhenFails})
+		}
+	}
+	return stSaved
+}
+
+// applySave adds the new rule or edits the one the form names.
+func (p principleStep) applySave(next *settings.Settings, o *principleOutcome) saveStep {
+	if p.form.ID == "" {
+		nb := p.newBlock
+		next.AgentRules = append(next.AgentRules, nb)
+		o.now = &nb
+		return stSaved
+	}
+	i := principleIndex(next.AgentRules, p.form.ID)
+	if i < 0 {
+		return stStale // removed meanwhile
+	}
+	old := next.AgentRules[i]
+	o.was = &old
+	nb := p.newBlock
+	nb.ID, nb.References = old.ID, old.References
+	if nb.Check != nil && !p.numberChosen {
+		if n, ask := principles.NumberAsk(old.Check, old.Text, nb.Text, nb.Check.Max); ask {
+			o.askedNumber, o.askedCheck = n, old.Check
+			return stAskNumber
+		}
+	}
+	if !p.rolesSent { // a panel that doesn't ask who reads it
+		nb.Roles = old.Roles
+	}
+	if nb.Check != nil && old.Check != nil && nb.Check.Kind == old.Check.Kind {
+		nb.Check.Pairs = old.Check.Pairs // no panel shows them
+	}
+	if sameFolders(nb.AppliesTo, old.AppliesTo) {
+		nb.AppliesTo = old.AppliesTo
+	}
+	if sameFolders(nb.ExceptIn, old.ExceptIn) {
+		nb.ExceptIn = old.ExceptIn
+	}
+	next.AgentRules[i] = nb
+	o.now = &nb
+	return stSaved
+}
+
+// principleSavedLine is the Saved line and its Undo, from what the save did.
+func principleSavedLine(action string, form principleForm, packID string, above []agentrules.Rule, after settings.Settings, o *principleOutcome) (string, principleUndo) {
+	switch action {
+	case principlePack:
+		pk, _ := agentrules.PackByID(packID)
+		text := "added " + pk.Title + " (" + plural(o.packAdded, "rule", "rules") + "). Open any of them to change it."
+		if o.packRisky {
+			text += " Risky files now need a reviewer agent, a stricter merge rule."
+		}
+		var undo principleUndo
+		if printed := packPrints(o.before, after.AgentRules); len(printed) > 0 {
+			undo = principleUndo{principleUnpack, principleForm{Pack: pk.ID, Added: strings.Join(printed, " ")}}
+		}
+		return text, undo
+	case principleUnpack:
+		return unpackedLine(form, after, o)
+	case principleStricter:
+		return overrideSaved(above, form.ID, o.overrideTo, o.prevOverride)
+	}
+	id := ""
+	if o.now != nil && o.was == nil {
+		for _, b := range after.AgentRules {
+			if b.IsPrinciple() && b.Title == o.now.Title && b.Text == o.now.Text {
+				id = b.ID // the last such one: the number just given
+			}
+		}
+	}
+	text, undo := principleSaved(action, o.was, o.now, id)
+	if action == principleSave && o.was != nil {
+		undo.Form.ID = o.was.ID
+	}
+	return text, undo
+}
+
+// unpackedLine is the Saved line after a pack's Undo.
+func unpackedLine(form principleForm, after settings.Settings, o *principleOutcome) (string, principleUndo) {
+	pk, _ := agentrules.PackByID(form.Pack)
+	text := "removed " + pk.Title + " (" + plural(o.unpacked, "rule", "rules") + ")."
+	if o.unpackKept > 0 {
+		if o.unpackKept == 1 {
+			text += " 1 rule was changed since, so it stays."
+		} else {
+			text += " " + strconv.Itoa(o.unpackKept) + " rules were changed since, so they stay."
+		}
+	}
+	merge := mergerule.Default()
+	if after.Merge != nil {
+		merge = *after.Merge
+	}
+	if slices.ContainsFunc(pk.Lines, func(l agentrules.PackLine) bool { return l.RiskyFilesRule }) && hasRiskyRule(merge) {
+		// Undo takes out principles only: the merge rule it turned on stays.
+		text += " Risky files still need a reviewer agent: change that under Risky files, on Merging."
+	}
+	return text, principleUndo{principlePack, principleForm{Pack: pk.ID}}
 }

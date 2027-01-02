@@ -388,6 +388,53 @@ func (d Desk) checked(p *ui.Panel, r Rule) {
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath,
 		Fields: append(hidden("action", "save", "v", d.Checked, "id", r.Key, RolesSent, "1"), checkFields(r.Principle)...)}
 	p.Second = remove
+	d.number(p, r, remove)
+}
+
+// NumberChoiceField is sent by either answer to "Check 50 too?".
+const NumberChoiceField = "number_choice"
+
+// number handles a rule whose check has a number (lines or files). When the
+// words typed now give one other number, the save asked about it: the panel
+// offers "Check 50" and "Only change the words". Otherwise, when the words
+// give none or several, it says what is checked and lets the number change
+// right there.
+func (d Desk) number(p *ui.Panel, r Rule, remove *ui.Action) {
+	c := r.Check
+	if c == nil || principles.Unit(c.Kind, c.Max) == "" {
+		return
+	}
+	if n, ask := principles.NumberAsk(c, r.Text, d.was("text", r.Text), c.Max); ask && d.Posted.Has("text") && p.Problem != "" {
+		p.Problem = principles.NumberAskWords(c, n)
+		base := hidden("action", "save", "v", d.Checked, "id", r.Key, RolesSent, "1",
+			"title", d.was("title", r.Title), "text", d.was("text", r.Text), RoleField, d.was(RoleField, strings.Join(r.Roles, ",")), "when_fails", d.was("when_fails", r.Fails()))
+		pick := func(choice string, number int) []ui.Field {
+			return append(slices.Clone(base), hidden(append([]string{NumberChoiceField, choice, "number", strconv.Itoa(number)}, checkRest(r.Principle)...)...)...)
+		}
+		p.Save = &ui.Action{Label: "Check " + strconv.Itoa(n), Post: d.Base + checkedPath, Fields: pick("check", n)}
+		p.Second = &ui.Action{Label: "Only change the words", Post: d.Base + checkedPath, Fields: pick("words", c.Max)}
+		return
+	}
+	_, found := principles.NumberIn(d.was("text", r.Text), c.Kind)
+	if found == principles.OneNumber {
+		return
+	}
+	// Words with no number or several: the number is changed here.
+	p.Now = strings.TrimSpace(p.Now + " Checked: " + principles.Unit(c.Kind, c.Max) + ".")
+	p.Fields = append(p.Fields, ui.PanelField{Name: "number", Label: "Checked: " + principles.Unit(c.Kind, c.Max) + ". Number to check", Value: d.was("number", strconv.Itoa(c.Max))})
+	p.Save.Fields = slices.DeleteFunc(slices.Clone(p.Save.Fields), func(f ui.Field) bool { return f.Name == "number" })
+}
+
+// checkRest is checkFields without the number, as hidden pairs.
+func checkRest(b agentrules.Principle) []string {
+	out := []string{"checked_by", b.CheckedBy}
+	if c := b.Check; c != nil {
+		out = append(out, "kind", string(c.Kind), "paths", strings.Join(c.Paths, "\n"), "pattern", c.Pattern)
+		if c.Regexp {
+			out = append(out, "regexp", "yes")
+		}
+	}
+	return append(out, "applies_to", strings.Join(b.AppliesTo, "\n"), "except_in", strings.Join(b.ExceptIn, "\n"))
 }
 
 // howChecked says who checks a rule, when a change breaks it, and what
