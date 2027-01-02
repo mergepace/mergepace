@@ -1,10 +1,12 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,11 +202,8 @@ func workersWith(s *Server, repo string, saved []workerstate.Computer) []workerL
 	}
 	h.mu.Unlock()
 	// Stable: the computers that left stay newest first.
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].By != out[j].By {
-			return out[i].By < out[j].By
-		}
-		return out[i].Role < out[j].Role
+	slices.SortStableFunc(out, func(a, b workerLine) int {
+		return cmp.Or(strings.Compare(a.By, b.By), strings.Compare(a.Role, b.Role))
 	})
 	if len(out) > 20 {
 		out = out[:20]
