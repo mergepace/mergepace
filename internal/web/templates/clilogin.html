@@ -77,9 +77,9 @@
   {{if .Problem}}{{template "notice" (.Bad .Problem)}}{{end}}
   {{if .Off}}{{if .Admin}}{{template "notice" (.Bad "This server doesn't make access keys: set MERGEPACE_TOKEN_KEY and restart it.")}}{{else}}{{template "notice" (.Bad "This server doesn't make access keys yet. Ask whoever runs it to turn them on.")}}{{end}}
   {{else}}
-  {{template "setuprows" .}}
+  <div id="setup-lines" data-asks>{{template "setuprows" .}}</div>
   <h2>{{if .Rows}}Another machine{{else}}Pick, then copy one line{{end}}</h2>
-  <form method="post" action="/cli/setup">
+  <form method="post" action="/cli/setup" hx-post="/cli/setup" hx-target="#setup-lines" hx-swap="innerHTML">
     <fieldset>
       <legend>Repositories</legend>
       {{range .Repos}}<label><input type="checkbox" name="repo" value="{{.}}" {{if or (eq . $.Picked) (eq (len $.Repos) 1)}}checked{{end}}> {{.}}</label>{{end}}
@@ -104,6 +104,7 @@
     </details>
     <p class="hint">You need write access to each repository; Mergepace checks it again when you approve.</p>
     <button type="submit" class="make-line{{if not .Busy}} primary{{end}}">Make the line to copy</button>
+    <div id="setup-problem" data-asks></div>
   </form>
   {{end}}
 </main>
@@ -115,7 +116,7 @@
 {{range $i, $r := .Rows}}
 <section aria-live="polite">
   {{if eq .State "waiting"}}
-  <h2>Run this on the machine</h2>
+  <h2{{if and $.Focus .Fresh}} tabindex="-1" data-focus{{end}}>Run this on the machine</h2>
   {{if .ContainerLine}}
   <textarea readonly rows="3" id="box-{{$i}}" aria-label="Line to run on the machine, with Docker">{{.ContainerLine}}</textarea>
   <p><button type="button" data-copy="box-{{$i}}"{{if .Next}} class="primary"{{end}}>Copy</button></p>
@@ -149,8 +150,9 @@
   {{end}}
 </section>
 {{end}}
-</div>
+</div>{{if .Focus}}<div id="setup-problem" data-asks hx-swap-oob="true"></div>{{end}}
 {{end}}
+{{define "setupproblem"}}<div tabindex="-1" data-focus>{{template "notice" (.Bad .Problem)}}</div>{{end}}
 {{define "installline"}}{{if .LineProblem}}{{template "notice" (.Bad .LineProblem)}}
   {{else}}
   <textarea readonly rows="4" id="line-{{.Index}}" aria-label="Line to run on the machine">{{.Line}}</textarea>

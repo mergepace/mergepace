@@ -142,7 +142,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 
 	// Make: it comes back to this screen, shows the line, then the steps one by one.
 	resp, _ := postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup", url.Values{"repo": {"acme/app"}, "role": {"builder"}, "agent": {"any"}, "back": {"/r/acme/app/agents"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents?open=addagent&where=computer" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents?open=addagent&where=computer#setup-lines" {
 		t.Fatalf("make: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	b = page("")
@@ -169,7 +169,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 
 	// A back address that isn't an Agents screen goes to /cli/setup.
 	resp, _ = postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup", url.Values{"repo": {"acme/app"}, "role": {"builder"}, "back": {"https://evil.example/"}})
-	if resp.Header.Get("Location") != "/cli/setup" {
+	if resp.Header.Get("Location") != "/cli/setup#setup-lines" {
 		t.Errorf("back to %q", resp.Header.Get("Location"))
 	}
 
