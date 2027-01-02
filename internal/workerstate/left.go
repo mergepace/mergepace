@@ -1,8 +1,9 @@
 package workerstate
 
 import (
+	"cmp"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,9 +42,6 @@ const (
 	// leftMax bounds the computers remembered. One that left is shown for
 	// LeftListed.
 	leftMax = 1000
-	// LeftAfter is how long a worker has not waited before it counts as
-	// gone: between two waits a worker that runs is away for seconds.
-	LeftAfter = 3 * time.Minute
 )
 
 // Stopped is a worker that stopped waiting, as the Agents page shows it.
@@ -59,7 +57,10 @@ type Stopped struct {
 }
 
 // Stops remembers the workers that stopped waiting, so the Agents page can
-// say how to start one again after its window closed. Bounded (leftMax),
+// say how to start one again after its window closed. A worker missing
+// from the waits may also be busy (every slot working) or waiting on
+// another server copy, so this says only that it waited, never that it
+// stopped. Bounded (leftMax),
 // each kept LeftListed. Display only: after a restart it starts empty, and a
 // worker that still runs is back on the page with its next wait. Not safe
 // for use by several goroutines: its owner's lock guards it.
@@ -84,9 +85,9 @@ func (l *Stops) Note(g Stopped) {
 	l.gone[g.Key] = g
 }
 
-// In is the workers of repo (lower case) gone at now, newest first: not
-// waiting (waiting says which keys wait now) for LeftAfter or longer, and
-// for less than LeftListed.
+// In is the workers of repo (lower case) not waiting at now (waiting says
+// which keys wait now) whose last wait ended less than LeftListed ago,
+// newest first.
 func (l *Stops) In(repo string, now time.Time, waiting func(key string) bool) []Stopped {
 	var out []Stopped
 	for k, g := range l.gone {
@@ -95,7 +96,7 @@ func (l *Stops) In(repo string, now time.Time, waiting func(key string) bool) []
 			delete(l.gone, k)
 			continue
 		}
-		if away < LeftAfter || waiting(k) {
+		if waiting(k) {
 			continue
 		}
 		for _, r := range g.Repos {
@@ -105,11 +106,6 @@ func (l *Stops) In(repo string, now time.Time, waiting func(key string) bool) []
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].At.Equal(out[j].At) {
-			return out[i].At.After(out[j].At)
-		}
-		return out[i].Key < out[j].Key
-	})
+	slices.SortFunc(out, func(a, b Stopped) int { return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Key, b.Key)) })
 	return out
 }

@@ -34,10 +34,11 @@ type workerLine struct {
 	UpdateLine string
 	// Start is the command that starts the worker again on its computer,
 	// without the PATH and with its setup's name where it needs one
-	// (#1798); Left, when it stopped waiting (Since: when).
+	// (#1798). Left: it doesn't wait on this server copy now (it may be
+	// busy, waiting on another copy or stopped, so the page says nothing
+	// of which), and waited here in the last day.
 	Start string
 	Left  bool
-	Since time.Time
 }
 
 // goneOf is w as Stops remembers it once its wait ended at now.
@@ -115,7 +116,7 @@ func (s *Server) waitingWorkers(repo string) []workerLine {
 	}
 	waitsNow := func(key string) bool { return h.waiting[key] != nil }
 	for _, g := range h.left.In(strings.ToLower(repo), now, waitsNow) {
-		l := workerLine{By: "this server", Role: g.Role, Name: g.Name, Start: g.Start, Left: true, Since: g.At}
+		l := workerLine{By: "this server", Role: g.Role, Name: g.Name, Start: g.Start, Left: true}
 		if t, ok := s.Issued.Held(g.Key); ok && t.By != "" {
 			l.By = t.By
 		}

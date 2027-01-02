@@ -28,17 +28,18 @@ func TestWaitingWorkersStartAgain(t *testing.T) {
 		t.Fatalf("waiting: %+v", lines)
 	}
 	<-got
-	// Its wait ended: remembered, and shown once it has been away a while.
+	// Its wait ended: remembered, with its start command.
 	app.hub.mu.Lock()
-	gone := app.hub.left.In("acme/app", app.Now().Add(workerstate.LeftAfter), func(string) bool { return false })
+	gone := app.hub.left.In("acme/app", app.Now(), func(string) bool { return false })
 	app.hub.mu.Unlock()
 	if len(gone) != 1 || gone[0].Start != start || gone[0].Role != "builder" || gone[0].Name != "Codex on build-1" {
 		t.Fatalf("left: %+v", gone)
 	}
 }
 
-// A worker that stopped waiting is listed as stopped, with its start
-// command; one that waits again isn't listed twice.
+// A worker that doesn't wait now is still listed for a day, with its start
+// command, and nothing said of why it doesn't wait (it may be busy, or on
+// another server copy); one that waits again isn't listed twice.
 func TestWaitingWorkersListLeft(t *testing.T) {
 	t.Parallel()
 
@@ -59,7 +60,7 @@ func TestWaitingWorkersListLeft(t *testing.T) {
 	for _, l := range lines {
 		switch l.Role {
 		case "builder":
-			if !l.Left || l.Start != "/opt/mp/mergepace work" || l.Name != "Codex on build-1" || !l.Since.Equal(now.Add(-time.Hour)) {
+			if !l.Left || l.Start != "/opt/mp/mergepace work" || l.Name != "Codex on build-1" {
 				t.Errorf("left: %+v", l)
 			}
 		case "reviewer":
@@ -76,6 +77,7 @@ func TestWaitingWorkersListLeft(t *testing.T) {
 	if err := app.pageTemplates("agents").ExecuteTemplate(&b, "yours", pageData{Repo: "acme/app", Workers: lines, AgentsPage: &agentsPageView{Of: agentspage.Connections}}); err != nil {
 		t.Fatal(err)
 	}
-	has(t, b.String(), "To start it again, on its computer run <code>/opt/mp/mergepace work</code>.",
-		"If its window closes, start it again there with <code>~/.local/bin/mergepace work</code>.")
+	has(t, b.String(), "If its window closed, start it again on its computer with <code>/opt/mp/mergepace work</code>.",
+		"If its window closed, start it again on its computer with <code>~/.local/bin/mergepace work</code>.")
+	lacks(t, b.String(), "stopped")
 }

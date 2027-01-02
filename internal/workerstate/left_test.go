@@ -30,7 +30,7 @@ func TestStart(t *testing.T) {
 	}
 }
 
-// Stops lists a repository's workers away for LeftAfter, newest first,
+// Stops lists a repository's workers that don't wait now, newest first,
 // forgets them after LeftListed and holds at most leftMax.
 func TestStops(t *testing.T) {
 	t.Parallel()
@@ -38,7 +38,6 @@ func TestStops(t *testing.T) {
 	var l Stops
 	l.Note(Stopped{Key: "a", Repos: []string{"acme/app"}, At: now.Add(-time.Hour)})
 	l.Note(Stopped{Key: "b", Repos: []string{"acme/app", "acme/shop"}, At: now.Add(-10 * time.Minute)})
-	l.Note(Stopped{Key: "c", Repos: []string{"acme/app"}, At: now.Add(-time.Minute)}) // between two waits
 	l.Note(Stopped{Key: "d", Repos: []string{"acme/app"}, At: now.Add(-LeftListed)})  // too long ago
 	l.Note(Stopped{Key: "e", Repos: []string{"acme/app"}, At: now.Add(-time.Hour)})   // waits again
 	waits := func(k string) bool { return k == "e" }
