@@ -186,6 +186,9 @@ type trainOpsFake struct {
 	refuse  map[int]error
 	landed  []int
 	ciReads int
+	// ciErr, when set, is what every read of CI answers (the code host's
+	// limit ran out, say).
+	ciErr error
 	// breaks are the pull requests whose head makes CI red on any train
 	// branch that holds it (then ciState doesn't count); flaky are the
 	// ones that do so only their first flaky[pr] runs.
@@ -216,6 +219,9 @@ func (o *trainOpsFake) ci(_ context.Context, _, _, sha string) (string, string, 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.ciReads++
+	if o.ciErr != nil {
+		return "", "", o.ciErr
+	}
 	if len(o.breaks) == 0 && len(o.flaky) == 0 {
 		failed := ""
 		if o.ciState == github.ChecksFailing {

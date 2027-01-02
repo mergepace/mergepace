@@ -290,6 +290,9 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		f.Blocked = append(f.Blocked, stuck.RunnerBlock{Labels: b.Labels(), Jobs: b.Jobs, Since: b.Since})
 	}
 	items := stuck.Find(f)
+	if it, ok := trainStuckItem(ctx, s, repo, now); ok { // a train testing too long (#1999)
+		items = append(items, it)
+	}
 	if items == nil {
 		items = []stuck.Item{} // "stuck": [] in JSON
 	}
