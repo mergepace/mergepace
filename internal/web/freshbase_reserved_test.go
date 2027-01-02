@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -44,7 +45,7 @@ func onMerge(t *testing.T, app *Server, during func()) {
 	var once sync.Once
 	var front *httputil.ReverseProxy
 	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && r.URL.Path == "/repos/acme/app/pulls/42/merge" {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/pulls/42/merge") {
 			once.Do(during)
 		}
 		front.ServeHTTP(w, r)
