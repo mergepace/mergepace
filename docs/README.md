@@ -82,6 +82,7 @@ For people who run Mergepace on their own server, or change its code.
 - [Merge rules](merge-rules.md)
 - [Rules for agents](agent-rules.md)
 - [Modes](modes.md)
+- [Grok Build's command line](agents/grok-build.md) (formerly Cursor), started on your computer
 - [GitHub Copilot's command line](agents/copilot.md), started on your computer
 - [Launchers](launchers/README.md) and [Claude Code agent setup](agents/claude-code/settings.json)
 - [Worker](worker.md), [connector](connector.md), [prompts](prompts.md)

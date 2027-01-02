@@ -1584,7 +1584,7 @@ account**). Only a person signed in on the
   Nothing is removed. Press **Turn on** and the connections and workers
   start again by themselves. Where Mergepace can't tell which agent runs,
   it goes on while the agent is off: one that signs in to Mergepace by
-  itself (Codex, Cursor or Antigravity where a person works with it, or
+  itself (Codex, Grok Build (formerly Cursor) or Antigravity where a person works with it, or
   Copilot once a task is assigned to it), a CI workflow or webhook set up
   before, and a worker run with `--once`, with `--poll` or with a
   `mergepace` program from before December 31, 2026. "Another agent" has no
