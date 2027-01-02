@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/newdefaults"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -711,4 +712,39 @@ func TestEnforcePanelSaysHowToUndo(t *testing.T) {
 	r, _ := http.NewRequest(http.MethodGet, "/r/acme/app/panel/enforce", nil)
 	enforcePanel(p.app, r, "acme/app", merging.Enforce{Value: "On"}, "", panel)
 	has(t, panel.Cost, "To undo it, delete the ruleset", CheckName)
+}
+
+// #1917: with nothing set and agents taking tasks, "An agent can't open its
+// pull request" shows Mergepace's default, on; once the notice was answered
+// off, after a person's own off, or in Watch only, it shows off.
+func TestMergingShowsHandoffOpenByDefault(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		mode, answer string
+		off          bool
+		want         string
+	}{
+		"default":      {mode: settings.ModeFull, want: "On"},
+		"notice off":   {mode: settings.ModeFull, answer: newdefaults.AnswerOff, want: "Off"},
+		"person's off": {mode: settings.ModeFull, off: true, want: "Off"},
+		"watch only":   {mode: settings.ModeWatch, want: "Off"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPanelSite(t)
+			mem := keepTold(p.app)
+			if c.answer != "" {
+				mem.told["acme/app|"+newdefaults.HandoffOpen] = newdefaults.Told{Setting: newdefaults.HandoffOpen, At: time.Now(), Answer: c.answer}
+			}
+			if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.OpenPullsOff = settings.OnlyTrue(c.off) }); err != nil {
+				t.Fatal(err)
+			}
+			if code, _, body := postHX(t, p.c, p.srv.URL, "/r/acme/app/mode", url.Values{"mode": {c.mode}}); code != http.StatusOK {
+				t.Fatalf("mode: %d %s", code, body)
+			}
+			if row := knowledgeRow(mergingOf(t, p.c, p.srv.URL, ""), "cantopen"); !strings.HasSuffix(row, c.want) {
+				t.Fatalf("row says %q, want it to end %q", row, c.want)
+			}
+		})
+	}
 }
