@@ -18,7 +18,7 @@
 <div id="live" hx-get="/live/{{.Repo}}" hx-select="#live" hx-trigger="every 30s, mp:visible" hx-target="this" hx-disinherit="hx-target hx-select hx-swap" hx-swap="outerHTML">
 {{if .Behind}}<p class="live-behind" role="status"><strong>{{.Behind}}.</strong> It was last updated {{when .Updated}}.</p>{{end}}
 <section class="mp-line live-line" aria-labelledby="live-line-title"><div class="mp-line-way">
-<div class="mp-line-head"><div><h2 id="live-line-title">{{.Title}}</h2><p>Updated {{.Ago}}</p></div></div>
+<div class="mp-line-head"><div><h2 id="live-line-title">{{.Title}}</h2><p>{{.AgeLine}}</p></div></div>
 {{if .Rows}}<div class="mp-line-places" aria-hidden="true"><span></span><span>Building</span><span>Tests</span><span>Review</span><span>Merging</span></div>
 <ul class="mp-line-rows">{{range $r := .Rows}}<li class="mp-line-row {{.State}}"><div class="mp-line-who"><strong>{{.Title}}</strong></div><div class="mp-line-track" role="img" aria-label="{{.Label}}">{{range .Track}}<span class="{{.}}">{{if eq . "at"}}<span class="mp-line-pill"><i></i>{{$r.Words}}</span>{{end}}</span>{{end}}</div></li>{{end}}</ul>
 {{else}}{{with .Merges}}<p class="mp-line-more">The last change merged {{when (index . 0).At}}.</p>{{end}}{{end}}

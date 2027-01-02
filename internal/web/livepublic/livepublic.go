@@ -322,6 +322,14 @@ func Steps(evs []events.Event) []livepage.Step {
 		}
 	}
 	var opened, failed bool
+	lastTest := make([]string, len(evs)) // the newest test result before each event
+	var seen string
+	for i, e := range evs {
+		lastTest[i] = seen
+		if e.Kind == events.CIPassed || e.Kind == events.CIFailed {
+			seen = e.Kind
+		}
+	}
 	for i, e := range evs {
 		switch e.Kind {
 		case events.PROpened:
@@ -348,7 +356,11 @@ func Steps(evs []events.Event) []livepage.Step {
 			}
 		case events.Approved:
 			if i == approved {
-				add(e, "A reviewer agent approved it")
+				if lastTest[i] == events.CIFailed {
+					add(e, "A reviewer agent approved it. Mergepace still waited, because tests failed.")
+				} else {
+					add(e, "A reviewer agent approved it")
+				}
 			}
 		case events.PRMerged:
 			if i == merged {
@@ -368,6 +380,15 @@ type Screen struct {
 	Rows []ui.LineRow
 	// Ago is how old it is, in words ("3 minutes ago").
 	Ago string
+}
+
+// AgeLine says how old the page is: "Nothing has moved for 55 minutes" only
+// when no change is on the way, else "Updated 55 minutes ago".
+func (s Screen) AgeLine() string {
+	if len(s.Changes)+s.MoreChanges == 0 && s.Ago != "just now" {
+		return "Nothing has moved for " + strings.TrimSuffix(s.Ago, " ago")
+	}
+	return "Updated " + s.Ago
 }
 
 // Title is the line's heading.
