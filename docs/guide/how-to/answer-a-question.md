@@ -27,6 +27,11 @@ shown and isn't posted; other text in brackets stays.
    **Write my own answer** opens the question on GitHub, to answer it in
    your own words.
 
+Or type your own answer: under the question on **Needs you** is a box with
+the question's own words above it and the files it is about. Write the answer
+and press **Send and let it go on**. Mergepace posts it the same way as an
+option (below); you don't change any label by hand.
+
 Mergepace then:
 
 - records your pick as a decision, so agents read it the next time they
