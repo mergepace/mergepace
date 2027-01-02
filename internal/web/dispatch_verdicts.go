@@ -77,7 +77,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	// A request on an earlier head still holds while the head only merged
 	// the base branch in since (#1996), read as the merge decision reads it.
 	fold := askFoldOf(s, repo, p.Number, p.HeadSHA, keptCarryFrom(s, repo, p))
-	reviews = fold.reviews(ctx, reviews, true)
+	reviews = fold.reviews(ctx, reviews)
 	askers, newestAt := reviewAskers(reviews, p.HeadSHA)
 	var asker codehost.Review // the newest asking review, for commentVerdict
 	if len(askers) > 0 {

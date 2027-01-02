@@ -56,7 +56,11 @@ func TestRequestHoldsOverMergeOfMain(t *testing.T) {
 		reviews, comments string
 		edit              func(*movingHost)
 		asked             bool
-		words             string
+		// words is the line the hold's why adds after "lead asked for
+		// changes: the builder pushes a fix first. ", or with onHead the
+		// request on the head itself is the one named.
+		words  string
+		onHead bool
 	}{
 		{name: "a review, main merged in", reviews: "[" + asksOld + "]", asked: true, words: clean},
 		{name: "a review, with carry-over on", on: true, reviews: "[" + asksOld + "]", asked: true, words: clean},
@@ -70,6 +74,16 @@ func TestRequestHoldsOverMergeOfMain(t *testing.T) {
 		{name: "the same account approves by comment", comments: "[" + commentOld + "," + askComment("Review on "+carryHead+": Approve", "lead", time.Hour) + "]"},
 		{name: "the same account approved the earlier head", comments: "[" + commentOld + "," + askComment("Review on "+carryApproved+": Approve", "lead", time.Hour) + "]"},
 		{name: "someone else's approval doesn't lift it", comments: "[" + commentOld + "," + askComment("Review on "+carryHead+": Approve", "rev", time.Hour) + "]", asked: true, words: clean},
+		// An earlier head's approval only withdraws a request on that
+		// head: it never lifts one made on the head itself.
+		{name: "an earlier head's approval comment doesn't lift a request on the head", comments: "[" +
+			askComment("Review on "+carryApproved+": Request changes", "rev", 3*time.Hour) + "," +
+			askComment("Review on "+carryHead+": Request changes", "lead", 2*time.Hour) + "," +
+			askComment("Review on "+carryApproved+": Approve", "lead", time.Hour) + "]", asked: true, onHead: true},
+		{name: "an earlier head's approval review doesn't lift a request on the head", reviews: "[" +
+			askReview("CHANGES_REQUESTED", carryApproved, "rev", 3*time.Hour) + "," +
+			askReview("CHANGES_REQUESTED", carryHead, "lead", 2*time.Hour) + "," +
+			askReview("APPROVED", carryApproved, "lead", time.Hour) + "]", asked: true, words: "rev asked for changes: the builder pushes a fix first. They asked on aaaaaaa, and since then only `main` was merged in, so the request still holds."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,8 +110,15 @@ func TestRequestHoldsOverMergeOfMain(t *testing.T) {
 			if held != c.asked || ans.Allowed && c.asked {
 				t.Fatalf("held %v, allowed %v; want held %v", held, ans.Allowed, c.asked)
 			}
-			if c.asked && !strings.Contains(ans.Why, "lead asked for changes: the builder pushes a fix first. "+c.words) {
-				t.Errorf("why %q, want it to say %q", ans.Why, c.words)
+			want := "lead asked for changes: the builder pushes a fix first. " + c.words
+			switch {
+			case c.onHead:
+				want = "lead asked for changes on " + head12(carryHead) + ": the builder pushes a fix first."
+			case strings.Contains(c.words, " asked for changes: "):
+				want = c.words
+			}
+			if c.asked && !strings.Contains(ans.Why, want) {
+				t.Errorf("why %q, want it to say %q", ans.Why, want)
 			}
 			// The dispatcher reads the same verdicts the same way, and
 			// starts a builder for them.

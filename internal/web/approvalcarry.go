@@ -318,15 +318,14 @@ func (f *askFold) read(ctx context.Context, sha string) askHold {
 	return askHold{holds: approvals.RequestStays(got, err), clean: err == nil && got.Carries, reason: got.Reason}
 }
 
-// reviews is reviews (oldest first) where the verdicts on an earlier head
-// whose requests still hold read as given on f's head. An earlier head is
-// asked about only when someone's newest verdict review asks for changes
-// on it. all folds every verdict on such a head (the dispatcher, which
-// reads only the verdicts on the head); otherwise only the requests (the
-// merge decision, which reads each person's newest review on any head and
-// counts approvals from it: an approval of an earlier head never counts
-// here).
-func (f *askFold) reviews(ctx context.Context, reviews []codehost.Review, all bool) []codehost.Review {
+// reviews is reviews (oldest first) where the requests for changes that
+// still stand on an earlier head (reviewAskers: each person's newest
+// verdict on that head asks), when they still hold on f's head, read as
+// given on f's head. Nothing else moves: an approval of an earlier head
+// never lifts a request on f's head, and never counts as an approval here.
+// An earlier head is asked about only when someone's newest verdict review
+// asks for changes on it, so a pull request with none costs no read.
+func (f *askFold) reviews(ctx context.Context, reviews []codehost.Review) []codehost.Review {
 	newest := map[string]codehost.Review{}
 	for _, r := range reviews {
 		switch r.Verdict {
@@ -345,40 +344,57 @@ func (f *askFold) reviews(ctx context.Context, reviews []codehost.Review, all bo
 	if len(asked) == 0 {
 		return reviews
 	}
-	hold := f.holding(ctx, asked)
+	type key struct {
+		login, sha string
+		at         time.Time
+	}
+	move := map[key]bool{}
+	for sha, holds := range f.holding(ctx, asked) {
+		if !holds {
+			continue
+		}
+		askers, _ := reviewAskers(reviews, sha)
+		for _, r := range askers {
+			move[key{strings.ToLower(r.Login), r.SHA, r.At}] = true
+		}
+	}
+	if len(move) == 0 {
+		return reviews
+	}
 	out := slices.Clone(reviews)
 	for i, r := range out {
-		if hold[r.SHA] && (all || r.Verdict == codehost.RequestChanges) {
-			if r.Verdict == codehost.RequestChanges {
-				f.folded[reviewID(r.Login, r.At)] = r.SHA
-			}
+		if r.Verdict == codehost.RequestChanges && move[key{strings.ToLower(r.Login), r.SHA, r.At}] {
+			f.folded[reviewID(r.Login, r.At)] = r.SHA
 			out[i].SHA = f.head
 		}
 	}
 	return out
 }
 
-// notes is comments (oldest first) where the verdict comments on an
-// earlier head whose requests still hold ("Review on <sha>: Request
-// changes", and that head's "Approve" lines, which withdraw their own
-// author's request) read as written on f's head. An earlier head is asked
-// about only when a request on it still stands there (standingAsks). For
-// the readings of requests only: an approval on an earlier head never
-// counts as one here.
+// notes is comments (oldest first) where the requests for changes that
+// still stand on an earlier head (standingAsks: "Review on <sha>: Request
+// changes" not withdrawn by its author's later verdict on that head), when
+// they still hold on f's head, read as written on f's head. Nothing else
+// moves, so an earlier head's "Approve" line never lifts a request on f's
+// head. Comments that aren't read at all (a full list, commentsMax) are
+// left as they are.
 func (f *askFold) notes(ctx context.Context, comments []codehost.Note) []codehost.Note {
 	if len(comments) >= commentsMax {
 		return comments // the readers count none of them (commentsTooMany)
 	}
 	asked := map[string]time.Time{}
+	standing := map[string][]int{}
 	for _, c := range comments {
 		for _, sha := range fullSHAsIn(c.Body) {
 			if sha == f.head || !asksChanges(c.Body, sha, !c.Unedited) {
 				continue
 			}
-			if _, seen := asked[sha]; seen {
+			if _, seen := standing[sha]; seen {
 				continue
 			}
-			if st := standingAsks(comments, sha); len(st) > 0 {
+			st := standingAsks(comments, sha)
+			standing[sha] = st
+			if len(st) > 0 {
 				asked[sha] = comments[st[0]].At
 			}
 		}
@@ -386,19 +402,21 @@ func (f *askFold) notes(ctx context.Context, comments []codehost.Note) []codehos
 	if len(asked) == 0 {
 		return comments
 	}
-	hold := f.holding(ctx, asked)
 	out := slices.Clone(comments)
-	for i, c := range out {
-		for sha := range hold {
-			asks := asksChanges(c.Body, sha, !c.Unedited)
-			if hold[sha] && (asks || hasLine(c.Body, "Review on "+sha+": Approve")) {
-				if asks {
-					f.folded[reviewID(c.Login, c.At)] = sha
-				}
-				out[i].Body = strings.ReplaceAll(c.Body, sha, f.head)
-				break
-			}
+	moved := false
+	for sha, holds := range f.holding(ctx, asked) {
+		if !holds {
+			continue
 		}
+		for _, i := range standing[sha] {
+			c := out[i]
+			f.folded[reviewID(c.Login, c.At)] = sha
+			out[i].Body = strings.ReplaceAll(c.Body, sha, f.head)
+			moved = true
+		}
+	}
+	if !moved {
+		return comments
 	}
 	return out
 }

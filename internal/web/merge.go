@@ -1010,7 +1010,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// the head. Only requests: an approval of an earlier head counts only
 	// through its own carry-over (mergepaceApprovalsCarried).
 	asksFold := askFoldOf(s, repo, number, pr.Head.SHA, carryFrom{base: pr.Base.Ref, baseSHA: pr.Base.SHA})
-	reviews = asksFold.reviews(ctx, reviews, false)
+	reviews = asksFold.reviews(ctx, reviews)
 	trusted := map[string]bool{}
 	for _, l := range policy.Reviewers {
 		trusted[strings.ToLower(l)] = true
