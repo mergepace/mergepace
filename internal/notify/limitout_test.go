@@ -11,12 +11,12 @@ func TestHostLimitOutSaysWhatStoppedWhatTookMostAndWhenItGoesOn(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 1, 2, 12, 30, 0, 0, time.UTC)
 	l := Links{Repo: func(r string) string { return "https://mp.example/" + r }}
-	o := LimitOut{Host: "GitHub", Owner: "Acme", Until: now.Add(27 * time.Minute), Top: "Dispatcher", TopCalls: 2100, Calls: 5000, Case: 7}
+	o := LimitOut{Host: "Somehost", Owner: "Acme", Until: now.Add(27 * time.Minute), Top: "Dispatcher", TopCalls: 2100, Calls: 5000, Case: 7}
 	d, ok := HostLimitOut("acme/app", o, now, l)
 	if !ok || d.To != Admins || d.Kind != KindLimitOut {
 		t.Fatalf("got %+v ok=%v, want an admins' limit-out notice", d, ok)
 	}
-	for _, want := range []string{"GitHub's limit ran out", "stopped until 2 Jan 12:57 UTC", "dispatcher (42%)"} {
+	for _, want := range []string{"Somehost's limit ran out", "stopped until 2 Jan 12:57 UTC", "dispatcher (42%)"} {
 		if !strings.Contains(d.Text, want) {
 			t.Fatalf("text %q lacks %q", d.Text, want)
 		}
@@ -67,9 +67,9 @@ func TestTellLimitOutReachesOwnersAdminsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// An Access that asks GitHub must never be used: the limit is out.
+	// An Access that asks Somehost must never be used: the limit is out.
 	r := Recipients{Access: func(context.Context, Viewer) (string, error) { t.Error("looked up access"); return "", nil }}
-	o := LimitOut{Host: "GitHub", Owner: "Acme", Until: now.Add(27 * time.Minute), Top: "dispatcher", TopCalls: 30, Calls: 100, Case: 5}
+	o := LimitOut{Host: "Somehost", Owner: "Acme", Until: now.Add(27 * time.Minute), Top: "dispatcher", TopCalls: 30, Calls: 100, Case: 5}
 	for i := 0; i < 2; i++ { // the second: another server copy, or a restart
 		if err := TellLimitOut(ctx, mem, r, Links{}, o, now); err != nil {
 			t.Fatal(err)
