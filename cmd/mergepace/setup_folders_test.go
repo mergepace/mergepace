@@ -208,6 +208,14 @@ func TestSetupSecondCodeService(t *testing.T) {
 	if said < 0 || used < 0 || said > used {
 		t.Fatalf("not said before the code was used:\n%s", out)
 	}
+	// The second line again: still no service for it.
+	if out, _, err := useCode(t, u, "BBBB-BBBB", service, true); err != nil || services != 1 || *starts != 2 || !strings.Contains(out, "runs in this window") {
+		t.Fatalf("second again: %d services, %d starts, %v\n%s", services, *starts, err, out)
+	}
+	// The first line again: its service, as before.
+	if _, _, err := useCode(t, u, "AAAA-AAAA", service, true); err != nil || services != 2 {
+		t.Fatalf("first again: %d services, %v", services, err)
+	}
 }
 
 // #1899: mergepace work and logout with several setups say which there

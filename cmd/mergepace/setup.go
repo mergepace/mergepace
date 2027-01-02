@@ -425,16 +425,17 @@ func agentTitles(as []agentpkg.Adapter) string {
 func setupWithCode(ctx context.Context, u *url.URL, code, machine string, out io.Writer, sleep func(time.Duration), finish func() error, service bool) error {
 	defer keepSetupPick()()
 	hash := codeHash(u, code)
-	if e, ok := setupWithHash(u, hash, time.Now()); ok {
-		usePickedSetup(e)
-		fmt.Fprintf(out, "This computer used this line before, so the code isn't used again: starting %s (%s).\n", e.name, describeSetup(e.setupFacts))
-		return readyThenStart(ctx, setupIOTo(out), finish, service)
-	}
-	if service && len(listSetups()) > 0 {
+	e, used := setupWithHash(u, hash, time.Now())
+	if service && (used && e.sub != "" || !used && len(listSetups()) > 0) {
 		// Said before the code is used. The service runs the first
 		// setup only; a second one has no service yet.
 		fmt.Fprintln(out, "This computer already has a setup, and a service here runs only that one: the new setup runs in this window for now. Keep the window open while it works.")
 		finish, service = startWorker, false
+	}
+	if used {
+		usePickedSetup(e)
+		fmt.Fprintf(out, "This computer used this line before, so the code isn't used again: starting %s (%s).\n", e.name, describeSetup(e.setupFacts))
+		return readyThenStart(ctx, setupIOTo(out), finish, service)
 	}
 	ctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
