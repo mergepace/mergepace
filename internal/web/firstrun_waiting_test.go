@@ -13,6 +13,9 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
+// The server's people database keeps the waits (installWaits).
+var _ InstallWaitStore = (*store.DB)(nil)
+
 // memWaits is InstallWaitStore in memory, as store.DB keeps it.
 type memWaits struct {
 	mu    sync.Mutex
@@ -62,6 +65,13 @@ func (m *memWaits) has(userID int64) bool {
 	return ok
 }
 
+// waitPeople is a people store that keeps waits, as store.DB does; it
+// has no grants (a call for one fails the test).
+type waitPeople struct {
+	PeopleStore
+	*memWaits
+}
+
 // waitClock is a server clock a test moves.
 type waitClock struct{ ahead atomic.Int64 }
 
@@ -74,7 +84,7 @@ func waitApp(t *testing.T, requests http.HandlerFunc) (*httptest.Server, *Server
 	t.Helper()
 	waits, clock := newMemWaits(), &waitClock{}
 	site, s, h, _, _ := firstAppWith(t, func(s *Server) {
-		s.InstallWaits = waits
+		s.People = waitPeople{memWaits: waits}
 		s.Now = clock.now
 	})
 	if requests != nil {

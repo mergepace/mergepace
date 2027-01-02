@@ -946,7 +946,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		// Waiting for an owner's yes, on any device (#1795); once it is
 		// installed, setup goes on.
 		var to string
-		if d.First, to = s.savedWaitRun(ctx, r, d.Repos); to != "" {
+		if d.First, to = savedWaitRun(ctx, s, r, d.Repos); to != "" {
 			http.Redirect(w, r, to, http.StatusSeeOther)
 			return
 		}

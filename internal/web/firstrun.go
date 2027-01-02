@@ -1490,12 +1490,12 @@ func (s *Server) startPart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The account asked for, once read, is the saved wait's.
-		saved, isSaved := s.savedWait(ctx, r)
+		saved, isSaved := savedWait(ctx, s, r)
 		var home bool
 		var to string
 		fr, to, home = s.waitingRun(ctx, r, mine, before, saved.Account)
 		if isSaved && (to != "" || home) {
-			s.dropWait(ctx, r) // installed
+			dropWait(ctx, s, r) // installed
 		}
 		if to != "" {
 			w.Header().Set("HX-Redirect", to)
@@ -1680,6 +1680,13 @@ type InstallWaitStore interface {
 	DropInstallWait(ctx context.Context, userID int64) error
 }
 
+// installWaits is where s keeps waits: its people's database (store.DB),
+// which keeps them too; nil without one, when a wait lasts in its tab only.
+func installWaits(s *Server) InstallWaitStore {
+	w, _ := s.People.(InstallWaitStore)
+	return w
+}
+
 // stopWaitingPath is "Stop waiting" (stopWaiting).
 const stopWaitingPath = "/start/stop-waiting"
 
@@ -1690,9 +1697,10 @@ const waitAccountWait = 10 * time.Second
 // (mine), then reads the account asked for behind the page. false when
 // nothing was saved (no sign-in, no database, or the save failed): the
 // wait then lasts in this tab only.
-func (s *Server) saveWait(ctx context.Context, r *http.Request, mine []string) bool {
+func saveWait(ctx context.Context, s *Server, r *http.Request, mine []string) bool {
 	_, uid := s.userID(r)
-	if s.InstallWaits == nil || uid == 0 {
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
 		return false
 	}
 	// The database keeps microseconds: the account's save matches on it.
@@ -1702,22 +1710,23 @@ func (s *Server) saveWait(ctx context.Context, r *http.Request, mine []string) b
 	} else {
 		w.Had, w.Have = k.markList(), k.n
 	}
-	if err := s.InstallWaits.SaveInstallWait(ctx, w); err != nil {
+	if err := ws.SaveInstallWait(ctx, w); err != nil {
 		s.Log.Warn("first run: couldn't save the wait for an owner", "err", err)
 		return false
 	}
-	s.readWaitAccount(w)
+	readWaitAccount(s, w)
 	return true
 }
 
 // savedWait is the signed-in person's wait, when they have one from the
 // last store.InstallWaitDays days. Only the person who asked has one.
-func (s *Server) savedWait(ctx context.Context, r *http.Request) (store.InstallWait, bool) {
+func savedWait(ctx context.Context, s *Server, r *http.Request) (store.InstallWait, bool) {
 	_, uid := s.userID(r)
-	if s.InstallWaits == nil || uid == 0 {
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
 		return store.InstallWait{}, false
 	}
-	w, ok, err := s.InstallWaits.InstallWaitOf(ctx, uid, s.Now().AddDate(0, 0, -store.InstallWaitDays))
+	w, ok, err := ws.InstallWaitOf(ctx, uid, s.Now().AddDate(0, 0, -store.InstallWaitDays))
 	if err != nil {
 		s.Log.Warn("first run: couldn't read the wait for an owner", "err", err)
 		return store.InstallWait{}, false
@@ -1726,12 +1735,13 @@ func (s *Server) savedWait(ctx context.Context, r *http.Request) (store.InstallW
 }
 
 // dropWait ends the signed-in person's wait.
-func (s *Server) dropWait(ctx context.Context, r *http.Request) {
+func dropWait(ctx context.Context, s *Server, r *http.Request) {
 	_, uid := s.userID(r)
-	if s.InstallWaits == nil || uid == 0 {
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
 		return
 	}
-	if err := s.InstallWaits.DropInstallWait(ctx, uid); err != nil {
+	if err := ws.DropInstallWait(ctx, uid); err != nil {
 		s.Log.Warn("first run: couldn't end the wait for an owner", "err", err)
 	}
 }
@@ -1752,8 +1762,9 @@ func waitKnown(w store.InstallWait) knownRepos {
 // an owner of, from the code host's pending install requests: only a
 // request that person made, the newest. Nothing changes when it can't be
 // read; the person's next visit tries again.
-func (s *Server) readWaitAccount(w store.InstallWait) {
-	if s.App == nil || s.InstallWaits == nil || w.Account != "" {
+func readWaitAccount(s *Server, w store.InstallWait) {
+	ws := installWaits(s)
+	if s.App == nil || ws == nil || w.Account != "" {
 		return
 	}
 	s.goBackground("first run: install wait account", func() {
@@ -1768,7 +1779,7 @@ func (s *Server) readWaitAccount(w store.InstallWait) {
 		if !ok {
 			return
 		}
-		if err := s.InstallWaits.SetInstallWaitAccount(ctx, w.UserID, w.AskedAt, account); err != nil {
+		if err := ws.SetInstallWaitAccount(ctx, w.UserID, w.AskedAt, account); err != nil {
 			s.Log.Warn("first run: couldn't save the account of the wait for an owner", "err", err)
 		}
 	})
@@ -1779,26 +1790,28 @@ func (s *Server) readWaitAccount(w store.InstallWait) {
 // where setup goes on once a repository is new; with more repositories
 // that can't be told apart, neither is set and Home shows them. Either
 // ends the wait.
-func (s *Server) savedWaitRun(ctx context.Context, r *http.Request, mine []string) (fr *firstRun, to string) {
-	w, ok := s.savedWait(ctx, r)
+func savedWaitRun(ctx context.Context, s *Server, r *http.Request, mine []string) (fr *firstRun, to string) {
+	w, ok := savedWait(ctx, s, r)
 	if !ok {
 		return nil, ""
 	}
 	fr, to, changed := s.waitingRun(ctx, r, mine, waitKnown(w), w.Account)
 	if to != "" || changed {
-		s.dropWait(ctx, r)
+		dropWait(ctx, s, r)
 		return nil, to
 	}
 	fr.StopHref = stopWaitingPath
-	s.readWaitAccount(w) // not known yet: this visit tries again
+	readWaitAccount(s, w) // not known yet: this visit tries again
 	return fr, ""
 }
 
 // stopWaiting is POST /start/stop-waiting: "Stop waiting" ends the
 // person's wait, and Home offers the install again.
-func (s *Server) stopWaiting(w http.ResponseWriter, r *http.Request) {
-	s.dropWait(r.Context(), r)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+func stopWaiting(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		dropWait(r.Context(), s, r)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
 }
 
 // installedRun is the first run just after repo was installed, with the
@@ -1954,7 +1967,7 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Asked for: wait from what the person sees now, saved with them
 		// first so every device says so.
-		saved := s.saveWait(ctx, r, mine)
+		saved := saveWait(ctx, s, r, mine)
 		var to string
 		if d.First, to, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax), ""); to != "" {
 			http.Redirect(w, r, to, http.StatusSeeOther)
