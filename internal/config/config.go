@@ -618,7 +618,7 @@ func Default() Config {
 	c.Tasks.PlanLabel = DefaultPlanLabel
 	c.Leases.TTLMinutes = 120
 	c.Retention.RawDays = DefaultRawDays
-	c.Merging.Enabled = true // owner, 2026-11-05: on by default (AGENTS.md, Practice)
+	c.Merging.Enabled = true          // owner, 2026-11-05: on by default (AGENTS.md, Practice)
 	c.Handoff.OpenPullRequest = false // not set: on where agents may take tasks (HandoffOpenDefault)
 	c.Merge = mergerule.Default()
 	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
