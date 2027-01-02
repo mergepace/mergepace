@@ -151,3 +151,49 @@ func TestOrgDeleteWorkerComputers(t *testing.T) {
 		t.Errorf("another organization's computers: %d left, want 1", n)
 	}
 }
+
+// DeleteOldComputers deletes rows nobody saves again once they are a day
+// old, and those whose key ended, and keeps the rest (#1860).
+func TestWorkerComputersDeleteOld(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	workerKey(t, db, "k1", false)
+	workerKey(t, db, "k2", false)
+	workerKey(t, db, "ended", false)
+	for _, c := range []WorkerComputer{
+		{KeyID: "k1", Repos: []string{"acme/app"}, Machine: "fresh", At: computersAt.Add(-time.Hour)},
+		{KeyID: "k2", Repos: []string{"acme/app", "acme/web"}, Machine: "old", At: computersAt.Add(-2 * time.Hour)},
+		{KeyID: "ended", Repos: []string{"acme/app"}, Machine: "gone", At: computersAt.Add(-time.Hour)},
+	} {
+		if err := db.SaveComputer(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE agent_tokens SET cancelled = $1 WHERE nonce = 'ended'`, computersAt.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	// 23 hours on, k2's rows are over a day old; nobody saved again.
+	n, err := db.DeleteOldComputers(ctx, computersAt.Add(23*time.Hour))
+	if err != nil || n != 3 {
+		t.Fatalf("deleted %d (%v), want 3", n, err)
+	}
+	var left []string
+	rows, err := db.pool.Query(ctx, `SELECT key_id || ':' || repo FROM worker_computers ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(left, ","); got != "k1:acme/app" {
+		t.Fatalf("left = %q, want k1:acme/app", got)
+	}
+}

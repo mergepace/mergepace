@@ -47,3 +47,27 @@ func TestWiredServerKeepsComputers(t *testing.T) {
 		t.Fatalf("another repository's: %+v %v", got, err)
 	}
 }
+
+// #1860: the hourly prune deletes computers a day old even when no worker
+// waits again, so a switched-off computer's row doesn't stay for good.
+func TestFlushPrunesOldComputers(t *testing.T) {
+	p, _, _ := newPersister(t, freshDB(t))
+	clock := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	p.now = func() time.Time { return clock }
+	ctx := context.Background()
+	p.load(ctx)
+	p.conn.Store(p.db)
+	if err := p.db.SaveTokens(ctx, []agenttoken.Issued{{Nonce: "k1", By: "octo", Kind: "worker", Role: "builder", Repos: []string{"acme/app"}, Issued: clock.Add(-48 * time.Hour), Expires: clock.Add(time.Hour)}}, clock.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.db.SaveComputer(ctx, store.WorkerComputer{KeyID: "k1", Repos: []string{"acme/app"}, Machine: "build-1", At: clock.Add(-store.ComputerKept - time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	p.flush(ctx)
+	if !p.prunedComputers.Equal(clock) {
+		t.Fatalf("pruned at %v", p.prunedComputers)
+	}
+	if n, err := p.db.DeleteOldComputers(ctx, clock); err != nil || n != 0 {
+		t.Fatalf("after the prune, %d old rows were left (%v)", n, err)
+	}
+}

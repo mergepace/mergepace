@@ -19,12 +19,21 @@ import (
 // ComputerKept is how long a computer that left is kept and listed.
 const ComputerKept = workerstate.LeftListed
 
-// computersListed bounds the computers one ComputersLeft answers, and
-// computersSwept the old rows one SaveComputer deletes.
+// computersListed bounds the computers one ComputersLeft answers,
+// computersSwept the old rows one batch deletes, and computersSweeps the
+// batches one DeleteOldComputers runs.
 const (
 	computersListed = 50
 	computersSwept  = 500
+	computersSweeps = 20
 )
+
+// oldComputersSQL deletes at most $3 rows last here before $1, or whose
+// key ended at $2.
+const oldComputersSQL = `DELETE FROM worker_computers WHERE ctid IN (
+	SELECT c.ctid FROM worker_computers c WHERE c.at < $1
+		OR NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.nonce = c.key_id AND t.cancelled IS NULL AND t.expires > $2)
+	LIMIT $3 FOR UPDATE SKIP LOCKED)`
 
 // WorkerComputer is one computer a worker waited from (workerstate's).
 type WorkerComputer = workerstate.Computer
@@ -51,12 +60,29 @@ func (db *DB) SaveComputer(ctx context.Context, c WorkerComputer) error {
 			c.KeyID, repos, c.Role, c.Machine, c.Agent, c.Start, c.At); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM worker_computers WHERE ctid IN (
-			SELECT c.ctid FROM worker_computers c WHERE c.at < $1
-				OR NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.nonce = c.key_id AND t.cancelled IS NULL AND t.expires > $2)
-			LIMIT $3 FOR UPDATE SKIP LOCKED)`, c.At.Add(-ComputerKept), c.At, computersSwept)
+		_, err := tx.Exec(ctx, oldComputersSQL, c.At.Add(-ComputerKept), c.At, computersSwept)
 		return err
 	})
+}
+
+// DeleteOldComputers deletes the computers last here more than
+// ComputerKept before now, and those whose key ended, so they go also when
+// no worker waits again (the daily prune runs it). It deletes a batch of
+// computersSwept at a time, at most computersSweeps batches; what is left
+// goes at the next prune. It answers how many rows it deleted.
+func (db *DB) DeleteOldComputers(ctx context.Context, now time.Time) (int64, error) {
+	var n int64
+	for range computersSweeps {
+		tag, err := db.pool.Exec(ctx, oldComputersSQL, now.Add(-ComputerKept), now, computersSwept)
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+		if tag.RowsAffected() < computersSwept {
+			break
+		}
+	}
+	return n, nil
 }
 
 // ComputersLeft lists repo's computers that left: last here less than
