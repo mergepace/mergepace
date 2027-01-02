@@ -1579,10 +1579,55 @@ func TestTryItText(t *testing.T) {
 	if strings.Contains(text, "{{") || strings.Contains(text, "<no value>") {
 		t.Errorf("Try the app text has a template left:\n%s", text)
 	}
+	if strings.Contains(text, "approve it with approve_pr") || strings.Contains(text, "approval_key") {
+		t.Errorf("advice only Try the app text tells it to approve:\n%s", text)
+	}
 	low := strings.ToLower(text)
 	for _, tool := range []string{"npm ", "yarn", "go run", "docker", "python", "localhost", "rails", "django"} {
 		if strings.Contains(low, tool) {
 			t.Errorf("Try the app text names a language, framework or start command (%q): the repository's guide says how", tool)
+		}
+	}
+}
+
+// A Try the app run that couldn't start the app says so with
+// request_changes and couldnt_try, its reason as findings (#1524), advice
+// only or needed. Needed, it approves and asks for changes as every kind
+// does, with its approval key, and never approves what it couldn't try.
+func TestTryItCouldntTryAndNeeded(t *testing.T) {
+	t.Parallel()
+	needed := tryItExample
+	needed.Needed = true
+	for _, k := range []Kind{tryItExample, needed} {
+		text := TryIt("acme/app", k)
+		for _, want := range []string{
+			"say you couldn't try it (below), with the reason \"docs/qa.md on the default branch has no Start it steps\"",
+			"call request_changes with that head (why.head), couldnt_try true and the reason as findings",
+			"That is neither an approval nor a request for changes",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("needed %v: Try the app text doesn't say %q:\n%s", k.Needed, want, text)
+			}
+		}
+		if strings.Contains(text, "{{") || strings.Contains(text, "<no value>") {
+			t.Errorf("needed %v: a template left:\n%s", k.Needed, text)
+		}
+	}
+	text := TryIt("acme/app", needed)
+	for _, want := range []string{
+		"approve it with approve_pr, naming that head (why.head)",
+		"your approval_key as key",
+		"It holds the pull request until a Try the app reviewer approves a later commit or a person approves it",
+		"Never approve what you couldn't try.",
+		"Give your verdict only with approve_pr or request_changes",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("needed Try the app text doesn't say %q:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"Your review is advice only", "Mergepace refuses it for this run"} {
+		if strings.Contains(text, not) {
+			t.Errorf("needed Try the app text says %q:\n%s", not, text)
 		}
 	}
 }

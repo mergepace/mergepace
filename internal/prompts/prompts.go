@@ -158,9 +158,11 @@ func ReviewKind(repo string, k Kind) string {
 // (docs/design/kinds/tryit.md) in repo: it starts the pull request's exact
 // commit with the "Start it" steps of docs/qa.md read from the default
 // branch, uses the flows the change touches, and writes one comment with
-// what it tried. Advice only for now: it never approves.
+// what it tried. A run that couldn't start the app says so with
+// request_changes and couldnt_try (#1524). Needed (k.Needed), it approves
+// and asks for changes as every kind does; advice only, it never approves.
 func TryIt(repo string, k Kind) string {
-	return render(tryIt, "tryit.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text)})
+	return render(tryIt, "tryit.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text), KindNeeded: k.Needed})
 }
 
 // KindsAlsoLook is what start_info adds to the general reviewer's text when

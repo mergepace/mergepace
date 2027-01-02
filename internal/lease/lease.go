@@ -54,6 +54,19 @@ type Lease struct {
 	// the claim through the API. It is never sent: it is kept in the lease
 	// file and the database only.
 	Holder string `json:"-"`
+	// Program is the program the claim's agent runs ("Codex", "Claude
+	// Code"; agentname.Program cut it), or "" when not known (claims made
+	// before it was kept, #1800). Outside text, for showing only: no rule,
+	// limit or approval reads it. Like Holder it is kept in the lease file
+	// and the database, never sent.
+	Program string `json:"-"`
+}
+
+// By is who makes a claim: its holder (see Lease.Holder) and the program
+// its agent runs (see Lease.Program).
+type By struct {
+	Holder  string
+	Program string
 }
 
 // MayBeHeldBy reports whether a caller that is holder h may be this
@@ -83,7 +96,8 @@ func (l Lease) HeldByPerson(id int64, login string) bool {
 // fileLease is a lease as the lease file keeps it: with its holder.
 type fileLease struct {
 	Lease
-	Holder string `json:"holder,omitempty"`
+	Holder  string `json:"holder,omitempty"`
+	Program string `json:"program,omitempty"`
 }
 
 // LastNews is the last time the claim's agent was heard from: the latest of
@@ -353,7 +367,7 @@ func Open(path string) (*Store, error) {
 	}
 	for _, f := range list {
 		l := f.Lease
-		l.Holder = f.Holder
+		l.Holder, l.Program = f.Holder, f.Program
 		m.leases[l.ID] = l
 	}
 	return s, nil

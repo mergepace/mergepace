@@ -67,3 +67,38 @@ func GuideIn(tree []string, whole bool) GuideState {
 	}
 	return GuideMissing
 }
+
+// CouldntRow is how many pull requests in a row Try the app couldn't try
+// before one Needs you row says so for the repository
+// (docs/design/kinds/tryit.md, "When it can't try"). The kind never turns
+// itself off: the row only tells a person.
+const CouldntRow = 3
+
+// Tried is one start of the Try the app reviewer: the pull request and the
+// commit it was started for.
+type Tried struct {
+	PR   int
+	Head string
+}
+
+// CouldntInARow are the pull requests, newest first, that Try the app
+// couldn't try one after another: tries are its starts, newest first, and
+// only each pull request's newest counts; couldnt says whether it couldn't
+// try that pull request at that commit (a "couldn't try it" saved for it).
+// It stops at the first pull request it tried (or whose try isn't known)
+// and at CouldntRow, so it asks couldnt at most CouldntRow+1 times.
+func CouldntInARow(tries []Tried, couldnt func(pr int, head string) bool) []int {
+	var out []int
+	seen := map[int]bool{}
+	for _, t := range tries {
+		if t.PR <= 0 || seen[t.PR] {
+			continue
+		}
+		seen[t.PR] = true
+		if len(out) == CouldntRow || !couldnt(t.PR, t.Head) {
+			break
+		}
+		out = append(out, t.PR)
+	}
+	return out
+}

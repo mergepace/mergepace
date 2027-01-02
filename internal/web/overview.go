@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -134,6 +136,9 @@ type overviewPull struct {
 	// Summary is the helper's short lines for the person who must approve
 	// (approver_summary.go); nil for none.
 	Summary *ApproverSummary
+	// CouldntTry: needed kinds hold it because their reviewer couldn't
+	// try its head (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryNeed
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -171,6 +176,9 @@ type overview struct {
 	Label string
 	// MainRed is nil while main is green.
 	MainRed *overviewMainRed
+	// CouldntTry is the row after Try the app couldn't try several pull
+	// requests in a row (#1524, needsperson_tryit.go); nil otherwise.
+	CouldntTry *couldntTryStreak
 }
 
 // conflicts are the pull requests that conflict with their base branch, in
@@ -313,6 +321,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		for _, it := range ans.checklist {
 			item.Checklist = append(item.Checklist, it.Text)
 		}
+		item.CouldntTry = couldntTryNeedOf(ans)
 		o.Pulls = append(o.Pulls, item)
 	}
 	if host := hostInfo(s.Router, repo); host != nil {
@@ -329,10 +338,11 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	})
 	for _, p := range o.Pulls {
 		// One a Cause holds waits for that, not for an approval.
-		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge) {
+		if p.Cause == "" && (p.Phase == stats.PhaseReviewPeople || p.YouMerge || p.CouldntTry != nil) {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
+	o.CouldntTry = couldntTryStreakFor(ctx, s, repo)
 	st := s.setupStateFor(ctx, repo)
 	o.SetupTodo, o.SetupReq, o.SetupNeed, o.SetupOptional, o.SetupUnread = st.Todo, st.Req, st.Need, st.Optional, st.Unread
 	if n := o.needOfCause(); n != nil {
@@ -1244,4 +1254,102 @@ func (s *Server) noTestsHeld(ctx context.Context, repo string, p mergerule.Polic
 		return ""
 	}
 	return setupcheck.NoTestsReason(noTestsOffered(ctx, s, panelSpot{repo: repo}))
+}
+
+// Try the app's rows in Needs you (docs/design/kinds/tryit.md, "When it
+// can't try"; #1524), from what is saved only:
+//   - a pull request a needed Try the app holds because it couldn't start
+//     the app: why, with the buttons every needed kind has (connect an
+//     agent, or approve as a person);
+//   - after CouldntRow pull requests in a row it couldn't try, one row for
+//     the repository. The kind never turns itself off.
+
+// couldntTryNeed is, on a pull request's row, the needed kinds that hold
+// its head because their reviewer couldn't try it, and the newest reason.
+// Why is the run's own words: outside text, shown quoted.
+type couldntTryNeed struct {
+	Kinds []string
+	Head  string
+	Why   string
+}
+
+// couldntTryNeedOf is ans's couldntTryNeed, or nil: only when needed kinds
+// hold its head (kindsHeld, readable) and each of them that waits couldn't
+// try that head. A kind that asked for changes, or waits for its first
+// review, is the other rows' to say.
+func couldntTryNeedOf(ans mergeAnswer) *couldntTryNeed {
+	if !ans.kindsHeld || ans.kindsUnread {
+		return nil
+	}
+	waiting := approvals.Waiting(ans.kindLines)
+	if len(waiting) == 0 {
+		return nil
+	}
+	n := &couldntTryNeed{Head: ans.Head}
+	var newest time.Time
+	for _, k := range waiting {
+		r, ok := approvals.CouldntTryOf(ans.kindAsks, k)
+		if !ok {
+			return nil
+		}
+		n.Kinds = append(n.Kinds, strings.TrimSpace(k))
+		if r.At.After(newest) {
+			newest, n.Why = r.At, r.Findings
+		}
+	}
+	return n
+}
+
+// couldntTryStreak is the repository's row after CouldntRow pull requests
+// in a row Try the app couldn't try: those pull requests, newest first,
+// and the newest one's reason (outside text).
+type couldntTryStreak struct {
+	PRs []int
+	Why string
+}
+
+// couldntTryWindow is how far back the Try the app starts are read for the
+// row.
+const couldntTryWindow = 14 * 24 * time.Hour
+
+// couldntTryStreakFor reads repo's Try the app starts of the last
+// couldntTryWindow, newest first, and for at most CouldntRow+1 pull
+// requests what was saved for them, only while Try the app is on: nil unless its newest CouldntRow pull
+// requests are each one it couldn't try. Anything that can't be read shows
+// no row.
+func couldntTryStreakFor(ctx context.Context, s *Server, repo string) *couldntTryStreak {
+	if s.Launch.Store == nil || s.Approvals == nil {
+		return nil
+	}
+	kinds, err := kindReadsOf(ctx, s, repo).kinds(repo)
+	if err != nil || !slices.ContainsFunc(kinds, func(k reviewkinds.Kind) bool { return reviewkinds.IsTryIt(k.Name) }) {
+		return nil // off: nothing read
+	}
+	starts, err := s.Launch.Store.RecentStarts(ctx, repo, s.Now().Add(-couldntTryWindow))
+	if err != nil {
+		return nil
+	}
+	slices.SortStableFunc(starts, func(a, b launcher.Start) int { return b.At.Compare(a.At) }) // newest first
+	var tries []reviewkinds.Tried
+	for _, st := range starts {
+		if st.Role == launcher.RoleReviewer && reviewkinds.IsTryIt(st.Kind) && st.PR > 0 {
+			tries = append(tries, reviewkinds.Tried{PR: st.PR, Head: st.Head})
+		}
+	}
+	var why string
+	prs := reviewkinds.CouldntInARow(tries, func(pr int, head string) bool {
+		asks, err := s.Approvals.Requests(ctx, repo, pr)
+		if err != nil {
+			return false
+		}
+		r, ok := approvals.NewestCouldntTry(asks, reviewkinds.TryItName)
+		if ok && why == "" {
+			why = r.Findings
+		}
+		return ok && strings.EqualFold(r.SHA, head)
+	})
+	if len(prs) < reviewkinds.CouldntRow {
+		return nil
+	}
+	return &couldntTryStreak{PRs: prs, Why: why}
 }

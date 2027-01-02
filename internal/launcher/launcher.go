@@ -493,6 +493,12 @@ type Start struct {
 	// without it; "" for the general reviewer and every other start.
 	// At most MaxKindChars characters.
 	Kind string
+	// Program is the program the started run's agent runs ("Codex",
+	// "Claude Code"), as the waiting worker said when it confirmed the
+	// start (#1800), cut by agentname.Program; "" when it said none or for
+	// a start saved before it was kept. Outside text, for showing only: no
+	// rule, limit or approval reads it.
+	Program string
 	// RetryAt is when the launcher that answered 429 to this start said it
 	// may start again (its Retry-After, #5014), saved so a restart waits
 	// only that long; zero when it didn't say. The dispatcher counts a

@@ -564,7 +564,7 @@ func (w *workCmd) takeOffer(ctx context.Context, st *startOffer) (*offer, error)
 		Rule   string `json:"rule"`
 		Role   string `json:"role"`
 	}
-	if _, err := w.call(ctx, "/api/v1/work/ack", w.key.Token, map[string]string{"start_id": got.Start.StartID}, &ack); err != nil {
+	if _, err := w.call(ctx, "/api/v1/work/ack", w.key.Token, w.ackBody(got.Start.StartID), &ack); err != nil {
 		w.slots.release()
 		return nil, err
 	}
@@ -584,6 +584,18 @@ func (w *workCmd) takeOffer(ctx context.Context, st *startOffer) (*offer, error)
 		why.prTasks = got.Start.PRTasks
 	}
 	return &offer{got.Start.Repo, ack.Token, got.Start.StartID, cmpOrStr(ack.Tier, "standard"), why}, nil
+}
+
+// ackBody is what confirming start startID sends: the start, and the
+// agent this worker runs as people read it (its adapter's title, #1800), so
+// pages can say which agent did the work. A command that isn't a known
+// agent sends no name.
+func (w *workCmd) ackBody(startID string) map[string]string {
+	body := map[string]string{"start_id": startID}
+	if a := w.adapter(); a != nil {
+		body["agent"] = a.Spec().Title
+	}
+	return body
 }
 
 func cmpOrStr(a, b string) string {

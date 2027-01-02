@@ -37,6 +37,12 @@ type ChangeRequest struct {
 	// Advice: the kind was advice only when it asked. Its findings show,
 	// and nothing waits for it.
 	Advice bool `json:"advice,omitempty"`
+	// CouldntTry: the Try the app kind couldn't start the app
+	// (docs/design/kinds/tryit.md, "When it can't try"; #1524), and
+	// Findings says why. That is neither an approval nor a request for
+	// changes: it holds nothing of its own and starts no builder. A needed
+	// kind still waits for its approval, or a person's.
+	CouldntTry bool `json:"couldnt_try,omitempty"`
 }
 
 // Limits on a change request.
@@ -95,11 +101,56 @@ func CleanFindings(findings string) (string, error) {
 	return out, nil
 }
 
-// NewestAsk is the newest request of kind in list (any order): ok is false
-// when kind asked for nothing.
+// NewestAsk is the newest request for changes of kind in list (any
+// order): ok is false when kind asked for nothing. A "couldn't try it"
+// (CouldntTry) asks for nothing, so it is left out.
 func NewestAsk(list []ChangeRequest, kind string) (r ChangeRequest, ok bool) {
+	return newest(list, kind, false)
+}
+
+// NewestCouldntTry is kind's newest "couldn't try it" in list (any
+// order); ok is false when there is none.
+func NewestCouldntTry(list []ChangeRequest, kind string) (r ChangeRequest, ok bool) {
+	return newest(list, kind, true)
+}
+
+// CouldntTryShown are the "couldn't try it"s the merge check shows for a
+// head sha (#1524), from asks (the pull request's saved requests): each
+// advice only kind's newest on sha, and each needed kind's newest on sha
+// while its line in lines still waits. A kind approved, by a run or a
+// person, shows none.
+func CouldntTryShown(asks []ChangeRequest, advice []string, lines []KindLine, sha string) []ChangeRequest {
+	var out []ChangeRequest
+	onHead := func(kind string) {
+		if r, ok := NewestCouldntTry(asks, kind); ok && strings.EqualFold(r.SHA, sha) {
+			out = append(out, r)
+		}
+	}
+	for _, k := range advice {
+		onHead(k)
+	}
+	for _, l := range lines {
+		if l.State == KindWaiting {
+			onHead(l.Kind)
+		}
+	}
+	return out
+}
+
+// CouldntTryOf is the first "couldn't try it" of kind in asks, when there
+// is one.
+func CouldntTryOf(asks []ChangeRequest, kind string) (ChangeRequest, bool) {
+	for _, r := range asks {
+		if r.CouldntTry && SameKind(r.Kind, kind) {
+			return r, true
+		}
+	}
+	return ChangeRequest{}, false
+}
+
+func newest(list []ChangeRequest, kind string, couldntTry bool) (r ChangeRequest, ok bool) {
 	for _, c := range list {
-		if SameKind(c.Kind, kind) && (!ok || c.At.After(r.At)) {
+		if c.CouldntTry == couldntTry && SameKind(c.Kind, kind) && (!ok || c.At.After(r.At)) {
 			r, ok = c, true
 		}
 	}
