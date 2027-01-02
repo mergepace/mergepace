@@ -6,18 +6,22 @@ import (
 	"errors"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // orgReposDB is fakeLaunchers that also counts each organization's
@@ -653,5 +657,130 @@ func TestMoveRepoGivesOwnerID(t *testing.T) {
 		if !st.taken[r] {
 			t.Fatalf("%s doesn't hold the place: %v", r, st.taken)
 		}
+	}
+}
+
+// missOwners is ownedOrgRepos whose FillRepoOwnerWhy answers fill, counting
+// the calls, as store.DB does for a repository whose owner it can't record.
+type missOwners struct {
+	*ownedOrgRepos
+	fill  store.OwnerFill
+	asked int
+}
+
+func (m *missOwners) FillRepoOwnerWhy(_ context.Context, _, _, _ string, _ int64) (store.OwnerFill, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.asked++
+	return m.fill, nil
+}
+
+func (m *missOwners) set(f store.OwnerFill) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fill = f
+}
+
+func (m *missOwners) askedTimes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asked
+}
+
+// #2006: an owner that can't be recorded is logged once per repository and
+// copy, saying which cause it is, until the answer changes; the database is
+// asked again only every ten minutes, not on every delivery, and at once
+// for a delivery naming another owner.
+func TestFillOwnerLogsMissOnce(t *testing.T) {
+	t.Parallel()
+	var log syncBuffer
+	app, err := New(reachHost(t, func(string) bool { return true }), config.Default(), slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clock struct {
+		sync.Mutex
+		now time.Time
+	}
+	clock.now = time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	app.Now = func() time.Time { clock.Lock(); defer clock.Unlock(); return clock.now }
+	later := func(d time.Duration) { clock.Lock(); clock.now = clock.now.Add(d); clock.Unlock() }
+	db := &missOwners{ownedOrgRepos: newOwnedOrgRepos("acme/app"), fill: store.OwnerFill{Taken: true, Earlier: []string{"settings", "access key"}}}
+	app.Launch.Store = db
+	app.noteTaken("acme/app", app.Now())
+	deliverNamed := func(owner string) {
+		t.Helper()
+		var r webhookRepo
+		if err := json.Unmarshal([]byte(`{"id":12,"full_name":"acme/app","owner":{"login":"acme","id":`+owner+`}}`), &r); err != nil {
+			t.Fatal(err)
+		}
+		fillOwner(context.Background(), app, &r)
+	}
+	check := func(asked int, lines ...string) {
+		t.Helper()
+		if n := db.askedTimes(); n != asked {
+			t.Errorf("asked %d times, want %d", n, asked)
+		}
+		got := strings.Split(strings.TrimSpace(log.String()), "\n")
+		if len(got) != len(lines) {
+			t.Fatalf("logged %d lines, want %d: %s", len(got), len(lines), log.String())
+		}
+		for i, want := range lines {
+			if !strings.Contains(got[i], want) {
+				t.Errorf("line %d: %s; want %q in it", i, got[i], want)
+			}
+		}
+	}
+	const earlier = `an earlier repository with this name still has saved rows`
+	for range 3 {
+		deliverNamed("5")
+	}
+	check(1, earlier)
+	if s := log.String(); !strings.Contains(s, `held_by="settings, access key"`) || !strings.Contains(s, "named=5 recorded=0") {
+		t.Errorf("the line doesn't say what holds the name: %s", s)
+	}
+	later(9 * time.Minute)
+	deliverNamed("5")
+	check(1, earlier)
+	later(2 * time.Minute) // asked again, the same answer: not logged again
+	deliverNamed("5")
+	deliverNamed("5")
+	check(2, earlier)
+	deliverNamed("6") // another owner named: a new question
+	check(3, earlier, earlier)
+	db.set(store.OwnerFill{Taken: true, OtherOwner: true})
+	later(11 * time.Minute)
+	deliverNamed("6")
+	check(4, earlier, earlier, "names another owner than the one recorded for another repository")
+	// Recorded once the answer allows it, and asked no more.
+	db.set(store.OwnerFill{Owner: 6, Taken: true})
+	later(11 * time.Minute)
+	deliverNamed("6")
+	deliverNamed("6")
+	check(5, earlier, earlier, "names another owner")
+	// Another owner named for it now: logged from what is recorded, with
+	// no read, once.
+	deliverNamed("9")
+	deliverNamed("9")
+	check(5, earlier, earlier, "names another owner", "another owner than the one recorded for this repository")
+}
+
+// #2006: the memory of owners not recorded is bounded: a full one drops the
+// tenth asked about longest ago.
+func TestNoteMissBounded(t *testing.T) {
+	t.Parallel()
+	var tr takenRepos
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	for i := range ownerMissKept + 1 {
+		tr.noteMiss(strconv.Itoa(i), ownerMiss{named: 1, again: now.Add(time.Duration(i) * time.Second)})
+	}
+	if n := len(tr.missed); n > ownerMissKept || n < ownerMissKept*9/10 {
+		t.Fatalf("%d remembered, want at most %d", n, ownerMissKept)
+	}
+	if _, ok := tr.missed["0"]; ok {
+		t.Error("the oldest is still remembered")
+	}
+	if _, ok := tr.missed[strconv.Itoa(ownerMissKept)]; !ok {
+		t.Error("the newest was dropped")
 	}
 }
