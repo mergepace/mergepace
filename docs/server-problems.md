@@ -21,6 +21,8 @@ A background job that stops (the log line "background job keeps failing") makes 
 
 A case closes by itself when its error stayed away for 2 days on a newer version of the server. The job that closes them (`operator-error-cases`) runs again in an hour while an error case is open, and doesn't run while none is: a new case starts it.
 
+When GitHub's hourly limit for an installation runs out, that makes one case too: "GitHub's hourly limit for acme ran out. Mergepace makes no calls with it and goes on by itself at 2 Jan 13:00 UTC." It opens once for each time the limit runs out, however many server copies see it, and the operators are told as for any new case. It closes by itself once the limit is back (or, on a server copy that restarted and no longer knows the limit, after 70 minutes, the longest an hourly limit lasts). The job that closes it (`operator-limit-out`) runs when the case opens and when the limit is due to end; it reads nothing from GitHub. The short "too many calls at once" pause opens no case.
+
 ## Tasks from reports
 
 With `MERGEPACE_PROBLEMS_REPO` set and the GitHub App installed there, a report someone sent with **Report a problem** can become a Mergepace task in that repository too. On the report's case (`/admin/case/{id}`), press **Make it a Mergepace task**, write a title and what to do, and press **Open the issue**. Without the setting, the case has no such button.
