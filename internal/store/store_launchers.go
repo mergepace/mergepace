@@ -459,6 +459,19 @@ func (db *DB) Start(ctx context.Context, repo, startID string) (launcher.Start, 
 	return starts[0], true, nil
 }
 
+// StartLauncherKind is the kind of the connection (launcher) that made
+// repo's start startID, at any level: how a claim made with the start's key
+// knows which agent it runs when no worker said (#1800). ok is false when
+// the start or its connection is gone. One row, read by its keys.
+func (db *DB) StartLauncherKind(ctx context.Context, repo, startID string) (kind string, ok bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT l.kind FROM launcher_starts s JOIN launchers l ON l.id = s.launcher_id
+		WHERE lower(s.repo) = lower($1) AND s.id = $2 LIMIT 1`, repo, startID).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return kind, err == nil, err
+}
+
 // NoteStartRefused records why start_info refused a run asking for repo's
 // start startID (#2447): why is one of launcher.Refusal's values. Only a
 // start that hasn't called in changes (a refused start never counts as

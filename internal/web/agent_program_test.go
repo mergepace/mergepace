@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/claudecode"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/route"
@@ -61,7 +62,8 @@ func TestClaimEventNamesTheAgent(t *testing.T) {
 }
 
 // The connector's claims keep the name its app registered with, and a start
-// key's keep what its worker said when it confirmed the start (#1800).
+// key's keep what its worker said when it confirmed the start, else the
+// agent its connection's kind always starts (#1800).
 func TestClaimsTakeTheProgramFromTheSignIn(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), mcpUserKey{}, &oauth.User{Login: "alice", ID: 7, App: "Codex"})
@@ -74,14 +76,31 @@ func TestClaimsTakeTheProgramFromTheSignIn(t *testing.T) {
 	}
 
 	app := newWebTest(t, withTokens()).App
-	starts := &programStarts{starts: map[string]launcher.Start{"s-0a0b0c0d": {ID: "s-0a0b0c0d", Repo: "acme/app", Program: "Claude Code"}}}
+	starts := &programStarts{starts: map[string]launcher.Start{
+		"s-0a0b0c0d": {ID: "s-0a0b0c0d", Repo: "acme/app", Program: "Codex"},
+		"s-0a0b0c0e": {ID: "s-0a0b0c0e", Repo: "acme/app"},
+		"s-0a0b0c0f": {ID: "s-0a0b0c0f", Repo: "acme/app"},
+		"s-0a0b0c10": {ID: "s-0a0b0c10", Repo: "acme/app"},
+	}, kinds: map[string]string{"s-0a0b0c0d": claudecode.Name, "s-0a0b0c0e": claudecode.Name, "s-0a0b0c0f": "webhook"}}
+	kinds := new(launcher.Registry)
+	kinds.Register(&claudecode.Kind{})
+	kinds.Register(&launcher.Fake{KindName: "webhook"})
 	settleBackground(t, app)
-	app.Launch.Store = starts
-	if got := startProgram(context.Background(), app.Launch.Store, "acme/app", "s-0a0b0c0d"); got != "Claude Code" {
-		t.Errorf("start key: %q, want Claude Code", got)
+	app.Launch.Store, app.Launch.Kinds = starts, kinds
+	kindProgram := func(kind string) string { return agentTitle(kindAgent(app, kind)) }
+	for id, want := range map[string]string{
+		"s-0a0b0c0d": "Codex",       // what the worker said wins
+		"s-0a0b0c0e": "Claude Code", // a Claude Code routine runs Claude Code
+		"s-0a0b0c0f": "",            // a webhook may start any agent
+		"s-0a0b0c10": "",            // its connection is gone
+		"s-0f0f0f0f": "",            // no such start
+	} {
+		if got := startProgram(context.Background(), app.Launch.Store, kindProgram, "acme/app", id); got != want {
+			t.Errorf("start key of %s: %q, want %q", id, got, want)
+		}
 	}
-	if got := startProgram(context.Background(), app.Launch.Store, "acme/app", "s-0f0f0f0f"); got != "" {
-		t.Errorf("an unknown start: %q, want none", got)
+	if starts.kindReads != 3 {
+		t.Errorf("%d reads of a start's connection, want 3: only when no worker named the agent", starts.kindReads)
 	}
 }
 
@@ -132,13 +151,21 @@ type programStarts struct {
 	LauncherStore
 	WorkerStarts
 	StartReader
-	starts map[string]launcher.Start
-	saved  string
+	starts    map[string]launcher.Start
+	kinds     map[string]string // start ID → its connection's kind
+	kindReads int
+	saved     string
 }
 
 func (p *programStarts) Start(_ context.Context, repo, id string) (launcher.Start, bool, error) {
 	st, ok := p.starts[id]
 	return st, ok, nil
+}
+
+func (p *programStarts) StartLauncherKind(_ context.Context, repo, id string) (string, bool, error) {
+	p.kindReads++
+	kind, ok := p.kinds[id]
+	return kind, ok, nil
 }
 
 func (p *programStarts) AckStart(context.Context, string, string, string, string, time.Time) (launcher.Start, bool, error) {
