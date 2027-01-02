@@ -79,6 +79,14 @@ type CheckRun struct {
 // one), read from the same lookup, so callers can tell a real change from
 // posting the same verdict again.
 func (c *Client) PutCheckRun(ctx context.Context, owner, name string, appID int64, run CheckRun) (oldStatus, oldConclusion string, err error) {
+	oldStatus, oldConclusion, _, err = c.PutCheckRunID(ctx, owner, name, appID, run)
+	return oldStatus, oldConclusion, err
+}
+
+// PutCheckRunID is PutCheckRun that also returns the ID of the run it
+// updated or made (0 when the code host didn't say), so the next post on
+// the commit can update it with UpdateCheckRun, nothing read first.
+func (c *Client) PutCheckRunID(ctx context.Context, owner, name string, appID int64, run CheckRun) (oldStatus, oldConclusion string, id int64, err error) {
 	var found struct {
 		CheckRuns []struct {
 			ID         int64  `json:"id"`
@@ -94,21 +102,27 @@ func (c *Client) PutCheckRun(ctx context.Context, owner, name string, appID int6
 		q.Set("app_id", fmt.Sprint(appID))
 	}
 	if err := c.get(ctx, fmt.Sprintf("%s/commits/%s/check-runs?%s", repoPath(owner, name), run.HeadSHA, q.Encode()), &found); err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	for _, r := range found.CheckRuns {
 		// App ID 0 means no App is set: then the check of that name is
 		// taken as ours whoever posted it (the query above has no app_id).
 		if appID == 0 || r.App.ID == appID {
-			upd := run
-			upd.HeadSHA = "" // can't be changed
-			if err := c.send(ctx, http.MethodPatch, fmt.Sprintf("%s/check-runs/%d", repoPath(owner, name), r.ID), upd, nil); err != nil {
-				return "", "", err
+			if err := c.UpdateCheckRun(ctx, owner, name, r.ID, run); err != nil {
+				return "", "", 0, err
 			}
-			return r.Status, r.Conclusion, nil
+			return r.Status, r.Conclusion, r.ID, nil
 		}
 	}
-	return "", "", c.send(ctx, http.MethodPost, repoPath(owner, name)+"/check-runs", run, nil)
+	id, err = c.CreateCheckRunID(ctx, owner, name, run)
+	return "", "", id, err
+}
+
+// UpdateCheckRun updates check run id with run: one write, nothing read
+// first. A run that is gone answers an *Error with Status 404.
+func (c *Client) UpdateCheckRun(ctx context.Context, owner, name string, id int64, run CheckRun) error {
+	run.HeadSHA = "" // can't be changed
+	return c.send(ctx, http.MethodPatch, fmt.Sprintf("%s/check-runs/%d", repoPath(owner, name), id), run, nil)
 }
 
 // CreateCheckRun posts run as a new check run on its head commit: one
@@ -116,7 +130,25 @@ func (c *Client) PutCheckRun(ctx context.Context, owner, name string, appID int6
 // so it replaces what an earlier run of that name said (a required check
 // included) without finding that run.
 func (c *Client) CreateCheckRun(ctx context.Context, owner, name string, run CheckRun) error {
-	return c.send(ctx, http.MethodPost, repoPath(owner, name)+"/check-runs", run, nil)
+	_, err := c.CreateCheckRunID(ctx, owner, name, run)
+	return err
+}
+
+// CreateCheckRunID is CreateCheckRun that also returns the new run's ID (0
+// when the answer didn't carry one: the run was still made).
+func (c *Client) CreateCheckRunID(ctx context.Context, owner, name string, run CheckRun) (int64, error) {
+	var made struct {
+		ID int64 `json:"id"`
+	}
+	if err := c.send(ctx, http.MethodPost, repoPath(owner, name)+"/check-runs", run, &made); err != nil {
+		var syn *json.SyntaxError
+		var typ *json.UnmarshalTypeError
+		if errors.As(err, &syn) || errors.As(err, &typ) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return 0, nil // posted; only its answer couldn't be read
+		}
+		return 0, err
+	}
+	return made.ID, nil
 }
 
 // PullsForCommit lists the open pull requests whose head is sha.

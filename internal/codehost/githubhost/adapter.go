@@ -509,6 +509,22 @@ func (a *Adapter) ReportCheckPrevious(ctx context.Context, repoID, sha string, c
 	if err != nil {
 		return "", err
 	}
+	run := checkRun(sha, c)
+	if c.Fresh {
+		if err := a.api.CreateCheckRun(ctx, owner, name, run); err != nil {
+			return "", failCheck(err)
+		}
+		return "", nil
+	}
+	oldStatus, oldConclusion, err := a.api.PutCheckRun(ctx, owner, name, a.appID, run)
+	if err != nil {
+		return "", failCheck(err)
+	}
+	return runState(oldStatus, oldConclusion), nil
+}
+
+// checkRun is c as the check run posted on sha, c.Valid first.
+func checkRun(sha string, c codehost.Check) github.CheckRun {
 	c = c.Valid()
 	run := github.CheckRun{Name: CheckName, HeadSHA: sha, DetailsURL: c.URL}
 	switch c.State {
@@ -526,27 +542,23 @@ func (a *Adapter) ReportCheckPrevious(ctx context.Context, repoID, sha string, c
 	if r := []rune(c.Summary); len(r) > maxSummary {
 		run.Output.Summary = string(r[:maxSummary])
 	}
-	if c.Fresh {
-		if err := a.api.CreateCheckRun(ctx, owner, name, run); err != nil {
-			return "", failCheck(err)
-		}
-		return "", nil
-	}
-	oldStatus, oldConclusion, err := a.api.PutCheckRun(ctx, owner, name, a.appID, run)
-	if err != nil {
-		return "", failCheck(err)
-	}
+	return run
+}
+
+// runState is what a check run that had status and conclusion said: ""
+// for none.
+func runState(status, conclusion string) codehost.CheckState {
 	switch {
-	case oldConclusion == "success":
-		return codehost.CheckPass, nil
-	case oldConclusion == "neutral":
-		return codehost.CheckNeutral, nil
-	case oldConclusion != "":
-		return codehost.CheckFail, nil
-	case oldStatus != "":
-		return codehost.CheckPending, nil
+	case conclusion == "success":
+		return codehost.CheckPass
+	case conclusion == "neutral":
+		return codehost.CheckNeutral
+	case conclusion != "":
+		return codehost.CheckFail
+	case status != "":
+		return codehost.CheckPending
 	}
-	return "", nil
+	return ""
 }
 
 // failCheck maps a refused check the way the core reads it: a repository that
