@@ -182,17 +182,26 @@ func (b Board) Up(refs ...string) int {
 }
 
 // Now are the items that can't wait: security, and what holds something up.
-func (g Group) Now() []Item { return g.waiting(false) }
+func (g Group) Now() []Item {
+	return g.pick(func(it Item) bool { return it.First || !it.Asks && it.Holds > 0 })
+}
+
+// Questions are the questions that hold up nothing first, after Now.
+func (g Group) Questions() []Item {
+	return g.pick(func(it Item) bool { return it.Asks && !it.First })
+}
 
 // LaterTitle is the heading over Later.
 func (Group) LaterTitle() string { return LaterTitle }
 
 // Later are the ones that hold up nothing, for "When you have time".
-func (g Group) Later() []Item { return g.waiting(true) }
+func (g Group) Later() []Item {
+	return g.pick(func(it Item) bool { return !it.Asks && !it.First && it.Holds == 0 })
+}
 
-func (g Group) waiting(can bool) (out []Item) {
+func (g Group) pick(keep func(Item) bool) (out []Item) {
 	for _, it := range g.Items {
-		if CanWait(ui.Row{Holds: it.Holds, First: it.First}) == can {
+		if keep(it) {
 			out = append(out, it)
 		}
 	}
