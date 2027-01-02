@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -235,4 +236,281 @@ func (s *Server) kindStays(ctx context.Context, repo string, pr int, base, head 
 		return ""
 	}
 	return approved
+}
+
+// Requests for changes over a commit that only merges the base branch in
+// (#1996): a request given on an earlier head of the pull request still
+// holds on its head while every commit since only merged the base branch
+// in and the pull request's own changes are the same, the same fact an
+// approval's carry-over reads (approvals.CarryOver), whatever
+// merge.approval_carries_over says: holding longer is only stricter. Where
+// that can't be read or told, the request holds too (approvals.RequestStays).
+// The merge decision and the dispatcher read reviews and comments through
+// one askFold, so the merge check, can_merge, Stuck, the merge groups and
+// the builder started for the findings agree. Only a pull request with a
+// request on an earlier head that still stands there reads anything.
+
+// askFoldMax is the most earlier heads with a request one reading asks
+// about, newest first. Older ones past it hold without a read (fail closed).
+const askFoldMax = 4
+
+// askHold is what an askFold found for one earlier head: whether its
+// requests still hold on the head (holds), and why, in the carry-over's
+// words (clean: only the base branch was merged in since).
+type askHold struct {
+	holds, clean bool
+	reason       approvals.CarryReason
+}
+
+// askFold is one reading's view of which earlier heads' requests for
+// changes still hold on pull request pr's head. Each earlier head is
+// asked about once per reading. Not safe for concurrent use.
+type askFold struct {
+	s    *Server
+	repo string
+	pr   int
+	head string
+	c    carryFrom
+	held map[string]askHold
+	// folded is the requests read as given on the head, by their
+	// reviewID, each with the earlier head it was asked on: the hold's
+	// words name it (note).
+	folded map[string]string
+}
+
+// askFoldOf is the askFold for pull request pr's head, whose base branch is
+// c.base at c.baseSHA (unknown: every earlier request holds).
+func (s *Server) askFoldOf(repo string, pr int, head string, c carryFrom) *askFold {
+	return &askFold{s: s, repo: repo, pr: pr, head: head, c: c, held: map[string]askHold{}, folded: map[string]string{}}
+}
+
+// holdsOn says whether a request for changes on sha, an earlier head,
+// still holds on f's head.
+func (f *askFold) holdsOn(ctx context.Context, sha string) bool {
+	h, done := f.held[sha]
+	if !done {
+		h = f.read(ctx, sha)
+		f.held[sha] = h
+	}
+	return h.holds
+}
+
+// read asks whether the pull request's head only merged the base branch in
+// on top of sha (approvals.Store.CarryOver: the saved decision, or one
+// read from the code host, saved).
+func (f *askFold) read(ctx context.Context, sha string) askHold {
+	if len(f.held) >= askFoldMax {
+		return askHold{holds: true, reason: approvals.CarryTooLong}
+	}
+	host := f.s.hostFor(f.repo)
+	if host == nil {
+		return askHold{holds: true, reason: approvals.CarryHostCantTell}
+	}
+	if _, can := host.(codehost.HeadMover); can {
+		host = repoMover{Host: host, path: f.repo}
+	}
+	got, err := f.s.Approvals.CarryOver(ctx, host, approvals.CarryAsk{
+		Repo: f.repo, RepoID: f.repo, PR: f.pr, Approved: sha, Head: f.head, Base: f.c.base, BaseHead: f.c.baseSHA,
+	}, f.s.Now())
+	if err != nil {
+		f.s.Log.Warn("couldn't tell whether a pull request's new head only merges the base branch in; the request for changes on the earlier head still holds", "repo", f.repo, "pr", f.pr, "err", err)
+	}
+	return askHold{holds: approvals.RequestStays(got, err), clean: err == nil && got.Carries, reason: got.Reason}
+}
+
+// reviews is reviews (oldest first) where the verdicts on an earlier head
+// whose requests still hold read as given on f's head. An earlier head is
+// asked about only when someone's newest verdict review asks for changes
+// on it. all folds every verdict on such a head (the dispatcher, which
+// reads only the verdicts on the head); otherwise only the requests (the
+// merge decision, which reads each person's newest review on any head and
+// counts approvals from it: an approval of an earlier head never counts
+// here).
+func (f *askFold) reviews(ctx context.Context, reviews []codehost.Review, all bool) []codehost.Review {
+	newest := map[string]codehost.Review{}
+	for _, r := range reviews {
+		switch r.Verdict {
+		case codehost.Approve, codehost.RequestChanges, codehost.Dismissed:
+			if r.Login != "" {
+				newest[strings.ToLower(r.Login)] = r
+			}
+		}
+	}
+	asked := map[string]time.Time{}
+	for _, r := range newest {
+		if r.Verdict == codehost.RequestChanges && r.SHA != f.head && mergequeue.FullSHA(r.SHA) && r.At.After(asked[r.SHA]) {
+			asked[r.SHA] = r.At
+		}
+	}
+	if len(asked) == 0 {
+		return reviews
+	}
+	hold := f.holding(ctx, asked)
+	out := slices.Clone(reviews)
+	for i, r := range out {
+		if hold[r.SHA] && (all || r.Verdict == codehost.RequestChanges) {
+			if r.Verdict == codehost.RequestChanges {
+				f.folded[reviewID(r.Login, r.At)] = r.SHA
+			}
+			out[i].SHA = f.head
+		}
+	}
+	return out
+}
+
+// notes is comments (oldest first) where the verdict comments on an
+// earlier head whose requests still hold ("Review on <sha>: Request
+// changes", and that head's "Approve" lines, which withdraw their own
+// author's request) read as written on f's head. An earlier head is asked
+// about only when a request on it still stands there (standingAsks). For
+// the readings of requests only: an approval on an earlier head never
+// counts as one here.
+func (f *askFold) notes(ctx context.Context, comments []codehost.Note) []codehost.Note {
+	if len(comments) >= commentsMax {
+		return comments // the readers count none of them (commentsTooMany)
+	}
+	asked := map[string]time.Time{}
+	for _, c := range comments {
+		for _, sha := range fullSHAsIn(c.Body) {
+			if sha == f.head || !asksChanges(c.Body, sha, !c.Unedited) {
+				continue
+			}
+			if _, seen := asked[sha]; seen {
+				continue
+			}
+			if st := standingAsks(comments, sha); len(st) > 0 {
+				asked[sha] = comments[st[0]].At
+			}
+		}
+	}
+	if len(asked) == 0 {
+		return comments
+	}
+	hold := f.holding(ctx, asked)
+	out := slices.Clone(comments)
+	for i, c := range out {
+		for sha := range hold {
+			asks := asksChanges(c.Body, sha, !c.Unedited)
+			if hold[sha] && (asks || hasLine(c.Body, "Review on "+sha+": Approve")) {
+				if asks {
+					f.folded[reviewID(c.Login, c.At)] = sha
+				}
+				out[i].Body = strings.ReplaceAll(c.Body, sha, f.head)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// holding asks about each earlier head in asked (sha → when the newest
+// request on it was made), newest first, so the cap (askFoldMax) leaves the
+// oldest unread, and gives those whose requests hold.
+func (f *askFold) holding(ctx context.Context, asked map[string]time.Time) map[string]bool {
+	shas := make([]string, 0, len(asked))
+	for sha := range asked {
+		shas = append(shas, sha)
+	}
+	slices.SortFunc(shas, func(a, b string) int {
+		if c := asked[b].Compare(asked[a]); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	hold := map[string]bool{}
+	for _, sha := range shas {
+		hold[sha] = f.holdsOn(ctx, sha)
+	}
+	return hold
+}
+
+// noteFor is the one plain line a hold adds when the request that holds,
+// by login at at, was asked on an earlier head, "" when it wasn't: what
+// happened since, so the reason says why a new commit didn't lift it.
+func (f *askFold) noteFor(login string, at time.Time) string {
+	if f == nil || login == "" {
+		return ""
+	}
+	from, ok := f.folded[reviewID(login, at)]
+	if !ok {
+		return ""
+	}
+	return askedEarlierText(from, f.c.base, f.held[from].clean)
+}
+
+// askedEarlierText is the line for a request asked on from, an earlier
+// head, that still holds: since then only base was merged in (clean), or
+// Mergepace can't tell.
+func askedEarlierText(from, base string, clean bool) string {
+	if base == "" {
+		base = "the base branch"
+	}
+	if clean {
+		return "They asked on " + short(from) + ", and since then only `" + base + "` was merged in, so the request still holds."
+	}
+	return "They asked on " + short(from) + ", and Mergepace can't tell whether the commits since only merged `" + base + "` in, so the request still holds."
+}
+
+// fullSHAsIn is every full commit SHA (mergequeue.FullSHA) in body, each
+// once, in order.
+func fullSHAsIn(body string) []string {
+	var out []string
+	run := 0
+	flush := func(end int) {
+		if sha := body[end-run : end]; mergequeue.FullSHA(sha) && !slices.Contains(out, sha) {
+			out = append(out, sha)
+		}
+		run = 0
+	}
+	for i := 0; i < len(body); i++ {
+		if c := body[i]; '0' <= c && c <= '9' || 'a' <= c && c <= 'f' {
+			run++
+			continue
+		}
+		if run > 0 {
+			flush(i)
+		}
+	}
+	if run > 0 {
+		flush(len(body))
+	}
+	return out
+}
+
+// changesAskedEarlierWords is changesAskedWords' why for a request by by
+// ("" when not known) asked on an earlier head that still holds, with
+// note (askFold.noteFor) saying why a new commit didn't lift it.
+func changesAskedEarlierWords(by, note string) string {
+	if by == "" {
+		by = "A reviewer"
+	}
+	return by + " asked for changes: the builder pushes a fix first. " + note
+}
+
+// keptCarryFrom is the base branch and its head for the dispatcher's
+// reading of p (#1996): from the merge decision kept for p's head, which
+// read them from the pull request; without one, p's base with its head
+// unknown, so a request on an earlier head holds until a decision is kept.
+func (s *Server) keptCarryFrom(repo string, p codehost.Change) carryFrom {
+	if ans, _, ok := s.keptDecision(repo, p.Number); ok && ans.Head == p.HeadSHA && ans.base != "" {
+		return carryFrom{base: ans.base, baseSHA: ans.baseSHA}
+	}
+	return carryFrom{base: p.Base}
+}
+
+// changesAskedSkip is why Mergepace doesn't bring a pull request with
+// changes asked up to date itself.
+const changesAskedSkip = "changes are asked on it, so its builder pushes a fix first"
+
+// changesAskedKept reports whether changes are asked on pull request pr's
+// head, from what is kept (no read): the merge decision kept for that head
+// (changesHeld), or else the dispatcher's reading of it. Mergepace's own
+// branch updates leave such a pull request alone (#1996): its builder
+// fixes what was asked, and an update would only run its tests again.
+func (s *Server) changesAskedKept(repo string, pr int, head string) bool {
+	if ans, _, ok := s.keptDecision(repo, pr); ok && ans.Head == head {
+		return s.changesHeld(ans)
+	}
+	r, ok := s.reviewSeenOn(mergeAnswer{Repo: repo, PR: pr, Head: head})
+	return ok && r.change != nil && r.change.Writer
 }

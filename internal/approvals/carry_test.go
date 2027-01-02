@@ -658,3 +658,39 @@ func TestKindMoved(t *testing.T) {
 		t.Errorf("in memory: %+v %v, %d reads", m, err, reads)
 	}
 }
+
+// A request for changes on an earlier head holds on the new one unless the
+// move is known to bring a change of the pull request's own (#1996): the
+// opposite side to fail on from an approval's carry-over.
+func TestRequestStays(t *testing.T) {
+	t.Parallel()
+	lifted := map[CarryReason]bool{
+		CarryNotMerge: true, CarryNewCommit: true, CarryRewritten: true,
+		CarryNotOnBase: true, CarryFilesDiffer: true, CarryPatchesDiffer: true,
+	}
+	for _, why := range []CarryReason{
+		CarryClean, CarrySameHead, CarryNotFullSHA, CarryHostCantTell, CarryOtherBase, CarryUnread,
+		CarryNotMerge, CarryRewritten, CarryNewCommit, CarryTooLong, CarryParentUnread, CarryNotOnBase,
+		CarryDiffCut, CarryFilesDiffer, CarryPatchesDiffer, CarryNoMergeBase, CarryBaseUnknown, CarryWaiting,
+		"a reason nobody knows yet",
+	} {
+		c := Carry{Carries: why == CarryClean, Reason: why}
+		if got := RequestStays(c, nil); got == lifted[why] {
+			t.Errorf("RequestStays(%q) = %v; want %v", why, got, !lifted[why])
+		}
+		if !RequestStays(c, errors.New("the host refused")) {
+			t.Errorf("RequestStays(%q, an error) = false; a read that failed must keep the request", why)
+		}
+	}
+	// What the move reads as decides it, from the same facts as an approval.
+	m := cleanMove()
+	carry, why := Carries(m, shaA, shaH, "main")
+	if !RequestStays(Carry{Carries: carry, Reason: why}, nil) {
+		t.Error("a clean merge of main lifted the request")
+	}
+	m.HeadDiff.Files = map[string]string{"a.go": "p1", "b.go": "resolved"}
+	carry, why = Carries(m, shaA, shaH, "main")
+	if RequestStays(Carry{Carries: carry, Reason: why}, nil) {
+		t.Error("a resolved conflict kept the request")
+	}
+}

@@ -23,7 +23,8 @@ const noFixerUpdateMax = 3
 // is updated at most once (GitHub refuses a branch already up to date: one
 // try), and the same opt-out as branch updates (branch_updates and
 // branchUpdatesAllowed); settings that can't be read update nothing (fail
-// closed).
+// closed). A pull request with changes asked on its head is left alone
+// (changesAskedKept, #1996).
 func (s *Server) updateNoFixer(ctx context.Context, repo string, pulls []watchdogPull) {
 	if len(pulls) == 0 {
 		return
@@ -43,6 +44,9 @@ func (s *Server) updateNoFixer(ctx context.Context, repo string, pulls []watchdo
 		}
 		if _, given := s.branchGivenUp(repo, p.pr, p.head); given {
 			continue
+		}
+		if s.changesAskedKept(repo, p.pr, p.head) {
+			continue // its builder fixes what was asked first (#1996)
 		}
 		tried++
 		if s.updateMovedBranch(ctx, repo, owner, name, p.pr, p.head) {

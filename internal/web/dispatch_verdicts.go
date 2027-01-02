@@ -74,6 +74,10 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	if err != nil {
 		return nil, false, err
 	}
+	// A request on an earlier head still holds while the head only merged
+	// the base branch in since (#1996), read as the merge decision reads it.
+	fold := s.askFoldOf(repo, p.Number, p.HeadSHA, s.keptCarryFrom(repo, p))
+	reviews = fold.reviews(ctx, reviews, true)
 	askers, newestAt := reviewAskers(reviews, p.HeadSHA)
 	var asker codehost.Review // the newest asking review, for commentVerdict
 	if len(askers) > 0 {
@@ -90,7 +94,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 			}
 		}
 	}
-	cv, unread, comments, read, err := s.commentVerdict(ctx, owner, name, p, asker, writers, cleared)
+	cv, unread, comments, read, err := s.commentVerdict(ctx, owner, name, p, asker, writers, cleared, fold)
 	if err != nil {
 		return nil, false, err
 	}
@@ -427,7 +431,9 @@ const commentsMax = 1000
 // Each outsider found not to write is added or renewed (up to
 // dispatchOutsidersKept), so the next reading looks up the others (#2326).
 // When more than one outsider may write, the first one found holds the head.
-func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []codehost.Note, read commentsRead, err error) {
+// The comments are read through fold (askFold.notes, #1996): a request on an
+// earlier head that still holds reads as written on the head.
+func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time, fold *askFold) (best, unread verdict, comments []codehost.Note, read commentsRead, err error) {
 	reader, _ := s.Router.SrcOf(owner + "/" + name).(commentReader)
 	if reader == nil {
 		return verdict{}, verdict{}, nil, commentsChecked, nil
@@ -439,6 +445,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 	if len(comments) >= commentsMax {
 		return verdict{}, verdict{}, nil, commentsTooMany, nil
 	}
+	comments = fold.notes(ctx, comments)
 	approve := "Review on " + p.HeadSHA + ": Approve"
 	passes := []func(writerKind) bool{
 		func(k writerKind) bool { return k == writerOwn },

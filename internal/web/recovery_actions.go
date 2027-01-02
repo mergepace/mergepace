@@ -26,7 +26,7 @@ import (
 //     for a person (handOutTask, Today's "Hand it out again");
 //   - update_branch: a failing pull request with no fixer coming, at the
 //     head the watchdog named (updateMovedBranch, with the watchdog's own
-//     gates: branch updates on, not given up);
+//     gates: branch updates on, not given up, no changes asked);
 //   - recheck_merge: a green, approved pull request not merged
 //     (queueCheck).
 //
@@ -93,6 +93,9 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		}
 		if _, given := s.branchGivenUp(repo, pr, refs.Heads[c.Target]); given {
 			return "didn't " + c.String() + ": updating it was given up", false
+		}
+		if s.changesAskedKept(repo, pr, refs.Heads[c.Target]) {
+			return "didn't " + c.String() + ": " + changesAskedSkip, false
 		}
 		if !s.updateMovedBranch(ctx, repo, owner, name, pr, refs.Heads[c.Target]) {
 			return "tried to bring " + c.Target + " up to date; it was refused or done already", false

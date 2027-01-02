@@ -33,7 +33,8 @@ const redLeadIn = 30 * time.Minute
 //
 // It is the same opt-out as branch updates (branch_updates and
 // branchUpdatesAllowed); settings that can't be read update nothing (fail
-// closed). A head is updated once: the pr_rerun_after_main event is saved
+// closed). A pull request with changes asked on its head is left alone
+// (changesAskedKept, #1996). A head is updated once: the pr_rerun_after_main event is saved
 // (events log, and the database's event-once keys), so a repeated
 // main_green, a restart or another server copy doesn't update it again.
 func (s *Server) updateAfterMainGreen(ctx context.Context, repo string, green events.Event) {
@@ -73,6 +74,9 @@ func (s *Server) updateAfterMainGreen(ctx context.Context, repo string, green ev
 		head := head12(p.HeadSHA)
 		if slices.Contains(done[p.Number], head) {
 			continue
+		}
+		if s.changesAskedKept(repo, p.Number, p.HeadSHA) {
+			continue // its builder fixes what was asked first (#1996)
 		}
 		tried++
 		if !s.updateMovedBranch(ctx, repo, owner, name, p.Number, p.HeadSHA) {
