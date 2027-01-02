@@ -580,3 +580,48 @@ func (s *Server) emptySuites(repo, head string) string {
 	}
 	return wording.AndList(names)
 }
+
+// couldntTryLine is the check's line for a kind that couldn't try the
+// head: "Try the app: couldn't start it".
+func couldntTryLine(kind string) string { return strings.TrimSpace(kind) + ": couldn't start it" }
+
+// couldntTryFact is the check's line for a needed kind's line l: "Try the
+// app: couldn't start it" when its reviewer couldn't try the head (asks
+// holds one for it), else l's own.
+func couldntTryFact(l approvals.KindLine, asks []approvals.ChangeRequest) message.Fact {
+	if _, ok := approvals.CouldntTryOf(asks, l.Kind); ok && l.State == approvals.KindWaiting {
+		return message.Fact{Mark: '!', Text: couldntTryLine(l.Kind)}
+	}
+	return message.Fact{Mark: l.Mark(), Text: l.Text()}
+}
+
+// couldntTryCheck adds r, a "couldn't try it" the check shows, to c: an
+// advice only kind's as a line of its own, which holds nothing, and its
+// reason under "For engineers", quoted as the outside text it is.
+func couldntTryCheck(c *checkmsg.Check, r approvals.ChangeRequest) {
+	if r.Advice {
+		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: couldntTryLine(r.Kind) + " (advice only: nothing waits for it)"})
+	}
+	c.Message.Detail = append(c.Message.Detail, "Why the "+strings.TrimSpace(r.Kind)+" reviewer couldn't try "+short(r.SHA)+": "+message.Quote(r.Findings, 600))
+}
+
+// couldntTryHeld fills c's words when every needed kind that holds the
+// head is one whose reviewer couldn't try it (waiting, all names in
+// asks): it says so, and that a person may approve instead. It reports
+// whether it did.
+func couldntTryHeld(c *checkmsg.Check, waiting []string, asks []approvals.ChangeRequest) bool {
+	if len(waiting) == 0 {
+		return false
+	}
+	for _, k := range waiting {
+		if _, ok := approvals.CouldntTryOf(asks, k); !ok {
+			return false
+		}
+	}
+	n := len(waiting)
+	c.Message.What = "the " + wording.AndList(waiting) + " " + wording.Plural(n, "reviewer", "reviewers") + " couldn't start the app"
+	c.Message.Why = "This repository needs " + wording.Plural(n, "that kind of reviewer", "those kinds of reviewers") + " to approve it, on top of the rules, and " +
+		wording.Plural(n, "it", "they") + " couldn't try this commit."
+	c.Message.Next = "A person with write access may approve it instead, or connect an agent that can start the app. Today's Needs you has both."
+	return true
+}

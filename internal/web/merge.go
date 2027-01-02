@@ -1810,7 +1810,7 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 		}
 	}
 	if len(called) == 0 {
-		return nil, append(shown, couldntTryShown(asks, advice, nil, sha)...)
+		return nil, append(shown, approvals.CouldntTryShown(asks, advice, nil, sha)...)
 	}
 	approvedAt := map[string]time.Time{} // by kind: its newest approval that counts
 	kindApproved := func(kind string) (bool, string) {
@@ -1862,7 +1862,7 @@ func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha
 		shown = append(shown, r)
 		return r, true
 	})
-	return lines, append(shown, couldntTryShown(asks, advice, lines, sha)...)
+	return lines, append(shown, approvals.CouldntTryShown(asks, advice, lines, sha)...)
 }
 
 // kindsHold holds ans, decided with who, while a needed kind of reviewer

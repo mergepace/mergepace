@@ -35,7 +35,7 @@ func tryItSite(t *testing.T, advice bool) (*Server, func(int) map[string]any) {
 // try #42's head, as request_changes with couldnt_try does.
 func couldntTry(t *testing.T, app *Server, why string) approvals.ChangeRequest {
 	t.Helper()
-	r, err := app.askVerdict(connectorCtx("octo", 1), "acme/app", 42, "octo/tryit-s-00000000f1", "abc123", why, binding{connector: true, maker: 1}, true)
+	r, err := app.askChanges(connectorCtx("octo", 1), "acme/app", 42, "octo/tryit-s-00000000f1", "abc123", why, binding{connector: true, maker: 1}, true)
 	if err != nil {
 		t.Fatalf("couldn't try it: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestTryItCouldntTryNeeded(t *testing.T) {
 func TestCouldntTryOtherKindRefused(t *testing.T) {
 	t.Parallel()
 	app, _, _ := kindKeySite(t, false)
-	_, err := app.askVerdict(connectorCtx("octo", 1), "acme/app", 42, "octo/rev-s-00000000e1", "abc123", "x", binding{connector: true, maker: 1}, true)
+	_, err := app.askChanges(connectorCtx("octo", 1), "acme/app", 42, "octo/rev-s-00000000e1", "abc123", "x", binding{connector: true, maker: 1}, true)
 	if err == nil || !strings.Contains(err.Error(), "Only the Try the app reviewer sends couldnt_try") {
 		t.Fatalf("Database's couldn't try: %v", err)
 	}

@@ -140,3 +140,25 @@ func TestCouldntTryIsNoAsk(t *testing.T) {
 		t.Fatal("a request for changes counted as couldn't try")
 	}
 }
+
+// The check shows an advice only kind's "couldn't try it" on the head, and
+// a needed kind's only while its line waits; one on another commit shows
+// nothing (#1524).
+func TestCouldntTryShown(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	asks := []ChangeRequest{{ID: "a", Kind: "Try the app", SHA: "head", CouldntTry: true, At: at}, {ID: "b", Kind: "Smoke", SHA: "old", CouldntTry: true, At: at}}
+	if got := CouldntTryShown(asks, []string{"Try the app", "Smoke"}, nil, "HEAD"); len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("advice only: %+v", got)
+	}
+	waiting := []KindLine{{Kind: "Try the app", State: KindWaiting}}
+	if got := CouldntTryShown(asks, nil, waiting, "head"); len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("needed, waiting: %+v", got)
+	}
+	if got := CouldntTryShown(asks, nil, []KindLine{{Kind: "Try the app", State: KindPerson}}, "head"); len(got) != 0 {
+		t.Fatalf("needed, a person approved: %+v", got)
+	}
+	if r, ok := CouldntTryOf(asks, "smoke"); !ok || r.ID != "b" {
+		t.Fatalf("of: %+v %v", r, ok)
+	}
+}
