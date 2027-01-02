@@ -6,6 +6,8 @@
 # Features nobody can use yet.
 codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
+extrajobs.Saver: #1921, the first setup's screen saves through it
+extrajobs.SettingError.Err: #1921, its Saver says which setting it refused
 
 # Filled outside this repository, or left to a default that is right.
 dispatch.RepoFacts.PlannerChangesUnread: events are read from memory, which can't fail
