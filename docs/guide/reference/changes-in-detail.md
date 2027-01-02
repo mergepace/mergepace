@@ -2,9 +2,9 @@
 
 Every detail. For the short version, read [How to see and undo a change](../how-to/see-and-undo-a-change.md).
 
-**What changed here**, under **Settings**, lists the newest changes saved at your repository, of settings, house rules, documents and decisions: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Undo** puts the earlier value back. It shows 5; **See more** shows up to 30. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
+**What changed here**, under **Setup**, lists the newest changes saved at your repository, of settings, house rules, documents and decisions: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Undo** puts the earlier value back. It shows 5; **See more** shows up to 30. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
 
-1. On the repository, open **Settings** in the app bar.
+1. On the repository, open **Setup** in the app bar.
 2. Open **What changed here**.
 
 Each line reads "who · what: before → after · when". For example: `alice · Agents at once: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone). When the two ends are the same, it is one number: `3 → 3 to 6`.

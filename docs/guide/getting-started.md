@@ -193,8 +193,10 @@ often** (**After main is merged in**).
 
 A new repository only watches, each one when you add several: no agent gets a
 task and nothing merges. An admin turns it on with **Turn it on** on the last
-screen of Get started, or later on **Today** (**Turn on**). Mergepace says
-what will change and asks before it does it. To let only people merge, press
+screen of Get started, or later on **Today**, in **Needs you**, where **Turn Mergepace on** has a
+**Turn on** button. It turns on the mode you used before Watch only, or else
+Take tasks, and Mergepace asks first when that lets something go that was
+stricter (**Looser:** lists what). To let only people merge, press
 **I'll merge myself**, or pick **People** in **Merging › Who merges**.
 
 ## 7. Write a first task
