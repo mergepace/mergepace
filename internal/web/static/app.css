@@ -909,7 +909,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 @media (max-width: 359px) {
   .top.appbar { padding-left: var(--sp-2); padding-right: var(--sp-2); }
   .top.appbar > .menu-wrap:has(.repo-button) { min-width: 2.5rem; }
-  .appbar .needs-pill { padding: 0 var(--sp-1); }
+  .top.appbar .needs-pill { padding: 0 var(--sp-1); white-space: normal; text-align: center; line-height: 1.15; font-size: .75rem; max-width: 3.75rem; } /* "3 need you" takes two short lines, so the repository's name keeps its room */
 }
 @media (max-width: 599px) {
   .top.appbar:has(.account-button) { flex-wrap: nowrap; }

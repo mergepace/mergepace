@@ -951,6 +951,7 @@ func TestAppBarFitsTabletsAndSmallPhonesCSS(t *testing.T) {
 	for _, want := range []string{
 		"@media (min-width: 600px) and (max-width: 1199px) {\n  .top.appbar { flex-wrap: wrap; }",
 		"@media (max-width: 359px) {",
+		".top.appbar .needs-pill { padding: 0 var(--sp-1); white-space: normal;",
 		"#find-results a.active { background: var(--neutral-bg); box-shadow: inset 0 0 0 2px var(--accent); }",
 	} {
 		if !strings.Contains(string(css), want) {
