@@ -12,14 +12,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 )
-
-var secretRe = regexp.MustCompile(agentrules.SecretPattern)
 
 // Hit is one added line the rule matches.
 type Hit struct {
@@ -45,7 +42,7 @@ func scan(diff io.Reader) ([]Hit, error) {
 		case strings.HasPrefix(t, "@@ "):
 			line = newStart(t)
 		case strings.HasPrefix(t, "+"):
-			if secretRe.MatchString(t[1:]) {
+			if agentrules.LooksSecret(t[1:]) {
 				hits = append(hits, Hit{File: file, Line: line, Text: strings.TrimSpace(t[1:])})
 			}
 			line++

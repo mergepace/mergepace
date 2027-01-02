@@ -17,7 +17,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -456,6 +458,11 @@ func (b Block) Chars() int { return utf8.RuneCountInString(b.Title) + utf8.RuneC
 // id (when it has one) of p and a number that no other principle there
 // has. Principles count toward the same limits.
 func Check(where string, blocks []Block) error {
+	for _, b := range blocks {
+		if LooksSecret(b.Title) || LooksSecret(b.Text) {
+			return errors.New(SecretRefusal)
+		}
+	}
 	if len(blocks) > MaxBlocks {
 		return fmt.Errorf("House rules at %s have %d blocks; the most is %d. Remove a block.", where, len(blocks), MaxBlocks)
 	}
@@ -525,3 +532,15 @@ func unknownRole(roles []string) string {
 
 // clip shortens a title for a message.
 var clip = func(s string) string { return wording.Shorten(s, 40) }
+
+// SecretRefusal is what a save says when a rule, decision or document title
+// looks like it holds a password or key. It never repeats the text.
+const SecretRefusal = "This looks like it holds a password or key. Agents and everyone with write access read it, so leave it out."
+
+var secretRe = regexp.MustCompile(SecretPattern)
+
+// LooksSecret reports whether text looks like it holds a password or key:
+// the same pattern the "No secrets in the code" rule and the secretscan
+// command use, so there is one copy. Words about secrets ("Never put
+// passwords in code") don't match: it needs a value after the name.
+func LooksSecret(text string) bool { return secretRe.MatchString(text) }

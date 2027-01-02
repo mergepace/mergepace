@@ -253,6 +253,7 @@ type agentRulesView struct {
 	NewRefSource, NewRefAddress, NewRefTitle string
 	Problem                                  string
 	Ways                                     []*uiAction // the ways on after Problem
+	Remap                                    bool        // show what was typed in the rule it was typed for
 	Saved                                    string
 	UndoFields                               []uiField // what puts the save back
 	Unchanged                                bool
@@ -858,6 +859,9 @@ func (s *Server) refsShownTo(r *http.Request, repo string, canEdit bool) bool {
 // agentRulesForm is what the form posted.
 type agentRulesForm struct {
 	title, text map[int]string // by place in the saved list
+	// was and name are what a rule's panel read of it: its fingerprint and
+	// its title (knowledge.WasField). A save finds the rule by them.
+	was, name   map[int]string
 	remove      map[int]bool
 	refTitle    map[int]string
 	refRemove   map[int]bool
@@ -938,7 +942,7 @@ func docLinks(form url.Values, file func(link string) (string, bool)) {
 // A link in it to a file on the code host is read as that file (docLinks).
 func readAgentRulesForm(s *Server, r *http.Request) agentRulesForm {
 	docLinks(r.PostForm, hostWeb(s.webBase()).FileAt)
-	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
+	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, was: map[int]string{}, name: map[int]string{}, remove: map[int]bool{},
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
 		refOpts: map[int]bool{}, refVersion: map[int]string{}, refFiles: map[int]string{},
@@ -970,6 +974,10 @@ func readAgentRulesForm(s *Server, r *http.Request) agentRulesForm {
 			f.title[n] = vals[0]
 		case "rule_text":
 			f.text[n] = vals[0]
+		case knowledge.WasField:
+			f.was[n] = vals[0]
+		case knowledge.NameField:
+			f.name[n] = vals[0]
 		case "rule_remove":
 			f.remove[n] = true
 		case "rule_roles":
@@ -1105,6 +1113,11 @@ func agentRulesNext(st settings.Settings, f agentRulesForm, repo string, addedBy
 		return st, why
 	}
 	next.AgentReferences = refs
+	for _, ref := range refs {
+		if agentrules.LooksSecret(ref.Title) {
+			return st, agentrules.SecretRefusal
+		}
+	}
 	if err := agentrules.Check("this repository", next.AgentRules); err != nil {
 		return st, err.Error()
 	}
@@ -1139,6 +1152,46 @@ func nextBlocks(blocks []agentrules.Block, f agentRulesForm) []agentrules.Block 
 	}
 	return agentrules.Clean(out)
 }
+
+// perRule reports whether the form is about told rules alone, each sent with
+// what its panel read: then a save is refused only for a rule that changed,
+// not for any change to the list.
+func (f agentRulesForm) perRule() bool {
+	return len(f.was) > 0 && len(f.refTitle) == 0 && len(f.refRemove) == 0 && f.newRef == nil && len(f.newRefs) == 0 &&
+		f.newTitle == "" && f.newText == "" && f.acceptID == 0
+}
+
+// resolved is f with each rule's fields moved to where that rule is in
+// blocks now, found by what its panel read and never by its place. gone and
+// moved say that a rule was removed, or changed, since the panel read it.
+func (f agentRulesForm) resolved(blocks []agentrules.Block) (g agentRulesForm, gone, moved bool) {
+	g = f
+	g.title, g.text, g.remove, g.roles, g.rolesSent = map[int]string{}, map[int]string{}, map[int]bool{}, map[int][]string{}, map[int]bool{}
+	for n, was := range f.was {
+		at, where := knowledge.Locate(blocks, was, f.name[n])
+		switch where {
+		case knowledge.Removed:
+			gone = true
+			continue
+		case knowledge.Changed:
+			moved = true
+		}
+		if t, ok := f.title[n]; ok {
+			g.title[at] = t
+		}
+		if t, ok := f.text[n]; ok {
+			g.text[at] = t
+		}
+		g.remove[at], g.roles[at], g.rolesSent[at] = f.remove[n], f.roles[n], f.rolesSent[n]
+	}
+	return g, gone, moved
+}
+
+const (
+	ruleGoneWords    = "This rule was removed while you had it open."
+	ruleChangedWords = "This rule changed while you had it open. Here it is as it is now, with what you typed in the boxes."
+	ruleTwiceWords   = "You already have this rule."
+)
 
 // keepPosted shows the form f as it was posted, so a refused save or the
 // "Looser:" question loses nothing typed or ticked, and the yes button sends the
@@ -1181,6 +1234,7 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 		edit(v)
 	}
 	post := repoPath(repo) + "/rules/agent-rules"
+	st := settingsNow(r.Context(), s, repo)
 	res := panels.Result{Problem: v.Problem, Ways: v.Ways, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, AskTitle: v.AskTitle, Say: v.Say, Post: post}
 	switch {
 	case v.Stale:
@@ -1188,13 +1242,15 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 	case v.Unchanged:
 		res.Note = levelUnchanged
 	}
-	if v.Again || v.Problem != "" || len(v.Looser) > 0 || v.Stale && strings.HasPrefix(r.PostFormValue("action"), agentRulesAdd) { // nothing typed is lost
+	if v.Again || v.Problem != "" || v.Remap || len(v.Looser) > 0 || v.Stale && strings.HasPrefix(r.PostFormValue("action"), agentRulesAdd) { // nothing typed is lost
 		res.Posted = r.PostForm
+		if v.Remap {
+			res.Posted = knowledge.Remap(r.PostForm, st.AgentRules)
+		}
 	}
 	if len(v.UndoFields) > 0 {
 		res.UndoBy = &uiAction{Post: post, Fields: v.UndoFields}
 	}
-	st := settingsNow(r.Context(), s, repo)
 	answerKnowledge(s, w, r, repo, knowledge.PanelOf(r.PostForm, st.AgentRules, st.AgentReferences, v.Saved != ""), code, res)
 }
 
@@ -1312,6 +1368,9 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 			answerKnowledge(s, w, r, repo, "addrule", http.StatusOK, panels.Result{Posted: r.PostForm})
 		default:
 			f.newTitle, f.newText, f.newRoles = knowledge.Title(words), words, splitRoles(r.PostForm[knowledge.RoleField])
+			if t := cleanLine(r.PostFormValue(addTitleField)); t != "" {
+				f.newTitle = t
+			}
 			s.saveAgentRulesForm(w, r, repo, f, problem)
 		}
 	case agentRulesAddDoc, agentRulesAgainDoc:
@@ -1657,6 +1716,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		stale
 		ask
 		refused
+		removed
+		changed
+		twice
 	)
 	var (
 		out                int
@@ -1665,11 +1727,28 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		was, wanted        settings.Settings      // before a save that asks first, and what it asks for
 		wasRefs, savedRefs []agentrules.Reference // the references before and after a save
 		wasRules           []agentrules.Block
+		twin               string // the panel of the rule a new one repeats
 	)
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
 		lines = nil
-		if agentRulesVersion(*st) != f.sentVersion {
+		f := f
+		if f.perRule() {
+			g, gone, moved := f.resolved(st.AgentRules)
+			switch {
+			case gone:
+				out = removed
+				return
+			case moved:
+				out = changed
+				return
+			}
+			f = g
+		} else if agentRulesVersion(*st) != f.sentVersion {
 			out = stale
+			return
+		}
+		if at := knowledge.Twin(st.AgentRules, f.newText); f.newText != "" && at >= 0 {
+			out, twin = twice, knowledge.Of(knowledge.ToldID, knowledge.Print(st.AgentRules[at]))
 			return
 		}
 		from, why := readdressed(*st, f.refAddress, repo, addedBy, signedIn)
@@ -1710,6 +1789,19 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		return
 	case out == refused:
 		problem(http.StatusUnprocessableEntity, "Nothing was saved. "+msg)
+		return
+	case out == removed:
+		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
+			v.Problem, v.Ways = ruleGoneWords, addAgain(repo, agentRulesVersion(settingsNow(r.Context(), s, repo)), f)
+		})
+		return
+	case out == changed:
+		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) { v.Problem, v.Remap = ruleChangedWords, true })
+		return
+	case out == twice:
+		s.agentRulesShow(w, r, repo, http.StatusUnprocessableEntity, func(v *agentRulesView) {
+			v.Problem, v.Ways = ruleTwiceWords, []*uiAction{{Label: "Open that rule", Href: knowledgeAt(repo, twin)}}
+		})
 		return
 	case out == ask:
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
@@ -1973,3 +2065,29 @@ func aboutCodeNow(ctx context.Context, s *Server, repo string) (on bool, text, w
 	}
 	return true, text, ""
 }
+
+// addAgain is "Add it again" for a rule that was removed while its panel was
+// open: a new rule with the title and text that were typed, for the
+// roles that were ticked, at the list as it is now.
+func addAgain(repo, version string, f agentRulesForm) []*uiAction {
+	var fields []uiField
+	for n := range f.was {
+		title, text := f.title[n], f.text[n]
+		if text == "" {
+			continue
+		}
+		fields = []uiField{{Name: "action", Value: agentRulesAdd}, {Name: "v", Value: version},
+			{Name: knowledge.WordsField, Value: text}, {Name: addTitleField, Value: title}, {Name: knowledge.CheckField, Value: "no"}}
+		for _, role := range f.roles[n] {
+			fields = append(fields, uiField{Name: knowledge.RoleField, Value: role})
+		}
+		break
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return []*uiAction{{Label: "Add it again", Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel", Fields: fields}}
+}
+
+// addTitleField is the title typed for a rule that is added again.
+const addTitleField = "add_title"
