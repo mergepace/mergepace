@@ -1620,11 +1620,9 @@ func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (text string
 		return "", false, &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
 	}
 	if k, ok := kindNamed(kinds, st.Kind); ok && reviewkinds.IsTryIt(k.Name) {
-		// Try the app is advice only for now (docs/design/kinds/tryit.md,
-		// "Build order"): its run never approves, so it gets no key. Saved
-		// as needed anyway, its approval never comes and a person approves
-		// instead: stricter, never looser.
-		return prompts.TryIt(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text}), false, nil
+		// Try the app approves and asks for changes as every kind does
+		// (#1524): needed, its run gets a key and approves.
+		return prompts.TryIt(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Needed: k.Needed()}), k.Needed(), nil
 	} else if ok {
 		return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files, Needed: k.Needed()}), k.Needed(), nil
 	}

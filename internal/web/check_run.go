@@ -466,7 +466,7 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 // hold it (the rules allowed it), its first line says what it waits for.
 func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 	for _, l := range ans.kindLines {
-		c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: l.Mark(), Text: l.Text()})
+		c.Message.Facts = append(c.Message.Facts, couldntTryFact(l, ans.kindAsks))
 	}
 	kindAsksCheck(c, ans.kindAsks)
 	if !ans.kindsHeld {
@@ -487,6 +487,9 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 		return
 	}
 	waiting := approvals.Waiting(ans.kindLines)
+	if couldntTryHeld(c, waiting, ans.kindAsks) {
+		return
+	}
 	c.Message.What = "waiting for the " + wording.AndList(waiting) + " " + wording.Plural(len(waiting), "review", "reviews")
 	c.Message.Why = "This repository needs " + wording.Plural(len(waiting), "that kind of reviewer", "those kinds of reviewers") + " to approve changes to " + wording.Plural(len(waiting), "its", "their") + " files, on top of the rules."
 	c.Message.Next = "Nothing to do. Mergepace starts " + wording.Plural(len(waiting), "that reviewer", "those reviewers") + "; a person with write access may approve it instead."
@@ -498,6 +501,10 @@ func kindsCheck(c *checkmsg.Check, ans mergeAnswer) {
 // outside text they are.
 func kindAsksCheck(c *checkmsg.Check, asks []approvals.ChangeRequest) {
 	for _, r := range asks {
+		if r.CouldntTry {
+			couldntTryCheck(c, r)
+			continue
+		}
 		if r.Advice {
 			c.Message.Facts = append(c.Message.Facts, message.Fact{Mark: '!', Text: strings.TrimSpace(r.Kind) + ": asked for changes on " + short(r.SHA) + " (advice only: nothing waits for it)"})
 		}
