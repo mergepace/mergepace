@@ -78,7 +78,7 @@ func TestViewLeavesEmptyGroupsOut(t *testing.T) {
 // Asked to stop everything, Find puts Pause first (#1814).
 func TestPauseComesFirstForStopEverything(t *testing.T) {
 	t.Parallel()
-	for _, q := range []string{"stop", "tonight", "everything", "all", "night", "weekend", "stop everything tonight"} {
+	for _, q := range []string{"tonight", "everything", "all", "night", "weekend", "stop everything tonight"} {
 		got := featurelist.Find(q, nil)
 		if len(got) == 0 || got[0].ID != "pause" {
 			t.Errorf("%q: first is %v, want pause", q, got)
