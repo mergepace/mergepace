@@ -189,9 +189,16 @@ type unnamedDecision struct {
 	until time.Time
 }
 
+// ownMerge is a place Mergepace took in an hour's merges for its own merge
+// of pr, at at (reserveMerge). Every place counts for the hourly cap; only
+// a merged one (the code host answered Mergepace's merge without an error,
+// confirmMerge) frees the pull request's folders for the fresh-base rule
+// (mergedLocked, #1887). One still merging, or in the code host's merge
+// queue, keeps them until the code host's answer or its pr_merged event.
 type ownMerge struct {
-	pr int
-	at time.Time
+	pr     int
+	at     time.Time
+	merged bool
 }
 
 // mergeLogLimits are a server's limits on the merge brake's and
@@ -745,6 +752,23 @@ func (s *Server) unreserveMerge(repo string, pr int) {
 	for i := len(list) - 1; i >= 0; i-- {
 		if list[i].pr == pr {
 			b.own[k] = append(list[:i:i], list[i+1:]...)
+			return
+		}
+	}
+}
+
+// confirmMerge marks the merge of pr reserveMerge counted as done: the code
+// host answered Mergepace's own merge without an error (#1887). Never for
+// an add to the code host's merge queue: the queue merges it later, and
+// its pr_merged event says so.
+func (s *Server) confirmMerge(repo string, pr int) {
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	list := q.brakeLocked().own[strings.ToLower(repo)]
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].pr == pr {
+			list[i].merged = true
 			return
 		}
 	}

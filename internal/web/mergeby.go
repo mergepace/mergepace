@@ -382,6 +382,9 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 	}
 	switch {
 	case err == nil:
+		// Merged: its folders are free for the fresh-base rule now, not
+		// when its place was taken (#1887).
+		s.confirmMerge(ans.Repo, ans.PR)
 		s.mergeUnheld(ans)
 		// Its changed files are kept for suggested files, from the read
 		// this decision made (mergedfiles.go).
