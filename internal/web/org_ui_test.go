@@ -545,7 +545,7 @@ func TestHomeYourWorkspaces(t *testing.T) {
 	if strings.Index(body, `aria-label="beta"`) > strings.Index(body, `aria-label="acme"`) {
 		t.Error("the workspace that needs the person isn't first")
 	}
-	if strings.Count(body, "Invite people") != 1 {
+	if strings.Count(body, `">Invite people<span class="sr-only">`) != 1 { // the others keep its place, hidden
 		t.Error("Invite people shows for a workspace the person may not invite to")
 	}
 

@@ -139,9 +139,23 @@ func (g orgGroup) Count() string { return plural(len(g.all), "repository", "repo
 // them most first. The week's numbers
 // are in the fold under them (Table).
 func (g orgGroup) Short() []uiRow {
+	if g.Held {
+		return g.heldRows
+	}
 	rows := make([]uiRow, 0, len(g.Rows))
 	list := slices.Clone(g.Rows)
-	slices.SortStableFunc(list, func(a, b orgRow) int { return orgNeedsOf(b) - orgNeedsOf(a) })
+	if g.order != nil {
+		// The order the waiting page showed (keepOrder); one it didn't show goes last.
+		at := func(r orgRow) int {
+			if i, ok := g.order[strings.ToLower(r.Name)]; ok {
+				return i
+			}
+			return len(g.order)
+		}
+		slices.SortStableFunc(list, func(a, b orgRow) int { return at(a) - at(b) })
+	} else {
+		slices.SortStableFunc(list, func(a, b orgRow) int { return orgNeedsOf(b) - orgNeedsOf(a) })
+	}
 	for _, r := range list {
 		row := uiRow{Title: r.Name[strings.IndexByte(r.Name, '/')+1:], Href: r.Link, Line: "No agents working"}
 		if r.agents > 0 {
@@ -169,6 +183,26 @@ func (g orgGroup) Short() []uiRow {
 	}
 	return rows
 }
+
+// Shapes says whether the held card shows shapes where its parts come: not
+// once the check failed, as nothing is coming.
+func (g orgGroup) Shapes() bool { return g.Held && !g.failed }
+
+// FindShow are Find's Show choices, switched off while the list is checked,
+// as the rest of Find is.
+func (d orgData) FindShow() *uiChoices {
+	c := d.ShowChoices()
+	if len(d.Checking) > 0 {
+		for i := range c.Items {
+			c.Items[i].Disabled = true
+		}
+	}
+	return c
+}
+
+// Again is the failed check's Try again: the page the person is on, with
+// what they searched or picked.
+func (d orgData) Again() string { return d.View.href() }
 
 // StatusCard is the card that opens the page: the answer, its one line and
 // the one filled button, which opens the repository that needs people most.
