@@ -152,14 +152,14 @@ func TestReservedGrantNeedsTransaction(t *testing.T) {
 	ran := false
 	within := func(context.Context, any, Lease, []Lease) error { ran = true; return nil }
 	// Claims kept in memory can't reserve: nothing is granted.
-	if _, err := s.GrantReserved("acme/app", "octo/a", "", "#1", []string{"a.go"}, time.Hour, now, nil, within); !errors.Is(err, ErrNoTransaction) {
+	if _, err := s.GrantReserved("acme/app", "octo/a", By{}, "#1", []string{"a.go"}, time.Hour, now, nil, within); !errors.Is(err, ErrNoTransaction) {
 		t.Fatalf("grant with a reservation in memory: %v; want ErrNoTransaction", err)
 	}
 	if ran || len(s.Active("acme/app", now)) != 0 || len(events) != 0 {
 		t.Errorf("a refused grant changed something: ran %v, %d claims, events %v", ran, len(s.Active("acme/app", now)), events)
 	}
 	// Without one it is granted as before.
-	if _, err := s.GrantReserved("acme/app", "octo/a", "", "#1", []string{"a.go"}, time.Hour, now, nil, nil); err != nil {
+	if _, err := s.GrantReserved("acme/app", "octo/a", By{}, "#1", []string{"a.go"}, time.Hour, now, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -733,6 +734,23 @@ func spreadWait(now time.Time, d time.Duration) time.Duration {
 // confirmed starts never called Mergepace.
 const heldProblem = "Your agent isn't calling Mergepace: its last 3 runs never called it. Check that it runs (try mergepace work --once), has network access to Mergepace and uses MERGEPACE_TOKEN. This computer's key gets no work until one of those runs calls Mergepace; once it's fixed, you can also make a new key (mergepace login)."
 
+// StartAckerAs is a start store that also saves the program a worker said
+// it runs when it confirms a start (store.DB.AckStartAs, #1800).
+type StartAckerAs interface {
+	AckStartAs(ctx context.Context, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error)
+}
+
+// ackStart is ws.AckStart keeping program (cut by agentname.Program) with
+// the start, where ws can save it; a store that can't confirms it without.
+func ackStart(ctx context.Context, ws WorkerStarts, startID, holder, runID, detail, program string, now time.Time) (launcher.Start, bool, error) {
+	if p := agentname.Program(program); p != "" {
+		if as, ok := ws.(StartAckerAs); ok {
+			return as.AckStartAs(ctx, startID, holder, runID, detail, p, now)
+		}
+	}
+	return ws.AckStart(ctx, startID, holder, runID, detail, now)
+}
+
 // apiWorkAck confirms a start a worker's wait got: {"start_id": "s-…"}.
 // Only the worker key it was answered to, while it is still answered to
 // it (also after ackWithin, until the sweep takes it back); the start key
@@ -745,6 +763,10 @@ func (s *Server) apiWorkAck(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		StartID string `json:"start_id"`
+		// Agent is the program the worker runs ("Codex", "Claude
+		// Code"; #1800): outside text, optional, saved with the start
+		// for showing only (ackStart).
+		Agent string `json:"agent"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.StartID == "" {
@@ -757,7 +779,7 @@ func (s *Server) apiWorkAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	st, ok, err := ws.AckStart(r.Context(), req.StartID, c.Nonce, "worker-key:"+keyRef(c.Nonce), ackDetail(c.Nonce, s), now)
+	st, ok, err := ackStart(r.Context(), ws, req.StartID, c.Nonce, "worker-key:"+keyRef(c.Nonce), ackDetail(c.Nonce, s), req.Agent, now)
 	if err != nil {
 		s.Log.Warn("confirming a start", "start", req.StartID, "err", err)
 		w.Header().Set("Retry-After", "2")

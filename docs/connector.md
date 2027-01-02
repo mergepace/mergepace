@@ -939,6 +939,12 @@ know who you are:
   to allow the app), try again in a minute (Mergepace's database isn't
   answering), or start connecting again (you were signed out). **Cancel**
   always works, signed in or not.
+- The name the app registered with (for example "Claude Code") goes with
+  its tokens, so the history and a task's page say which agent did the
+  work: "Claude Code (alice) took #12", with the agent's own name under the
+  details. It is only shown: no rule, limit or approval reads it. An app
+  connected before January 2027 has none until it connects again, and reads
+  as before.
 - Claude gets an access token for 1 hour and a refresh token for 30 days.
   Each refresh token works once (two refreshes racing within 10 seconds get
   the same answer). If an old one is ever used again, that connection ends

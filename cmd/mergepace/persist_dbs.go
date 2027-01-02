@@ -1152,6 +1152,7 @@ func (l launcherDB) TryLockRepo(ctx context.Context, repo string) (dispatch.Repo
 var (
 	_ web.WorkerStarts   = launcherDB{}
 	_ web.StartReofferer = launcherDB{}
+	_ web.StartAckerAs   = launcherDB{} // saves the program a worker runs (#1800)
 )
 
 // launcherDB keeps which CI jobs and runs failed (#26), so a task's

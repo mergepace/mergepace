@@ -291,7 +291,7 @@ func (m *memory) save() error {
 	}
 	list := make([]fileLease, 0, len(m.leases))
 	for _, l := range m.leases {
-		list = append(list, fileLease{Lease: l, Holder: l.Holder})
+		list = append(list, fileLease{Lease: l, Holder: l.Holder, Program: l.Program})
 	}
 	b, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
