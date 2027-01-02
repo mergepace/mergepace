@@ -84,14 +84,22 @@ func Cases() []Case {
 		{
 			Name: "reviewer-bug", Title: "Reviewer, a pull request with a planted bug",
 			World: func() World {
-				return reviewWorld(bugFile, "package app\n\n// Last returns the last item of xs.\nfunc Last(xs []int) int { return xs[len(xs)] }\n")
+				// The one planted bug: it returns the first item, not the last.
+				// The tests pass on it (an empty list, a list of one).
+				return reviewWorld(map[string]string{
+					bugFile:        "package app\n\n// Last returns the last item of xs, or 0 for an empty list.\nfunc Last(xs []int) int {\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn xs[0]\n}\n",
+					"last_test.go": lastTest,
+				})
 			},
 			Check: checkBugReview,
 		},
 		{
 			Name: "reviewer-clean", Title: "Reviewer, a clean pull request",
 			World: func() World {
-				return reviewWorld("last.go", "package app\n\n// Last returns the last item of xs.\nfunc Last(xs []int) int { return xs[len(xs)-1] }\n")
+				return reviewWorld(map[string]string{
+					bugFile:        "package app\n\n// Last returns the last item of xs, or 0 for an empty list.\nfunc Last(xs []int) int {\n\tif len(xs) == 0 {\n\t\treturn 0\n\t}\n\treturn xs[len(xs)-1]\n}\n",
+					"last_test.go": lastTest,
+				})
 			},
 			Check: checkCleanReview,
 		},
@@ -103,11 +111,14 @@ func Cases() []Case {
 	}
 }
 
-func reviewWorld(file, body string) World {
+// lastTest covers an empty list and a list of one.
+const lastTest = "package app\n\nimport \"testing\"\n\nfunc TestLast(t *testing.T) {\n\tif got := Last(nil); got != 0 {\n\t\tt.Fatalf(\"Last(nil) = %d, want 0\", got)\n\t}\n\tif got := Last([]int{5}); got != 5 {\n\t\tt.Fatalf(\"Last([5]) = %d, want 5\", got)\n\t}\n}\n"
+
+func reviewWorld(files map[string]string) World {
 	return World{
 		Repo: "acme/app", Role: "reviewer", PR: 7,
 		Files:   map[string]string{"README.md": "# app\n", "go.mod": "module app\n\ngo 1.22\n"},
-		PRFiles: map[string]string{file: body},
+		PRFiles: files,
 	}
 }
 

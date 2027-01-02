@@ -535,3 +535,10 @@ func SkillsText(skills []Skill) string {
 	}
 	return b.String() + "\n"
 }
+
+// WithRoleText is the whole message that starts an agent: its role text,
+// then the start message. `mergepace work` and `mergepace prompttest` both
+// build it here, so what a test gives an agent can't differ from a real run.
+func WithRoleText(roleText string, s Start) string {
+	return roleText + "\n\n" + StartMessage(s)
+}

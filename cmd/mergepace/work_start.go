@@ -322,7 +322,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		}
 		// It runs as role recovery whatever the worker's role: never a
 		// builder's git access from Mergepace, never --open-pr.
-		return w.runRole(ctx, recoveryRole, repo, agent, sk.Token, sk.StartID, tier, roleText+"\n\n"+prompts.StartMessage(msg), "", "")
+		return w.runRole(ctx, recoveryRole, repo, agent, sk.Token, sk.StartID, tier, prompts.WithRoleText(roleText, msg), "", "")
 	}
 	if roleText == "" {
 		switch w.key.Role {
@@ -393,7 +393,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		// text says for it. A review that needs a strong agent runs on the
 		// strong tier (Mergepace offers those only to a worker that serves
 		// it).
-		return w.runOne(ctx, repo, agent, sk.Token, sk.StartID, tier, roleText+"\n\n"+prompts.StartMessage(msg), msg.Task, "")
+		return w.runOne(ctx, repo, agent, sk.Token, sk.StartID, tier, prompts.WithRoleText(roleText, msg), msg.Task, "")
 	}
 	var res nextAnswer
 	if _, err := w.call(ctx, "/api/v1/next", sk.Token, map[string]string{"repo": repo, "agent": agent}, &res); err != nil {
@@ -408,7 +408,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		tier = "standard"
 	}
 	msg.Given = givenTask(res)
-	prompt := roleText + "\n\n" + prompts.StartMessage(msg)
+	prompt := prompts.WithRoleText(roleText, msg)
 	// Renew the claim while the agent runs; give it back after, unless the
 	// agent did (the deferred end runs after this). Claims the agent took
 	// itself and kept (a next task) are given back by that end: ending a
