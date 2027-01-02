@@ -431,3 +431,37 @@ func TestSplitNotifyAndReachedStates(t *testing.T) {
 		t.Errorf("reached %+v", full)
 	}
 }
+
+// Quiet hours end on each level's own clock, across a night the clocks change,
+// and with two levels in different zones.
+func TestQuietUntilOnEachLevelsClock(t *testing.T) {
+	t.Parallel()
+	night := []int{22, 23, 0, 1, 2, 3, 4, 5}
+	week := func(hours ...int) settings.QuietHours {
+		q := settings.QuietHours{}
+		for _, d := range settings.Weekdays {
+			q[d] = hours
+		}
+		return q
+	}
+	paris := settings.InZone("Europe/Paris", week(night...))
+	at := func(m time.Month, d, h, min int) time.Time { return time.Date(2027, m, d, h, min, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		name string
+		q    settings.QuietHours
+		now  time.Time
+		want time.Time
+	}{
+		{"January: 22:00 is 21:00 UTC", paris, at(1, 10, 21, 30), at(1, 11, 5, 0)},
+		{"July: 22:00 is 20:00 UTC", paris, at(7, 10, 20, 30), at(7, 11, 4, 0)},
+		{"the night the clocks go forward", paris, at(3, 27, 23, 30), at(3, 28, 4, 0)},
+		{"the night the clocks go back", paris, at(10, 30, 21, 0), at(10, 31, 5, 0)},
+		{"not quiet", paris, at(7, 10, 12, 0), time.Time{}},
+		{"two levels in two zones", paris.Add(settings.InZone("Asia/Tokyo", week(8, 9))), at(7, 10, 23, 30), at(7, 11, 4, 0)},
+		{"a zone half an hour off", settings.InZone("Asia/Kolkata", week(night...)), at(1, 10, 16, 30), at(1, 11, 0, 30)},
+	} {
+		if got := QuietUntil(c.q, c.now); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
