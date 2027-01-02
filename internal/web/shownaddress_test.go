@@ -1,9 +1,16 @@
 package web
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/events"
 )
 
 func TestShownAddress(t *testing.T) {
@@ -69,4 +76,151 @@ func TestShownAddressSetupRows(t *testing.T) {
 			}
 		})
 	}
+}
+
+// asAddr sends a request that the server sees as coming from addr (through
+// the test server's client address header), with a form body when v is set.
+func asAddr(t *testing.T, c *http.Client, method, target, origin, addr string, v url.Values) (int, string) {
+	t.Helper()
+	var body io.Reader
+	if v != nil {
+		body = strings.NewReader(v.Encode())
+	}
+	req, _ := http.NewRequest(method, target, body)
+	req.Header.Set("X-Test-Addr", addr)
+	if v != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", origin)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+var shownCases = []struct {
+	name, machine, viewer string
+	shown                 bool
+}{
+	{"hosting address hidden from a public viewer", "169.254.8.1", "203.0.113.9", false},
+	{"public address shown", "203.0.113.7", "203.0.113.9", true},
+	{"private address shown inside a private network", "10.0.0.5", "192.168.0.9", true},
+	{"no address at all", "", "203.0.113.9", false},
+}
+
+// #1905: the --code approve page, its notice and its event say where the
+// machine is only when Mergepace knows.
+func TestShownAddressDeviceFlow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range shownCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, _, c := signedInMergeSite(t)
+			app.Tokens, _ = agenttoken.NewSigner(testKey)
+			app.ClientIPHeader = "X-Test-Addr"
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/cli/device", strings.NewReader(`{"machine":"build-box-1"}`))
+			req.Header.Set("X-Test-Addr", tc.machine)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out map[string]any
+			_ = json.NewDecoder(resp.Body).Decode(&out)
+			resp.Body.Close()
+			user, _ := out["user_code"].(string)
+			if user == "" {
+				t.Fatalf("start: %v", out)
+			}
+			form := func(approve bool) string {
+				v := url.Values{"user_code": {user}}
+				if approve {
+					v.Set("approve", "1")
+					v.Set("role", "builder")
+					v.Set("repo", "acme/app")
+				}
+				code, page := asAddr(t, c, http.MethodPost, srv.URL+"/cli/device", srv.URL, tc.viewer, v)
+				if code != http.StatusOK {
+					t.Fatalf("status %d\n%s", code, page)
+				}
+				return page
+			}
+			if page := form(false); strings.Contains(page, "<dt>From</dt>") != tc.shown || (tc.shown && !strings.Contains(page, tc.machine)) {
+				t.Fatalf("From row shown=%v, want %v:\n%s", strings.Contains(page, "<dt>From</dt>"), tc.shown, page)
+			}
+			if page := form(true); !strings.Contains(page, "Approved") {
+				t.Fatalf("approve:\n%s", page)
+			}
+			_, page := get(t, c, srv.URL+"/")
+			if !strings.Contains(page, "access key was made with a code for &#34;build-box-1&#34;") || strings.Contains(page, "(from ") != tc.shown {
+				t.Fatalf("notice, address shown want %v:\n%s", tc.shown, page)
+			}
+			if !tc.shown && !strings.Contains(page, "&#34;build-box-1&#34; at ") {
+				t.Fatalf("notice has a gap:\n%s", page)
+			}
+			checkKeyEvent(t, app, "by device code", tc.machine, tc.shown)
+		})
+	}
+}
+
+// #1905: the setup-code confirmation and its event, the same way.
+func TestShownAddressSetupFlow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range shownCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, h, c := signedInMergeSite(t)
+			app.Tokens, _ = agenttoken.NewSigner(testKey)
+			app.ClientIPHeader = "X-Test-Addr"
+			h.mu.Lock()
+			h.perm = "write"
+			h.mu.Unlock()
+			forgetPerms(app)
+			c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			code := makeSetupCode(t, c, srv.URL, url.Values{"repo": {"acme/app"}, "role": {"builder"}, "tier": {"standard"}, "slots": {"1"}})
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/cli/setup", strings.NewReader(`{"code":"`+code+`","machine":"build-box-1"}`))
+			req.Header.Set("X-Test-Addr", tc.machine)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("use: %v %v", resp, err)
+			}
+			resp.Body.Close()
+			_, part := asAddr(t, c, http.MethodGet, srv.URL+"/cli/setup/part", "", tc.viewer, nil)
+			if !strings.Contains(part, "A machine named build-box-1") || !strings.Contains(part, "Approve?") {
+				t.Fatalf("no confirmation:\n%s", part)
+			}
+			if tc.shown {
+				if !strings.Contains(part, "("+tc.machine+",") || !strings.Contains(part, "used your code") {
+					t.Fatalf("address missing:\n%s", part)
+				}
+			} else if !strings.Contains(part, "build-box-1 used your code") || !strings.Contains(part, " at ") || strings.Contains(part, "build-box-1 (") {
+				t.Fatalf("hidden wording wrong:\n%s", part)
+			}
+			if code, _ := asAddr(t, c, http.MethodPost, srv.URL+"/cli/setup/approve", srv.URL, tc.viewer, url.Values{"code": {code}, "do": {"approve"}}); code != http.StatusSeeOther {
+				t.Fatalf("approve: %d", code)
+			}
+			checkKeyEvent(t, app, "by setup code", tc.machine, tc.shown)
+		})
+	}
+}
+
+// checkKeyEvent checks the access-key event made "by device code" or "by
+// setup code": it names the machine's address only when it was shown.
+func checkKeyEvent(t *testing.T, app *Server, by, addr string, shown bool) {
+	t.Helper()
+	want := "(machine \"build-box-1\")"
+	if shown {
+		want = "(machine \"build-box-1\", from " + addr + ")"
+	}
+	for _, e := range app.Events.Recent("acme/app", 10) {
+		if e.Kind == events.WorkerKeyMade && strings.Contains(e.Detail, by) {
+			if !strings.HasSuffix(e.Detail, want) {
+				t.Fatalf("event %q, want suffix %q", e.Detail, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no event")
 }

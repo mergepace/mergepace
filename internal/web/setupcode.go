@@ -1317,14 +1317,13 @@ func publicAddr(addr string) bool {
 // reached inside a private network, and the address is shown. Only what is
 // shown changes: the counting of wrong tries keeps the stored address.
 func shownAddress(addr, viewer string) string {
-	ip, ok := parseShown(addr)
-	if !ok {
+	if _, ok := parseShown(addr); !ok {
 		return ""
 	}
 	if publicAddr(addr) {
 		return addr
 	}
-	if v, vok := parseShown(viewer); vok && !publicAddr(viewer) && v.IsValid() && ip.IsValid() {
+	if _, vok := parseShown(viewer); vok && !publicAddr(viewer) {
 		return addr
 	}
 	return ""
