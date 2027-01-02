@@ -537,6 +537,11 @@ over by itself only when a pull request for the task opens, when the task's
 task's other text, an `After:` line or a comment doesn't start it over. A
 give-back made while the task has an open pull request isn't saved, and one
 made just before a pull request for the task merged or closed isn't counted.
+A pull request that says "Part of #40" (one slice of a bigger task) counts the
+same way as one that says "Fixes #40", though it never takes the task: once it
+has merged, the next builder gets what is left. A claim given back while the
+task carries the question label isn't counted either: the builder asked, it
+didn't give up.
 Mergepace counts claims and pull requests only: it never reads what the
 comments say.
 

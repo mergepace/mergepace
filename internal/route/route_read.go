@@ -140,6 +140,7 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 			r.tasks = map[string]taskList{}
 		}
 		r.tasks[key] = taskList{at: now, label: label, tasks: tasks, held: held}
+		r.rememberMarks(key, tasks, held)
 	}
 	r.mu.Unlock()
 	return tasks, held, read, nil

@@ -447,7 +447,13 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	// handed in, not given up on: it isn't saved. Only the cached read is
 	// used (no call to the git host); with none, it is saved and the
 	// count's own read drops it if a pull request closed just after.
-	if snap := r.cachedSnapshot(repo); snap != nil && r.taken(repo, snap, nil)[task] {
+	if snap := r.cachedSnapshot(repo); snap != nil && r.handedInTo(repo, snap)[task] {
+		return
+	}
+	// Nor is one given back while the task carries the question label: the
+	// label takes it off the ready list before the claim is given back, and
+	// the builder asked rather than gave up. Unread counts (fail closed).
+	if r.askedNow(repo, task) {
 		return
 	}
 	// Nor is one given back with its pushed branch (handoff.go, #6256):
@@ -466,10 +472,7 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	if r.waitsForPR(repo, task) {
 		return
 	}
-	mark := ""
-	if t, ok := r.cachedFull(repo, task); ok {
-		mark = taskMark(t)
-	}
+	mark := r.markOf(repo, task)
 	ctx, cancel := context.WithTimeout(context.Background(), giveBackIO)
 	defer cancel()
 	if err := r.GiveBacks.SaveGiveBack(ctx, repo, task, GiveBack{At: at, Mark: mark, Why: note.why}); err != nil {
@@ -479,6 +482,71 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	// A claim given back and counted ends the task's interrupted state:
 	// its files are no longer kept for a continuation.
 	r.endInterrupted(ctx, repo, task, at)
+}
+
+// handedInTo is the tasks a pull request of snap stands for when a claim on
+// them is given back: the ones taken (they close it, or its branch is it)
+// and the ones an open pull request says it is part of ("Part of #12": one
+// slice of a bigger task). A fork's pull request stands for nothing. taken
+// itself stays as it is: a "Part of" pull request doesn't take the task.
+func (r *Router) handedInTo(repo string, snap *snapshot) map[string]bool {
+	out := r.taken(repo, snap, nil)
+	for _, f := range snap.inFlight {
+		if f.PR == 0 || f.fork {
+			continue
+		}
+		for _, n := range f.partOf {
+			out["#"+strconv.Itoa(n)] = true
+		}
+	}
+	return out
+}
+
+// askedNow is whether task carries the question label, from the cached
+// list of such tasks or a read within giveBackIO; false when it can't be
+// told (the give-back then counts).
+func (r *Router) askedNow(repo, task string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), giveBackIO)
+	defer cancel()
+	refs, unread, _ := r.Asked(ctx, repo)
+	return !unread && refs[task]
+}
+
+// rememberMarks keeps the mark of each of tasks (key: the repository,
+// lower case) for markOf, at most maxMarks per repository: past it the
+// oldest are forgotten all at once, and a give-back then counts whatever
+// the Paths line says (fail closed). The caller holds r.mu.
+func (r *Router) rememberMarks(key string, lists ...[]Task) {
+	m := r.marks[key]
+	if m == nil {
+		if r.marks == nil {
+			r.marks = map[string]map[string]string{}
+		}
+		m = map[string]string{}
+		r.marks[key] = m
+	}
+	for _, l := range lists {
+		for _, t := range l {
+			if len(m) >= maxMarks {
+				clear(m)
+			}
+			m[t.Ref] = taskMark(t)
+		}
+	}
+}
+
+// maxMarks caps the marks remembered per repository.
+const maxMarks = 5000
+
+// markOf is the mark of task's Paths line: from the cached task list, or,
+// once the task has left it, as it was when last read ("" when never).
+func (r *Router) markOf(repo, task string) string {
+	if t, ok := r.cachedFull(repo, task); ok {
+		return taskMark(t)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.marks[strings.ToLower(repo)][task]
 }
 
 // waitsForPR is whether task has a saved wait for a pull request that is
@@ -569,7 +637,7 @@ func (r *Router) markGiveBacksBy(ctx context.Context, repo string, snap *snapsho
 	}
 	var prs map[string]bool
 	if snap != nil {
-		prs = r.taken(repo, snap, nil)
+		prs = r.handedInTo(repo, snap)
 	}
 	now := r.now()
 	var out []Task
@@ -611,12 +679,12 @@ func closedAfter(snap *snapshot, task string) []time.Time {
 	}
 	var out []time.Time
 	for _, m := range snap.merged {
-		if !m.at.IsZero() && slices.Contains(m.closes, n) {
+		if !m.at.IsZero() && (slices.Contains(m.closes, n) || slices.Contains(m.partOf, n)) {
 			out = append(out, m.at)
 		}
 	}
 	for _, f := range snap.inFlight {
-		if f.fork || f.PR == 0 || !slices.Contains(f.closes, n) {
+		if f.fork || f.PR == 0 || !(slices.Contains(f.closes, n) || slices.Contains(f.partOf, n)) {
 			continue
 		}
 		if at, ok := snap.endedPulls[f.PR]; ok {
