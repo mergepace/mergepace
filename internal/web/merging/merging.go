@@ -280,6 +280,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 	case "conflict":
 		if row.Line = "Someone brings it up to date, so it can merge."; row.Value == "Yes" {
 			row.Value, row.Tone = "A builder", ui.ToneOK
+			if f.Updates {
+				row.Value, row.Line = "Mergepace, then a builder", "Mergepace updates it first. If that fails, a builder does."
+			}
 		} else if row.Value = "You"; f.Updates {
 			row.Value, row.Line = "Mergepace, then you", "Mergepace updates it when it can. You fix a conflict."
 		}

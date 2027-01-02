@@ -173,7 +173,8 @@ func TestWhoActs(t *testing.T) {
 		{Facts{}, "who", "People", "People"},
 		{Facts{}, "conflict", "No", "You"},
 		{Facts{Updates: true}, "conflict", "No", "Mergepace, then you"},
-		{Facts{Updates: true}, "conflict", "Yes", "A builder"},
+		{Facts{Updates: true}, "conflict", "Yes", "Mergepace, then a builder"},
+		{Facts{}, "conflict", "Yes", "A builder"},
 	} {
 		if got := show(c.f, c.id, c.value); got != c.want {
 			t.Errorf("%s %s with %+v: %q, want %q", c.id, c.value, c.f, got, c.want)
