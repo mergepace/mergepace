@@ -115,6 +115,30 @@ func TestReviewerRemovedRewritesChecks(t *testing.T) {
 	}
 }
 
+// #1867: removing a reviewer connection set at an organization writes the
+// checks of that organization's repositories again, and of no other.
+func TestOrgReviewerRemovedRewritesChecks(t *testing.T) {
+	t.Parallel()
+	app := levelsApp(t)
+	ctx := context.Background()
+	l := launcher.Launcher{ID: "l-org", Repo: "acme", Level: launcher.LevelOrg, LevelKey: "github.com/1", Role: launcher.RoleReviewer}
+	if err := app.addNewLauncher(ctx, &l, "s3cret-value"); err != nil {
+		t.Fatal(err)
+	}
+	settleBackground(t, app)
+	keepBoth(app)
+	if _, _, found, err := app.removeLauncherNow(ctx, "acme", "l-org", "octo", false, ""); err != nil || !found {
+		t.Fatalf("remove: found %v, err %v", found, err)
+	}
+	settleBackground(t, app)
+	if keptIn(app, "acme/app") {
+		t.Error("removing kept the organization repository's old decision")
+	}
+	if !keptIn(app, "other/app") {
+		t.Error("another organization's repository was written again")
+	}
+}
+
 // #1867: a hand-out that ends with no verdict writes its pull request's
 // check again; one still held doesn't (its own hand-out did).
 func TestHandoutEndedRewritesCheck(t *testing.T) {

@@ -122,8 +122,8 @@ func (s *Server) removeLauncherNow(ctx context.Context, repo, id, who string, as
 		return l, nil, false, err
 	}
 	s.Events.Add(events.Event{Repo: l.Repo, Kind: events.LauncherRemoved, Agent: who, Launcher: l.ID, Detail: removedDetail(l, len(lines) > 0)})
-	s.forgetSameAccount(l.Repo) // a removed launcher holds nothing
-	queueLauncherChecks(s, l)   // the checks say no reviewer can start now
+	s.forgetSameAccount(l.Repo)     // a removed launcher holds nothing
+	queueLauncherChecks(s, l, true) // the checks say no reviewer can start now
 	return l, nil, true, nil
 }
 

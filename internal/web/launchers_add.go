@@ -589,7 +589,7 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 			// A reviewer that can start here: the checks that asked a
 			// person to start one say so no longer (#1806). One queued
 			// check per pull request, however many come.
-			queueLauncherChecks(s, *l)
+			queueLauncherChecks(s, *l, false)
 		}
 		if !ok || !errors.Is(err, store.ErrLauncherIDTaken) {
 			return err
@@ -605,8 +605,10 @@ func (s *Server) addNewLauncherChecked(ctx context.Context, l *launcher.Launcher
 // l serves, after a reviewer connection was added, resumed or removed: the
 // repository's own, or, for one set at an organization or shared, each
 // repository of that level Mergepace knows (its settings) that the store
-// says l serves. It reads only the database, and in the background.
-func queueLauncherChecks(s *Server, l launcher.Launcher) {
+// says l serves. After a removal (removed) l is gone from the store, so the
+// "still serves" test is skipped and the level alone picks the repositories.
+// It reads only the database, and in the background.
+func queueLauncherChecks(s *Server, l launcher.Launcher, removed bool) {
 	if !l.ServesRole(launcher.RoleReviewer) {
 		return
 	}
@@ -630,9 +632,11 @@ func queueLauncherChecks(s *Server, l launcher.Launcher) {
 					continue
 				}
 			}
-			all, err := s.Launch.Store.RepoLaunchers(ctx, st.Repo)
-			if err != nil || !slices.ContainsFunc(all, func(o launcher.Launcher) bool { return o.ID == l.ID }) {
-				continue // unread counts as not served: the next event writes it
+			if !removed {
+				all, err := s.Launch.Store.RepoLaunchers(ctx, st.Repo)
+				if err != nil || !slices.ContainsFunc(all, func(o launcher.Launcher) bool { return o.ID == l.ID }) {
+					continue // unread counts as not served: the next event writes it
+				}
 			}
 			n++
 			s.queueRepoChecks(st.Repo)
