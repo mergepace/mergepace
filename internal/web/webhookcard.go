@@ -80,12 +80,14 @@ var errorTool = webhookTool{
 // through the signed webhook, for Try the app.
 var previewWebhook = webhookTool{
 	ID: "preview-webhook", Integration: deploy.WebhookName, SecretKey: deploy.WebhookSecret,
-	Title:     "Preview webhook",
-	About:     "A deploy tool that reports its deploys to GitHub needs none of this: Try the app finds those previews itself. Connect here only if your tool can't, and have it post each preview, signed with the secret.",
-	Posts:     "Your deploy tool posts each preview to this address, signed with the secret:",
-	Hook:      func(repo string) string { return "/api/v1/previews/" + repo },
-	Home:      func(repo string) string { return repoPath(repo) + "/agents?open=" + reviewkindsui.ID(reviewkinds.TryItName) },
-	Where:     "Reviewers › Try the app",
+	Title: "Preview webhook",
+	About: "A deploy tool that reports its deploys to GitHub needs none of this: Try the app finds those previews itself. Connect here only if your tool can't, and have it post each preview, signed with the secret.",
+	Posts: "Your deploy tool posts each preview to this address, signed with the secret:",
+	Hook:  func(repo string) string { return "/api/v1/previews/" + repo },
+	Home: func(repo string) string {
+		return repoPath(repo) + "/agents?open=" + reviewkindsui.ID(reviewkinds.TryItName)
+	},
+	Where:     "Agents › Who does what › Reviewers › Try the app",
 	NoSignIn:  "The preview webhook is set by an admin of the repository, signed in with GitHub. Sign-in with GitHub is off on this server; whoever runs the server can turn it on.",
 	Connected: "Try the app opens the previews it sends for a pull request's exact commit.",
 	Removed:   "The preview webhook is disconnected, and its signing secret is deleted. Previews it sends are refused.",
@@ -171,7 +173,9 @@ func repoConnection(s *Server, ctx context.Context, repo, name string) (*store.C
 }
 
 // closed is whether t isn't offered for repo.
-func (t *webhookTool) closed(s *Server, repo string) bool { return t.Closed != nil && t.Closed(s, repo) }
+func (t *webhookTool) closed(s *Server, repo string) bool {
+	return t.Closed != nil && t.Closed(s, repo)
+}
 
 // webhookCardView builds t's card; n is what a press just left (nil when
 // the card is only shown).
