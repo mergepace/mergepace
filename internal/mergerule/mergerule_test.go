@@ -474,11 +474,11 @@ func TestDecideTestsFailed(t *testing.T) {
 	if d.Allowed || d.Outcome.Kind != Never || d.ChecksOnly {
 		t.Fatalf("failing: %+v", d)
 	}
-	// The same facts with no tests yet keep today's words; everything but
-	// Needs is the same decision.
+	// The same facts with no tests yet say to start them (#1805);
+	// everything but Needs is the same decision.
 	f.CIState = "none"
 	before := p.Decide(f)
-	if before.Needs != NeedsRuleChange {
+	if before.Needs != NeedsNoTests {
 		t.Errorf("none: needs %q", before.Needs)
 	}
 	before.Needs, d.Needs = "", ""

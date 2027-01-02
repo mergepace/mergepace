@@ -482,6 +482,9 @@ type unreadRef struct {
 	// agents must read it (Must), and its panel (Open).
 	Own, NoText, Must bool
 	Why, Open         string
+	// Source is an own document's source (Reference.Source), so pages read
+	// through one connected app can be one item (unreadRows).
+	Source string
 }
 
 // refsInForce are the references in force for repo as servedRefs lists
