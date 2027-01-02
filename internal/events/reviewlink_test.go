@@ -33,14 +33,16 @@ func TestReviewLinkKeepsOnlyThatReview(t *testing.T) {
 
 func TestFirstLineSkipsBlankLines(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{
-		"":                       "",
-		"  \n\t\n":               "",
-		"Looks good\nmore":       "Looks good",
-		"\n  \nFix the tests\nx": "Fix the tests",
-	} {
-		if got := FirstLine(in); got != want {
-			t.Errorf("FirstLine(%q) = %q, want %q", in, got, want)
+	// Each pair is a body and the first line it must give.
+	pairs := [][2]string{
+		{"", ""},
+		{"  \n\t\n", ""},
+		{"Looks good\nmore", "Looks good"},
+		{"\n  \nFix the tests\nx", "Fix the tests"},
+	}
+	for _, p := range pairs {
+		if got := FirstLine(p[0]); got != p[1] {
+			t.Errorf("FirstLine(%q) = %q, want %q", p[0], got, p[1])
 		}
 	}
 }
