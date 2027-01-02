@@ -2,15 +2,19 @@ package web
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentname"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/newdefaults"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -18,8 +22,9 @@ import (
 // builder pushed its work but couldn't open the pull request, and gave its
 // claim back with the branch (handoff_pending.go). The branch of a run that
 // stopped without handing it over isn't one (route.Handoff.Unfinished). With
-// handoff.open_pull_request on for the repository (off by default: it
-// writes to the git host), Mergepace opens that pull request itself, from
+// handoff.open_pull_request on for the repository (on by default where
+// agents may take tasks, once the repository was told: #1917), Mergepace
+// opens that pull request itself, from
 // the branch it saved for the task to the default branch, through the
 // same code host calls as a setup change (repochange.go's changeHost).
 //
@@ -92,25 +97,105 @@ func (s *Server) handoffTryStore() HandoffTryStore {
 }
 
 // handoffOpenOn says whether Mergepace opens repo's hand-offs' pull
-// requests: handoff.open_pull_request is on. Settings that can't be read
-// count as off (fail closed) for what is written now.
+// requests now: handoff.open_pull_request is on, and where it is on only
+// by default, the repository was told (newDefaultTold: the first ask saves
+// the notice line and answers no). Anything that can't be read counts as
+// off (fail closed) for what is written now.
 func (s *Server) handoffOpenOn(repo string) bool {
-	on, err := s.handoffOpenSetting(repo)
-	return err == nil && on
+	on, byDefault, err := s.handoffOpenState(context.Background(), repo)
+	if err != nil || !on {
+		return false
+	}
+	return !byDefault || newDefaultTold(context.Background(), s, repo, newdefaults.HandoffOpen)
 }
 
-// handoffOpenSetting is handoffOpenOn with the read's error kept, so a
-// setting that can't be read is not told as "off" (#6573): the hand-off
-// stays saved and the next decision tries again.
+// handoffOpenSetting says whether handoff.open_pull_request is on for repo,
+// by a person or by Mergepace's default, reading only what is saved about
+// the notice (newdefaults.Coming), with the read's error kept, so a setting
+// that can't be read is not told as "off" (#6573): the hand-off stays saved
+// and the next decision tries again.
 func (s *Server) handoffOpenSetting(repo string) (bool, error) {
+	on, _, err := s.handoffOpenState(context.Background(), repo)
+	return on, err
+}
+
+// errHandoffUnread is a part of handoff.open_pull_request's default that
+// can't be read just now: the mode, or the repository's own file.
+var errHandoffUnread = errors.New("can't tell yet whether handoff.open_pull_request is on by default here")
+
+// handoffFacts are what decide handoff.open_pull_request for a repository
+// (defaults design, #1917).
+type handoffFacts struct {
+	// cfg is the repository's settings, its own file's on top.
+	cfg config.Config
+	// offHere: a person turned it off on the repository's page, or on the
+	// notice (settings.Settings' OpenPullsOff).
+	offHere bool
+	// mode is the repository's mode, where known.
+	mode      string
+	modeKnown bool
+	// fileRead: the repository's own file was read (or this server reads
+	// none), so a false in it counts.
+	fileRead bool
+}
+
+// state is whether the facts turn it on, and whether only by default.
+// Somebody's choice wins: on in the server's file, the repository's page or
+// its own file; off in the server's file, the repository's own file, or on
+// its page. Otherwise it is on where agents may take tasks (Hand out work or
+// Full). In Watch only it is off; while the mode or the file can't be read,
+// err says so (fail closed). The caller still checks the notice
+// (newdefaults.Coming or Gate) where it is on only by default.
+func (f handoffFacts) state() (on, byDefault bool, err error) {
+	switch {
+	case f.cfg.Handoff.OpenPullRequest:
+		return true, false, nil
+	case !f.cfg.HandoffOpenDefault() || f.offHere:
+		return false, false, nil
+	case !f.modeKnown || !f.fileRead:
+		return false, false, errHandoffUnread
+	case f.mode == settings.ModeWatch:
+		return false, false, nil
+	}
+	return true, true, nil
+}
+
+// handoffComing is state, with the notice read where it is on only by
+// default: not once it was answered off, nor while it can't be read.
+func handoffComing(ctx context.Context, s *Server, repo string, f handoffFacts) (on, byDefault bool, err error) {
+	on, byDefault, err = f.state()
+	if !on || !byDefault {
+		return on, byDefault, err
+	}
+	c, cancel := context.WithTimeout(ctx, pageWait(newDefaultsWait))
+	defer cancel()
+	return newdefaults.Coming(c, newDefaultsOf(s), repo, newdefaults.HandoffOpen), true, nil
+}
+
+// handoffOpenState is handoffComing for repo, read as the router reads its
+// settings (ConfigOf, which reads the repository's own file when it is
+// due).
+func (s *Server) handoffOpenState(ctx context.Context, repo string) (on, byDefault bool, err error) {
 	if s.Router == nil {
-		return false, nil
+		return false, false, nil
 	}
 	cfg, err := s.Router.ConfigOf(repo)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	return cfg.Handoff.OpenPullRequest, nil
+	f := handoffFacts{cfg: cfg, fileRead: true}
+	if s.Settings != nil {
+		f.offHere = bool(s.Settings.For(repo).OpenPullsOff)
+	}
+	if cfg.HandoffOpenDefault() && !f.offHere {
+		f.mode, f.modeKnown = s.modeOf(repo)
+		if s.RepoFiles != nil {
+			// A false in the repository's own file turns the default off,
+			// so the file must have been read (RepoFileSettings reads it).
+			f.fileRead = s.Now().Sub(s.repoAlertsFor(ctx, repo, statusIssueFresh).at) < statusIssueFresh
+		}
+	}
+	return handoffComing(ctx, s, repo, f)
 }
 
 // handoffSaved starts a try at opening the pull request of h, just saved

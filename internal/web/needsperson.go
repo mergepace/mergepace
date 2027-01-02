@@ -1602,7 +1602,9 @@ func newDefaultsPress(s *Server) http.HandlerFunc {
 		}
 		if answer == newdefaults.AnswerOff {
 			if _, _, err := s.updateHeld(ctx, s.heldByOf(r), repo, func(st *settings.Settings) {
-				st.BranchUpdates = "off" // the one setting on the list so far
+				for _, key := range keys {
+					newDefaultOff(st, key)
+				}
 				st.UpdatedBy, st.UpdatedAt = s.user(r), s.Now().UTC()
 			}); err != nil {
 				code, msg, held := heldRefused(err, saveErrCode(w, err))
@@ -1632,9 +1634,24 @@ func newDefaultsPress(s *Server) http.HandlerFunc {
 	}
 }
 
+// newDefaultOff saves key off in st, as its panel's "off" does, and
+// reports whether it knows key: a setting it can't turn off can't be
+// answered off either.
+func newDefaultOff(st *settings.Settings, key string) bool {
+	switch key {
+	case newdefaults.BranchUpdates:
+		st.BranchUpdates = "off"
+	case newdefaults.HandoffOpen:
+		st.OpenPulls, st.OpenPullsOff = false, true
+	default:
+		return false
+	}
+	return true
+}
+
 // newDefaultsKeys are the settings a press answers: every open line for
-// Keep them on, the one named for Turn off (only branch_updates can be
-// turned off here so far); none for anything else.
+// Keep them on, the one named for Turn off when newDefaultOff can turn it
+// off; none for anything else.
 func newDefaultsKeys(open []newdefaults.Told, r *http.Request) []string {
 	switch r.PostFormValue("answer") {
 	case newdefaults.AnswerKept:
@@ -1645,7 +1662,7 @@ func newDefaultsKeys(open []newdefaults.Told, r *http.Request) []string {
 		return keys
 	case newdefaults.AnswerOff:
 		key := strings.TrimSpace(r.PostFormValue("setting"))
-		if _, ok := newdefaults.Find(open, key); ok && key == newdefaults.BranchUpdates {
+		if _, ok := newdefaults.Find(open, key); ok && newDefaultOff(&settings.Settings{}, key) {
 			return []string{key}
 		}
 	}
