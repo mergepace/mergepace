@@ -1,15 +1,20 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // #3173: with no plan kept yet (as after a restart) and the router's read
@@ -217,4 +222,55 @@ func TestAgentsPageStartsWithNow(t *testing.T) {
 	if strings.Index(b, `id="feature-builders"`) > strings.Index(b, `id="agents-off"`) {
 		t.Error("a job that is on must not be folded away")
 	}
+}
+
+// savedTodayServer is a server whose Today cards, saved by another copy, hold
+// one agent working on #7.
+func savedTodayServer(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	st := &MemoryLiveCards{}
+	now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	data, err := encodeLive(liveData{
+		Repo:      "acme/app",
+		Status:    route.Status{Agents: 1},
+		LastAgent: "octo/builder-1",
+		LastAgo:   "2 minutes ago",
+		Working: []working{{
+			Lease: lease.Lease{Agent: "octo/builder-1", Task: "#7"},
+			Title: "Fix the login", Since: "2 minutes ago", Left: "50 minutes left",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SaveLiveCards(context.Background(), "acme/app", data, now.Add(-time.Minute))
+	var calls atomic.Int64
+	return savedCardsServer(t, st, now, &calls)
+}
+
+// #1829: with Today's cards saved and an agent working, Agents' "Now" shows
+// that agent and the same number Today counts.
+func TestAgentsNowCountsTodaysSavedAgents(t *testing.T) {
+	t.Parallel()
+
+	_, srv := savedTodayServer(t)
+	_, page := get(t, noFollow(), srv.URL+"/r/acme/app/agents")
+	has(t, page, "1 agent working", "octo/builder-1", "#7")
+	if strings.Contains(page, "Nobody is working") {
+		t.Errorf("Now says nobody works while Today's saved cards count an agent:\n%s", page)
+	}
+}
+
+// #1829: with Today's cards saved and the code host never answering, Now
+// still shows at once, from the saved cards.
+func TestAgentsNowFromSavedCardsWhileReadsStall(t *testing.T) {
+	t.Parallel()
+
+	app, srv := savedTodayServer(t)
+	sh := stallRouter(t, app)
+	sh.on()
+	app.Router.Invalidate("acme/app")
+	_, page := get(t, noFollow(), srv.URL+"/r/acme/app/agents")
+	has(t, page, ">Now</h2>", "1 agent working")
+	sh.free()
 }
