@@ -64,3 +64,16 @@ func TestGrokSetupAndUsage(t *testing.T) {
 		t.Error("plain output has no usage: the report must not be known")
 	}
 }
+
+func TestGrokVersionCheck(t *testing.T) {
+	t.Parallel()
+	su := agent.Grok{}.Setup()
+	for out, want := range map[string]bool{"grok 2.1.0": true, "v3.0.0\n": true, "grok 1.9.4": false, "0.8.2": false, "": true, "no version here": true} {
+		if got := su.CurrentSays(out); got != want {
+			t.Errorf("CurrentSays(%q) = %v, want %v", out, got, want)
+		}
+	}
+	if su.Update == "" || len(su.Legacy) == 0 || su.Legacy[0] != "cursor-agent" {
+		t.Errorf("update and legacy command not set: %+v", su)
+	}
+}

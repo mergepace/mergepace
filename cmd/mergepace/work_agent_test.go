@@ -855,3 +855,31 @@ func TestAgentEnvKeepsTheAgentKey(t *testing.T) {
 		t.Fatalf("env %q", env)
 	}
 }
+
+// #2055: an old Grok Build, or only cursor-agent, gets the update command.
+func TestWorkAgentOldGrok(t *testing.T) {
+	old := checkAgent
+	t.Cleanup(func() { checkAgent = old })
+	a, _ := agentpkg.For("grok")
+	run := func(version string, have ...string) error {
+		checkAgent = func(_ context.Context, argv []string) (string, error) {
+			if !slices.Contains(have, argv[0]) {
+				return "", errors.New("not found")
+			}
+			return version, nil
+		}
+		return agentReady(context.Background(), a, false)
+	}
+	if err := run("grok 1.4.0", "grok"); err == nil || !strings.Contains(err.Error(), "Update it with: curl -fsSL https://x.ai/cli/install.sh | bash") {
+		t.Errorf("old version: %v", err)
+	}
+	if err := run("", "cursor-agent"); err == nil || !strings.Contains(err.Error(), "cursor-agent") || !strings.Contains(err.Error(), "Update it with:") {
+		t.Errorf("only cursor-agent: %v", err)
+	}
+	if err := run("grok 2.0.1", "grok"); err != nil {
+		t.Errorf("current version: %v", err)
+	}
+	if err := run(""); err == nil || strings.Contains(err.Error(), "Update it") {
+		t.Errorf("nothing installed should say install: %v", err)
+	}
+}

@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -110,7 +111,8 @@ func (Grok) Tier(string) []string { return nil }
 // before anything is sent. Its output is never shown or sent. No KeyEnv:
 // running it in CI isn't set up yet.
 func (Grok) Setup() Setup {
-	return Setup{Check: []string{"grok", "--version"}, Install: "curl -fsSL https://x.ai/cli/install.sh | bash", SignIn: "grok login --device-auth",
+	return Setup{Check: []string{"grok", "--version"}, Install: grokInstall, Update: grokInstall,
+		CurrentSays: grokCurrent, Legacy: []string{"cursor-agent", "--version"}, SignIn: "grok login --device-auth",
 		SignedIn: []string{"grok", "--no-auto-update", "--permission-mode", "dontAsk", "-p", "Reply with the word ready."}}
 }
 
@@ -133,3 +135,23 @@ func (u *grokUsage) Write(p []byte) (int, error) {
 
 // Report is never known.
 func (*grokUsage) Report(bool) (usage.Report, bool) { return usage.Report{}, false }
+
+const grokInstall = "curl -fsSL https://x.ai/cli/install.sh | bash"
+
+// grokCurrent reports whether `grok --version` output names version 2 or
+// later. Output with no readable version counts as current.
+func grokCurrent(out string) bool {
+	for _, f := range strings.Fields(out) {
+		f = strings.TrimPrefix(f, "v")
+		i := strings.IndexByte(f, '.')
+		if i < 1 {
+			continue
+		}
+		major, err := strconv.Atoi(f[:i])
+		if err != nil {
+			continue
+		}
+		return major >= 2
+	}
+	return true
+}
