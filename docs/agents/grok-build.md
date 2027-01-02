@@ -6,7 +6,7 @@ On the repository's **Agents** page, press **Add an agent**, pick **Grok Build (
 
 ## Install and sign in
 
-- Check: `grok --version`. When it fails, `mergepace work` at a terminal stops and prints the two commands below. If you only have the older `cursor-agent`, or a version before 2, install again with the line below: the maker says `cursor-agent` can move to the new command, and its own pages say how.
+- Check: `grok --version`. When it fails, `mergepace work` at a terminal stops and prints the two commands below. If you only have the older `cursor-agent`, or a version before 2, `mergepace work` says so and prints the update line below (the same as the install line), then stops: run it and start `mergepace work` again.
 - Signed in: the maker's pages give no command that only reports the sign-in, so the check runs `grok --no-auto-update --permission-mode dontAsk -p "Reply with the word ready."`. It sends that one fixed sentence, nothing from your repository, and its output is never shown or sent. Signed out, it fails before anything is sent. Until it has run, the sign-in isn't known.
 - Install: `curl -fsSL https://x.ai/cli/install.sh | bash`
 - Sign in: `grok login --device-auth`. The sign-in stays with you on that machine; Mergepace never sees it.

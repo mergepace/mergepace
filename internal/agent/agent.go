@@ -130,6 +130,16 @@ type Setup struct {
 	// agent whose check doesn't fail when signed out. nil: succeeding is
 	// enough.
 	SignedInSays func(out string) bool
+	// CurrentSays, when set, reads the output of Check and reports whether
+	// the installed version is new enough. Output it can't read counts as
+	// current: only a version it recognises as too old is reported.
+	CurrentSays func(out string) bool
+	// Legacy is a command that succeeds when the agent's older, renamed
+	// command is installed instead (Check then fails).
+	Legacy []string
+	// Update is the one command a person runs to move an old install to
+	// the current version. Used with CurrentSays and Legacy.
+	Update string
 	// KeyEnv is the name of the environment variable that holds the
 	// agent's API key when it runs without a person signed in (in CI),
 	// e.g. ANTHROPIC_API_KEY. "" when the adapter doesn't say: then a
