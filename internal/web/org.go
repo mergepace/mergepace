@@ -942,11 +942,22 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	d := s.page(r, pageData{Title: "All repositories", Repos: list.repos})
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(8*time.Second))
 	defer cancel()
+	if s.firstRunOn() {
+		// Waiting for an owner's yes, on any device (#1795); once it is
+		// installed, setup goes on.
+		var to string
+		if d.First, to = savedWaitRun(ctx, s, r, d.Repos); to != "" {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
+	}
 	switch {
+	case d.First != nil && len(d.Repos) == 0:
+		d.Title = "Welcome to Mergepace"
 	case len(d.Repos) > 0:
 		// The first run shows above the list until its four steps are
 		// done for one of the person's repositories (firstrun.go).
-		if s.firstRunOn() && !firstRunDoneInAny(s, d.Repos) {
+		if d.First == nil && s.firstRunOn() && !firstRunDoneInAny(s, d.Repos) {
 			d.First = s.firstRunOpen(ctx, r, s.firstRunRepo(r, d.Repos))
 		}
 		// Set up opens first while it isn't done (#5091).

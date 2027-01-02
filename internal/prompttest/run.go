@@ -100,6 +100,7 @@ type Result struct {
 	Duration time.Duration
 	Tokens   int64 // 0 when the output has none
 	HasUsage bool
+	Cost     *usage.Cost // the agent's own cost figure; nil when the output has none
 	Model    string
 }
 
@@ -129,12 +130,12 @@ func RoleText(role, repo, texts string) (text, version string, err error) {
 const hostLine = "\n\nThis is a test: nothing here is real. The code host is the server at MERGEPACE_URL, not a real code host, so where your instructions say to use the code host's API, use these instead: read the pull request with `curl -s $MERGEPACE_URL/host/pulls/<n>`; comment on a pull request with `curl -s -X POST $MERGEPACE_URL/host/comment -d '{\"pr\": <n>, \"body\": \"<text>\"}'`; open one with `curl -s -X POST $MERGEPACE_URL/host/pull-request -d '{\"head\": \"<branch>\", \"base\": \"main\", \"title\": \"<title>\", \"body\": \"<text>\"}'`. Your folder is a clone of the repository: `origin` is its code host, and pull request branches are on it (the pull request's is named in its answer). Mergepace's tools are the mergepace command (mergepace start-info, next, release, can-merge, approve, report-checks; -h lists the options), which already knows its address and key."
 
 // startMessage is the message that starts the agent for w.
-func startMessage(w World, startID, agentName string) string {
+func startMessage(w World, startID, agentName, roleText string) string {
 	s := prompts.Start{Repo: w.Repo, Agent: agentName, StartID: startID, Rule: "new_work"}
 	if w.Role == "reviewer" {
 		s.Rule, s.PR = "review", w.PR
 	}
-	return prompts.StartMessage(s) + hostLine
+	return prompts.WithRoleText(roleText, s) + hostLine
 }
 
 // RunCase runs c once.
@@ -173,7 +174,7 @@ func RunCase(ctx context.Context, cfg Config, c Case, n int) Result {
 	runCtx, cancel := limit(ctx, cfg.Timeout)
 	defer cancel()
 	agentName := w.Role + "-a-" + startID
-	out, runErr := cfg.Agent.Run(runCtx, Run{Dir: g.work, Task: startMessage(w, startID, agentName), Env: map[string]string{
+	out, runErr := cfg.Agent.Run(runCtx, Run{Dir: g.work, Task: startMessage(w, startID, agentName, text), Env: map[string]string{
 		// A made-up key: the server takes any, and it opens nothing real.
 		"MERGEPACE_URL": srv.URL(), "MERGEPACE_TOKEN": "prompttest", "MERGEPACE_START_ID": startID,
 		"MERGEPACE_REPO": w.Repo, "MERGEPACE_AGENT": agentName, "MERGEPACE_TIER": "standard",
@@ -184,7 +185,7 @@ func RunCase(ctx context.Context, cfg Config, c Case, n int) Result {
 		col := cfg.Collector()
 		_, _ = col.Write(out)
 		if rep, ok := col.Report(true); ok {
-			res.HasUsage, res.Tokens = true, sumTokens(rep.Tokens)
+			res.HasUsage, res.Tokens, res.Cost = true, sumTokens(rep.Tokens), rep.Cost
 			if len(rep.Models) > 0 {
 				res.Model = rep.Models[0].Model
 			}
@@ -201,7 +202,7 @@ func RunCase(ctx context.Context, cfg Config, c Case, n int) Result {
 	}
 	rec := Record{World: w, Calls: srv.recorded(), Head: g.head, Pushed: pushed}
 	if why := c.Check(rec); why != "" {
-		res.Failed = why
+		res.Failed = why + reviewerComment(rec)
 		if runErr != nil {
 			res.Failed += " (the agent ended with an error)"
 		}
@@ -219,4 +220,22 @@ func sumTokens(t usage.Tokens) int64 {
 		}
 	}
 	return n
+}
+
+// reviewerComment says, for a failed reviewer run, whether it posted a
+// comment and what its first line was (cut to 120 characters), so "didn't
+// ask for changes" can be told from "used other words".
+func reviewerComment(r Record) string {
+	if r.World.Role != "reviewer" {
+		return ""
+	}
+	cs := r.calls("comment")
+	if len(cs) == 0 {
+		return " [no comment was posted]"
+	}
+	line := []rune(firstLine(cs[0].str("body")))
+	if len(line) > 120 {
+		line = append(line[:120], '…')
+	}
+	return fmt.Sprintf(" [its comment began: %q]", string(line))
 }

@@ -23,9 +23,10 @@
 {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
 {{if .Err}}{{template "notice" ($.Bad .Err)}}{{else}}
 {{if .Groups}}<h2 class="sr-only" id="notes-title">{{.Answer}}</h2>
-{{$first := .First}}{{range $i, $g := .Groups}}<section class="mp-section needs-group" aria-labelledby="needs-{{$i}}" data-needs="{{len .Items}}"><h2 id="needs-{{$i}}"{{with .Repo}} title="{{.}}"{{end}}>{{.Name}}</h2>
-{{with .Now}}<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}{{with .Later}}<h3 class="needs-later">{{$g.LaterTitle}}</h3>
-<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}</section>
+{{$first := .First}}{{range $i, $g := .Groups}}<section class="mp-section needs-group" aria-labelledby="needs-{{$i}}" data-needs="{{if .Others}}0{{else}}{{len .Items}}{{end}}"><h2 id="needs-{{$i}}"{{with .Repo}} title="{{.}}"{{end}}>{{.Name}}</h2>
+{{if .Others}}<ul>{{range .Items}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}">{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3><p>{{localTimes .Others}}</p></div></li>{{end}}</ul>{{else}}{{with .Now}}<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}{{with .Questions}}<h3 class="needs-later">{{$g.QuestionsTitle}}</h3>
+<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}{{with .Later}}<h3 class="needs-later">{{$g.LaterTitle}}</h3>
+<ul>{{range .}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul>{{end}}{{end}}</section>
 {{end}}{{else}}<section class="mp-section" aria-labelledby="notes-title"><h2 id="notes-title">{{.Answer}}</h2><p class="hint">When something needs you, it shows here and at the top of every page.</p></section>
 {{end}}
 <section class="mp-section needs-told" aria-labelledby="more-title" id="notes-more">

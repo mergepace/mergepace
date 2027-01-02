@@ -142,6 +142,14 @@ func Check(d Draft, r Rules) error {
 	return nil
 }
 
+// CheckPath is the first thing wrong with path as the file of a design for
+// issue inside paths (the repository's design paths), or nil: the check
+// Check starts with, for a caller that reads a design's file before there
+// is a draft.
+func CheckPath(issue int, path string, paths []string) error {
+	return checkPath(Draft{Issue: issue, Path: path}, Rules{Paths: paths})
+}
+
 func checkPath(d Draft, r Rules) error {
 	p := d.Path
 	switch {

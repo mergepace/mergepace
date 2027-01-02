@@ -125,6 +125,31 @@ func Carries(m codehost.HeadMove, approved, head, base string) (bool, CarryReaso
 	return true, CarryClean
 }
 
+// RequestStays says whether a request for changes given on an earlier head
+// still holds on a new head (#1996), from CarryOver's answer for that pair
+// (the earlier head as Approved): it holds while every commit since only
+// merged the base branch in and the pull request's own changes are the same
+// (c.Carries), whatever merge.approval_carries_over says, since holding
+// longer is only stricter. It is lifted only when the move is known to bring
+// a change of the pull request's own: a commit that isn't a merge, a merge
+// of something not on the base branch, a rewritten branch, or other files or
+// patches (a resolved conflict). Anything that can't be read or told (err,
+// or any other reason) keeps it: the opposite side from an approval, which
+// counts only when it is known to carry.
+func RequestStays(c Carry, err error) bool {
+	if err != nil {
+		return true
+	}
+	if c.Carries {
+		return true
+	}
+	switch c.Reason {
+	case CarryNotMerge, CarryNewCommit, CarryRewritten, CarryNotOnBase, CarryFilesDiffer, CarryPatchesDiffer:
+		return false
+	}
+	return true
+}
+
 // Carry is a saved decision for one head pair of one pull request.
 type Carry struct {
 	Carries bool

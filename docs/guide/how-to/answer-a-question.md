@@ -32,6 +32,8 @@ the question's own words above it and the files it is about. Write the answer
 and press **Send and let it go on**. Mergepace posts it the same way as an
 option (below); you don't change any label by hand.
 
+On **Needs you**, questions come after what holds up work and before "When you have time".
+
 Mergepace then:
 
 - records your pick as a decision, so agents read it the next time they

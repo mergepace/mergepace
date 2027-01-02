@@ -391,6 +391,9 @@ type prWho struct {
 	// line of what they wrote (reviewLine), for the change's page (#1807).
 	changesAskedBy   string
 	changesAskedLine string
+	// changesAskedNote: when that request was asked on an earlier head
+	// and still holds (#1996), the line saying why (askFold.noteFor).
+	changesAskedNote string
 	// approvalsUnchecked: approvals made through Mergepace may have been
 	// left out only because something they need couldn't be read just
 	// now (mergepaceApprovals' unchecked, #1750). They don't count (fail
@@ -1002,6 +1005,12 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if err != nil {
 		return f, time.Time{}, err
 	}
+	// A request for changes on an earlier head still holds while the head
+	// only merged the base branch in since (#1996): it reads as given on
+	// the head. Only requests: an approval of an earlier head counts only
+	// through its own carry-over (mergepaceApprovalsCarried).
+	asksFold := askFoldOf(s, repo, number, pr.Head.SHA, carryFrom{base: pr.Base.Ref, baseSHA: pr.Base.SHA})
+	reviews = asksFold.reviews(ctx, reviews)
 	trusted := map[string]bool{}
 	for _, l := range policy.Reviewers {
 		trusted[strings.ToLower(l)] = true
@@ -1271,6 +1280,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 	}
 	asks = kept
+	var folded []codehost.Note // comments as the requests read them (asksFold), once
+	foldedDone := false
 	askedWith := changesAskedWith(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
@@ -1278,9 +1289,16 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			comments, rerr = gh.ChangeNotes(sctx, owner, name, number)
 			commentsOK = rerr == nil // for the stats only: no answer, not an error
 		}
-		return comments, commentsOK
+		if !foldedDone && commentsOK {
+			foldedDone = true
+			folded = asksFold.notes(sctx, comments)
+		}
+		return folded, commentsOK
 	})
 	f.ChangesAsked, who.changesAskedBy, who.changesAskedLine = askedWith.asked, askedWith.by, askedWith.line
+	if askedWith.asked {
+		who.changesAskedNote = asksFold.noteFor(askedWith.by, askedWith.at)
+	}
 	askedAt := askedWith.at
 	who.changesKnown = f.ChangesAsked || changesAskedKnown(commentsOK && !unsure, comments, others, pr.Head.SHA)
 	if commentsOK {
@@ -1441,6 +1459,10 @@ type mergeAnswer struct {
 	// outside text, quoted on the change's page as the reviewer's words,
 	// never acted on (#1807). Kept in memory only, with the verdict.
 	changesAskedLine string
+	// changesAskedNote says, when that request was asked on an earlier
+	// head and still holds over commits that only merged the base branch
+	// in (#1996), why: Mergepace's own words, never the reviewer's.
+	changesAskedNote string
 	// risky: the head touches a risky path (Policy.Risky), so its review
 	// and any fix need a strong agent (#82). alerts: the repository has
 	// open security alerts, or they couldn't be read (the alert line
@@ -2318,7 +2340,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
 		ans.landLabel, ans.fork = who.landLabel, who.fork
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
-		ans.changesAskedLine = who.changesAskedLine
+		ans.changesAskedLine, ans.changesAskedNote = who.changesAskedLine, who.changesAskedNote
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -96,7 +97,7 @@ func needLinesOf(d liveData) []orgNeed {
 	d.APILimit = nil
 	var out []orgNeed
 	for _, row := range d.Needs().All {
-		it := rowItem(d.Repo, row)
+		it := listItem(d.Repo, row)
 		if it.Href == "" {
 			it.Href = repoPath(d.Repo) + "/today#waiting"
 		}
@@ -256,4 +257,20 @@ func needsReadAgain(s *Server, r *http.Request, repos []string, needy map[string
 			})
 		}
 	}
+}
+
+// waitingPill is the pill of a change only other people can approve: it
+// stands under "Waiting for others" and isn't counted for this person.
+const waitingPill = "Waiting for others"
+
+// listItem is a Needs-you row as an item, with what only the list cares
+// about: a question comes after what holds up work, and a change the
+// person can't approve is waiting for others, whose words are its line.
+func listItem(repo string, row uiRow) needslist.Item {
+	it := rowItem(repo, row)
+	it.Asks = row.Reply != nil || len(row.Answers) > 0
+	if row.Pill != nil && row.Pill.Text == waitingPill {
+		it.Others = cmp.Or(row.Line, waitingPill)
+	}
+	return it
 }

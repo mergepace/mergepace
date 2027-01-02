@@ -26,6 +26,8 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/deploy"
+	"github.com/mergepace/mergepace/internal/designdraft"
+	"github.com/mergepace/mergepace/internal/designstart"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -828,7 +830,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		t, w := s.takeNewWorkFor(ctx, st, tier)
 		take, noNewWorkWhy = &t, w
 	}
-	sdata := s.startDataFor(ctx, st)
+	sdata := withDesignData(s, ctx, st, s.startDataFor(ctx, st))
 	switch st.Role {
 	case launcher.RoleBuilder:
 		text = s.builderText(ctx, st.Repo, textScope(why.Rule, take, sdata, st.Role))
@@ -901,6 +903,29 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
 	return ans, nil
+}
+
+// withDesignData adds data.design to the data of a start made to write a
+// design (#1975); every other start's data is d as it was. Its text is
+// outside text, read by internal/designstart.
+func withDesignData(s *Server, ctx context.Context, st launcher.Start, d *startData) *startData {
+	issue, ok := designdraft.StartIssue(st.Rule, st.Task)
+	if !ok || st.Role != launcher.RolePlanner {
+		return d
+	}
+	if d == nil {
+		d = &startData{Note: designstart.Note}
+	}
+	var paths []string
+	if cfg, ok := s.plannerSettingOf(st.Repo); ok {
+		paths = cfg.DesignPaths()
+	}
+	var host designstart.Host
+	if h := s.changeHostOf(); h != nil {
+		host = h
+	}
+	d.Design = designstart.Read(ctx, host, st.Repo, issue, st.Reason, paths)
+	return d
 }
 
 // joinStartText is a start's instructions: the role's own text, then each

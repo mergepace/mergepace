@@ -153,7 +153,9 @@ func TestCancelAccessKeyAsksFirst(t *testing.T) {
 	if got := filled(page); len(got) > 1 {
 		t.Errorf("Agents has %d filled buttons: %q", len(got), got)
 	}
-	if strings.Contains(strings.ToLower(page), "token") && regexp.MustCompile(`>[^<]*\b[Tt]okens?\b[^<]*<`).MatchString(page) {
-		t.Errorf("Agents still says token: %q", regexp.MustCompile(`>[^<]*\b[Tt]okens?\b[^<]*<`).FindAllString(page, -1))
+	// The Budget row (folded settings) says what it limits, in tokens.
+	words := strings.ReplaceAll(page, ">The most tokens your agents may use in a day or a week.<", "><")
+	if strings.Contains(strings.ToLower(words), "token") && regexp.MustCompile(`>[^<]*\b[Tt]okens?\b[^<]*<`).MatchString(words) {
+		t.Errorf("Agents still says token: %q", regexp.MustCompile(`>[^<]*\b[Tt]okens?\b[^<]*<`).FindAllString(words, -1))
 	}
 }

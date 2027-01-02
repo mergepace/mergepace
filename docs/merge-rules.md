@@ -907,9 +907,21 @@ Only a request for changes is read that way: an approval is only ever the
 exact `Review on <commit SHA>: Approve` line.
 
 Each person's own verdict counts, as for reviews. A request for changes
-holds its commit until the account that asked writes
-`Review on <commit SHA>: Approve` on that commit, or a new commit is
-pushed. Someone else's approval, by comment or by review, doesn't lift it.
+holds until the account that asked approves (a review, or
+`Review on <commit SHA>: Approve`), the review is dismissed, or a new commit
+with a change of its own is pushed. A new commit that only merges the base
+branch in doesn't lift it: while every commit since the request only merged
+the base branch in and the pull request's own changes are the same (the
+check an approval's carry-over makes, whether that box is on or not), the
+request still holds, and the builder is still started to fix it. A merge
+that resolved a conflict lifts it, as any other change does. When Mergepace
+can't read how the branch moved, the request holds, and the answer says so:
+"rev asked for changes: the builder pushes a fix first. They asked on
+1a2b3c4, and Mergepace can't tell whether the commits since only merged
+`main` in, so the request still holds." Mergepace doesn't bring a pull
+request with changes asked up to date itself: its builder fixes what was
+asked first. Someone else's approval, by comment or by review, doesn't lift
+a request.
 All the agents an account runs post as that account, so they count as one:
 a reviewer agent's second look lifts its own first one. An edited verdict
 comment asks for nothing, so it only lifts its own author's request. While a

@@ -57,6 +57,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	landlabel "github.com/mergepace/mergepace/internal/landing"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -67,6 +68,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
@@ -185,6 +187,9 @@ type firstRun struct {
 	Had     string
 	Have    int
 	Many    bool
+	// StopHref is where "Stop waiting" posts, when the wait is saved
+	// with the person (savedWait); "" when it lasts in this tab only.
+	StopHref string
 	// Poll is how many seconds until the page checks again; 0: it
 	// doesn't.
 	Poll int
@@ -1484,15 +1489,24 @@ func (s *Server) startPart(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "This check's link is wrong. Reload the page.", http.StatusBadRequest)
 			return
 		}
+		// The account asked for, once read, is the saved wait's.
+		saved, isSaved := savedWait(ctx, s, r)
 		var home bool
 		var to string
-		if fr, to, home = s.waitingRun(ctx, r, mine, before); to != "" {
+		fr, to, home = s.waitingRun(ctx, r, mine, before, saved.Account)
+		if isSaved && (to != "" || home) {
+			dropWait(ctx, s, r) // installed
+		}
+		if to != "" {
 			w.Header().Set("HX-Redirect", to)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		} else if home {
 			// Something changed that can't be named: the home page shows it.
 			w.Header().Set("HX-Redirect", "/")
+		}
+		if isSaved {
+			fr.StopHref = stopWaitingPath
 		}
 	} else {
 		repo, ok := s.startRepo(r, mine)
@@ -1620,7 +1634,9 @@ func parseBefore(q url.Values) (knownRepos, bool) {
 // Once a repository is new, there is no run to show: to is the lasting
 // address of the installed state (installedHref). home is true when there are more repositories but which is new can't be
 // told (the home page then shows them).
-func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string, before knownRepos) (fr *firstRun, to string, home bool) {
+//
+// account is the account asked for, "" while it isn't known (ownerWaitLine).
+func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string, before knownRepos, account string) (fr *firstRun, to string, home bool) {
 	added, changed := before.added(mine)
 	if len(added) > 0 {
 		return nil, installedHref(added), false
@@ -1629,19 +1645,173 @@ func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string,
 	s.firstScreen(ctx, r, fr, firstFacts{})
 	fr.Waiting, fr.Install = true, "" // nothing to press while they decide
 	if before.marks != nil {
-		marks := make([]string, 0, len(before.marks))
-		for m := range before.marks {
-			marks = append(marks, m)
-		}
-		slices.Sort(marks)
-		fr.Had = strings.Join(marks, ",")
+		fr.Had = before.markList()
 	} else {
 		fr.Many, fr.Have = true, before.n
 	}
 	fr.Poll = int(firstRunPollOwner / time.Second)
-	fr.Notice = "Waiting for the organization's owner. " + hostName +
-		" sent them your request to install Mergepace. This page updates by itself once they accept."
+	fr.Notice = ownerWaitLine(account) + " This page updates by itself once they accept."
 	return fr, "", changed
+}
+
+// markList is k's marks, sorted and comma-separated ("" when only a
+// number is known).
+func (k knownRepos) markList() string {
+	marks := slices.Sorted(maps.Keys(k.marks))
+	return strings.Join(marks, ",")
+}
+
+// ownerWaitLine is what a wait for an owner's yes says (#1795): the account
+// asked for when it is known.
+func ownerWaitLine(account string) string {
+	if account == "" {
+		return "Waiting for an organization's owner to accept Mergepace."
+	}
+	return "Waiting for an owner of " + account + " to accept Mergepace."
+}
+
+// InstallWaitStore keeps each person's wait for an organization's owner
+// to accept the install (store.DB), so Home says so on any device until it
+// is installed, they stop waiting, or store.InstallWaitDays pass (#1795).
+type InstallWaitStore interface {
+	SaveInstallWait(ctx context.Context, w store.InstallWait) error
+	InstallWaitOf(ctx context.Context, userID int64, since time.Time) (store.InstallWait, bool, error)
+	SetInstallWaitAccount(ctx context.Context, userID int64, asked time.Time, account string) error
+	DropInstallWait(ctx context.Context, userID int64) error
+}
+
+// installWaits is where s keeps waits: its people's database (store.DB),
+// which keeps them too; nil without one, when a wait lasts in its tab only.
+func installWaits(s *Server) InstallWaitStore {
+	w, _ := s.People.(InstallWaitStore)
+	return w
+}
+
+// stopWaitingPath is "Stop waiting" (stopWaiting).
+const stopWaitingPath = "/start/stop-waiting"
+
+// waitAccountWait bounds reading which account a wait is for.
+const waitAccountWait = 10 * time.Second
+
+// saveWait saves the signed-in person's wait from what they see now
+// (mine), then reads the account asked for behind the page. false when
+// nothing was saved (no sign-in, no database, or the save failed): the
+// wait then lasts in this tab only.
+func saveWait(ctx context.Context, s *Server, r *http.Request, mine []string) bool {
+	_, uid := s.userID(r)
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
+		return false
+	}
+	// The database keeps microseconds: the account's save matches on it.
+	w := store.InstallWait{UserID: uid, AskedAt: s.Now().UTC().Truncate(time.Microsecond)}
+	if k := knownOf(mine, firstHadMax); k.marks == nil {
+		w.Many, w.Have = true, k.n
+	} else {
+		w.Had, w.Have = k.markList(), k.n
+	}
+	if err := ws.SaveInstallWait(ctx, w); err != nil {
+		s.Log.Warn("first run: couldn't save the wait for an owner", "err", err)
+		return false
+	}
+	readWaitAccount(s, w)
+	return true
+}
+
+// savedWait is the signed-in person's wait, when they have one from the
+// last store.InstallWaitDays days. Only the person who asked has one.
+func savedWait(ctx context.Context, s *Server, r *http.Request) (store.InstallWait, bool) {
+	_, uid := s.userID(r)
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
+		return store.InstallWait{}, false
+	}
+	w, ok, err := ws.InstallWaitOf(ctx, uid, s.Now().AddDate(0, 0, -store.InstallWaitDays))
+	if err != nil {
+		s.Log.Warn("first run: couldn't read the wait for an owner", "err", err)
+		return store.InstallWait{}, false
+	}
+	return w, ok
+}
+
+// dropWait ends the signed-in person's wait.
+func dropWait(ctx context.Context, s *Server, r *http.Request) {
+	_, uid := s.userID(r)
+	ws := installWaits(s)
+	if ws == nil || uid == 0 {
+		return
+	}
+	if err := ws.DropInstallWait(ctx, uid); err != nil {
+		s.Log.Warn("first run: couldn't end the wait for an owner", "err", err)
+	}
+}
+
+// waitKnown is what w's person could see when they asked.
+func waitKnown(w store.InstallWait) knownRepos {
+	if w.Many {
+		return knownRepos{n: w.Have}
+	}
+	marks, ok := parseMarkList(w.Had)
+	if !ok {
+		return knownRepos{n: w.Have}
+	}
+	return knownRepos{marks: marks, n: len(marks)}
+}
+
+// readWaitAccount reads, behind the page, which account w's person asked
+// an owner of, from the code host's pending install requests: only a
+// request that person made, the newest. Nothing changes when it can't be
+// read; the person's next visit tries again.
+func readWaitAccount(s *Server, w store.InstallWait) {
+	ws := installWaits(s)
+	if s.App == nil || ws == nil || w.Account != "" {
+		return
+	}
+	s.goBackground("first run: install wait account", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), waitAccountWait)
+		defer cancel()
+		list, err := s.App.InstallRequests(ctx)
+		if err != nil {
+			s.Log.Info("first run: couldn't read the pending install requests", "err", err)
+			return
+		}
+		account, ok := ghapp.RequestedBy(list, w.UserID)
+		if !ok {
+			return
+		}
+		if err := ws.SetInstallWaitAccount(ctx, w.UserID, w.AskedAt, account); err != nil {
+			s.Log.Warn("first run: couldn't save the account of the wait for an owner", "err", err)
+		}
+	})
+}
+
+// savedWaitRun is the first run while the person on r waits for an owner's
+// yes (their saved wait), before being what they see now (mine). to is
+// where setup goes on once a repository is new; with more repositories
+// that can't be told apart, neither is set and Home shows them. Either
+// ends the wait.
+func savedWaitRun(ctx context.Context, s *Server, r *http.Request, mine []string) (fr *firstRun, to string) {
+	w, ok := savedWait(ctx, s, r)
+	if !ok {
+		return nil, ""
+	}
+	fr, to, changed := s.waitingRun(ctx, r, mine, waitKnown(w), w.Account)
+	if to != "" || changed {
+		dropWait(ctx, s, r)
+		return nil, to
+	}
+	fr.StopHref = stopWaitingPath
+	readWaitAccount(s, w) // not known yet: this visit tries again
+	return fr, ""
+}
+
+// stopWaiting is POST /start/stop-waiting: "Stop waiting" ends the
+// person's wait, and Home offers the install again.
+func stopWaiting(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		dropWait(r.Context(), s, r)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
 }
 
 // installedRun is the first run just after repo was installed, with the
@@ -1755,13 +1925,19 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	mine := s.myReposNow(r)
+	// Installed from New workspace: back there, where the account is now
+	// one to pick (#1795). state is only compared, never shown.
+	back := "/"
+	if r.URL.Query().Get("state") == newOrgState {
+		back = newOrgPath
+	}
 	var added []string
 	if action == "install" {
 		if added = s.newRepos(ctx, r, mine, before, full, id); len(added) == 0 {
 			// Nothing new the person can see (an installation that isn't
 			// theirs, or one they could see already): the home page says
 			// what to do.
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.Redirect(w, r, back, http.StatusSeeOther)
 			return
 		}
 	}
@@ -1774,6 +1950,10 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if action == "install" && back != "/" {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
 	d := s.page(r, pageData{Title: "Get started", Repos: mine})
 	if action == "install" {
 		q, title := joinQuestion(ctx, s, r, added[0])
@@ -1785,11 +1965,16 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 		d.First = s.installedRun(ctx, r, added[0])
 		d.First.ask(q, title)
 	} else {
-		// Asked for: wait from what the person sees now.
+		// Asked for: wait from what the person sees now, saved with them
+		// first so every device says so.
+		saved := saveWait(ctx, s, r, mine)
 		var to string
-		if d.First, to, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax)); to != "" {
+		if d.First, to, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax), ""); to != "" {
 			http.Redirect(w, r, to, http.StatusSeeOther)
 			return
+		}
+		if saved {
+			d.First.StopHref = stopWaitingPath
 		}
 	}
 	d.Repo = d.First.Repo

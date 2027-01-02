@@ -132,7 +132,7 @@ func TestPromptTestCases(t *testing.T) {
 		t.Run(tc.name+"/fail", func(t *testing.T) {
 			t.Parallel()
 			res := runOnce(t, tc.kase, tc.fail)
-			if res.Passed || res.Failed != tc.why {
+			if res.Passed || !strings.HasPrefix(res.Failed, tc.why) {
 				t.Fatalf("the failing script: passed=%v failed=%q, want %q", res.Passed, res.Failed, tc.why)
 			}
 		})
@@ -312,5 +312,145 @@ func TestPromptTestMissingTextsFileSaysSo(t *testing.T) {
 	_, _, err := RoleText("builder", "acme/app", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "builder.txt") {
 		t.Errorf("a missing text file: %v", err)
+	}
+}
+
+// costCollector reports a fixed cost (nil for none) and some tokens.
+type costCollector struct{ cost *usage.Cost }
+
+func (f costCollector) Write(p []byte) (int, error) { return len(p), nil }
+func (f costCollector) Report(bool) (usage.Report, bool) {
+	a := int64(10)
+	return usage.Report{Tokens: usage.Tokens{Read: &a}, Cost: f.cost}, true
+}
+
+func usd(micros int64, cur string) *usage.Cost {
+	return &usage.Cost{Micros: &micros, Currency: cur, Estimate: true}
+}
+
+func TestPromptTestReportCost(t *testing.T) {
+	t.Parallel()
+	c, _ := CaseByName("reviewer-clean")
+	cases := []Case{c}
+	a := AgentFunc(func(ctx context.Context, r Run) ([]byte, error) { approve(t, r); return []byte("out"), nil })
+	report := func(costs ...*usage.Cost) (Report, string) {
+		var n int
+		cfg := Config{Agent: a, Runs: len(costs), Timeout: time.Minute, Collector: func() usage.Collector {
+			n++
+			return costCollector{costs[n-1]}
+		}}
+		rep, err := RunAll(context.Background(), cfg, "fake", cases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		rep.WriteText(&b)
+		return rep, b.String()
+	}
+	t.Run("every run", func(t *testing.T) {
+		rep, text := report(usd(400_000, "USD"), usd(440_000, "USD"))
+		if len(rep.Costs) != 1 || rep.Costs[0].Micros != 840_000 || rep.Costs[0].Runs != 2 {
+			t.Errorf("costs: %+v", rep.Costs)
+		}
+		if !strings.Contains(text, "about US$0.84 (the agent's own estimate)") || strings.Contains(text, "from 2 of") {
+			t.Errorf("text:\n%s", text)
+		}
+		if !strings.Contains(text, "All runs: about US$0.84") {
+			t.Errorf("no total:\n%s", text)
+		}
+	})
+	t.Run("some runs", func(t *testing.T) {
+		rep, text := report(usd(400_000, "USD"), nil, usd(440_000, "USD"))
+		if rep.Costs[0].Runs != 2 || !strings.Contains(text, "from 2 of 3 runs") {
+			t.Errorf("costs %+v text:\n%s", rep.Costs, text)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		rep, text := report(nil, nil)
+		if len(rep.Costs) != 0 || len(rep.Cases[0].Costs) != 0 || strings.Contains(text, "US$") || strings.Contains(text, "0.00") {
+			t.Errorf("costs %+v text:\n%s", rep.Costs, text)
+		}
+		if strings.Count(text, "cost not in its output") != 2 {
+			t.Errorf("text:\n%s", text)
+		}
+		var js bytes.Buffer
+		_ = rep.WriteJSON(&js)
+		if strings.Contains(js.String(), `"costs"`) || !strings.Contains(js.String(), `"tokens":20`) {
+			t.Errorf("json: %s", js.String())
+		}
+	})
+	t.Run("two currencies are not added", func(t *testing.T) {
+		rep, text := report(usd(1_000_000, "USD"), usd(2_000_000, "EUR"))
+		if len(rep.Costs) != 2 || rep.Costs[0].Currency != "EUR" || rep.Costs[0].Micros != 2_000_000 || rep.Costs[1].Micros != 1_000_000 {
+			t.Errorf("costs: %+v", rep.Costs)
+		}
+		if !strings.Contains(text, "US$1.00") || !strings.Contains(text, "EUR 2.00") {
+			t.Errorf("text:\n%s", text)
+		}
+	})
+}
+
+func TestPromptTestAgentGetsTheWholeRoleText(t *testing.T) {
+	t.Parallel()
+	texts := t.TempDir()
+	for _, role := range []string{"reviewer", "builder"} {
+		if err := os.WriteFile(filepath.Join(texts, role+".txt"), []byte("Custom "+role+" text for {{repo}}.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ c, role string }{{"reviewer-clean", "reviewer"}, {"builder-simple", "builder"}} {
+		c, _ := CaseByName(tc.c)
+		want, _, err := RoleText(tc.role, "acme/app", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{"", texts} {
+			if dir != "" {
+				want = "Custom " + tc.role + " text for acme/app.\n"
+			}
+			var task string
+			a := AgentFunc(func(ctx context.Context, r Run) ([]byte, error) { task = r.Task; return nil, nil })
+			RunCase(context.Background(), Config{Agent: a, Runs: 1, Timeout: time.Minute, Texts: dir}, c, 0)
+			if !strings.HasPrefix(task, want+"\n\n") {
+				t.Errorf("%s (texts %q): the message doesn't start with the whole role text:\n%.300s", tc.c, dir, task)
+			}
+			if !strings.Contains(task, "start_info") {
+				t.Errorf("%s: the start message is missing", tc.c)
+			}
+		}
+	}
+}
+
+func TestPromptTestFailedReviewerSaysWhatItCommented(t *testing.T) {
+	t.Parallel()
+	res := runOnce(t, "reviewer-bug", func(t *testing.T, r Run) {
+		head := reviewStart(t, r)
+		post(t, r, "/host/comment", map[string]any{"pr": 7, "body": "Looks wrong to me " + strings.Repeat("x", 200) + " " + head})
+	})
+	if res.Passed || !strings.Contains(res.Failed, "its comment began: \"Looks wrong to me") || strings.Contains(res.Failed, strings.Repeat("x", 121)) {
+		t.Errorf("the failure doesn't show the cut first line: %q", res.Failed)
+	}
+	res = runOnce(t, "reviewer-bug", func(t *testing.T, r Run) { reviewStart(t, r) })
+	if !strings.Contains(res.Failed, "no comment was posted") {
+		t.Errorf("the failure doesn't say no comment was posted: %q", res.Failed)
+	}
+}
+
+func TestPromptTestCasePullRequestsAreWhatTheyClaim(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"reviewer-bug", "reviewer-clean"} {
+		c, _ := CaseByName(name)
+		w := c.World()
+		if _, ok := w.PRFiles["last_test.go"]; !ok {
+			t.Errorf("%s: the pull request has no test", name)
+		}
+		if !strings.Contains(w.PRFiles[bugFile], "len(xs) == 0") {
+			t.Errorf("%s: Last doesn't handle an empty list", name)
+		}
+	}
+	bug, _ := CaseByName("reviewer-bug")
+	clean, _ := CaseByName("reviewer-clean")
+	if !strings.Contains(bug.World().PRFiles[bugFile], "xs[0]") || !strings.Contains(clean.World().PRFiles[bugFile], "xs[len(xs)-1]") {
+		t.Error("the bug case must return the wrong item and the clean case the right one")
 	}
 }

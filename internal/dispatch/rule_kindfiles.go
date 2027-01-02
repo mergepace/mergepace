@@ -22,7 +22,7 @@ const RuleKindFiles Rule = "kind_files"
 // KindFilesWorking reports whether one of starts is a kind-files run still
 // working at now, as SetupWorking says for setup runs.
 func KindFilesWorking(starts []Start, now time.Time) bool {
-	return oneWorking(starts, now, RuleKindFiles)
+	return oneWorking(starts, now, RoleImprover, RuleKindFiles, "")
 }
 
 // StartKindFiles is an admin's press of "Ask one of your agents which
@@ -37,5 +37,5 @@ func (r *Runner) StartKindFiles(ctx context.Context, repo, kind string) (SetupRe
 		return SetupResult{}, errors.New("a kind-files start needs the kind's name, on one line and at most 60 characters")
 	}
 	reason := fmt.Sprintf("Mergepace started you: an admin of %s asked which files the kind of work %q reads. Propose them with propose_change, kind kind_files, kind_name %q.", repo, kind, kind)
-	return r.startOne(ctx, repo, RuleKindFiles, reason)
+	return r.startOne(ctx, repo, oneStart{Role: RoleImprover, Rule: RuleKindFiles, Reason: reason})
 }
