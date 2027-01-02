@@ -330,7 +330,7 @@ func (s *Server) checkWorker(ctx context.Context, j checkJob) {
 	if passed {
 		return
 	}
-	if at, limited := s.limitedFor(j.repo, j.pr); mine && retry > 0 && limited {
+	if at, limited := s.queue().limitedFor(checkKey(j.repo, j.pr), s.Now()); mine && retry > 0 && limited {
 		// The code host's rate limit refused it: it waits for the reset,
 		// which is no failed try (#2011).
 		j.at = at
@@ -446,41 +446,47 @@ func limitedAt(err error, now time.Time) (at time.Time, limited bool) {
 // waitLimit notes that repo's pull request pr's check waits for the rate
 // limit err says is used up: it returns how long, and until then the queue
 // brings it no sooner (putFrom, checkNow), and the wait counts as no failed
-// try (checkWorker). limited is false when err is no limit in force.
+// try (checkWorker). limited is false when err is no limit in force. A
+// function, not a Server method (docs/web-packages.md).
 //
 // Kept in memory only: the code host's client keeps the limit in memory
 // too, and after a restart one refused call learns it again.
-func (s *Server) waitLimit(repo string, pr int, err error) (wait time.Duration, limited bool) {
+func waitLimit(s *Server, repo string, pr int, err error) (wait time.Duration, limited bool) {
 	now := s.Now()
 	at, limited := limitedAt(err, now)
 	if !limited {
 		return 0, false
 	}
-	q := s.queue()
-	key := checkKey(repo, pr)
-	q.mu.Lock()
-	if q.limited == nil {
-		q.limited = listcache.NewLRU[string, time.Time](checkQueued, checkQueued, ownerOf)
-	}
-	if old, ok := q.limited.Get(key); ok && old.After(at) {
-		at = old // already waiting for later: its place after the reset stays
-	}
-	q.limited.Put(key, at)
-	q.mu.Unlock()
+	at = s.queue().holdForLimit(checkKey(repo, pr), at)
 	s.Log.Warn("merge check waits for the code host's API limit to reset; it goes on by itself at retry_at", "repo", repo, "pr", pr, "retry_at", at.UTC().Format(time.RFC3339), "err", err)
 	return at.Sub(now), true
 }
 
-// limitedFor is when repo's pull request pr's check goes on after a rate
-// limit (waitLimit), if that is still ahead.
-func (s *Server) limitedFor(repo string, pr int) (time.Time, bool) {
-	q := s.queue()
+// holdForLimit keeps key's check from going on before at (a later time
+// already kept stays: its place after the reset), and returns when it goes
+// on.
+func (q *checkQueue) holdForLimit(key string, at time.Time) time.Time {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.limitedLocked(checkKey(repo, pr), s.Now())
+	if q.limited == nil {
+		q.limited = listcache.NewLRU[string, time.Time](checkQueued, checkQueued, ownerOf)
+	}
+	if old, ok := q.limited.Get(key); ok && old.After(at) {
+		at = old
+	}
+	q.limited.Put(key, at)
+	return at
 }
 
-// limitedLocked is limitedFor for key at now, with q.mu held; one whose
+// limitedFor is when key's check goes on after a rate limit (waitLimit),
+// if that is still ahead at now.
+func (q *checkQueue) limitedFor(key string, now time.Time) (time.Time, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.limitedLocked(key, now)
+}
+
+// limitedLocked is limitedFor with q.mu held; one whose
 // time has come is forgotten.
 func (q *checkQueue) limitedLocked(key string, now time.Time) (time.Time, bool) {
 	if q.limited == nil {
