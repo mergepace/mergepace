@@ -792,6 +792,9 @@ const proposalTitleMax = 260
 // TitleMax bounds Event.Title.
 const TitleMax = 200
 
+// LinkMax bounds Event.Link: a longer link is not kept.
+const LinkMax = 500
+
 // ProposalDetail is a proposal event's Detail: the proposal's ID, a space,
 // then its title on one line, cut to fit with "…".
 func ProposalDetail(id int64, title string) string {
@@ -1165,9 +1168,15 @@ type Event struct {
 	PR     int       `json:"pr,omitempty"`
 	Detail string    `json:"detail,omitempty"`
 	// Title, on pr_merged, is the pull request's title as the delivery said
-	// it (cut to titleMax), so Work › Merged today names the card without a
-	// read of the code host. Outside text: shown, never acted on.
+	// it (cut to TitleMax), so Work › Merged today names the card without a
+	// read of the code host; on review, the first line of the review's text
+	// (cut the same way, #1948), so the history says what it said. Outside
+	// text: shown, never acted on.
 	Title string `json:"title,omitempty"`
+	// Link, on review, is the address of that exact review on the code host
+	// (#1948), or "" when the delivery gave none that is this pull
+	// request's review. Outside text: shown as a link, never acted on.
+	Link string `json:"link,omitempty"`
 	// RepoPublic, on pr_merged, is true when the delivery said the
 	// repository is public: the monthly merge cap leaves the merge out.
 	// False when it said private or internal, or nothing (fail closed).
