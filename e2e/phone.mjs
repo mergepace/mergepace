@@ -36,6 +36,8 @@ const passes = [
   { width: 390, scheme: "light" }, { width: 390, scheme: "dark" },
   { width: 1280, scheme: "light" }, { width: 1280, scheme: "dark" },
   { width: 1360, scheme: "light" },
+  // The app bar alone (#1827): every page fits these widths, from the smallest phone to a half window.
+  ...[320, 360, 600, 768, 1024, 1099].map((width) => ({ width, scheme: "light", widthOnly: true })),
 ];
 const phone = 390;
 const target = 44; // px, docs/design/app "Accessibility"
@@ -87,7 +89,7 @@ const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 try {
-  for (const { width, scheme } of passes) {
+  for (const { width, scheme, widthOnly } of passes) {
     const context = await browser.newContext({
       viewport: { width, height: width === phone ? 844 : 900 },
       colorScheme: scheme,
@@ -100,7 +102,8 @@ try {
     await context.addInitScript(pageHelpers);
     const page = await context.newPage();
     for (const p of pages) {
-      await checkPage(page, p, width, scheme);
+      if (widthOnly) await checkWidth(page, p, width);
+      else await checkPage(page, p, width, scheme);
     }
     await context.close();
   }
@@ -111,6 +114,15 @@ try {
 for (const f of failures) console.log(f);
 console.log(`${failures.length} problem(s) on ${pages.length} pages in ${passes.length} passes (width and theme)`);
 process.exit(failures.length ? 1 : 0);
+
+// checkWidth only opens the page and checks that nothing is wider than the window.
+async function checkWidth(page, p, width) {
+  const where = `${p.name} (${p.path}) ${width}px`;
+  const res = await page.goto(base + p.path, { waitUntil: "load" });
+  if (!res || res.status() !== 200) return fail(where, `answered ${res ? res.status() : "nothing"}, want 200`);
+  await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+  await look(page, where, width);
+}
 
 async function checkPage(page, p, width, scheme) {
   const where = `${p.name} (${p.path}) ${width}px ${scheme}`;

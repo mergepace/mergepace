@@ -13,7 +13,7 @@ work` worker, a CI job or your own script).
    press **Save and test**. It serves the roles
    of **Who works here** and runs as you, so nothing else is asked; to pick the
    task size it takes (standard unless the repository misses a stronger
-   agent), use **Task size it takes**. Only the repository's admins, signed in
+   agent), use **Hardest task it takes**. Only the repository's admins, signed in
    with GitHub, see the form: others see "Ask an admin of this repository
    to connect it".
 3. Mergepace makes the signing secret and shows it once, on the page that

@@ -344,7 +344,7 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	}
 	at := "." + strconv.Itoa(r.At)
 	remove := &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + toldPath, Target: "#panel",
-		Fields: hidden("action", "save", "v", d.Told, "rule_remove"+at, "1")}
+		Fields: hidden("action", "save", "v", d.Told, "rule_remove"+at, "1", WasField+at, Print(r.Block), NameField+at, r.Title)}
 	switch {
 	case !d.May:
 		return
@@ -356,8 +356,11 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	p.About = "Every agent it is for reads it before each task."
 	p.Fields = []ui.PanelField{{Name: "rule_title" + at, Label: "Short name", Value: d.was("rule_title"+at, r.Title), First: true},
 		{Name: "rule_text" + at, Label: "What it says", Value: d.was("rule_text"+at, r.Text), Area: true, First: true}}
+	if was := d.Posted.Get(WasField + at); was != "" && was != Print(r.Block) { // what was typed was for an older version
+		p.About = "This rule changed while you had it open. It says now: “" + wording.Shorten(strings.Join(strings.Fields(r.Text), " "), 200) + "” What you typed is in the boxes: save it to keep it, or close this."
+	}
 	p.Groups = []ui.Choices{readers("rule_role"+at, d.was("rule_role"+at, strings.Join(r.Roles, ",")))}
-	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Told, "rule_roles"+at, "1")}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Told, "rule_roles"+at, "1", WasField+at, Print(r.Block), NameField+at, r.Title)}
 	p.Second = remove
 	if mv := d.Scope.Move(r.Title, d.Base+MovePath, MoveFields(ScopeRule, Print(r.Block), d.MovePrint, d.MoveLevel)...); mv != nil {
 		p.Ways = append(p.Ways, mv)

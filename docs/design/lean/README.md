@@ -109,7 +109,7 @@ It grows from the settings list in `internal/levels`, in a package of its own ou
 Every page, row and choice, as admin, member and operator, with rules in a file and with the code host not answering, in light and dark, at 1280 and 390 px. Find: 25 of 30 phrases it had never seen were in the first 3. Not tested: real users, screen readers, longer languages.
 
 ## Rules for the move
-- Moving a setting changes no value. "Looser:" still asks first, and so does turning on an agent where it does today.
+- Moving a setting changes no value. (Four defaults changed later, on purpose: [defaults](../defaults/README.md), owner, 2027-01-01.) "Looser:" still asks first, and so does turning on an agent where it does today.
 - House rules and principles merge on screen only: both keep their saved form, limits and history.
 - One notice, once: "Rules is now Merging and Knowledge". Find knows the old names.
 - Replaces parts of docs/design/app (tabs, Team, Rules) and docs/design/workspace (tabs).

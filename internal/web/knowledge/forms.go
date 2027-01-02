@@ -34,7 +34,19 @@ func PanelOf(form url.Values, rules []agentrules.Block, refs []agentrules.Refere
 		case !ok:
 		case strings.HasPrefix(field, "rule_"):
 			i, err := strconv.Atoi(at)
-			if err != nil || i < 0 || i >= len(rules) || rules[i].IsPrinciple() || saved && form.Has("rule_remove."+at) {
+			if err != nil || i < 0 || saved && form.Has("rule_remove."+at) {
+				return "addrule"
+			}
+			// By what the panel read, never by its place in the list: a
+			// rule removed meanwhile must not open another one.
+			if was := form.Get(WasField + "." + at); was != "" {
+				j, where := Locate(rules, was, form.Get(NameField+"."+at))
+				if where == Removed {
+					return "addrule"
+				}
+				i = j
+			}
+			if i >= len(rules) || rules[i].IsPrinciple() {
 				return "addrule"
 			}
 			return Of(ToldID, Print(rules[i]))
