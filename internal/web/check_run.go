@@ -71,6 +71,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	}
 	var undecided *undecidedError
 	if err != nil && !errors.As(err, &undecided) {
+		if wait, limited := s.waitLimit(repo, pr, err); limited {
+			return wait, checkNotTried
+		}
 		s.Log.Warn("merge check: couldn't read the pull request; trying again", "repo", repo, "pr", pr, "err", err)
 		return s.backoff(tries + 1), checkNotTried
 	}
@@ -90,6 +93,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		// tries again, as a decision that can't be read does.
 		prin, err = s.checkPrinciples(ctx, ans)
 		if err != nil {
+			if wait, limited := s.waitLimit(repo, pr, err); limited {
+				return wait, checkNotTried
+			}
 			s.Log.Warn("merge check: couldn't read the changes for the principles; trying again", "repo", repo, "pr", pr, "err", err)
 			return s.backoff(tries + 1), checkNotTried
 		}
@@ -220,6 +226,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 			s.note(ctx, repo, setupcheck.Noted{CheckPosted: setupcheck.No, CheckPostedAt: now}) // Setup says so
 			s.Log.Warn("merge check: GitHub refused it; give the app Checks: Read and write", "repo", repo)
 			return checkOffFor, checkPostRefused
+		}
+		if wait, limited := s.waitLimit(repo, pr, err); limited {
+			return wait, checkNotTried
 		}
 		s.Log.Warn("merge check: couldn't post it; trying again", "repo", repo, "pr", pr, "err", err)
 		return s.backoff(tries + 1), checkNotTried
