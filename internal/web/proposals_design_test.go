@@ -204,7 +204,7 @@ func TestDesignProposalWithNoSettingsWritesNothing(t *testing.T) {
 	if err := json.Unmarshal([]byte(designBodyJSON(designText, "")), &req); err != nil {
 		t.Fatal(err)
 	}
-	code, _, msg := app.proposeDesign(context.Background(), "acme/app", launcher.RolePlanner, "s-00000000d9", req)
+	code, _, msg := proposeDesign(app, context.Background(), "acme/app", launcher.RolePlanner, "s-00000000d9", req)
 	if code != http.StatusConflict || msg != msgDesignPlannerOff || len(f.written()) != 0 {
 		t.Fatalf("%d %q, writes %q", code, msg, f.written())
 	}
