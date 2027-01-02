@@ -451,12 +451,32 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		switch {
 		case l.Note != "":
 			r.Note = &uiNotice{Tone: toneOK, Text: l.Note}
-		case d.CanAnswer && len(l.Options) > 0:
+		case d.CanAnswer:
 			r.Answers = d.answerButtons(l)
+			r.Reply = d.replyBox(l)
 		}
 		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
 	return r
+}
+
+// replyBox is the box a person types an answer in, for a question they may
+// answer: the whole question as its asker wrote it, and the files its task
+// is about. nil when the question couldn't be read: the row then links the
+// task, as before. The question and files are outside text, drawn as text.
+func (d liveData) replyBox(l stuckLine) *uiReply {
+	q := strings.TrimSpace(askedWords(l))
+	if q == "" || !strings.HasPrefix(strings.TrimSpace(l.Ref), "#") {
+		return nil
+	}
+	var files []string
+	for _, t := range d.Queue {
+		if t.Ref == strings.TrimSpace(l.Ref) {
+			files = t.Paths
+		}
+	}
+	return &uiReply{Task: d.named(strings.TrimSpace(l.Ref)), Files: files, Post: repoPath(d.Repo) + answerPath, Target: "#live", Swap: "innerHTML",
+		Fields: []uiField{{Name: "ref", Value: l.Ref}}, Name: "reply", Label: "Send and let it go on"}
 }
 
 // errorAgainNext is what a person does with a task whose error came back

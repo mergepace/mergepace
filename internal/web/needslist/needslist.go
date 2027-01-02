@@ -44,6 +44,9 @@ type Item struct {
 	// Answers are the answers to a question it asks, before every other
 	// button; the recommended one is filled, and then no other button is.
 	Answers []*ui.Action
+	// Reply is a box for an answer typed in: the question, its files and
+	// "Send and let it go on".
+	Reply *ui.Reply
 	// Do is the main button and Else the other answer, nil without one;
 	// More are the answers besides them.
 	Do, Else *ui.Action

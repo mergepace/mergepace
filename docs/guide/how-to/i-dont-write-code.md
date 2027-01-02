@@ -10,7 +10,7 @@ To get told when something does, see [How to get told on GitHub when something n
 
 ## Answer questions
 
-Agents sometimes ask a question on a task. It shows under **Needs you**. If you have write access to the repository, there is one button per option: press the one you pick. No buttons? Open the issue and answer there in your own words. Someone with write access then removes the **needs-answer** label, and an agent can go on. See [How to answer a question](answer-a-question.md).
+Agents sometimes ask a question on a task. It shows under **Needs you**, with its own words and a box. If you have write access to the repository, press an option, or type your answer and press **Send and let it go on**: Mergepace posts it and lets the task go on. No box? Open the issue and answer there in your own words. Someone with write access then removes the **needs-answer** label, and an agent can go on. See [How to answer a question](answer-a-question.md).
 
 Not sure how to word a task in the first place? See [How to write a good task](write-a-good-task.md).
 

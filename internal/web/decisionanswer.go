@@ -85,6 +85,9 @@ func (s *Server) mayAnswer(ctx context.Context, r *http.Request, repo string) bo
 	return may
 }
 
+// replyMax is the longest typed answer, in letters.
+const replyMax = 4000
+
 // answerShort is the longest an option is as its own button's words; when
 // one is longer, every button is short and has its option beside it.
 const answerShort = 24
@@ -183,7 +186,15 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 		s.liveFail(w, r, repo, ref+" no longer has the label "+shown+", so its question is answered already. Nothing new was recorded.", http.StatusConflict)
 		return
 	}
-	if option < 1 || option > len(opts) || opts[option-1] != text {
+	if reply := strings.TrimSpace(r.PostFormValue("reply")); reply != "" {
+		// A typed answer: any words, for a question still waiting; its
+		// text is posted as the person's, never read as an instruction.
+		if len([]rune(reply)) > replyMax {
+			s.liveFail(w, r, repo, "That answer is longer than "+strconv.Itoa(replyMax)+" letters. Shorten it and send it again.", http.StatusBadRequest)
+			return
+		}
+		text, option = reply, 0
+	} else if option < 1 || option > len(opts) || opts[option-1] != text {
 		s.liveFail(w, r, repo, "The question on "+ref+" changed since this page was drawn. Nothing was recorded: reload the page and pick again.", http.StatusConflict)
 		return
 	}
