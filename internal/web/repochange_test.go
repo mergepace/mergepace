@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -28,6 +29,8 @@ type fakeChanges struct {
 	next     int
 	// refuse makes every write answer this status.
 	refuse int
+	// treeShort makes TreePaths answer an incomplete list.
+	treeShort bool
 }
 
 func newFakeChanges(files map[string]string) *fakeChanges {
@@ -131,6 +134,17 @@ func (f *fakeChanges) CreatePull(_ context.Context, _, _, branch, base, _, _ str
 	p := github.OpenedPull{Number: f.next, URL: "https://github.com/acme/app/pull/" + string(rune('0'+f.next/10)) + string(rune('0'+f.next%10))}
 	f.open[branch] = p
 	return p, nil
+}
+
+// TreePaths lists the default branch's files (treeHost).
+func (f *fakeChanges) TreePaths(context.Context, string, string, string) ([]string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for p := range f.branches[f.base] {
+		out = append(out, p)
+	}
+	return out, !f.treeShort, nil
 }
 
 func (f *fakeChanges) LastMergedFrom(context.Context, string, string, string) (time.Time, bool, error) {
@@ -362,5 +376,34 @@ func TestUsageReportChange(t *testing.T) {
 	_, err = changeServer(bad).openRepoChange(context.Background(), "acme/app", usageReportChange("", true, "octo"), "octo")
 	if err == nil || !strings.Contains(err.Error(), "isn't valid JSON") || len(bad.written()) != 0 {
 		t.Fatalf("invalid JSON: %v, %q", err, bad.written())
+	}
+}
+
+// Expect asks about the branch before anything is written: an error stops
+// the change with no write, for a new branch and for one with a pull request
+// open.
+func TestOpenRepoChangeExpectStopsBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	stop := &changeStop{"moved"}
+	ch := testChange("hello")
+	var got []string
+	ch.Expect = func(head string, open bool) error {
+		got = append(got, fmt.Sprintf("%q %v", head, open))
+		return stop
+	}
+	f := newFakeChanges(map[string]string{})
+	if _, err := changeServer(f).openRepoChange(context.Background(), "acme/app", ch, "octo"); err != stop || len(f.written()) != 0 {
+		t.Fatalf("no branch: %v, writes %q", err, f.written())
+	}
+	// With a pull request open, Expect sees the branch's commit.
+	if _, err := changeServer(f).openRepoChange(context.Background(), "acme/app", testChange("hello"), "octo"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.written())
+	if _, err := changeServer(f).openRepoChange(context.Background(), "acme/app", ch, "octo"); err != stop || len(f.written()) != before {
+		t.Fatalf("open: %v, writes %q", err, f.written())
+	}
+	if want := []string{`"" false`, `"c1" true`}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("Expect saw %q, want %q", got, want)
 	}
 }

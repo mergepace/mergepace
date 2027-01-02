@@ -39,6 +39,13 @@ type repoChange struct {
 	// description.
 	Title, Body string
 	Files       []changeFile
+	// Expect, when set, is asked once the change's branch is read and before
+	// anything is written: head is the branch's commit ("" when there is no
+	// branch), open whether a pull request is open from it. An error stops
+	// the change with nothing written (a *changeStop says it in words). It is
+	// how a change that must not overwrite what people put on the branch
+	// (a design's) compares first.
+	Expect func(head string, open bool) error
 }
 
 // changeFile is one file of a change.
@@ -193,6 +200,15 @@ func (s *Server) openRepoChange(ctx context.Context, repo string, ch repoChange,
 	pr, open, err := host.OpenPullFrom(ctx, owner, name, branch)
 	if err != nil {
 		return changeOpened{}, s.changeError(repo, "looking for the change's pull request", err)
+	}
+	if ch.Expect != nil {
+		bhead, _, err := host.BranchRef(ctx, owner, name, branch)
+		if err != nil {
+			return changeOpened{}, s.changeError(repo, "reading the change's branch", err)
+		}
+		if err := ch.Expect(bhead, open); err != nil {
+			return changeOpened{}, err
+		}
 	}
 	if same && !open {
 		return changeOpened{Same: true}, nil

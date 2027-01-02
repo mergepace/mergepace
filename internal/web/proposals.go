@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/designdraft"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -51,7 +52,7 @@ const msgProposeWho = "Only an improver run Mergepace started sends proposals (a
 const msgSplitWho = "Only a planner run Mergepace started sends a split."
 
 // msgPlannerSplitOnly is the refusal of another kind from a planner run.
-const msgPlannerSplitOnly = "A planner run sends only a split (kind split) for a task set aside. Improver runs send the other proposals."
+const msgPlannerSplitOnly = "A planner run sends only a split (kind split) for a task set aside, or a design (kind design) when it was started to write one. Improver runs send the other proposals."
 
 // msgSplitReadFail: the set-aside tasks couldn't be read, so no split is
 // kept (fail closed).
@@ -95,6 +96,12 @@ type proposalChangeIn struct {
 	// file patterns as sent (Mergepace keeps those that match files).
 	KindName string   `json:"kind_name"`
 	Patterns []string `json:"patterns"`
+	// Issue, Path, Questions and BranchHead: kind design (Text is the
+	// design's whole text).
+	Issue      int                    `json:"issue"`
+	Path       string                 `json:"path"`
+	Questions  []designdraft.Question `json:"questions"`
+	BranchHead string                 `json:"branch_head"`
 }
 
 // proposalView is one proposal as the API and the tools show it: no
@@ -125,6 +132,7 @@ func proposalInput(repo string, req proposalReq) (proposals.Input, error) {
 		Kind: proposals.Kind(strings.TrimSpace(c.Kind)), Setting: levels.Setting(strings.TrimSpace(c.Setting)),
 		Role: strings.TrimSpace(c.Role), Text: c.Text, IssueTitle: c.IssueTitle, IssueBody: c.IssueBody,
 		Task: strings.TrimSpace(c.Task), ClosePR: c.ClosePR, NewTasks: c.NewTasks, KindName: c.KindName,
+		Issue: c.Issue, Path: strings.TrimSpace(c.Path), Questions: c.Questions, BranchHead: strings.TrimSpace(c.BranchHead),
 	}}
 	raw := bytes.TrimSpace(c.Value)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
@@ -204,11 +212,14 @@ func (s *Server) proposalAfter(ctx context.Context, repo string, set levels.Sett
 // has, a planner only a split. "" when it may, else the refusal's words.
 func proposeWho(role launcher.Role, in proposals.Input) string {
 	split := in.Change.Kind == proposals.KindSplit
+	design := in.Change.Kind == proposals.KindDesign
 	switch {
-	case role == launcher.RolePlanner && !split:
+	case role == launcher.RolePlanner && !split && !design:
 		return msgPlannerSplitOnly
 	case role != launcher.RolePlanner && split:
 		return msgSplitWho
+	case role != launcher.RolePlanner && design:
+		return msgDesignWho
 	}
 	return ""
 }
@@ -392,7 +403,7 @@ func (s *Server) apiPropose(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, `"start_id" isn't this start key's start. Send your own start ID, or leave it out.`)
 		return
 	}
-	code, out, msg := s.propose(r.Context(), repo, role, req)
+	code, out, msg := proposeOrDesign(s, r.Context(), repo, role, c.Start, req)
 	if msg != "" {
 		writeErr(w, code, msg)
 		return
@@ -449,7 +460,7 @@ func (s *Server) mcpProposeChange(ctx context.Context, args json.RawMessage) (an
 	if err != nil {
 		return nil, err
 	}
-	code, out, msg := s.propose(ctx, st.Repo, st.Role, req)
+	code, out, msg := proposeOrDesign(s, ctx, st.Repo, st.Role, st.ID, req)
 	if code >= 400 {
 		return nil, &mcp.UserError{Msg: msg}
 	}
@@ -480,7 +491,7 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 		Name: "propose_change", Title: "Propose a change",
 		Description: "For an improver or planner run Mergepace started: propose one change for the repository, with a title and why (what you saw, with the numbers). " +
 			"The change is one of: kind setting (a rule setting and its new value, as the Settings API shows it), kind instructions (a role and the new text " +
-			"of what that role is told; empty removes it), kind issue (the title and body of an issue to file), or kind kind_files (a kind of work's kind_name and the file patterns it reads: only those that match files on the default branch are kept, each with its number of files). A planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
+			"of what that role is told; empty removes it), kind issue (the title and body of an issue to file), or kind kind_files (a kind of work's kind_name and the file patterns it reads: only those that match files on the default branch are kept, each with its number of files). A planner run started to write a design sends only kind design: the issue, the file's path, the whole text and its questions; Mergepace checks it and opens a pull request that only a person merges, or tells you what to fix, or to read the branch again. Any other planner run sends only kind split: for a task in start_info's set_aside list, the task, the pull request to close (close_pr) and 2 to 5 new_tasks, each a title and a body with its own Paths: and Done when; a newer split of the task replaces the waiting one. It waits for an admin to apply or skip it: " +
 			"nothing changes until then, and a change that makes a rule looser is marked looser with its Looser: lines. Refused: the same change skipped " +
 			"in the last 30 days, or already waiting. Send your start ID (with a start key, it is the key's own start).",
 		InputSchema: obj(map[string]any{
@@ -489,11 +500,11 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 			"title":    map[string]any{"type": "string", "maxLength": proposals.TitleMax, "description": "What the change is, in a few words."},
 			"why":      map[string]any{"type": "string", "maxLength": proposals.WhyMax, "description": "What you saw, with the numbers, and why the change helps."},
 			"change": map[string]any{"type": "object", "description": "The one change.", "properties": map[string]any{
-				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindFiles), string(proposals.KindSplit)}},
+				"kind":        map[string]any{"type": "string", "enum": []string{string(proposals.KindSetting), string(proposals.KindInstructions), string(proposals.KindIssue), string(proposals.KindFiles), string(proposals.KindSplit), string(proposals.KindDesign)}},
 				"setting":     map[string]any{"type": "string", "description": "kind setting: the setting's name, e.g. claim_minutes."},
 				"value":       map[string]any{"description": "kind setting: its new value, of the setting's own kind (a number, text, list…)."},
 				"role":        map[string]any{"type": "string", "enum": proposals.Roles, "description": "kind instructions: the role."},
-				"text":        map[string]any{"type": "string", "description": "kind instructions: the new text of what the role is told."},
+				"text":        map[string]any{"type": "string", "description": "kind instructions: the new text of what the role is told. kind design: the design's whole text."},
 				"issue_title": map[string]any{"type": "string", "maxLength": proposals.IssueTitleMax, "description": "kind issue: the issue's title."},
 				"issue_body":  map[string]any{"type": "string", "maxLength": proposals.IssueBodyMax, "description": "kind issue: the issue's body."},
 				"task":        map[string]any{"type": "string", "description": "kind split: the set-aside task, such as #40."},
@@ -503,6 +514,17 @@ func (s *Server) proposeChangeTool() mcp.Tool {
 						"title": map[string]any{"type": "string", "maxLength": proposals.IssueTitleMax},
 						"body":  map[string]any{"type": "string", "maxLength": proposals.IssueBodyMax, "description": "Holds the task's own Paths: and Done when."},
 					}, "required": []string{"title", "body"}}},
+				"issue":       map[string]any{"type": "integer", "minimum": 1, "description": "kind design: the issue the design is for."},
+				"path":        map[string]any{"type": "string", "maxLength": 200, "description": "kind design: the design file's path, a .md file inside the repository's design paths."},
+				"branch_head": map[string]any{"type": "string", "maxLength": 64, "description": "kind design: the commit of the design's branch you read (from start_info), so a person's edits are never overwritten; leave out when there was no branch."},
+				"questions": map[string]any{"type": "array", "maxItems": designdraft.MaxQuestions, "description": "kind design: the questions only a person can answer, each with 2 to 4 choices and at most one marked recommended.",
+					"items": map[string]any{"type": "object", "properties": map[string]any{
+						"text": map[string]any{"type": "string", "maxLength": designdraft.MaxQuestionChars},
+						"choices": map[string]any{"type": "array", "minItems": designdraft.MinChoices, "maxItems": designdraft.MaxChoices, "items": map[string]any{"type": "object", "properties": map[string]any{
+							"text":        map[string]any{"type": "string", "maxLength": designdraft.MaxChoiceChars},
+							"recommended": map[string]any{"type": "boolean"},
+						}, "required": []string{"text"}}},
+					}, "required": []string{"text", "choices"}}},
 				"kind_name": map[string]any{"type": "string", "maxLength": reviewkinds.MaxNameLen, "description": "kind kind_files: the kind of work, as the message that started you names it."},
 				"patterns": map[string]any{"type": "array", "maxItems": reviewkinds.MaxProposed, "description": "kind kind_files: the file patterns of the kind's files, such as **/migrations/**. Only those that match files on the default branch are kept.",
 					"items": map[string]any{"type": "string", "maxLength": reviewkinds.MaxPatternLen}},
@@ -727,4 +749,211 @@ func (s *Server) agreeDue(ctx context.Context, repo string, list []proposals.Pro
 		}
 	}
 	return list
+}
+
+// A design the planner sends (#1974, docs/design/designdrafts/README.md,
+// "Who opens the pull request" and "What Mergepace checks"): propose_change
+// with kind design. Only a planner start made to write a design for that
+// issue may send one (designdraft.StartIssue), and only where the planner is
+// on. Mergepace checks the text (internal/designdraft), then opens the pull
+// request from mergepace/design-<issue>, or updates the one open, through
+// openRepoChange. Pull requests from mergepace/ branches are a person's to
+// merge, whatever the rules for agents say, and Mergepace never merges them
+// (mergerule.Facts.Setup). Nothing is kept as a waiting proposal. With the
+// planner setting, the code host's permission or the branch unread, nothing
+// is written (fail closed). The text, title and questions are outside text:
+// data put in a file for a person to read, never instructions. These are
+// functions, not Server methods, so Server doesn't grow.
+
+// msgDesignWho is the refusal of a design from a run that isn't a planner's.
+const msgDesignWho = "Only a planner run Mergepace started to write a design sends one."
+
+// msgDesignNotStarted is the refusal of a design from a start that wasn't
+// made to write a design for that issue.
+const msgDesignNotStarted = "This run wasn't started to write a design for that issue, so Mergepace takes no design from it. A person presses Write a design first on the issue to start one."
+
+// msgDesignPlannerOff: the planner isn't on, or its setting can't be read.
+const msgDesignPlannerOff = "The planner is off for this repository (or Mergepace can't read its setting just now), so it writes no design. Turn the planner on in Setup, then press Write a design first again."
+
+// msgDesignMoved is the answer when the design's branch has moved since the
+// planner read it: a person's edits are never overwritten.
+const msgDesignMoved = "The design's branch has changed since you read it (a person may have edited it), so nothing was written. Read the branch again with its commit, keep those edits in your next version, and send it again."
+
+// errDesignMoved is msgDesignMoved as the error openRepoChange stops with.
+var errDesignMoved = &changeStop{msgDesignMoved}
+
+// proposeOrDesign is propose for every kind but design, which it opens as a
+// pull request. startID is the start the proposal comes from.
+func proposeOrDesign(s *Server, ctx context.Context, repo string, role launcher.Role, startID string, req proposalReq) (int, any, string) {
+	if proposals.Kind(strings.TrimSpace(req.Change.Kind)) != proposals.KindDesign {
+		return s.propose(ctx, repo, role, req)
+	}
+	return proposeDesign(s, ctx, repo, role, startID, req)
+}
+
+// proposeDesign checks the design req holds and opens or updates its pull
+// request. It answers the HTTP status and either the answer or the
+// refusal's words.
+func proposeDesign(s *Server, ctx context.Context, repo string, role launcher.Role, startID string, req proposalReq) (int, any, string) {
+	in, err := proposalInput(repo, req)
+	if err != nil {
+		return http.StatusUnprocessableEntity, nil, err.Error()
+	}
+	if err := proposals.Check(in); err != nil {
+		return http.StatusUnprocessableEntity, nil, err.Error()
+	}
+	if msg := proposeWho(role, in); msg != "" {
+		return http.StatusForbidden, nil, msg
+	}
+	if !designStartFor(s, ctx, repo, startID, in.Change.Issue) {
+		return http.StatusForbidden, nil, msgDesignNotStarted
+	}
+	cfg, ok := s.plannerSettingOf(repo)
+	if !ok || !s.plannerOn(repo) {
+		return http.StatusConflict, nil, msgDesignPlannerOff
+	}
+	host := s.changeHostOf()
+	if host == nil || s.Setup == nil {
+		return http.StatusServiceUnavailable, nil, changeNoApp
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	files := &defaultFiles{ctx: ctx, host: host, owner: owner, name: name}
+	if err := designdraft.Check(in.Change.Draft(), designdraft.Rules{Paths: cfg.DesignPaths(), Exists: files.exists}); err != nil {
+		code := http.StatusUnprocessableEntity
+		if errors.Is(err, designdraft.ErrUnread) {
+			code = http.StatusServiceUnavailable
+		}
+		return code, nil, err.Error()
+	}
+	opened, err := s.openRepoChange(ctx, repo, designChange(in), "the planner")
+	var stop *changeStop
+	switch {
+	case errors.Is(err, errDesignMoved):
+		return http.StatusConflict, nil, msgDesignMoved
+	case errors.As(err, &stop):
+		return http.StatusServiceUnavailable, nil, stop.Why
+	case err != nil:
+		s.Log.Warn("proposals: opening a design", "repo", repo, "err", err)
+		return http.StatusServiceUnavailable, nil, changeFailed
+	}
+	status := "opened"
+	switch {
+	case opened.Same:
+		status = "unchanged"
+	case opened.Updated:
+		status = "updated"
+	}
+	return http.StatusCreated, map[string]any{"status": status, "repo": repo, "pull_request": opened.Number, "url": opened.URL,
+		"note": "A person reads and merges the pull request. Mergepace never merges it, and nothing else happens until then."}, ""
+}
+
+// designStartFor reports whether startID is a start of repo made to write a
+// design for issue. Anything it can't read says no (fail closed).
+func designStartFor(s *Server, ctx context.Context, repo, startID string, issue int) bool {
+	r, ok := s.Launch.Store.(StartReader)
+	if s.Launch.Store == nil || !ok || startID == "" {
+		return false
+	}
+	st, found, err := r.Start(ctx, repo, startID)
+	if err != nil || !found || st.Role != launcher.RolePlanner {
+		return false
+	}
+	n, ok := designdraft.StartIssue(st.Rule, st.Task)
+	return ok && n == issue
+}
+
+// designChange is the change that opens in's design as a pull request: one
+// file, on mergepace/design-<issue>. The planner's head, when sent, must be
+// the branch's commit while a pull request is open from it.
+func designChange(in proposals.Input) repoChange {
+	c := in.Change
+	want := c.BranchHead
+	return repoChange{
+		Name:  designdraft.ChangeName(c.Issue),
+		Title: "docs: " + designLine(in.Title),
+		Body:  designBody(in),
+		Files: []changeFile{{Path: c.Path, Edit: fileContent(c.Text)}},
+		Expect: func(head string, open bool) error {
+			if open && head != want {
+				return errDesignMoved
+			}
+			return nil
+		},
+	}
+}
+
+// designBody is the pull request's description: what it is, who merges it,
+// and the questions for the person, all as data the planner sent.
+func designBody(in proposals.Input) string {
+	c := in.Change
+	var b strings.Builder
+	fmt.Fprintf(&b, "A design for #%d, written by the planner. A person reads it and merges it; Mergepace never merges it.\n\n", c.Issue)
+	if w := strings.TrimSpace(in.Why); w != "" {
+		b.WriteString(w + "\n\n")
+	}
+	if len(c.Questions) > 0 {
+		b.WriteString("Questions for you:\n\n")
+		for i, q := range c.Questions {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, designLine(q.Text))
+			for _, ch := range q.Choices {
+				mark := ""
+				if ch.Recommended {
+					mark = " (recommended)"
+				}
+				fmt.Fprintf(&b, "   - %s%s\n", designLine(ch.Text), mark)
+			}
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("Part of #" + fmt.Sprint(c.Issue) + ".\n")
+	return b.String()
+}
+
+func designLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// treeHost is a code host that lists the files of a commit
+// (*github.Client is one).
+type treeHost interface {
+	TreePaths(ctx context.Context, owner, name, commit string) (paths []string, complete bool, err error)
+}
+
+// defaultFiles answers whether a file is on the default branch, reading its
+// files once.
+type defaultFiles struct {
+	ctx         context.Context
+	host        changeHost
+	owner, name string
+	set         map[string]bool
+	err         error
+}
+
+func (d *defaultFiles) exists(file string) (bool, error) {
+	if d.set == nil && d.err == nil {
+		d.read()
+	}
+	return d.set[file], d.err
+}
+
+func (d *defaultFiles) read() {
+	th, ok := d.host.(treeHost)
+	if !ok {
+		d.err = designdraft.ErrUnread
+		return
+	}
+	ctx, cancel := context.WithTimeout(d.ctx, changeTimeout)
+	defer cancel()
+	_, head, err := d.host.DefaultHead(ctx, d.owner, d.name)
+	if err != nil {
+		d.err = designdraft.ErrUnread
+		return
+	}
+	paths, complete, err := th.TreePaths(ctx, d.owner, d.name, head)
+	if err != nil || !complete {
+		d.err = designdraft.ErrUnread
+		return
+	}
+	d.set = make(map[string]bool, len(paths))
+	for _, p := range paths {
+		d.set[p] = true
+	}
 }
